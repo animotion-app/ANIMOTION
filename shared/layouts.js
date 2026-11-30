@@ -20,6 +20,7 @@ const TYPES = {
     shiftbar: [],
     arc: ['signal', 'min', 'max'],
     revbar: ['barH'],
+    mariobar: ['n', 'pw', 'pitch', 'segH', 'left', 'flatCy', 'rampSteps', 'rise', 'slant'],
     lights: [],
     badge: ['text', 'font', 'tone'],
     fill: [],

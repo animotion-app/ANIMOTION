@@ -116,6 +116,18 @@ const THEMES = {
         bg: [0, 0, 0, 255], panel: [0, 0, 0, 255], line: [190, 196, 206, 255], head: [226, 228, 232, 255],
         ink: [12, 12, 14, 255], accent: [80, 230, 110, 255], well: [0, 0, 0, 255], go: [80, 230, 110, 255],
     },
+    // Mario (layouts mario.json in Cluster Themes and HUD Widgets): night-sky blue and coin gold, a green -> gold -> red
+    // rev bar. Black stays black (see the note above): the sky is a shader, not a theme colour.
+    mario: {
+        name: 'Mario',
+        fg: [255, 255, 255, 255], dim: [191, 214, 255, 255], track: [217, 217, 217, 96], arc: [255, 209, 64, 255],
+        glow: 0, stripe: false,
+        bar: { low: [61, 219, 133], mid: [255, 209, 64], high: [255, 46, 46], midAt: 'shift' },
+        rev: { from: [61, 219, 133], to: [255, 209, 64] },
+        bg: [0, 0, 0, 255], panel: [0, 0, 0, 255], line: [255, 209, 64, 255], head: [255, 209, 64, 255],
+        ink: [12, 12, 14, 255], accent: [41, 163, 255, 255], well: [0, 0, 0, 255], gear: [255, 255, 255, 255],
+        gold: [255, 209, 64, 255], sky: [41, 163, 255, 255],
+    },
     // Rally (layout rally.json): a sweeping rev arc over a huge gear, a G-meter, rally yellow.
     rally: {
         name: 'Rally',

@@ -359,7 +359,7 @@ function mediaText(v) {
 /** Seconds as m:ss. */
 function clockOf(sec) { const t = Math.max(0, Math.floor(sec)); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }   // its speed scale: 0..200 mph by 20, 0..330 km/h by 30 (linear)
 const ROAD_DASH_M = 12;            // the Sport road: metres per dash and gap (shaders.js sdash u_road)
-const CUE_TYPES = { lights: true, shiftbar: true, revbar: true, revarc: true, ribbon: true, mtach: true };
+const CUE_TYPES = { lights: true, shiftbar: true, mariobar: true, revbar: true, revarc: true, ribbon: true, mtach: true };
 // the shift-light test (page.js Alerts): rpm climbs from TEST_FROM to just past the shift point, then holds
 const TEST_FROM = 1500, TEST_CLIMB_MS = 2500, TEST_HOLD_MS = 1200;
 // night colours (Cluster Themes "nightDim"): after sunset the theme's whites and greys go to this brightness
@@ -1866,6 +1866,12 @@ class HudApp {
                 const d = this.car.data();
                 return d.stage === 'D' || (!d.stage && isNum(d.gear) && d.gear > 0) ? this._program(d) : (d.stage || '-');
             }
+            case 'gearMario': {      // P / R / N, or D: the gear number only in Sport Plus (the manual-shift mode)
+                const d = this.car.data();
+                if (d.stage === 'P' || d.stage === 'R' || d.stage === 'N') return d.stage;
+                const g = isNum(d.gear) && d.gear > 0 ? String(d.gear) : '';
+                return this.driveMode === 'sport' && this.driveVariant === 'plus' && g ? g : (d.stage === 'D' || g ? 'D' : '-');
+            }
             case 'gearInD': {        // the gear number while driving, else nothing (the M "2D")
                 const d = this.car.data();
                 return (d.stage === 'D' || (!d.stage && isNum(d.gear))) && isNum(d.gear) && d.gear > 0 ? String(d.gear) : '';
@@ -2360,6 +2366,19 @@ class HudApp {
             c.uniform(ref, 'u_highAt', [(red - 500) / max]);
             c.uniform(ref, 'u_track', rgba(t.track));
             c.uniform(ref, 'u_flash', [0]);
+        } else if (w.type === 'mariobar') {
+            const max = this._barMax(w), red = this.setting('redline');
+            c.uniform(ref, 'u_size', [w.w, w.h]);
+            c.uniform(ref, 'u_geo', [w.left, w.pitch, w.flatCy, w.rise], { type: 'vec4' });
+            c.uniform(ref, 'u_seg', [w.n, w.pw, w.segH, w.rampSteps], { type: 'vec4' });
+            c.uniform(ref, 'u_slant', [w.slant]);
+            c.uniform(ref, 'u_midAt', [t.bar.midAt === 'shift' ? (red - 1500) / max : t.bar.midAt]);
+            c.uniform(ref, 'u_highAt', [(red - 500) / max]);
+            c.uniform(ref, 'u_low', rgb(t.bar.low));
+            c.uniform(ref, 'u_mid', rgb(t.bar.mid));
+            c.uniform(ref, 'u_high', rgb(t.bar.high));
+            c.uniform(ref, 'u_track', rgba(t.track));
+            c.uniform(ref, 'u_flash', [0]);
         } else if (w.type === 'gmeter') {
             // 14 uniform vectors (shaders.js gmeter): u_geo [w, h, range, step] and u_dot [x, y, trail points, envelope
             // on] go from the update below; the dot's amber [255, 176, 40] and its 0.5 / 0.8 g marks are constants in the shader;
@@ -2803,9 +2822,9 @@ class HudApp {
             x.last = key;
             x.c.uniform(x.ref, 'u_value', [q]);
             x.c.uniform(x.ref, 'u_flash', [this.flash ? 1 : 0]);
-        } else if (w.type === 'shiftbar' || w.type === 'revarc') {
+        } else if (w.type === 'shiftbar' || w.type === 'revarc' || w.type === 'mariobar') {
             const rpm = this._raw('rpm');
-            const segs = w.segments || (w.type === 'revarc' ? 30 : 40);
+            const segs = w.type === 'mariobar' ? w.n : w.segments || (w.type === 'revarc' ? 30 : 40);
             const v = isNum(rpm) ? Math.min(1, Math.max(0, rpm / this._barMax())) : 0;
             const q = Math.round(v * segs * 2) / (segs * 2);        // only resend on half-segment steps
             const key = q + (this.flash ? 'f' : '');
