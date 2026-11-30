@@ -283,6 +283,8 @@ const ShiftCue = require('./shift_cue');            // the count-in shift lights
 const smartTemps = require('./smart_temps');        // "showWhen": "abnormal", temperature colours, slot bumping
 const hudHoliday = require('./hud_holiday');
 const DemoShow = require('./demo_script');
+const hudData = require('./hud_data');
+const Mario = require('./mario');                   // the Mario theme's widgets (mariobar, mariosky, mariogl, mariogr, artimg, marioghost)
 const Garland = require('./garland');               // the holiday light string (widget type "garland")
 const DEMO_AMBER = [255, 176, 40];      // the DEMO tag's colour
 const CAL_LAYOUTS = { grid: true, wincal: true, mapcal: true };
@@ -295,7 +297,8 @@ const CLAIM_MS = 1000;
 
 const BOOST_SCALE = { factor: 0.01, offset: 0, invalid: 255 }; // see header comment
 // the widget types drawn as pixels (image layers, packed into sheets unless "own": true); the rest are shaders
-const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true };
+const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true };
+const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true };   // effects that take u_time from the renderer's clock
 const STATUS_ASK_MS = 2000;      // after a rebuild: ask cluster-render for its own status text
 // an image layer is "stalled" until its first pixels reach cluster-render, which after a rebuild takes a second or two
 // through the upload budget: normal. Only one still stalled this long is logged as a problem (and its recovery)
@@ -1107,6 +1110,7 @@ class HudApp {
         this.clients.forEach((c) => c.close());
         this.atlases.clear();
         if (this.gEnvTex) this.gEnvTex.clear();
+        if (this.marioTex) this.marioTex.clear();
     }
 
     /**
@@ -1151,6 +1155,20 @@ class HudApp {
      * A G-meter's envelope asset (R8, G_ENV_TEX x 1, 128 bytes of pixel memory), kept per connection and widget id across
      * rebuilds like the glyph atlases (the client re-sends it after a reconnect); the update fills it. Null if refused.
      */
+    /** The Mario redline panic: on from Mario.REDLINE rpm, off again under REDLINE - HYST (so it does not flicker). */
+    _marioPanic() {
+        const rpm = this._raw('rpm');
+        if (!isNum(rpm)) return !!this.marioPanicOn;
+        if (!this.marioPanicOn && rpm >= Mario.REDLINE) this.marioPanicOn = true;
+        else if (this.marioPanicOn && rpm < Mario.REDLINE - Mario.HYST) this.marioPanicOn = false;
+        return !!this.marioPanicOn;
+    }
+
+    _marioMotion(x) {
+        if (!x.ref) return;
+        try { Mario.ghostMotion(x, this._marioPanic(), x.c.curves); } catch (e) { this.log.warn('widget "' + x.w.id + '": ghost motion: ' + e.message); }
+    }
+
     _gEnvAsset(x) {
         if (!this.gEnvTex) this.gEnvTex = new Map();
         const key = x.ci + ':' + x.w.id;
@@ -2201,7 +2219,7 @@ class HudApp {
             c = this._clientAt(this._connOf(w));
             const base = { target: this.target, klass: w.class || 'content', z: w.z || 0, x: w.x, y: w.y, w: w.w, h: w.h };
             if (IMAGE_TYPES[w.type]) ref = c.image(Object.assign({ iw: w.w, ih: w.h }, w.type === 'nav' ? this._navImage(w) : null, base));
-            else ref = c.effect(Object.assign({ fs: w.type === 'swatch' ? calibration.SWATCH : shaders[w.type] }, base));
+            else ref = c.effect(Object.assign({ fs: w.type === 'swatch' ? calibration.SWATCH : shaders[w.type] }, base, TIME_TYPES[w.type] ? { time: true, blend: w.type === 'mariosky' ? undefined : 'premultiplied' } : null, w.type === 'marioghost' ? { blend: 'premultiplied' } : null));
             if (!ref) { this.log.warn('widget "' + w.id + '": layer refused'); return; }
             this.placed.push({ c, ref, x: w.x, y: w.y, w: w.w, h: w.h });
         }
@@ -2225,6 +2243,7 @@ class HudApp {
         else if (w.type === 'nav') this._navCreate(x);
         else if (w.type === 'garland') { x.tw = new Garland.Twinkle(w); this._blit(x, null, Garland.paint(w, x.tw.lvl, null)); }
         else if (w.type === 'icon') this._blit(x, null, paintIcon(w.icon, w.w, w.h, color(t, w.color || 'fg')));
+        else if (w.type === 'artimg') { const a = Mario.artRgba(hudData, w.art); if (a) this._blit(x, null, a.rgba); else this.log.warn('widget "' + w.id + '": art "' + w.art + '" missing'); }
         else if (w.type === 'sdash') {
             c.uniform(ref, 'u_size', [w.w, w.h]);
             c.uniform(ref, 'u_geo', w.geo);
@@ -2379,6 +2398,24 @@ class HudApp {
             c.uniform(ref, 'u_high', rgb(t.bar.high));
             c.uniform(ref, 'u_track', rgba(t.track));
             c.uniform(ref, 'u_flash', [0]);
+        } else if (w.type === 'mariogl' || w.type === 'mariogr') {
+            c.uniform(ref, 'u_d', [0, 0, 50, -1], { type: 'vec4' });
+            c.uniform(ref, 'u_f', [0, 0, 0, 0], { type: 'vec4' });
+        } else if (w.type === 'marioghost') {
+            // the ghost's picture is an RGBA asset, kept across rebuilds like the glyph atlases (one per connection and art)
+            if (!this.marioTex) this.marioTex = new Map();
+            const tk = x.ci + ':' + w.art;
+            let tex = this.marioTex.get(tk);
+            if (!tex) {
+                const art = Mario.artRgba(hudData, w.art);
+                tex = art && c.asset({ target: this.target, w: art.w, h: art.h, sampling: 'bilinear' });
+                if (tex) { c.pixels(tex, null, art.rgba); this.marioTex.set(tk, tex); }
+            }
+            if (!tex) this.log.warn('widget "' + w.id + '": art "' + w.art + '" missing; the ghost is not drawn');
+            else c.bind(ref, 'u_tex', tex);
+            c.uniform(ref, 'u_tint', [1, 1, 1, 0], { type: 'vec4' });
+            x.ghost = null;
+            this._marioMotion(x);
         } else if (w.type === 'gmeter') {
             // 14 uniform vectors (shaders.js gmeter): u_geo [w, h, range, step] and u_dot [x, y, trail points, envelope
             // on] go from the update below; the dot's amber [255, 176, 40] and its 0.5 / 0.8 g marks are constants in the shader;
@@ -2875,6 +2912,17 @@ class HudApp {
             x.c.uniform(x.ref, 'u_rpm', [vals[1]]);
             x.c.uniform(x.ref, 'u_fuel', [vals[2]]);
             x.c.uniform(x.ref, 'u_oil', [vals[3]]);
+        } else if (w.type === 'mariogl' || w.type === 'mariogr') {
+            const sp = this._raw('speed'), rpm = this._raw('rpm'), cool = this._raw('coolant'), fuel = this._raw('fuel');
+            const panic = this._marioPanic() ? 1 : 0, sport = this.driveMode === 'sport' ? 1 : 0;
+            const d = [isNum(sp) ? Math.round(sp * 0.621371 * 4) / 4 : 0, isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(cool) ? Math.round(cool * 2) / 2 : 50, isNum(fuel) ? Math.round(fuel * 100) : -1];
+            const key = d.join('|') + '|' + panic + sport;
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_f', [panic, sport, 0, 0], { type: 'vec4' });
+        } else if (w.type === 'marioghost') {
+            this._marioMotion(x);
         } else if (w.type === 'vdash') {
             const T = w.tach, q = (v) => Math.round(Math.min(1, Math.max(0, v)) * 400) / 400;
             const frac = (g) => { const v = g && g.signal ? this._raw(g.signal) : null; return isNum(v) ? q((v - g.min) / (g.max - g.min)) : 0; };

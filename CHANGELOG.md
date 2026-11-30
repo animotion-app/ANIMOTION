@@ -2,6 +2,10 @@
 
 Newest first. Dates are when the build was pushed.
 
+## Nov 30 2026
+
+- **Cluster Themes 0.20.0, HUD Widgets 0.16.0: a Mario theme and a Mario HUD layout.** Pick **Mario** on the Themes tab for a night-sky cluster: twinkling stars, a moon, tree lines, ghosts that drift (and go wild and flash red from 7200 rpm), angled mph bars, rev bars with a rev-limit strip, fuel, coolant and shift lights on both sides, and the speed in the Super Mario font. The gear shows D in every automatic mode and the engaged gear only in Sport Plus. The HUD's **Mario** layout is a segmented rev bar (a ramp over the first 2000 rpm, then flat; green, gold, red, all red at the shift point), rpm and the gear, with BMW's own speed left alone. The art and font are the owner's own (art-src/mario). New engine pieces in shared/mario.js: the `mariobar`, `mariosky`, `mariogl`, `mariogr`, `artimg` and `marioghost` widgets and a `{{gearMario}}` token. The cluster theme uses 17 layers on 3 connections (at most 8 per connection) and about 6.2 MiB of the 16 MiB pixel memory. Not yet tested on a car.
+
 ## Nov 28 2026
 
 - **Cluster Themes 0.19.11, HUD Widgets 0.15.10:** a **Power** setting in Cluster Themes (issue #37): hp or kW, whatever the speed unit. It starts on Match speed (hp with mph, kW with km/h), so nothing changes until you pick one. The Map tab and the README now use the new name of robertnisipeanu's app, Maps on cluster (it was Waze on Cluster). Not yet tested on a car.
