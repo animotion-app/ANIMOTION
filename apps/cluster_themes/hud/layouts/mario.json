@@ -317,6 +317,50 @@
       "align": "center",
       "spacing": 1,
       "conn": 0
+    },
+    {
+      "id": "media_title",
+      "type": "text",
+      "z": 63,
+      "x": 420,
+      "y": 574,
+      "w": 330,
+      "h": 20,
+      "text": "{{mediaTitleCaps}}",
+      "font": "mario_label",
+      "color": "fg",
+      "align": "center",
+      "spacing": 1,
+      "ellipsis": true,
+      "showWhen": "media",
+      "conn": 0
+    },
+    {
+      "id": "media_track",
+      "type": "mariotrack",
+      "class": "content",
+      "z": 64,
+      "x": 440,
+      "y": 612,
+      "w": 290,
+      "h": 10,
+      "conn": 0
+    },
+    {
+      "id": "media_left",
+      "type": "text",
+      "z": 63,
+      "x": 420,
+      "y": 624,
+      "w": 330,
+      "h": 20,
+      "text": "{{mediaLeftCaps}}",
+      "font": "mario_label",
+      "color": "sky",
+      "align": "center",
+      "spacing": 1,
+      "showWhen": "media",
+      "conn": 0
     }
   ]
 }

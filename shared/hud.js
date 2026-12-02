@@ -228,7 +228,7 @@
  *
  * Text tokens: {{speed}} {{u:speed}} {{oil}} {{coolant}} {{boost}} {{u:boost}} {{rpm}}
  * {{gear}} (P / R / N, D3 / S3 / M3 by the shifter programme, or just 3 when the selector position is unknown), {{gearnum}} (3, or P / R / N)
- * {{spd:<i>}} (speed scale label i of SPEED_SCALE: 0..200 mph, 0..320 km/h) {{range}} {{u:distLc}} (mi, km) {{u:dist}} (MI, KM) {{ambient}} (outside, signed: +75) {{u:speedLc}} (mph, km/h) {{speed2}} {{u:speed2Lc}} {{u:speed2}} (the speed in the other unit) {{mediaTitle}} {{mediaArtist}} {{mediaElapsed}} {{mediaLeft}} (now playing, HmiMediaState; empty without) {{ampmLc}} (am, pm) {{torque}} {{u:torque}} (lb-ft, Nm) {{torquePct}} {{powerPct}} (% of config.engine's peak) {{boostHi}} {{boostMid}}
+ * {{spd:<i>}} (speed scale label i of SPEED_SCALE: 0..200 mph, 0..320 km/h) {{range}} {{u:distLc}} (mi, km) {{u:dist}} (MI, KM) {{ambient}} (outside, signed: +75) {{u:speedLc}} (mph, km/h) {{speed2}} {{u:speed2Lc}} {{u:speed2}} (the speed in the other unit) {{mediaTitle}} {{mediaArtist}} {{mediaElapsed}} {{mediaLeft}} {{mediaTitleCaps}} {{mediaLeftCaps}} (A-Z, 0-9 only; "-3 05") (now playing, HmiMediaState; empty without) {{ampmLc}} (am, pm) {{torque}} {{u:torque}} (lb-ft, Nm) {{torquePct}} {{powerPct}} (% of config.engine's peak) {{boostHi}} {{boostMid}}
  * (gauge labels for 1.4 / 0.7 bar in the display unit) {{stage}} (P R N, D / S / M by the shifter programme) {{gearInD}} (gear number while in D) {{mode}} (COMFORT, SPORT, SPORT PLUS, SPORT INDIVIDUAL, ECO PRO, ...)
  * {{temp:<deg C>}} (that temperature in the display unit, °F rounded to 10, for gauge labels) {{setup:engine|chassis|steering|gearbox}} (what that part is set to in the drive mode now)
  * {{time}} {{ampm}} {{u:temp}} (°F / °C) {{gLat}} {{gLong}} (g, 2 decimals) {{gSide}} ("0.42 L", "0.42 R")
@@ -1167,6 +1167,9 @@ class HudApp {
         return !!this.marioPanicOn;
     }
 
+    /** Seconds per beat of the rainbow's pulse: the "marioBpm" setting (the app cannot hear the music, so this is steady, not the song's own tempo). */
+    _marioBeat() { const b = Number(this.setting('marioBpm')); return 60 / (b >= 40 && b <= 220 ? b : 110); }
+
     /** 0..1: how far the ghosts have puffed away. The Waze map opening takes them away over POOF_MS, closing it brings them back. */
     _marioPoofInit() {
         if (this.marioPoof === undefined) { this.marioPoof = this.setting('mapUp') === true ? 1 : 0; this.marioPoofAt = Date.now(); }
@@ -1180,8 +1183,14 @@ class HudApp {
         const goal = this.setting('mapUp') === true ? 1 : 0;
         this.marioPoof = goal > this.marioPoof ? Math.min(goal, this.marioPoof + dt) : Math.max(goal, this.marioPoof - dt);
         const v = Math.round(this.marioPoof * 50) / 50;
+        // the rainbow fades in while a track is playing (its position still moving), out when it stops
+        const playing = this._mediaOn() && Date.now() - this.media.moved < 2500 ? 1 : 0;
+        if (this.marioMus === undefined) this.marioMus = 0;
+        this.marioMus = playing > this.marioMus ? Math.min(1, this.marioMus + dt * 2) : Math.max(0, this.marioMus - dt * 2);
+        const mus = Math.round(this.marioMus * 20) / 20, beat = this._marioBeat(), mk = mus + '|' + beat;
         this.widgets.forEach((x) => {
             if (!x.c || !x.ref) return;
+            if (x.w.type === 'marioghost' && x.musSent !== mk) { x.musSent = mk; x.c.uniform(x.ref, 'u_mus', [mus, beat]); }
             if (x.w.type === 'marioghost' && x.poofSent !== v) { x.poofSent = v; x.c.uniform(x.ref, 'u_poof', [v]); }
             else if (x.w.hideWhenMap) {
                 const vis = v < 0.6;
@@ -1853,6 +1862,8 @@ class HudApp {
             case 'speed': { const v = this._raw('speed'); return fix(isNum(v) ? (us ? v * 0.621371 : v) : v, 0); }
             case 'u:speed': return us ? 'MPH' : 'KM/H';
             case 'mediaTitle': return this._mediaOn() ? this.media.title : '';
+            case 'mediaTitleCaps': return this._mediaOn() ? String(this.media.title).toUpperCase().replace(/[^A-Z0-9-]+/g, ' ').replace(/ +/g, ' ').trim() : '';
+            case 'mediaLeftCaps': { const e = this._mediaElapsed(); if (e === null) return ''; const t = Math.max(0, Math.floor(this.media.total - e)); return '-' + Math.floor(t / 60) + ' ' + ('0' + (t % 60)).slice(-2); }   // the Mario font has no colon
             case 'mediaArtist': return this._mediaOn() ? this.media.artist : '';
             case 'mediaElapsed': { const e = this._mediaElapsed(); return e === null ? '' : clockOf(e); }
             case 'mediaLeft': { const e = this._mediaElapsed(); return e === null ? '' : '-' + clockOf(this.media.total - e); }
@@ -2467,6 +2478,8 @@ class HudApp {
             this._marioPoofInit();
             x.poofSent = Math.round(this.marioPoof * 50) / 50;
             c.uniform(ref, 'u_clock', [0]);
+            c.uniform(ref, 'u_mus', [0, this._marioBeat()]);
+            x.musSent = '0';
             if (c.values) {
                 if (!this.marioClk) this.marioClk = new Map();
                 let cv = this.marioClk.get(x.ci);
@@ -2475,6 +2488,10 @@ class HudApp {
             }
             if (!this.marioClockTimer) this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33);
             c.uniform(ref, 'u_poof', [x.poofSent]);
+        } else if (w.type === 'mariotrack') {
+            c.uniform(ref, 'u_size', [w.w, w.h, 0, 0], { type: 'vec4' });
+            c.uniform(ref, 'u_p', [0, 1]);
+            x.shown = undefined; x.last = undefined;
         } else if (w.type === 'gmeter') {
             // 14 uniform vectors (shaders.js gmeter): u_geo [w, h, range, step] and u_dot [x, y, trail points, envelope
             // on] go from the update below; the dot's amber [255, 176, 40] and its 0.5 / 0.8 g marks are constants in the shader;
@@ -2983,6 +3000,13 @@ class HudApp {
             x.c.uniform(x.ref, 'u_f', [panic, sport, 0, 0], { type: 'vec4' });
         } else if (w.type === 'marioghost') {
             this._marioMotion(x);
+        } else if (w.type === 'mariotrack') {
+            const e = this._mediaOn() ? this._mediaElapsed() : null, on = e !== null && this.media.total > 0;
+            const pv = on ? Math.round(Math.min(1, e / this.media.total) * 800) / 800 : 0;
+            if (x.shown !== on) { x.shown = on; x.c.set(x.ref, { visible: on }); }
+            if (!force && pv === x.last) return;
+            x.last = pv;
+            x.c.uniform(x.ref, 'u_p', [pv, 1]);
         } else if (w.type === 'vdash') {
             const T = w.tach, q = (v) => Math.round(Math.min(1, Math.max(0, v)) * 400) / 400;
             const frac = (g) => { const v = g && g.signal ? this._raw(g.signal) : null; return isNum(v) ? q((v - g.min) / (g.max - g.min)) : 0; };

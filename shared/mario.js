@@ -166,7 +166,7 @@ const SKY_FS = [
 // the period of one there-and-back in seconds, and the wild amplitude; u_ctl = panic 0/1, seed, ghost size, wobble 0/1; u_poof 0..1 shrinks the ghost into its own centre in a white puff
 // (the Waze map opened: hud.js _marioTick drives it).
 const SPRITE_FS = [
-    'precision highp float;', 'uniform sampler2D u_tex;', 'uniform float u_clock;', 'uniform vec4 u_box;', 'uniform vec4 u_move;', 'uniform vec4 u_ctl;', 'uniform float u_poof;',
+    'precision highp float;', 'uniform sampler2D u_tex;', 'uniform float u_clock;', 'uniform vec4 u_box;', 'uniform vec4 u_move;', 'uniform vec4 u_ctl;', 'uniform float u_poof;', 'uniform vec2 u_mus;',
     'varying vec2 v_uv;',
     'void main() {',
     '    vec2 p = v_uv * u_box.xy;',
@@ -180,15 +180,39 @@ const SPRITE_FS = [
     '    float k = 1.0 - clamp(u_poof, 0.0, 1.0);',
     '    k = k * k * (3.0 - 2.0 * k);',
     '    float a = u_ctl.w * u_ctl.x * 0.3 * sin(t * 11.0 + s);',
-    '    c = vec2(cos(a) * c.x + sin(a) * c.y, -sin(a) * c.x + cos(a) * c.y) / max(k, 0.001);',
+    '    float bt = pow(0.5 - 0.5 * cos(6.2831853 * t / max(u_mus.y, 0.05)), 3.0) * u_mus.x;',
+    '    c = vec2(cos(a) * c.x + sin(a) * c.y, -sin(a) * c.x + cos(a) * c.y) / (max(k, 0.001) * (1.0 + 0.05 * bt));',
     '    vec2 uv = (c + 0.5 * sz) / sz;',
     '    vec4 tx = vec4(0.0);',
     '    if (k > 0.002 && uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) tx = texture2D(u_tex, uv);',
     '    float flash = u_ctl.x * step(0.5, fract(t / 0.22));',
-    '    vec3 rgb = mix(tx.rgb, vec3(1.0, 0.08, 0.1), 0.85 * flash * step(0.02, tx.a));',
+    '    float hue = fract(t * 0.18 + s * 0.13 + (p.x + p.y) / (3.0 * u_box.x));',
+    '    vec3 rb = clamp(abs(fract(hue + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);',
+    '    float lum = dot(tx.rgb, vec3(0.3, 0.59, 0.11));',
+    '    vec3 rgb = mix(tx.rgb, rb * (0.5 + 0.8 * lum) + 0.18 * bt, u_mus.x * (0.55 + 0.3 * bt));',
+    '    rgb = mix(rgb, vec3(1.0, 0.08, 0.1), 0.85 * flash * step(0.02, tx.a));',
     '    vec4 o = vec4(rgb * tx.a, tx.a) * smoothstep(0.0, 0.3, k);',
     '    float puff = sin(3.14159 * clamp(u_poof, 0.0, 1.0)) * smoothstep(1.35, 0.25, pr) * 0.85;',
     '    o = o + vec4(vec3(puff), puff) * (1.0 - o.a);',
+    '    gl_FragColor = o;',
+    '}'].join('\n');
+
+// the song's progress line under the big ghost: a rounded track, the played part in gold, a knob at the position
+const TRACK_FS = [
+    'precision highp float;', 'uniform vec4 u_size;', 'uniform vec2 u_p;', 'varying vec2 v_uv;',
+    'void main() {',
+    '    vec2 p = v_uv * u_size.xy;',
+    '    float h = 0.5 * u_size.y, r = 0.5 * u_size.y - 1.0;',
+    '    float x = clamp(p.x, h, u_size.x - h);',
+    '    float d = length(vec2(p.x - x, p.y - h)) - r * 0.45;',
+    '    float cv = clamp(0.5 - d, 0.0, 1.0);',
+    '    float px = h + (u_size.x - 2.0 * h) * u_p.x;',
+    '    float played = step(p.x, px);',
+    '    vec3 col = mix(vec3(0.85, 0.85, 0.85), vec3(1.0, 0.82, 0.25), played);',
+    '    float ca = cv * (played * 0.95 + (1.0 - played) * 0.38);',
+    '    float knob = clamp(0.5 - (length(p - vec2(px, h)) - r), 0.0, 1.0) * u_p.y;',
+    '    vec4 o = vec4(col * ca, ca);',
+    '    o = vec4(vec3(1.0) * knob, knob) + o * (1.0 - knob);',
     '    gl_FragColor = o;',
     '}'].join('\n');
 
@@ -328,7 +352,7 @@ function artRgba(data, name) {
 }
 
 module.exports = {
-    mariobar: MARIOBAR, mariosky: SKY_FS, mariogl: leftShader(), mariogr: rightShader(), marioghost: SPRITE_FS,
+    mariobar: MARIOBAR, mariosky: SKY_FS, mariogl: leftShader(), mariogr: rightShader(), marioghost: SPRITE_FS, mariotrack: TRACK_FS,
     artRgba, REDLINE, HYST,
     // geometry the layout generator (tools/gen_mario_cluster.js) places things with
     layout: { IMAGES, BIG, GHOSTS, HUD_L, HUD_R },

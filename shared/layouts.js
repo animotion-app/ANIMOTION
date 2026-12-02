@@ -25,6 +25,7 @@ const TYPES = {
     mariogr: [],
     artimg: ['art'],
     marioghost: ['art'],
+    mariotrack: [],
     mariobar: ['n', 'pw', 'pitch', 'segH', 'left', 'flatCy', 'rampSteps', 'rise', 'slant'],
     lights: [],
     badge: ['text', 'font', 'tone'],
