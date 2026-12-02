@@ -2,7 +2,7 @@
   "id": "cluster_themes",
   "title": "Cluster Themes",
   "description": "Redraws the instrument cluster: GT3 race dash, M-style, M view, Vector (with a music panel), Sport, Minimal, Track, Drag, Rally, Retro 80s, Cruise, Dyno (BMW-coloured readout tiles) or Ribbon (with holiday editions), with shift lights, boost, temps, tyres, a G-meter and a 0-60 timer",
-  "version": "0.20.8",
+  "version": "0.21.0",
   "vendor": "custom",
   "loggingId": "OAC1",
   "autostart": true,
@@ -15,6 +15,7 @@
     "layouts.js",
     "shaders.js",
     "mario.js",
+    "rs.js",
     "icons.js",
     "shift_score.js",
     "demo_script.js",
@@ -132,6 +133,10 @@
           "Mario"
         ],
         [
+          "rs",
+          "992 GT3 RS"
+        ],
+        [
           "m",
           "M"
         ],
@@ -214,6 +219,10 @@
           "Mario"
         ],
         [
+          "rs",
+          "992 GT3 RS"
+        ],
+        [
           "m",
           "M"
         ],
@@ -282,6 +291,10 @@
           "Mario"
         ],
         [
+          "rs",
+          "992 GT3 RS"
+        ],
+        [
           "m",
           "M"
         ],
@@ -348,6 +361,10 @@
         [
           "mario",
           "Mario"
+        ],
+        [
+          "rs",
+          "992 GT3 RS"
         ],
         [
           "m",
@@ -422,6 +439,10 @@
           "Mario"
         ],
         [
+          "rs",
+          "992 GT3 RS"
+        ],
+        [
           "m",
           "M"
         ],
@@ -492,6 +513,10 @@
         [
           "mario",
           "Mario"
+        ],
+        [
+          "rs",
+          "992 GT3 RS"
         ],
         [
           "m",

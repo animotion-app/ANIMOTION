@@ -284,6 +284,7 @@ const smartTemps = require('./smart_temps');        // "showWhen": "abnormal", t
 const hudHoliday = require('./hud_holiday');
 const DemoShow = require('./demo_script');
 const hudData = require('./hud_data');
+const RS = require('./rs');                         // the 992 GT3 RS theme's dial layer (rsdash)
 const Mario = require('./mario');                   // the Mario theme's widgets (mariobar, mariosky, mariogl, mariogr, artimg, marioghost)
 const Garland = require('./garland');               // the holiday light string (widget type "garland")
 const DEMO_AMBER = [255, 176, 40];      // the DEMO tag's colour
@@ -2458,6 +2459,13 @@ class HudApp {
         } else if (w.type === 'mariosky') {
             c.uniform(ref, 'u_hole', this._hole(w), { type: 'vec4' });
             c.uniform(ref, 'u_holeR', [this._holeRadius(w)]);
+        } else if (w.type === 'rsdash') {
+            c.uniform(ref, 'u_d', [0, 0, 50, 0], { type: 'vec4' });
+            c.uniform(ref, 'u_e', [7000, 200, 0, 0], { type: 'vec4' });
+            c.uniform(ref, 'u_b', [0, 0, 0, 0], { type: 'vec4' });
+            c.uniform(ref, 'u_f', [0, 0, 0, 0], { type: 'vec4' });
+            c.uniform(ref, 'u_hole', this._hole(w), { type: 'vec4' });
+            c.uniform(ref, 'u_holeR', [this._holeRadius(w)]);
         } else if (w.type === 'mariogl' || w.type === 'mariogr') {
             c.uniform(ref, 'u_d', [0, 0, 50, -1], { type: 'vec4' });
             c.uniform(ref, 'u_f', [0, 0, 0, 0], { type: 'vec4' });
@@ -3018,6 +3026,23 @@ class HudApp {
             x.c.uniform(x.ref, 'u_rpm', [vals[1]]);
             x.c.uniform(x.ref, 'u_fuel', [vals[2]]);
             x.c.uniform(x.ref, 'u_oil', [vals[3]]);
+        } else if (w.type === 'rsdash') {
+            const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm');
+            const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cool = this._raw('coolant'), fuel = this._raw('fuel'), oil = this._raw('oil');
+            const boost = this._raw('boost'), red = this.setting('redline') || 7000;
+            const q = (v, k) => Math.round(v * k) / k, cl = (v) => Math.min(1, Math.max(0, v));
+            const sh = isNum(kmh) ? (us ? kmh * 0.621371 : kmh) : 0;
+            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0;
+            const d = [q(sh * (us ? 1 : 0.621371), 4), isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(cool) ? q(cool, 2) : 50, isNum(fuel) ? q(cl(fuel / 100), 100) : 0];
+            const e = [red, us ? 200 : 320, q(sh, 4), flash];
+            const b = [d[3], isNum(oil) ? q(cl((oil - 60) / 70), 100) : 0, isNum(cool) ? q(cl((cool - 60) / 60), 100) : 0, isNum(boost) ? q(cl(boost / 1.5), 100) : 0];
+            const key = d.join('|') + '|' + e.join('|') + '|' + b.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_b', b, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_f', [b[2], 0, 0, 0], { type: 'vec4' });
         } else if (w.type === 'mariogl' || w.type === 'mariogr') {
             const sp = this._raw('speed'), rpm = this._raw('rpm'), cool = this._raw('coolant'), fuel = this._raw('fuel');
             const panic = this._marioPanic() ? 1 : 0, sport = this.driveMode === 'sport' ? 1 : 0;

@@ -332,7 +332,7 @@
       "align": "left",
       "spacing": 1,
       "scroll": true,
-      "rate": 70,
+      "rate": 30,
       "showWhen": "media",
       "conn": 0
     },

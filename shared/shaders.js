@@ -1757,4 +1757,4 @@ void main() {
 }
 `;
 
-module.exports = { shiftbar: SHIFTBAR, arc: ARC, revbar: REVBAR, lights: LIGHTS, fill: FILL, box: BOX, grid: GRID, segbar: SEGBAR, mdash: MDASH, mtach: MTACH, sdash: SDASH, boxes: BOXES, atext: ATEXT, meter: METER, gmeter: GMETER, revarc: REVARC, tiles: TILES, ribbon: RIBBON, deco: DECO, mview: MVIEW, vdash: VDASH, mariobar: require('./mario').mariobar, mariosky: require('./mario').mariosky, mariogl: require('./mario').mariogl, mariogr: require('./mario').mariogr, marioghost: require('./mario').marioghost, mariotrack: require('./mario').mariotrack };
+module.exports = { shiftbar: SHIFTBAR, arc: ARC, revbar: REVBAR, lights: LIGHTS, fill: FILL, box: BOX, grid: GRID, segbar: SEGBAR, mdash: MDASH, mtach: MTACH, sdash: SDASH, boxes: BOXES, atext: ATEXT, meter: METER, gmeter: GMETER, revarc: REVARC, tiles: TILES, ribbon: RIBBON, deco: DECO, mview: MVIEW, vdash: VDASH, mariobar: require('./mario').mariobar, mariosky: require('./mario').mariosky, mariogl: require('./mario').mariogl, mariogr: require('./mario').mariogr, marioghost: require('./mario').marioghost, mariotrack: require('./mario').mariotrack, rsdash: require('./rs').rsdash };

@@ -128,6 +128,16 @@ const THEMES = {
         ink: [12, 12, 14, 255], accent: [41, 163, 255, 255], well: [0, 0, 0, 255], gear: [255, 255, 255, 255],
         gold: [255, 209, 64, 255], sky: [41, 163, 255, 255],
     },
+    // 992 GT3 RS (layout rs.json in Cluster Themes): five dials, yellow needles, white scales on black.
+    rs: {
+        name: '992 GT3 RS',
+        fg: [255, 255, 255, 255], dim: [150, 156, 164, 255], track: [255, 255, 255, 40], arc: [255, 204, 0, 255],
+        glow: 0, stripe: false,
+        bar: { low: [235, 235, 235], mid: [255, 204, 0], high: [255, 42, 42], midAt: 'shift' },
+        rev: { from: [255, 204, 0], to: [255, 42, 42] },
+        bg: [0, 0, 0, 255], panel: [0, 0, 0, 255], line: [255, 204, 0, 255], head: [255, 204, 0, 255],
+        ink: [12, 12, 14, 255], accent: [255, 204, 0, 255], well: [0, 0, 0, 255], gear: [255, 204, 0, 255],
+    },
     // Rally (layout rally.json): a sweeping rev arc over a huge gear, a G-meter, rally yellow.
     rally: {
         name: 'Rally',

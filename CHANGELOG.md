@@ -4,6 +4,8 @@ Newest first. Dates are when the build was pushed.
 
 ## Dec 2 2026
 
+- **Cluster Themes 0.21.0, HUD Widgets 0.18.0: 992 GT3 RS.** A new cluster theme drawn after the layout of the 992 GT3 RS cluster: five dials on black with yellow needles. A clock and outside temperature on the left, the speedometer, a big rev counter in the middle (red zone from your redline, flashes at the shift point, shows the speed, unit and gear), a round info panel with range, oil, water and boost bars and the drive mode, and a small coolant and fuel dial on the right. While music plays the info panel shows the artist, title (scrolling if long) and time left. With Show Waze map inside the theme on, the map opens where the rev counter was, with the speed under it. The HUD gets **992 GT3 RS** (gear, speed in mph, drive mode) and **992 GT3 RS Sport** (adds a white, yellow, red rev bar). Original artwork following the layout of a reference photo: no logos, badges or fonts of the car's maker. Pick it as the theme on the Themes tab and as the layout on the HUD's Layouts tab.
+
 - **Cluster Themes 0.20.9:** the scrolling now-playing line moves one pixel at a time on its own 30 Hz timer (it stepped unevenly on the 20 Hz tick).
 
 - **HUD Widgets 0.17.3:** the Mario HUD's speed is always in mph with an MPH label, whatever the Units setting says.
