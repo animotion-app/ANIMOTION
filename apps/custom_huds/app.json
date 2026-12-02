@@ -2,7 +2,7 @@
   "id": "custom_huds",
   "title": "Custom HUDs",
   "description": "My own HUD layouts: Mario and Mario Sport (rev bar), 992 GT3 RS and 992 GT3 RS Sport, with the gear, speed or rpm and the drive mode.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "vendor": "custom",
   "loggingId": "CHD1",
   "autostart": true,
@@ -201,7 +201,7 @@
       "key": "inSport",
       "label": "In Sport (off by default: BMW's Sport HUD takes the middle)",
       "type": "choice",
-      "default": "off",
+      "default": "mario",
       "options": [
         [
           "off",

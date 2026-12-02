@@ -117,11 +117,13 @@ class Page {
      * share one screen (screen.js): when the other app is drawing, ask first whether to turn it off; yes takes
      * the screen (the other app steps aside), Cancel changes nothing. Any pick here ends our own stepping aside.
      */
-    chooseLayout(key, v) {
+    chooseLayout(key, v, all) {
         const scr = this.hud.screen;
+        // all: a gallery tap while it changes with the drive mode sets Comfort, Sport and Eco together (flick between themes in one tap)
+        const put = () => { this.set(key, v); if (all && key !== 'hudLayout') ['inComfort', 'inSport', 'inEco'].forEach((k) => { if (k !== key) this.set(k, v); }); };
         if (v === 'off' || !scr || !scr.otherOn()) {
             if (scr) scr.release();
-            this.set(key, v);
+            put();
             return;
         }
         const cluster = this.cfg.what === 'cluster';
@@ -131,7 +133,7 @@ class Page {
                 ? ['A cluster theme and the HUD can\'t show at the same time.', 'Turn HUD Widgets off so ' + this.layoutName(v) + ' shows?']
                 : ['The HUD and a cluster theme can\'t show at the same time.', 'Turn the cluster theme off so ' + this.layoutName(v) + ' shows?'],
             yes: cluster ? 'Turn HUD off' : 'Turn theme off',
-            run: () => { scr.claim(); this.set(key, v); },
+            run: () => { scr.claim(); put(); },
         };
         this.kick();
     }
@@ -263,7 +265,7 @@ class Page {
             this.picture(cv, v, 'small', x + (gw - iw) / 2, yy + 8, iw, ih);
             cv.text(this.layoutName(v), x + 12, yy + gh - 10, 16, '#ffffff', { font: 'bold', literal: true });
             cv.text(this.tag(v), x + gw - 12, yy + gh - 10, 13, C.dim, { align: 'right', literal: true });
-            cv.target(x, yy, gw, gh, () => this.chooseLayout(this.lookKey(), v), 'look:' + v, 16);
+            cv.target(x, yy, gw, gh, () => this.chooseLayout(this.lookKey(), v, true), 'look:' + v, 16);
         });
     }
 
@@ -300,7 +302,7 @@ class Page {
                 cv.text(sel ? 'HUD is off' : 'Tap to turn the HUD off', x + 12, ty + 30, 14, sel ? C.blueHi : C.dim, { literal: true });
                 return;
             }
-            cv.target(x, y, cw, ih + 20, () => this.chooseLayout(this.lookKey(), v), 'look:' + v, 16);
+            cv.target(x, y, cw, ih + 20, () => this.chooseLayout(this.lookKey(), v, true), 'look:' + v, 16);
             let cx = x + 12;
             MODES.forEach((m) => {
                 const lit = this.get(m[0]) === v;
