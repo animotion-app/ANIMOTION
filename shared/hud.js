@@ -1112,6 +1112,8 @@ class HudApp {
         this.atlases.clear();
         if (this.gEnvTex) this.gEnvTex.clear();
         if (this.marioTex) this.marioTex.clear();
+        if (this.marioClk) this.marioClk.clear();
+        clearInterval(this.marioClockTimer); this.marioClockTimer = null;
     }
 
     /**
@@ -1178,17 +1180,27 @@ class HudApp {
         const goal = this.setting('mapUp') === true ? 1 : 0;
         this.marioPoof = goal > this.marioPoof ? Math.min(goal, this.marioPoof + dt) : Math.max(goal, this.marioPoof - dt);
         const v = Math.round(this.marioPoof * 50) / 50;
-        // the ghosts' clock: seconds, sent 10 times a second (their motion is slow; the redline shake is quick but reads fine)
-        const clk = now - (this.marioT0 || (this.marioT0 = now)) , sendClock = now - (this.marioClockAt || 0) >= 100;
-        if (sendClock) this.marioClockAt = now;
         this.widgets.forEach((x) => {
             if (!x.c || !x.ref) return;
-            if (x.w.type === 'marioghost' && sendClock) x.c.uniform(x.ref, 'u_clock', [Math.round(clk / 10) / 100]);
             if (x.w.type === 'marioghost' && x.poofSent !== v) { x.poofSent = v; x.c.uniform(x.ref, 'u_poof', [v]); }
             else if (x.w.hideWhenMap) {
                 const vis = v < 0.6;
                 if (x.shown !== vis) { x.shown = vis; x.c.set(x.ref, { visible: vis }); }
             }
+        });
+    }
+
+    /**
+     * The ghosts' clock, in seconds, about 30 times a second: one shared value per connection that all that connection's ghosts
+     * follow (a service whose hello has values), else each ghost's own uniform.
+     */
+    _marioClock() {
+        if (!this.marioT0) this.marioT0 = Date.now();
+        const t = Math.round((Date.now() - this.marioT0) / 10) / 100, sent = new Set();
+        this.widgets.forEach((x) => {
+            if (x.w.type !== 'marioghost' || !x.c || !x.ref) return;
+            const v = this.marioClk && this.marioClk.get(x.ci);
+            if (v) { if (!sent.has(x.ci)) { sent.add(x.ci); x.c.setValue(v, [t]); } } else x.c.uniform(x.ref, 'u_clock', [t]);
         });
     }
 
@@ -2455,6 +2467,13 @@ class HudApp {
             this._marioPoofInit();
             x.poofSent = Math.round(this.marioPoof * 50) / 50;
             c.uniform(ref, 'u_clock', [0]);
+            if (c.values) {
+                if (!this.marioClk) this.marioClk = new Map();
+                let cv = this.marioClk.get(x.ci);
+                if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
+                if (cv) c.link(ref, 'u_clock', cv);
+            }
+            if (!this.marioClockTimer) this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33);
             c.uniform(ref, 'u_poof', [x.poofSent]);
         } else if (w.type === 'gmeter') {
             // 14 uniform vectors (shaders.js gmeter): u_geo [w, h, range, step] and u_dot [x, y, trail points, envelope

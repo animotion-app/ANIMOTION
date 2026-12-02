@@ -4,6 +4,8 @@ Newest first. Dates are when the build was pushed.
 
 ## Dec 2 2026
 
+- **Cluster Themes 0.20.3:** smoother Mario ghosts. Their clock is now sent about 30 times a second (was 10), and on a cluster-render that takes shared values it is one value that all the ghosts follow, so it costs one message instead of six. Not yet tested on a car.
+
 - **Cluster Themes 0.20.2:** the Mario ghosts' clock now comes from the app (10 times a second) instead of the renderer's own clock, which may not have been moving on the car. The Mario theme also gets a Waze window: with "Show Waze map inside the theme" on, the map opens in a window in the middle, the ghosts puff away (the left one into the speed, which moves to its place) and come back when the map closes. Not yet tested on a car, and the map window only tested for building, not with a live map.
 
 - **HUD Widgets 0.17.0:** the Mario HUD is two layouts now. **Mario** shows rpm, the gear and the drive mode, with no rev bar (for Comfort and Eco Pro). **Mario Sport** adds the segmented rev bar and is meant for Sport and Sport Plus. Pick them under "In Comfort" and "In Sport" on the Layouts tab. Not yet tested on a car.
