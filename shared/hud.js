@@ -298,7 +298,7 @@ const CLAIM_MS = 1000;
 const BOOST_SCALE = { factor: 0.01, offset: 0, invalid: 255 }; // see header comment
 // the widget types drawn as pixels (image layers, packed into sheets unless "own": true); the rest are shaders
 const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true };
-const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true };   // effects that take u_time from the renderer's clock
+const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true, marioghost: true };   // effects that take u_time from the renderer's clock
 const STATUS_ASK_MS = 2000;      // after a rebuild: ask cluster-render for its own status text
 // an image layer is "stalled" until its first pixels reach cluster-render, which after a rebuild takes a second or two
 // through the upload budget: normal. Only one still stalled this long is logged as a problem (and its recovery)
@@ -1164,9 +1164,12 @@ class HudApp {
         return !!this.marioPanicOn;
     }
 
+    /** The ghosts move in their shader (u_time); only the panic switch is sent, and only when it changes. */
     _marioMotion(x) {
-        if (!x.ref) return;
-        try { Mario.ghostMotion(x, this._marioPanic(), x.c.curves); } catch (e) { this.log.warn('widget "' + x.w.id + '": ghost motion: ' + e.message); }
+        const p = this._marioPanic() ? 1 : 0;
+        if (x.panic === p) return;
+        x.panic = p;
+        x.c.uniform(x.ref, 'u_ctl', [p, x.w.seed || 0, x.w.size, x.w.wobble ? 1 : 0], { type: 'vec4' });
     }
 
     _gEnvAsset(x) {
@@ -2219,7 +2222,7 @@ class HudApp {
             c = this._clientAt(this._connOf(w));
             const base = { target: this.target, klass: w.class || 'content', z: w.z || 0, x: w.x, y: w.y, w: w.w, h: w.h };
             if (IMAGE_TYPES[w.type]) ref = c.image(Object.assign({ iw: w.w, ih: w.h }, w.type === 'nav' ? this._navImage(w) : null, base));
-            else ref = c.effect(Object.assign({ fs: w.type === 'swatch' ? calibration.SWATCH : shaders[w.type] }, base, TIME_TYPES[w.type] ? { time: true, blend: w.type === 'mariosky' ? undefined : 'premultiplied' } : null, w.type === 'marioghost' ? { blend: 'premultiplied' } : null));
+            else ref = c.effect(Object.assign({ fs: w.type === 'swatch' ? calibration.SWATCH : shaders[w.type] }, base, TIME_TYPES[w.type] ? { time: true, blend: w.type === 'mariosky' ? undefined : 'premultiplied' } : null));
             if (!ref) { this.log.warn('widget "' + w.id + '": layer refused'); return; }
             this.placed.push({ c, ref, x: w.x, y: w.y, w: w.w, h: w.h });
         }
@@ -2414,8 +2417,10 @@ class HudApp {
             if (!tex) this.log.warn('widget "' + w.id + '": art "' + w.art + '" missing; the ghost is not drawn');
             else c.bind(ref, 'u_tex', tex);
             c.uniform(ref, 'u_tint', [1, 1, 1, 0], { type: 'vec4' });
-            x.ghost = null;
-            this._marioMotion(x);
+            c.uniform(ref, 'u_box', [w.w, w.h, w.rx, w.ry], { type: 'vec4' });
+            c.uniform(ref, 'u_move', [w.dx || 0, w.dy || 0, (w.ms || 1e6) * 2 / 1000, w.amp || 0], { type: 'vec4' });
+            c.uniform(ref, 'u_ctl', [0, w.seed || 0, w.size, w.wobble ? 1 : 0], { type: 'vec4' });
+            x.panic = 0;
         } else if (w.type === 'gmeter') {
             // 14 uniform vectors (shaders.js gmeter): u_geo [w, h, range, step] and u_dot [x, y, trail points, envelope
             // on] go from the update below; the dot's amber [255, 176, 40] and its 0.5 / 0.8 g marks are constants in the shader;

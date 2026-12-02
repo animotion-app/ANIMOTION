@@ -2,6 +2,10 @@
 
 Newest first. Dates are when the build was pushed.
 
+## Dec 2 2026
+
+- **Cluster Themes 0.20.1, HUD Widgets 0.16.1:** the Mario ghosts now move on the car. They were asked to move with cluster-render's "animate", which did nothing there; each ghost's shader now moves it from the clock instead, drifting back and forth, and in the redline panic (from 7200 rpm) going wild and flashing red. Not yet tested on a car.
+
 ## Nov 30 2026
 
 - **Cluster Themes 0.20.0, HUD Widgets 0.16.0: a Mario theme and a Mario HUD layout.** Pick **Mario** on the Themes tab for a night-sky cluster: twinkling stars, a moon, tree lines, ghosts that drift (and go wild and flash red from 7200 rpm), angled mph bars, rev bars with a rev-limit strip, fuel, coolant and shift lights on both sides, and the speed in the Super Mario font. The gear shows D in every automatic mode and the engaged gear only in Sport Plus. The HUD's **Mario** layout is a segmented rev bar (a ramp over the first 2000 rpm, then flat; green, gold, red, all red at the shift point), rpm and the gear, with BMW's own speed left alone. The art and font are the owner's own (art-src/mario). New engine pieces in shared/mario.js: the `mariobar`, `mariosky`, `mariogl`, `mariogr`, `artimg` and `marioghost` widgets and a `{{gearMario}}` token. The cluster theme uses 17 layers on 3 connections (at most 8 per connection) and about 6.2 MiB of the 16 MiB pixel memory. Not yet tested on a car.

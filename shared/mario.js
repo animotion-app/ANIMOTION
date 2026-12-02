@@ -67,7 +67,7 @@ void main() {
 //                coolant, right shift lights) gauge groups. u_d = [mph, rpm, coolant C, fuel %] (fuel -1: unknown),
 //                u_f = [redline panic 0/1, sport 0/1, 0, 0]
 //   artimg       image widget: art from hud/art/<name>.json (zlib RGBA, made by tools/bake_mario_art.py)
-//   marioghost   effect with a texture (the ghost); drifts on its own, goes wild and flashes red in the redline panic
+//   marioghost   effect with a texture (the ghost); the shader drifts it from u_time, goes wild and flashes red in the redline panic
 // ======================================================================================================
 const zlib = require('zlib');
 // ---------------------------------------------------------------- palette (Studio "night" and "sport")
@@ -152,12 +152,28 @@ const SKY_FS = [
     '    gl_FragColor = vec4(c, 1.0);',
     '}'].join('\n');
 
+// The ghost: a texture drawn inside a box larger than itself, moved by the shader from u_time (not by cluster-render's
+// "animate", which did not move it on the car). u_box = box w, h and where the ghost rests in it; u_move = drift dx, dy,
+// the period of one there-and-back in seconds, and the wild amplitude; u_ctl = panic 0/1, seed, ghost size, wobble 0/1.
 const SPRITE_FS = [
-    'precision mediump float;', 'uniform sampler2D u_tex;', 'uniform vec4 u_tint;', 'varying vec2 v_uv;',
+    'precision highp float;', 'uniform sampler2D u_tex;', 'uniform float u_time;', 'uniform vec4 u_box;', 'uniform vec4 u_move;', 'uniform vec4 u_ctl;',
+    'varying vec2 v_uv;',
     'void main() {',
-    '    vec4 c = texture2D(u_tex, v_uv);',
-    '    vec3 rgb = mix(c.rgb, u_tint.rgb, u_tint.a * step(0.02, c.a));',
-    '    gl_FragColor = vec4(rgb * c.a, c.a);',
+    '    vec2 p = v_uv * u_box.xy;',
+    '    float sz = u_ctl.z, s = u_ctl.y, t = u_time;',
+    '    float ph = 0.5 - 0.5 * cos(6.2831853 * t / max(u_move.z, 0.001));',
+    '    vec2 calm = u_move.xy * ph;',
+    '    vec2 wv = 0.55 * u_move.w * vec2(0.8 * sin(t * 9.0 + s * 3.1) + sin(t * 17.0 + s), 0.65 * sin(t * 7.0 + s * 1.7) + 0.35 * sin(t * 13.0 + s * 2.0));',
+    '    vec2 q = p - u_box.zw - mix(calm, wv, u_ctl.x);',
+    '    vec2 c = q - 0.5 * sz;',
+    '    float a = u_ctl.w * u_ctl.x * 0.3 * sin(t * 11.0 + s);',
+    '    c = vec2(cos(a) * c.x + sin(a) * c.y, -sin(a) * c.x + cos(a) * c.y);',
+    '    vec2 uv = (c + 0.5 * sz) / sz;',
+    '    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { gl_FragColor = vec4(0.0); return; }',
+    '    vec4 tx = texture2D(u_tex, uv);',
+    '    float flash = u_ctl.x * step(0.5, fract(t / 0.22));',
+    '    vec3 rgb = mix(tx.rgb, vec3(1.0, 0.08, 0.1), 0.85 * flash * step(0.02, tx.a));',
+    '    gl_FragColor = vec4(rgb * tx.a, tx.a);',
     '}'].join('\n');
 
 const ZCOL = (z) => (typeof z === 'number' ? 'RB' + z : z === 'W' ? 'WARN' : z === 'D' ? 'DNG' : z === 'T' ? 'TRK' : 'vec3(1.0)');
@@ -295,40 +311,9 @@ function artRgba(data, name) {
     return buf.length === j.w * j.h * 4 ? { w: j.w, h: j.h, rgba: buf } : null;
 }
 
-const wild = (amp) => {
-    const k = ['0:0,0,0'];
-    for (let i = 1; i <= 11; i++) k.push(i * 110 + ':' + Math.round((Math.random() - 0.5) * 2 * amp) + ',' + Math.round((Math.random() - 0.5) * 1.3 * amp) + ',0');
-    k.push('1320:0,0,0');
-    return k.join(' ');
-};
-const calm = (g) => '0:0,0,0 ' + g.ms + ':' + g.dx + ',' + g.dy + ',0 ' + (g.ms * 2) + ':0,0,0';
-const FLASH = '0:1,0.08,0.1,0.95 110:1,0.08,0.1,0.1 220:1,0.08,0.1,0.95';
-const WOBBLE = '0:0 140:-22 300:14 460:-18 620:0';
-
-/** (Re)starts a ghost's animations: x.ghost = { move, tint, rot } are the animation ids. panic: wild and red. */
-function ghostMotion(x, panic, curves) {
-    const c = x.c, ref = x.ref, w = x.w, g = x.ghost || (x.ghost = { move: 0, tint: 0, rot: 0, panic: null });
-    if (g.panic === panic) return;
-    g.panic = panic;
-    const interp = curves ? 'ease_in_out' : 'linear';
-    if (panic) {
-        g.move = c.animate(ref, { property: 'translate', loop: true, anim: g.move || undefined, keys: wild(w.amp || 95) });
-        g.tint = c.animate(ref, { property: 'uniform', name: 'u_tint', loop: true, anim: g.tint || undefined, keys: FLASH });
-        if (w.wobble) g.rot = c.animate(ref, { property: 'rotate', loop: true, anim: g.rot || undefined, keys: WOBBLE });
-    } else {
-        if (g.tint) c.stop(ref, g.tint);
-        if (g.rot) c.stop(ref, g.rot);
-        g.tint = 0; g.rot = 0;
-        c.set(ref, { rotate: 0 });
-        c.uniform(ref, 'u_tint', [1, 1, 1, 0], { type: 'vec4' });
-        if (w.ms) g.move = c.animate(ref, { property: 'translate', loop: true, interp: interp, anim: g.move || undefined, keys: calm(w) });
-        else if (g.move) { c.stop(ref, g.move); g.move = 0; c.set(ref, { x: w.x, y: w.y }); }
-    }
-}
-
 module.exports = {
     mariobar: MARIOBAR, mariosky: SKY_FS, mariogl: leftShader(), mariogr: rightShader(), marioghost: SPRITE_FS,
-    artRgba, ghostMotion, REDLINE, HYST,
+    artRgba, REDLINE, HYST,
     // geometry the layout generator (tools/gen_mario_cluster.js) places things with
     layout: { IMAGES, BIG, GHOSTS, HUD_L, HUD_R },
 };
