@@ -45,8 +45,8 @@ for (let i = 0; i <= 8; i++) {
   text('tach_unit', cx - 8, cy + 120, 120, 'r_label', '{{u:speed}}', { color: 'dim', showWhen: '!mapUp' });
   text('tach_gear', cx + 84, cy + 94, 60, 'b_gear', '{{gear}}', { color: 'accent', showWhen: '!mapUp' }); }
 // map up: the speed under the map window
-text('map_speed', 960, 630, 200, 'c_val', '{{speed}}', { showWhen: 'mapUp', rate: 100 });
-text('map_unit', 1070, 636, 100, 'r_label', '{{u:speed}}', { color: 'dim', showWhen: 'mapUp' });
+text('map_speed', 960, 640, 200, 'c_val', '{{speed}}', { showWhen: 'mapUp', rate: 100 });
+text('map_unit', 1070, 646, 100, 'r_label', '{{u:speed}}', { color: 'dim', showWhen: 'mapUp' });
 
 // info panel: a two-line heading (vehicle / general, or the artist and the title while music plays), four bars, the drive mode
 { const [cx, cy] = DIALS.info;

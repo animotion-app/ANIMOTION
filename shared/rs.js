@@ -18,7 +18,7 @@ const DIALS = {
     // centre x, y, radius
     clock: [164, 372, 137],
     speed: [501, 364, 181],
-    tach: [960, 384, 256],
+    tach: [960, 404, 256],
     info: [1426, 360, 175],
     aux: [1755, 372, 137],
 };
@@ -26,7 +26,7 @@ const DIALS = {
 const SWEEP = { a0: -130, span: 260 };
 // the info panel: row centres from the dial's centre, bar left / width, and the row count
 const INFO = { rows: [-60, -19, 22, 63], barX: -60, barW: 92, barH: 8 };
-const HOLE = [708, 120, 504, 480];   // the Waze map's window while it shows (replaces the rev counter)
+const HOLE = [708, 140, 504, 480];   // the Waze map's window while it shows (replaces the rev counter)
 
 const f = (n) => (+n).toFixed(4);
 const D = (k) => 'vec2(' + f(DIALS[k][0]) + ',' + f(DIALS[k][1]) + ')';
