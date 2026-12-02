@@ -19,6 +19,7 @@ DIGITS = '0123456789'
 # app, name, digit/capital height in px, characters
 FONTS = [
     ('cluster_themes', 'mario_speed', 105, DIGITS),
+    ('cluster_themes', 'mario_speed_s', 64, DIGITS),
     ('cluster_themes', 'mario_gear', 30, DIGITS + 'PRNDSM-'),
     ('cluster_themes', 'mario_label', 20, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
     ('idrive_hud_widgets', 'mario_gear', 70, DIGITS + 'PRND-'),

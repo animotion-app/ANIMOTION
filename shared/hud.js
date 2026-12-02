@@ -298,7 +298,7 @@ const CLAIM_MS = 1000;
 const BOOST_SCALE = { factor: 0.01, offset: 0, invalid: 255 }; // see header comment
 // the widget types drawn as pixels (image layers, packed into sheets unless "own": true); the rest are shaders
 const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true };
-const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true, marioghost: true };   // effects that take u_time from the renderer's clock
+const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true };   // effects that take u_time from the renderer's clock
 const STATUS_ASK_MS = 2000;      // after a rebuild: ask cluster-render for its own status text
 // an image layer is "stalled" until its first pixels reach cluster-render, which after a rebuild takes a second or two
 // through the upload budget: normal. Only one still stalled this long is logged as a problem (and its recovery)
@@ -310,6 +310,7 @@ const MAX_CONN = 4;              // connections a layout may ask for ("conn"): 3
 const MAP_SLOT = [416, 120, 1088, 480];
 const PIXEL_BYTES = 16 * 1024 * 1024;   // cluster-render's pixel memory for every app's images together (CompositorLimits.pixel_bytes)
 const SHEET_AREA_FRAC = 4;       // the first sheet size limit: 1/4 of the target area (see the header)
+const POOF_MS = 700;             // the Mario ghosts' puff when the map opens or closes
 const TICK_MS = 50;              // 20 Hz: shift bar and gauges
 const TEXT_MS = 200;             // text re-draws at most 5 times a second (what BMW's own readouts do)
 const TARGET_SIZES = { hud: [800, 480], panel: [1920, 720] };
@@ -1162,6 +1163,33 @@ class HudApp {
         if (!this.marioPanicOn && rpm >= Mario.REDLINE) this.marioPanicOn = true;
         else if (this.marioPanicOn && rpm < Mario.REDLINE - Mario.HYST) this.marioPanicOn = false;
         return !!this.marioPanicOn;
+    }
+
+    /** 0..1: how far the ghosts have puffed away. The Waze map opening takes them away over POOF_MS, closing it brings them back. */
+    _marioPoofInit() {
+        if (this.marioPoof === undefined) { this.marioPoof = this.setting('mapUp') === true ? 1 : 0; this.marioPoofAt = Date.now(); }
+    }
+
+    /** Every tick: moves the poof toward the map's state, sends it to the ghosts, and hides the art marked "hideWhenMap" while they are gone. */
+    _marioTick() {
+        if (this.marioPoof === undefined) return;
+        const now = Date.now(), dt = Math.min(250, now - this.marioPoofAt) / POOF_MS;
+        this.marioPoofAt = now;
+        const goal = this.setting('mapUp') === true ? 1 : 0;
+        this.marioPoof = goal > this.marioPoof ? Math.min(goal, this.marioPoof + dt) : Math.max(goal, this.marioPoof - dt);
+        const v = Math.round(this.marioPoof * 50) / 50;
+        // the ghosts' clock: seconds, sent 10 times a second (their motion is slow; the redline shake is quick but reads fine)
+        const clk = now - (this.marioT0 || (this.marioT0 = now)) , sendClock = now - (this.marioClockAt || 0) >= 100;
+        if (sendClock) this.marioClockAt = now;
+        this.widgets.forEach((x) => {
+            if (!x.c || !x.ref) return;
+            if (x.w.type === 'marioghost' && sendClock) x.c.uniform(x.ref, 'u_clock', [Math.round(clk / 10) / 100]);
+            if (x.w.type === 'marioghost' && x.poofSent !== v) { x.poofSent = v; x.c.uniform(x.ref, 'u_poof', [v]); }
+            else if (x.w.hideWhenMap) {
+                const vis = v < 0.6;
+                if (x.shown !== vis) { x.shown = vis; x.c.set(x.ref, { visible: vis }); }
+            }
+        });
     }
 
     /** The ghosts move in their shader (u_time); only the panic switch is sent, and only when it changes. */
@@ -2401,6 +2429,9 @@ class HudApp {
             c.uniform(ref, 'u_high', rgb(t.bar.high));
             c.uniform(ref, 'u_track', rgba(t.track));
             c.uniform(ref, 'u_flash', [0]);
+        } else if (w.type === 'mariosky') {
+            c.uniform(ref, 'u_hole', this._hole(w), { type: 'vec4' });
+            c.uniform(ref, 'u_holeR', [this._holeRadius(w)]);
         } else if (w.type === 'mariogl' || w.type === 'mariogr') {
             c.uniform(ref, 'u_d', [0, 0, 50, -1], { type: 'vec4' });
             c.uniform(ref, 'u_f', [0, 0, 0, 0], { type: 'vec4' });
@@ -2421,6 +2452,10 @@ class HudApp {
             c.uniform(ref, 'u_move', [w.dx || 0, w.dy || 0, (w.ms || 1e6) * 2 / 1000, w.amp || 0], { type: 'vec4' });
             c.uniform(ref, 'u_ctl', [0, w.seed || 0, w.size, w.wobble ? 1 : 0], { type: 'vec4' });
             x.panic = 0;
+            this._marioPoofInit();
+            x.poofSent = Math.round(this.marioPoof * 50) / 50;
+            c.uniform(ref, 'u_clock', [0]);
+            c.uniform(ref, 'u_poof', [x.poofSent]);
         } else if (w.type === 'gmeter') {
             // 14 uniform vectors (shaders.js gmeter): u_geo [w, h, range, step] and u_dot [x, y, trail points, envelope
             // on] go from the update below; the dot's amber [255, 176, 40] and its 0.5 / 0.8 g marks are constants in the shader;
@@ -2687,6 +2722,7 @@ class HudApp {
 
     _tick() {
         const now = Date.now();
+        this._marioTick();
         this._smoothRpm(now);
         this._cueTick(now);
         if (now - (this.bumpAt || 0) >= 1000) { this.bumpAt = now; smartTemps.bumpTick(this); }

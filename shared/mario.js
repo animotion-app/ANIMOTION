@@ -134,7 +134,7 @@ const f = (n) => (+n).toFixed(4);
 const v3 = (h) => { const c = hex(h); return 'vec3(' + f(c[0]) + ',' + f(c[1]) + ',' + f(c[2]) + ')'; };
 
 const SKY_FS = [
-    'precision highp float;', 'uniform float u_time;', 'varying vec2 v_uv;',
+    'precision highp float;', 'uniform float u_time;', 'uniform vec4 u_hole;', 'uniform float u_holeR;', 'varying vec2 v_uv;',
     'const vec3 BG = ' + v3(PAL.bg) + ';', 'const vec3 SKY = ' + v3(PAL.sky) + ';',
     'float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
     'void main() {',
@@ -149,31 +149,47 @@ const SKY_FS = [
     '    float tw = 0.55 + 0.45 * sin(u_time * (0.8 + 2.6 * h) + h * 60.0);',
     '    float fade = smoothstep(470.0, 250.0, p.y);',
     '    c += vec3(0.85, 0.92, 1.0) * star * tw * fade;',
-    '    gl_FragColor = vec4(c, 1.0);',
+    '    float a = 1.0;',
+    '    if (u_hole.z > 0.0) {',
+    '        vec2 hs = u_hole.zw * 0.5;',
+    '        vec2 q = abs(p - (u_hole.xy + hs)) - (hs - vec2(u_holeR));',
+    '        float dh = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - u_holeR;',
+    '        c = mix(c, vec3(1.0, 0.82, 0.25), (1.0 - smoothstep(2.0, 3.5, dh)) * step(-0.5, dh) * 0.95);',
+    '        a = clamp(dh + 0.5, 0.0, 1.0);',
+    '    }',
+    '    gl_FragColor = vec4(c, a);',
     '}'].join('\n');
 
-// The ghost: a texture drawn inside a box larger than itself, moved by the shader from u_time (not by cluster-render's
+// The ghost: a texture drawn inside a box larger than itself, moved by the shader from u_clock (seconds, sent by hud.js
+// _marioTick: the renderer's own u_time did not move them on the car) (not by cluster-render's
 // "animate", which did not move it on the car). u_box = box w, h and where the ghost rests in it; u_move = drift dx, dy,
-// the period of one there-and-back in seconds, and the wild amplitude; u_ctl = panic 0/1, seed, ghost size, wobble 0/1.
+// the period of one there-and-back in seconds, and the wild amplitude; u_ctl = panic 0/1, seed, ghost size, wobble 0/1; u_poof 0..1 shrinks the ghost into its own centre in a white puff
+// (the Waze map opened: hud.js _marioTick drives it).
 const SPRITE_FS = [
-    'precision highp float;', 'uniform sampler2D u_tex;', 'uniform float u_time;', 'uniform vec4 u_box;', 'uniform vec4 u_move;', 'uniform vec4 u_ctl;',
+    'precision highp float;', 'uniform sampler2D u_tex;', 'uniform float u_clock;', 'uniform vec4 u_box;', 'uniform vec4 u_move;', 'uniform vec4 u_ctl;', 'uniform float u_poof;',
     'varying vec2 v_uv;',
     'void main() {',
     '    vec2 p = v_uv * u_box.xy;',
-    '    float sz = u_ctl.z, s = u_ctl.y, t = u_time;',
+    '    float sz = u_ctl.z, s = u_ctl.y, t = u_clock;',
     '    float ph = 0.5 - 0.5 * cos(6.2831853 * t / max(u_move.z, 0.001));',
     '    vec2 calm = u_move.xy * ph;',
     '    vec2 wv = 0.55 * u_move.w * vec2(0.8 * sin(t * 9.0 + s * 3.1) + sin(t * 17.0 + s), 0.65 * sin(t * 7.0 + s * 1.7) + 0.35 * sin(t * 13.0 + s * 2.0));',
     '    vec2 q = p - u_box.zw - mix(calm, wv, u_ctl.x);',
     '    vec2 c = q - 0.5 * sz;',
+    '    float pr = length(c) / (0.5 * sz);',
+    '    float k = 1.0 - clamp(u_poof, 0.0, 1.0);',
+    '    k = k * k * (3.0 - 2.0 * k);',
     '    float a = u_ctl.w * u_ctl.x * 0.3 * sin(t * 11.0 + s);',
-    '    c = vec2(cos(a) * c.x + sin(a) * c.y, -sin(a) * c.x + cos(a) * c.y);',
+    '    c = vec2(cos(a) * c.x + sin(a) * c.y, -sin(a) * c.x + cos(a) * c.y) / max(k, 0.001);',
     '    vec2 uv = (c + 0.5 * sz) / sz;',
-    '    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { gl_FragColor = vec4(0.0); return; }',
-    '    vec4 tx = texture2D(u_tex, uv);',
+    '    vec4 tx = vec4(0.0);',
+    '    if (k > 0.002 && uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) tx = texture2D(u_tex, uv);',
     '    float flash = u_ctl.x * step(0.5, fract(t / 0.22));',
     '    vec3 rgb = mix(tx.rgb, vec3(1.0, 0.08, 0.1), 0.85 * flash * step(0.02, tx.a));',
-    '    gl_FragColor = vec4(rgb * tx.a, tx.a);',
+    '    vec4 o = vec4(rgb * tx.a, tx.a) * smoothstep(0.0, 0.3, k);',
+    '    float puff = sin(3.14159 * clamp(u_poof, 0.0, 1.0)) * smoothstep(1.35, 0.25, pr) * 0.85;',
+    '    o = o + vec4(vec3(puff), puff) * (1.0 - o.a);',
+    '    gl_FragColor = o;',
     '}'].join('\n');
 
 const ZCOL = (z) => (typeof z === 'number' ? 'RB' + z : z === 'W' ? 'WARN' : z === 'D' ? 'DNG' : z === 'T' ? 'TRK' : 'vec3(1.0)');
