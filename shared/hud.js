@@ -1114,6 +1114,7 @@ class HudApp {
         if (this.marioTex) this.marioTex.clear();
         if (this.marioClk) this.marioClk.clear();
         clearInterval(this.marioClockTimer); this.marioClockTimer = null;
+        clearInterval(this.scrollTimer); this.scrollTimer = null;
     }
 
     /**
@@ -2833,23 +2834,30 @@ class HudApp {
             // over its warning limit: the value flashes in the shift red
             // ("warnFlash": false: not on a tile that turns red itself, the Dyno theme's)
             if (w.warnFlash !== false && this._warning(w) && Math.floor(now / WARN_FLASH_MS) % 2 === 0) role = 'hot';
-            // "scroll": true: a text wider than the box runs through it (a song title): still for 2 s, then 40 px a second,
+            // "scroll": true: a text wider than the box runs through it (a song title): still for 2 s, then 36 px a second,
             // still for 1.5 s at the end, then back to the start
             let scrollX = 0, wide = 0;
             if (w.scroll && s) {
                 wide = Math.ceil(textRaster.measure(s, w.font, w.spacing)) + 4;
                 if (wide > w.w) {
                     if (x.scrollText !== s) { x.scrollText = s; x.scrollT0 = now; }
-                    const run = wide - w.w, tt = (now - x.scrollT0) / 1000, cyc = 2 + run / 40 + 1.5;
+                    const run = wide - w.w, tt = (now - x.scrollT0) / 1000, cyc = 2 + run / 36 + 1.5;
                     const u = tt % cyc;
-                    scrollX = Math.round(Math.min(run, Math.max(0, (u - 2) * 40)) / 2) * 2;
-                } else wide = 0;
-            }
+                    scrollX = Math.round(Math.min(run, Math.max(0, (u - 2) * 36)));
+                    // a scrolling text repaints on its own 30 Hz timer: the 20 Hz tick would make it step unevenly
+                    if (!this.scrollTimer) this.scrollTimer = setInterval(() => this._guard('scroll', () => {
+                        const n = Date.now();
+                        this.widgets.forEach((y) => { if (y.w.type === 'text' && y.w.scroll && y.scrollText) this._update(y, n, false); });
+                    }), 33);
+                } else { wide = 0; x.scrollText = null; }
+            } else x.scrollText = null;
             const key = s + '|' + role + '|' + scrollX;
             if (!force && key === x.last) return;
             x.last = key; x.lastPaint = now;
             if (wide) {
-                const big = textRaster.drawText(wide, w.h, s, { font: w.font, offsetY: 0, color: color(this.theme, role), align: 'left', spacing: w.spacing, glow: 0 });
+                const bk = s + '|' + role;
+                if (!x.scrollBig || x.scrollBig.k !== bk) x.scrollBig = { k: bk, buf: textRaster.drawText(wide, w.h, s, { font: w.font, offsetY: 0, color: color(this.theme, role), align: 'left', spacing: w.spacing, glow: 0 }) };
+                const big = x.scrollBig.buf;
                 const out = Buffer.alloc(w.w * w.h * 4);
                 for (let r = 0; r < w.h; r++) big.copy(out, r * w.w * 4, (r * wide + scrollX) * 4, (r * wide + scrollX + w.w) * 4);
                 this._blitDiff(x, out);

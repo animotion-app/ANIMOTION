@@ -4,6 +4,8 @@ Newest first. Dates are when the build was pushed.
 
 ## Dec 2 2026
 
+- **Cluster Themes 0.20.9:** the scrolling now-playing line moves one pixel at a time on its own 30 Hz timer (it stepped unevenly on the 20 Hz tick).
+
 - **HUD Widgets 0.17.3:** the Mario HUD's speed is always in mph with an MPH label, whatever the Units setting says.
 
 - **HUD Widgets 0.17.2:** the **Mario** HUD layout (Comfort and Eco Pro) shows the speed instead of the rpm, with MPH or KM/H over it. **Mario Sport** keeps the rpm and the rev bar.
