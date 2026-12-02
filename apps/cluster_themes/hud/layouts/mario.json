@@ -331,7 +331,8 @@
       "color": "fg",
       "align": "left",
       "spacing": 1,
-      "ellipsis": true,
+      "scroll": true,
+      "rate": 70,
       "showWhen": "media",
       "conn": 0
     },

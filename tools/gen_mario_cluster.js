@@ -42,7 +42,7 @@ W.push({ id: 'gear', type: 'text', z: 61, x: 866, y: Math.round(540 - gh / 2), w
 W.push({ id: 'mode', type: 'text', z: 62, x: 866, y: Math.round(588 - lh / 2), w: 200, h: lh, text: '{{mode}}', font: 'mario_label', color: 'sky', align: 'center', spacing: 1 });
 
 // now playing, under the big ghost (between the frame lines at y 571 and 598, then the song's line and the time left)
-W.push({ id: 'media_title', type: 'text', z: 63, x: 420, y: Math.round(584 - lh / 2), w: 240, h: lh, text: '{{mediaLineCaps}}', font: 'mario_label', color: 'fg', align: 'left', spacing: 1, ellipsis: true, showWhen: 'media' });
+W.push({ id: 'media_title', type: 'text', z: 63, x: 420, y: Math.round(584 - lh / 2), w: 240, h: lh, text: '{{mediaLineCaps}}', font: 'mario_label', color: 'fg', align: 'left', spacing: 1, scroll: true, rate: 70, showWhen: 'media' });
 W.push({ id: 'media_track', type: 'mariotrack', class: 'content', z: 64, x: 420, y: 608, w: 330, h: 10 });
 W.push({ id: 'media_left', type: 'text', z: 63, x: 664, y: Math.round(584 - lh / 2), w: 86, h: lh, text: '{{mediaLeftCaps}}', font: 'mario_label', color: 'sky', align: 'right', spacing: 1, showWhen: 'media' });
 

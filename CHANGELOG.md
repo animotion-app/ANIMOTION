@@ -4,6 +4,8 @@ Newest first. Dates are when the build was pushed.
 
 ## Dec 2 2026
 
+- **Cluster Themes 0.20.8:** Mario now playing: an ARTIST - SONG line too long for its box now scrolls through it (a pause, then a slow run to the end and back) instead of being cut with dots. New text option "scroll".
+
 - **HUD Widgets 0.17.1, Cluster Themes 0.20.7:** the Mario rev bar now ends amber, then red: green up to 1500 rpm under the redline, amber from there, red for the last 500 rpm, and the whole bar blinks red at the shift point.
 
 - **Cluster Themes 0.20.6:** Mario now playing: ARTIST - SONG and the time left share one line (time at the right end), with the progress line under it.

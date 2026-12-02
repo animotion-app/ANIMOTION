@@ -203,7 +203,7 @@
  *   under (smart_temps.js).
  * Text "showWhen": "media" / "!media" (something with a title is playing, HmiMediaState, or not) and "mapUp" / "!mapUp"
  *   (the Waze map shows inside the theme): empty otherwise, without a rebuild. Text "ellipsis": true: a text wider than
- *   the box is cut to fit, ending in "...".
+ *   the box is cut to fit, ending in "...". Text "scroll": true: a wider text runs through the box instead (give it a "rate" of 70).
  * Switch-off guard (vehicle_state.js): no new layer while BMW's vehicle state is off / switching on / off, the layers
  *   dropped at 12 or 5 and under, built again when the car is on.
  * HUD holiday colours (shared/hud_holiday.js, the "holiday" setting on the HUD target): the theme's accents in the holiday's
@@ -2832,9 +2832,28 @@ class HudApp {
             // over its warning limit: the value flashes in the shift red
             // ("warnFlash": false: not on a tile that turns red itself, the Dyno theme's)
             if (w.warnFlash !== false && this._warning(w) && Math.floor(now / WARN_FLASH_MS) % 2 === 0) role = 'hot';
-            const key = s + '|' + role;
+            // "scroll": true: a text wider than the box runs through it (a song title): still for 2 s, then 40 px a second,
+            // still for 1.5 s at the end, then back to the start
+            let scrollX = 0, wide = 0;
+            if (w.scroll && s) {
+                wide = Math.ceil(textRaster.measure(s, w.font, w.spacing)) + 4;
+                if (wide > w.w) {
+                    if (x.scrollText !== s) { x.scrollText = s; x.scrollT0 = now; }
+                    const run = wide - w.w, tt = (now - x.scrollT0) / 1000, cyc = 2 + run / 40 + 1.5;
+                    const u = tt % cyc;
+                    scrollX = Math.round(Math.min(run, Math.max(0, (u - 2) * 40)) / 2) * 2;
+                } else wide = 0;
+            }
+            const key = s + '|' + role + '|' + scrollX;
             if (!force && key === x.last) return;
             x.last = key; x.lastPaint = now;
+            if (wide) {
+                const big = textRaster.drawText(wide, w.h, s, { font: w.font, offsetY: 0, color: color(this.theme, role), align: 'left', spacing: w.spacing, glow: 0 });
+                const out = Buffer.alloc(w.w * w.h * 4);
+                for (let r = 0; r < w.h; r++) big.copy(out, r * w.w * 4, (r * wide + scrollX) * 4, (r * wide + scrollX + w.w) * 4);
+                this._blitDiff(x, out);
+                return;
+            }
             // "fit": smaller fonts to fall back on when the text is wider than the box (a readout slot showing a
             // longer value than its default) or has a character the font lacks (Retro's seven-segment digits have no
             // letters, + or °), on the same baseline
