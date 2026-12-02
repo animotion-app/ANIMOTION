@@ -326,7 +326,7 @@
       "y": 574,
       "w": 330,
       "h": 20,
-      "text": "{{mediaTitleCaps}}",
+      "text": "{{mediaLineCaps}}",
       "font": "mario_label",
       "color": "fg",
       "align": "center",

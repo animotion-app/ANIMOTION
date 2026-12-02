@@ -1864,6 +1864,7 @@ class HudApp {
             case 'mediaTitle': return this._mediaOn() ? this.media.title : '';
             case 'mediaTitleCaps': return this._mediaOn() ? String(this.media.title).toUpperCase().replace(/[^A-Z0-9-]+/g, ' ').replace(/ +/g, ' ').trim() : '';
             case 'mediaLeftCaps': { const e = this._mediaElapsed(); if (e === null) return ''; const t = Math.max(0, Math.floor(this.media.total - e)); return '-' + Math.floor(t / 60) + ' ' + ('0' + (t % 60)).slice(-2); }   // the Mario font has no colon
+            case 'mediaLineCaps': { if (!this._mediaOn()) return ''; const m = this.media; return [m.artist, m.title].filter(Boolean).join(' - ').toUpperCase().replace(/[^A-Z0-9-]+/g, ' ').replace(/ +/g, ' ').trim(); }   // ARTIST - SONG
             case 'mediaArtist': return this._mediaOn() ? this.media.artist : '';
             case 'mediaElapsed': { const e = this._mediaElapsed(); return e === null ? '' : clockOf(e); }
             case 'mediaLeft': { const e = this._mediaElapsed(); return e === null ? '' : '-' + clockOf(this.media.total - e); }

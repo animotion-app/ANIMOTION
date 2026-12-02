@@ -4,6 +4,8 @@ Newest first. Dates are when the build was pushed.
 
 ## Dec 2 2026
 
+- **Cluster Themes 0.20.5:** the Mario now-playing line reads ARTIST - SONG (just the song if there is no artist), with the progress line and time left under it.
+
 - **Cluster Themes 0.20.4:** the Mario cluster shows what is playing under the big ghost: the track title in the Mario font (capitals and digits only, long titles are cut with dots), a gold progress line, and the time left. While a track plays the ghosts turn rainbow and pulse; the app can't hear the music, so the pulse is a steady beat set by the new **Mario ghosts' pulse** setting (70-170 bpm, default 110), not the song's own tempo. It fades out when the music pauses. Caller ID during calls is not in this build: the car's phone signal is not known yet.
 
 - **Cluster Themes 0.20.3:** smoother Mario ghosts. Their clock is now sent about 30 times a second (was 10), and on a cluster-render that takes shared values it is one value that all the ghosts follow, so it costs one message instead of six. Not yet tested on a car.
