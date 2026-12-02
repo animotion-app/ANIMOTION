@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Generate apps/idrive_hud_widgets/hud/layouts/rs.json and rs_sport.json (the 992 GT3 RS HUD): the gear, the speed and the
+"""Generate apps/custom_huds/hud/layouts/rs.json and rs_sport.json (the 992 GT3 RS HUD): the gear, the speed and the
 drive mode, plus a white / yellow / red rev bar in the Sport layout. BMW draws its own speed and the limit sign (keep-out
 x 120..350, y 235..380); everything sits inside the glass window (x 120, y 100, 485 x 278)."""
 import json, os
 HERE = os.path.dirname(os.path.abspath(__file__))
-APP = os.path.join(HERE, '..', 'apps', 'idrive_hud_widgets', 'hud')
+APP = os.path.join(HERE, '..', 'apps', 'custom_huds', 'hud')
 
 def cell(name):
     return json.load(open(os.path.join(APP, 'fonts', name + '.json')))['cellHeight']

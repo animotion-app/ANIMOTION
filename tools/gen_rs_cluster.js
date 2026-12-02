@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * Generates apps/cluster_themes/hud/layouts/rs.json (the 992 GT3 RS cluster) from shared/rs.js's dial geometry and the
+ * Generates apps/custom_clusters/hud/layouts/rs.json (the 992 GT3 RS cluster) from shared/rs.js's dial geometry and the
  * baked fonts' cell heights. The dials are drawn by one shader layer (rsdash); the numbers and texts are text widgets.
  *     node tools/gen_rs_cluster.js
  */
 const fs = require('fs');
 const path = require('path');
 const RS = require('../shared/rs').layout;
-const HUD = path.join(__dirname, '..', 'apps', 'cluster_themes', 'hud');
+const HUD = path.join(__dirname, '..', 'apps', 'custom_clusters', 'hud');
 const cell = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'fonts', n + '.json'))).cellHeight;
 const { DIALS, SWEEP, INFO, HOLE } = RS;
 const W = [];

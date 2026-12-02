@@ -18,13 +18,13 @@ SHEET_ROWS = {1: 'ABCDEFGHIJK', 3: 'LMNOPQRSTU', 5: 'VWXYZ', 13: '0123456789'}
 DIGITS = '0123456789'
 # app, name, digit/capital height in px, characters
 FONTS = [
-    ('cluster_themes', 'mario_speed', 105, DIGITS),
-    ('cluster_themes', 'mario_speed_s', 64, DIGITS),
-    ('cluster_themes', 'mario_gear', 30, DIGITS + 'PRNDSM-'),
-    ('cluster_themes', 'mario_label', 20, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
-    ('idrive_hud_widgets', 'mario_gear', 70, DIGITS + 'PRND-'),
-    ('idrive_hud_widgets', 'mario_val', 26, DIGITS + ' -.'),
-    ('idrive_hud_widgets', 'mario_label', 16, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
+    ('custom_clusters', 'mario_speed', 105, DIGITS),
+    ('custom_clusters', 'mario_speed_s', 64, DIGITS),
+    ('custom_clusters', 'mario_gear', 30, DIGITS + 'PRNDSM-'),
+    ('custom_clusters', 'mario_label', 20, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
+    ('custom_huds', 'mario_gear', 70, DIGITS + 'PRND-'),
+    ('custom_huds', 'mario_val', 26, DIGITS + ' -.'),
+    ('custom_huds', 'mario_label', 16, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
 ]
 
 def sheet_bank():
