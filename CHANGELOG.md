@@ -4,6 +4,8 @@ Newest first. Dates are when the build was pushed.
 
 ## Dec 2 2026
 
+- **HUD Widgets 0.17.0:** the Mario HUD is two layouts now. **Mario** shows rpm, the gear and the drive mode, with no rev bar (for Comfort and Eco Pro). **Mario Sport** adds the segmented rev bar and is meant for Sport and Sport Plus. Pick them under "In Comfort" and "In Sport" on the Layouts tab. Not yet tested on a car.
+
 - **Cluster Themes 0.20.1, HUD Widgets 0.16.1:** the Mario ghosts now move on the car. They were asked to move with cluster-render's "animate", which did nothing there; each ghost's shader now moves it from the clock instead, drifting back and forth, and in the redline panic (from 7200 rpm) going wild and flashing red. Not yet tested on a car.
 
 ## Nov 30 2026

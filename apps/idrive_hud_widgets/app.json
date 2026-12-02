@@ -2,7 +2,7 @@
   "id": "idrive_hud_widgets",
   "title": "HUD Widgets",
   "description": "Gear, shift lights, boost, oil, coolant and intake temperatures, a G-meter, trip figures and the song playing on the windshield HUD, in Classic, M or Night themes",
-  "version": "0.16.1",
+  "version": "0.17.0",
   "vendor": "custom",
   "loggingId": "OAH1",
   "autostart": true,
@@ -162,7 +162,11 @@
         ],
         [
           "mario",
-          "Mario"
+          "Mario (rpm, gear, mode)"
+        ],
+        [
+          "mario_sport",
+          "Mario Sport (with the rev bar)"
         ],
         [
           "shiftonly",
@@ -240,7 +244,11 @@
         ],
         [
           "mario",
-          "Mario"
+          "Mario (rpm, gear, mode)"
+        ],
+        [
+          "mario_sport",
+          "Mario Sport (with the rev bar)"
         ],
         [
           "shiftonly",
@@ -304,7 +312,11 @@
         ],
         [
           "mario",
-          "Mario"
+          "Mario (rpm, gear, mode)"
+        ],
+        [
+          "mario_sport",
+          "Mario Sport (with the rev bar)"
         ],
         [
           "shiftonly",
@@ -368,7 +380,11 @@
         ],
         [
           "mario",
-          "Mario"
+          "Mario (rpm, gear, mode)"
+        ],
+        [
+          "mario_sport",
+          "Mario Sport (with the rev bar)"
         ],
         [
           "shiftonly",
