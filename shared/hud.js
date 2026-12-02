@@ -284,6 +284,8 @@ const smartTemps = require('./smart_temps');        // "showWhen": "abnormal", t
 const hudHoliday = require('./hud_holiday');
 const DemoShow = require('./demo_script');
 const hudData = require('./hud_data');
+const PD = require('./pdash');                      // the Photo Dash theme's dial layer (pdash)
+const Photo = require('./photo');                   // its photo and the phone upload page
 const RS = require('./rs');                         // the 992 GT3 RS theme's dial layer (rsdash)
 const Mario = require('./mario');                   // the Mario theme's widgets (mariobar, mariosky, mariogl, mariogr, artimg, marioghost)
 const Garland = require('./garland');               // the holiday light string (widget type "garland")
@@ -298,7 +300,7 @@ const CLAIM_MS = 1000;
 
 const BOOST_SCALE = { factor: 0.01, offset: 0, invalid: 255 }; // see header comment
 // the widget types drawn as pixels (image layers, packed into sheets unless "own": true); the rest are shaders
-const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true };
+const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true, photo: true };
 const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true };   // effects that take u_time from the renderer's clock
 const STATUS_ASK_MS = 2000;      // after a rebuild: ask cluster-render for its own status text
 // an image layer is "stalled" until its first pixels reach cluster-render, which after a rebuild takes a second or two
@@ -576,6 +578,9 @@ class HudApp {
         this.diagAt = {};                // when each busy candidate (Engine, Sport2: boost rides on it) was last looked at
 
         this.slotsFile = path.join(ctx.dataDir || '.', 'slots.json');
+        // Photo Dash: the driver's photo (photo.js) and the page a phone sends it from; panel target only
+        this.photo = new Photo.PhotoStore(ctx.dataDir, this.log);
+        this.photoServer = this.target === 'panel' && this.config.photoPage !== false ? new Photo.PhotoServer(this.photo, ctx.settings, () => { const v = this._raw('speed'); return this.car.data().demo === true || !isNum(v) || v < Photo.MAX_KMH; }, this.log) : null;
         this.slotPicks = {};             // { layout: { slot id: sensor id } }: the readout slots' picks (page.js Readouts)
         try { this.slotPicks = JSON.parse(fs.readFileSync(this.slotsFile, 'utf8')) || {}; } catch (e) { /* none yet */ }
         this.layoutSlots = [];           // the active layout's "slots"
@@ -968,6 +973,7 @@ class HudApp {
     }
 
     start() {
+        if (this.photoServer && !this.photoServer.server) this._guard('photo page', () => this.photoServer.start());
         this.log.info('connecting to cluster-render at ' + this.socketPath);
         this.started = true;
         this.clients.forEach((c) => c.connect());
@@ -1106,6 +1112,7 @@ class HudApp {
         clearTimeout(this.diagTimer); this.diagTimer = null;
         this.vstate.stop();
         this.stallTimers.forEach((t) => clearTimeout(t)); this.stallTimers.clear();
+        if (this.photoServer) this._guard('photo stop', () => this.photoServer.stop());
         if (this.waze) this._guard('waze stop', () => this.waze.stop());
         if (this.directions) this._guard('directions stop', () => this.directions.stop());
         this._guard('screen stop', () => this.screen.stop());
@@ -1860,6 +1867,9 @@ class HudApp {
             case 'runState': return this.runs.word();
             case 'runLabel': return us ? '0-60 MPH' : '0-100 KM/H';
             case 'warm': { const o = this._raw('oil'); return isNum(o) ? (o < 80 ? 'WARMING UP' : 'ENGINE WARM') : ''; }
+            case 'photoLine1': return this.photo && this.photo.has() ? '' : 'ADD YOUR PHOTO';
+            case 'photoLine2': return this.photo && this.photo.has() ? '' : (this.photoServer && this.photoServer.url() ? 'http://' + this.photoServer.url() : 'phone link unavailable');
+            case 'photoLine3': return this.photo && this.photo.has() ? '' : 'PIN ' + this.photo.pin;
             case 'badgeRs': return badges.text(this.setting('badge'), false) || '992 GT3 RS';   // the model name alone (X3 M), the theme's own name without one
             case 'badge': return badges.text(this.setting('badge'), this.setting('badgeBMW') === true);
             case 'speed': { const v = this._raw('speed'); return fix(isNum(v) ? (us ? v * 0.621371 : v) : v, 0); }
@@ -2302,6 +2312,7 @@ class HudApp {
         else if (w.type === 'nav') this._navCreate(x);
         else if (w.type === 'garland') { x.tw = new Garland.Twinkle(w); this._blit(x, null, Garland.paint(w, x.tw.lvl, null)); }
         else if (w.type === 'icon') this._blit(x, null, paintIcon(w.icon, w.w, w.h, color(t, w.color || 'fg')));
+        else if (w.type === 'photo') this._photoPaint(x);
         else if (w.type === 'artimg') { const a = Mario.artRgba(hudData, w.art); if (a) this._blit(x, null, a.rgba); else this.log.warn('widget "' + w.id + '": art "' + w.art + '" missing'); }
         else if (w.type === 'sdash') {
             c.uniform(ref, 'u_size', [w.w, w.h]);
@@ -2458,6 +2469,14 @@ class HudApp {
             c.uniform(ref, 'u_track', rgba(t.track));
             c.uniform(ref, 'u_flash', [0]);
         } else if (w.type === 'mariosky') {
+            c.uniform(ref, 'u_hole', this._hole(w), { type: 'vec4' });
+            c.uniform(ref, 'u_holeR', [this._holeRadius(w)]);
+        } else if (w.type === 'pdash') {
+            c.uniform(ref, 'u_d', [0, 0, 50, 0], { type: 'vec4' });
+            c.uniform(ref, 'u_e', [7000, 200, 0, 0], { type: 'vec4' });
+            c.uniform(ref, 'u_c1', Photo.rgb(this.setting('pdSpeedColor'), 'red'), { type: 'vec4' });
+            c.uniform(ref, 'u_c2', Photo.rgb(this.setting('pdRevColor'), 'red'), { type: 'vec4' });
+            c.uniform(ref, 'u_c3', Photo.rgb(this.setting('pdAccent'), 'white'), { type: 'vec4' });
             c.uniform(ref, 'u_hole', this._hole(w), { type: 'vec4' });
             c.uniform(ref, 'u_holeR', [this._holeRadius(w)]);
         } else if (w.type === 'rsdash') {
@@ -2748,6 +2767,14 @@ class HudApp {
         return Math.min(m.total, m.elapsed + run);
     }
 
+    /** The photo widget's picture: the driver's photo, or nothing (transparent) without one or while the Waze map is up. */
+    _photoPaint(x) {
+        const w = x.w, mapUp = this.setting('mapUp') === true;
+        x.photoKey = this.photo.version + '|' + mapUp;
+        const buf = this.photo.has() && !mapUp && w.w === Photo.SIZE && w.h === Photo.SIZE ? this.photo.rgba : Buffer.alloc(w.w * w.h * 4);
+        this._blit(x, null, buf);
+    }
+
     /** "showWhen": "media" / "!media" (the music panel or what shows instead), "mapUp" / "!mapUp": empty otherwise. */
     _shownNow(w) {
         const sw = w.showWhen;
@@ -3027,6 +3054,26 @@ class HudApp {
             x.c.uniform(x.ref, 'u_rpm', [vals[1]]);
             x.c.uniform(x.ref, 'u_fuel', [vals[2]]);
             x.c.uniform(x.ref, 'u_oil', [vals[3]]);
+        } else if (w.type === 'photo') {
+            const mapUp = this.setting('mapUp') === true, key = this.photo.version + '|' + mapUp;
+            if (key !== x.photoKey) this._photoPaint(x);
+        } else if (w.type === 'pdash') {
+            const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm');
+            const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cool = this._raw('coolant'), fuel = this._raw('fuel'), red = this.setting('redline') || 7000;
+            const q = (v, k) => Math.round(v * k) / k;
+            const sh = isNum(kmh) ? (us ? kmh * 0.621371 : kmh) : 0;
+            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0;
+            const d = [q(sh * (us ? 1 : 0.621371), 4), isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(cool) ? q(cool, 2) : 50, isNum(fuel) ? q(fuel / 100, 100) : 0];
+            const e = [red, us ? 200 : 320, q(sh, 4), flash];
+            const cols = [this.setting('pdSpeedColor'), this.setting('pdRevColor'), this.setting('pdAccent')];
+            const key = d.join('|') + '|' + e.join('|') + '|' + cols.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_c1', Photo.rgb(cols[0], 'red'), { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_c2', Photo.rgb(cols[1], 'red'), { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_c3', Photo.rgb(cols[2], 'white'), { type: 'vec4' });
         } else if (w.type === 'rsdash') {
             const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm');
             const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cool = this._raw('coolant'), fuel = this._raw('fuel'), oil = this._raw('oil');

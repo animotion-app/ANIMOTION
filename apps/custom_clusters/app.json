@@ -2,7 +2,7 @@
   "id": "custom_clusters",
   "title": "Custom Clusters",
   "description": "My own instrument cluster themes: the Mario night-sky cluster (ghosts, Waze window, now playing) and the 992 GT3 RS five-dial cluster, with shift lights, a music line and a Waze map window.",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "vendor": "custom",
   "loggingId": "CCL1",
   "autostart": true,
@@ -36,7 +36,9 @@
     "shift_cue.js",
     "smart_temps.js",
     "hud_holiday.js",
-    "garland.js"
+    "garland.js",
+    "pdash.js",
+    "photo.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {
@@ -131,6 +133,10 @@
         [
           "rs",
           "992 GT3 RS"
+        ],
+        [
+          "pd",
+          "Photo Dash"
         ]
       ]
     },
@@ -157,6 +163,10 @@
         [
           "rs",
           "992 GT3 RS"
+        ],
+        [
+          "pd",
+          "Photo Dash"
         ]
       ]
     },
@@ -177,6 +187,10 @@
         [
           "rs",
           "992 GT3 RS"
+        ],
+        [
+          "pd",
+          "Photo Dash"
         ]
       ]
     },
@@ -197,6 +211,10 @@
         [
           "rs",
           "992 GT3 RS"
+        ],
+        [
+          "pd",
+          "Photo Dash"
         ]
       ]
     },
@@ -221,6 +239,10 @@
         [
           "rs",
           "992 GT3 RS"
+        ],
+        [
+          "pd",
+          "Photo Dash"
         ]
       ]
     },
@@ -245,6 +267,10 @@
         [
           "rs",
           "992 GT3 RS"
+        ],
+        [
+          "pd",
+          "Photo Dash"
         ]
       ]
     },
@@ -274,11 +300,11 @@
       "options": [
         [
           "us",
-          "mph, \u00b0F, psi"
+          "mph, °F, psi"
         ],
         [
           "metric",
-          "km/h, \u00b0C, bar"
+          "km/h, °C, bar"
         ]
       ]
     },
@@ -294,11 +320,11 @@
         ],
         [
           "c",
-          "\u00b0C"
+          "°C"
         ],
         [
           "f",
-          "\u00b0F"
+          "°F"
         ]
       ]
     },
@@ -715,7 +741,7 @@
       "key": "warnOil",
       "label": "Oil temperature warning",
       "type": "number",
-      "unit": "\u00b0C",
+      "unit": "°C",
       "default": 130,
       "steps": [
         0,
@@ -734,7 +760,7 @@
       "key": "warnCoolant",
       "label": "Coolant temperature warning",
       "type": "number",
-      "unit": "\u00b0C",
+      "unit": "°C",
       "default": 115,
       "steps": [
         0,
@@ -1110,6 +1136,150 @@
         [
           "off",
           "Off"
+        ]
+      ]
+    },
+    {
+      "key": "pdSpeedColor",
+      "label": "Photo Dash: speedometer colour",
+      "type": "choice",
+      "default": "red",
+      "options": [
+        [
+          "red",
+          "Red"
+        ],
+        [
+          "orange",
+          "Orange"
+        ],
+        [
+          "amber",
+          "Amber"
+        ],
+        [
+          "yellow",
+          "Yellow"
+        ],
+        [
+          "green",
+          "Green"
+        ],
+        [
+          "cyan",
+          "Cyan"
+        ],
+        [
+          "blue",
+          "Blue"
+        ],
+        [
+          "purple",
+          "Purple"
+        ],
+        [
+          "pink",
+          "Pink"
+        ],
+        [
+          "white",
+          "White"
+        ]
+      ]
+    },
+    {
+      "key": "pdRevColor",
+      "label": "Photo Dash: rev counter colour",
+      "type": "choice",
+      "default": "red",
+      "options": [
+        [
+          "red",
+          "Red"
+        ],
+        [
+          "orange",
+          "Orange"
+        ],
+        [
+          "amber",
+          "Amber"
+        ],
+        [
+          "yellow",
+          "Yellow"
+        ],
+        [
+          "green",
+          "Green"
+        ],
+        [
+          "cyan",
+          "Cyan"
+        ],
+        [
+          "blue",
+          "Blue"
+        ],
+        [
+          "purple",
+          "Purple"
+        ],
+        [
+          "pink",
+          "Pink"
+        ],
+        [
+          "white",
+          "White"
+        ]
+      ]
+    },
+    {
+      "key": "pdAccent",
+      "label": "Photo Dash: photo frame colour",
+      "type": "choice",
+      "default": "white",
+      "options": [
+        [
+          "red",
+          "Red"
+        ],
+        [
+          "orange",
+          "Orange"
+        ],
+        [
+          "amber",
+          "Amber"
+        ],
+        [
+          "yellow",
+          "Yellow"
+        ],
+        [
+          "green",
+          "Green"
+        ],
+        [
+          "cyan",
+          "Cyan"
+        ],
+        [
+          "blue",
+          "Blue"
+        ],
+        [
+          "purple",
+          "Purple"
+        ],
+        [
+          "pink",
+          "Pink"
+        ],
+        [
+          "white",
+          "White"
         ]
       ]
     }

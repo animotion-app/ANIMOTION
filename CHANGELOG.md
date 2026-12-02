@@ -4,6 +4,8 @@ Newest first.
 
 ## Dec 2 2026
 
+- **Custom Clusters 1.1.0:** new **Photo Dash** theme: speedometer arc on the left, rev counter arc on the right (colours are settings: speedometer, rev counter, frame), your own photo in a frame in the middle, speed, gear, drive mode, time, range and outside temperature. A phone sends the photo: the app serves a small page on the head unit (port 8099, PIN shown on the cluster until a photo is set, refused above 5 km/h), where you pick a photo, zoom and crop it, and change the colours. Needs the phone and the car on the same network; untested on the car.
+
 - **Custom Clusters 1.0.3:** the 992 GT3 RS rev counter moved down another 20 px (top ring now at y 148) after a photo showed it still just clipped at the top.
 
 - **Custom Clusters 1.0.2, Custom HUDs 1.0.1:** tapping a theme or layout on the Look tab while "Change with SPORT / COMFORT / ECO PRO" is on now sets Comfort, Sport and Eco together, so flicking between Mario and 992 GT3 RS keeps the choice in every drive mode. The In Comfort / In Sport rows in Settings still override one mode. Comfort and Sport now both default to Mario.
