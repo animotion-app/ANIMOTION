@@ -76,12 +76,15 @@ class PhotoStore {
     }
 }
 
-/** A non-loopback IPv4 address of this machine (what the phone types), '' when there is none. */
-function localIp() {
-    const n = os.networkInterfaces();
-    for (const k of Object.keys(n)) for (const a of n[k] || []) if (a.family === 'IPv4' && !a.internal) return a.address;
-    return '';
+/** Every non-loopback IPv4 address of this machine, the phone-hotspot ones first (iPhone 172.20.10.x, Android 192.168.x / 10.x). */
+function localIps() {
+    const out = [], n = os.networkInterfaces();
+    for (const k of Object.keys(n)) for (const a of n[k] || []) if (a.family === 'IPv4' && !a.internal) out.push(a.address);
+    const rank = (ip) => (/^172\.20\.10\./.test(ip) ? 0 : /^192\.168\./.test(ip) ? 1 : /^10\./.test(ip) ? 2 : 3);
+    return out.sort((x, y) => rank(x) - rank(y));
 }
+/** The best guess at the address the phone types, '' when there is none. */
+function localIp() { return localIps()[0] || ''; }
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Photo Dash</title><style>
@@ -135,12 +138,14 @@ class PhotoServer {
                 if (e.code === 'EADDRINUSE' && port < PORT + 5) { port++; tryListen(); return; }
                 this.log.warn('photo page: cannot listen (' + e.code + '): the phone link is off');
             });
-            s.listen(port, '0.0.0.0', () => { this.server = s; this.port = port; this.log.info('photo page: http://' + (localInfo()) + ':' + port + '  PIN ' + this.store.pin); });
+            s.listen(port, '0.0.0.0', () => { this.server = s; this.port = port; this.log.info('photo page on port ' + port + ', addresses: ' + (localIps().join(', ') || 'none') + '  PIN ' + this.store.pin); });
         };
         tryListen();
     }
     stop() { try { if (this.server) this.server.close(); } catch (e) { /* closing */ } this.server = null; }
-    url() { const ip = localIp(); return this.port && ip ? ip + ':' + this.port : ''; }
+    /** every address the page can be reached at (host:port), hotspot ones first */
+    urls() { return this.port ? localIps().map((ip) => ip + ':' + this.port) : []; }
+    url() { return this.urls()[0] || ''; }
     _handle(req, res) {
         const u = new URL(req.url, 'http://x');
         const send = (code, body, type) => { res.writeHead(code, { 'Content-Type': type || 'text/plain', 'Cache-Control': 'no-store' }); res.end(body); };
@@ -169,6 +174,5 @@ class PhotoServer {
         });
     }
 }
-const localInfo = () => localIp() || '<this unit\'s address>';
 
-module.exports = { MAX_KMH, SIZE, PORT, COLORS, COLOR_KEYS, rgb, PhotoStore, PhotoServer, localIp };
+module.exports = { MAX_KMH, SIZE, PORT, COLORS, COLOR_KEYS, rgb, PhotoStore, PhotoServer, localIp, localIps };

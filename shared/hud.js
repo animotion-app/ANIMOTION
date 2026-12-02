@@ -1868,7 +1868,7 @@ class HudApp {
             case 'runLabel': return us ? '0-60 MPH' : '0-100 KM/H';
             case 'warm': { const o = this._raw('oil'); return isNum(o) ? (o < 80 ? 'WARMING UP' : 'ENGINE WARM') : ''; }
             case 'photoLine1': return this.photo && this.photo.has() ? '' : 'ADD YOUR PHOTO';
-            case 'photoLine2': return this.photo && this.photo.has() ? '' : (this.photoServer && this.photoServer.url() ? 'http://' + this.photoServer.url() : 'phone link unavailable');
+            case 'photoLine2': return this.photo && this.photo.has() ? '' : (() => { const u = this.photoServer ? this.photoServer.urls() : []; return u.length ? 'http://' + u[Math.floor(Date.now() / 3000) % u.length] : 'phone link unavailable'; })();
             case 'photoLine3': return this.photo && this.photo.has() ? '' : 'PIN ' + this.photo.pin;
             case 'badgeRs': return badges.text(this.setting('badge'), false) || '992 GT3 RS';   // the model name alone (X3 M), the theme's own name without one
             case 'badge': return badges.text(this.setting('badge'), this.setting('badgeBMW') === true);

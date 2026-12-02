@@ -2,7 +2,7 @@
   "id": "custom_clusters",
   "title": "Custom Clusters",
   "description": "My own instrument cluster themes: the Mario night-sky cluster (ghosts, Waze window, now playing) and the 992 GT3 RS five-dial cluster, with shift lights, a music line and a Waze map window.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "vendor": "custom",
   "loggingId": "CCL1",
   "autostart": true,
