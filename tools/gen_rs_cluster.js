@@ -40,7 +40,7 @@ for (let i = 0; i <= 8; i++) {
     text('rev' + i, x, y, 44, 'scale', String(i), { showWhen: '!mapUp' });
 }
 { const [cx, cy] = DIALS.tach;
-  text('tach_name', cx, cy - 52, 200, 'r_label', '992 GT3 RS', { color: 'dim', showWhen: '!mapUp' });
+  text('tach_name', cx, cy - 52, 220, 'badge', '{{badgeRs}}', { color: 'dim', showWhen: '!mapUp' });
   text('tach_speed', cx - 8, cy + 78, 200, 'c_val', '{{speed}}', { showWhen: '!mapUp', rate: 100 });
   text('tach_unit', cx - 8, cy + 120, 120, 'r_label', '{{u:speed}}', { color: 'dim', showWhen: '!mapUp' });
   text('tach_gear', cx + 84, cy + 94, 60, 'b_gear', '{{gear}}', { color: 'accent', showWhen: '!mapUp' }); }
