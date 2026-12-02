@@ -27,7 +27,7 @@ def build(sport):
             cy = bar_cy(i) + BAR['segH'] / 2 + 6 + lh / 2
             w.append(dict(id='n%d' % (v // 1000), type='text', x=max(121, round(cx - 20)), y=round(cy - lh / 2), w=40, h=lh, text=str(v // 1000),
                           font='mario_label', color='dim', align='center', z=12))
-    lab, val = ('RPM', '{{rpm}}') if sport else ('{{u:speed}}', '{{speed}}')   # Comfort and Eco Pro: the speed instead of the rpm
+    lab, val = ('RPM', '{{rpm}}') if sport else ('MPH', '{{speedMph}}')   # Comfort and Eco Pro: the speed instead of the rpm
     w.append(dict(id='rpm_label', type='text', x=510, y=262 - lh // 2, w=170, h=lh, text=lab, font='mario_label', color='gold', align='center', z=12))
     w.append(dict(id='rpm', type='text', x=510, y=round(295 - vh / 2), w=170, h=vh, text=val, font='mario_val', color='fg', align='center', z=12, rate=100))
     w.append(dict(id='gear', type='text', x=350, y=round(300 - gh / 2), w=160, h=gh, text='{{gearMario}}', font='mario_gear', color='fg', align='center',

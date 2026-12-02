@@ -4,6 +4,8 @@ Newest first. Dates are when the build was pushed.
 
 ## Dec 2 2026
 
+- **HUD Widgets 0.17.3:** the Mario HUD's speed is always in mph with an MPH label, whatever the Units setting says.
+
 - **HUD Widgets 0.17.2:** the **Mario** HUD layout (Comfort and Eco Pro) shows the speed instead of the rpm, with MPH or KM/H over it. **Mario Sport** keeps the rpm and the rev bar.
 
 - **Cluster Themes 0.20.8:** Mario now playing: an ARTIST - SONG line too long for its box now scrolls through it (a pause, then a slow run to the end and back) instead of being cut with dots. New text option "scroll".
