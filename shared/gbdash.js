@@ -18,7 +18,8 @@
  *   u_e   rpm red zone from, flash (0/1, the power light and rpm bar past the redline), oil hot (0/1), fuel low (0/1)
  *   u_lcd u_off  the LCD's light shade and its unlit segments (rgb 0..1)
  * gbpic uniforms:
- *   u_tex the picture (RGBA, straight alpha), u_art (its w, h), u_time (the renderer's clock, s), u_s (mode 0 comfort / 1 sport, hard shake 0/1)
+ *   u_tex the picture (RGBA, straight alpha), u_art (its w, h), u_clock (s, sent by hud.js like the Mario ghosts' clock),
+ *   u_s (mode 0 comfort / 1 sport; shake 0 Sport, 0.6 Sport Plus, 1 past 6000 rpm)
  *   u_pic the picture's box in the layer (x, y, w, h; fitted inside, aspect kept)
  */
 
@@ -171,7 +172,7 @@ const DASH_FS = [
 
 const PIC_FS = [
     'precision highp float;',
-    'uniform sampler2D u_tex;', 'uniform vec2 u_art;', 'uniform float u_time;', 'uniform vec2 u_s;', 'uniform vec4 u_pic;', 'uniform vec4 u_size;',
+    'uniform sampler2D u_tex;', 'uniform vec2 u_art;', 'uniform float u_clock;', 'uniform vec2 u_s;', 'uniform vec4 u_pic;', 'uniform vec4 u_size;',
     'varying vec2 v_uv;',
     'const vec3 INK = ' + v3(INK) + ';',
 ].concat(COMMON, rowFn('zCore', zCore), rowFn('zEdge', zEdge), rowFn('boltInk', boltInk), rowFn('boltFill', boltFill), [
@@ -191,13 +192,13 @@ const PIC_FS = [
     'float flick(float t, float period, float seed) { float k = floor(t / period * 10.0); return step(0.62, fract(sin(k * 12.9898 + seed * 78.233) * 43758.5453)); }',
     'void main() {',
     '    vec2 p = v_uv * u_size.xy;',
-    '    float t = u_time, sport = u_s.x;',
+    '    float t = u_clock, sport = u_s.x;',
     // the picture moves: Comfort bobs (6 px, 2.4 s), Sport shakes (3 px, harder and tilting past 6000 rpm)
-    '    float amp = mix(3.0, 9.0, u_s.y);',
+    '    float amp = 4.0 + 8.0 * u_s.y;',
     '    vec2 sh = sport * amp * vec2(sin(t * 47.0) * 0.8 + sin(t * 83.0) * 0.4, sin(t * 59.0 + 1.3) * 0.7 + sin(t * 97.0) * 0.3);',
     '    vec2 bob = (1.0 - sport) * vec2(0.0, 3.0 - 3.0 * cos(t * 2.618));',
     '    vec2 q = p - sh - bob;',
-    '    float ang = sport * u_s.y * 0.04 * sin(t * 31.0);',
+    '    float ang = sport * u_s.y * 0.06 * sin(t * 31.0);',
     '    vec2 cen = u_pic.xy + 0.5 * u_pic.zw;',
     '    q = cen + mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * (q - cen);',
     // fit the picture inside its box, aspect kept
@@ -211,11 +212,11 @@ const PIC_FS = [
     // three Zs take turns floating up from the head and fading
     '        for (int i = 0; i < 3; i++) {',
     '            float fi = float(i);',
-    '            float ph = fract((t - fi * 0.8) / 2.4);',
+    '            float ph = fract((t - fi * 1.2) / 3.6);',
     '            float k = 4.0 + 2.0 * fi;',
     '            vec2 base = vec2(138.0 + fi * 6.0, 140.0 - fi * 54.0);',
-    '            vec2 zo = base + vec2(8.0 * sin(ph * 3.14159), 30.0 - 46.0 * ph);',
-    '            float a = smoothstep(0.0, 0.2, ph) * (1.0 - smoothstep(0.75, 1.0, ph));',
+    '            vec2 zo = base + vec2(10.0 * sin(ph * 6.2832), 40.0 - 80.0 * ph);',
+    '            float a = smoothstep(0.0, 0.15, ph) * (1.0 - smoothstep(0.45, 1.0, ph));',
     '            float z = zAt(p, zo, k);',
     '            vec4 zc = z > 1.5 ? vec4(INK, 1.0) : (z > 0.5 ? vec4(0.941, 0.973, 0.863, 1.0) : vec4(0.0));',
     '            o = mix(o, vec4(zc.rgb, 1.0), zc.a * a);',
@@ -225,7 +226,10 @@ const PIC_FS = [
     '        for (int i = 0; i < 5; i++) {',
     '            float fi = float(i);',
     '            vec3 b = i == 0 ? vec3(8.0, 10.0, 7.0) : i == 1 ? vec3(192.0, 34.0, 7.0) : i == 2 ? vec3(20.0, 240.0, 5.0) : i == 3 ? vec3(186.0, 260.0, 7.0) : vec3(102.0, 6.0, 5.0);',
-    '            float on = flick(t + fi * 0.37, 0.9 + 0.2 * fi, fi + 1.0);',
+    '            float on = flick(t + fi * 0.37, 0.45 + 0.12 * fi, fi + 1.0);',
+    '            float kk = floor((t + fi * 0.37) / (0.45 + 0.12 * fi) * 10.0);',
+    '            b.xy += vec2(fract(sin(kk * 7.13 + fi) * 91.7), fract(sin(kk * 3.71 + fi) * 57.3)) * 16.0 - 8.0;',
+    '            b.z += step(0.5, fract(sin(kk * 1.93 + fi) * 31.1));',
     '            float v = boltAt(p, b.xy, b.z);',
     '            vec3 fill = mod(fi, 2.0) < 0.5 ? vec3(1.0, 0.886, 0.235) : vec3(1.0, 1.0, 0.941);',
     '            vec3 bc = v > 1.5 ? INK : fill;',

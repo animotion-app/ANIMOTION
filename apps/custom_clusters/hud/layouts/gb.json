@@ -175,7 +175,7 @@
       "y": 388,
       "w": 120,
       "h": 28,
-      "text": "{{oil}}{{u:temp}}",
+      "text": "{{oilC}}°C",
       "font": "gb_s",
       "color": "fg",
       "align": "left",

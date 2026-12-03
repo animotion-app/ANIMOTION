@@ -28,7 +28,7 @@ text('gear_l', gx0 + 14, gy0 + 12, 110, 'gb_s', 'GEAR');
 text('gear_v', gx0 + 5, gy0 + 50, gx1 - gx0 - 10, 'gb_g', '{{gearMario}}', { align: 'center' });
 text('mode', gx0, gy1 + 8, gx1 - gx0, 'gb_xs', '{{mode}}', { align: 'center' });
 text('oil_l', 495, G.OIL_BAR[1], 100, 'gb_s', 'OIL');
-text('oil_v', 798, G.OIL_BAR[1], 120, 'gb_s', '{{oil}}{{u:temp}}');
+text('oil_v', 798, G.OIL_BAR[1], 120, 'gb_s', '{{oilC}}°C');
 text('fuel_l', 495, G.FUEL_BAR[1], 100, 'gb_s', 'FUEL');
 text('fuel_v', 798, G.FUEL_BAR[1], 120, 'gb_s', '{{fuelPct}}%');
 // on the bezel and the body

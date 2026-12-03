@@ -303,7 +303,7 @@ const CLAIM_MS = 1000;
 const BOOST_SCALE = { factor: 0.01, offset: 0, invalid: 255 }; // see header comment
 // the widget types drawn as pixels (image layers, packed into sheets unless "own": true); the rest are shaders
 const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true, photo: true };
-const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true, gbpic: true };   // effects that take u_time from the renderer's clock
+const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true };   // effects that take u_time from the renderer's clock
 const STATUS_ASK_MS = 2000;      // after a rebuild: ask cluster-render for its own status text
 // an image layer is "stalled" until its first pixels reach cluster-render, which after a rebuild takes a second or two
 // through the upload budget: normal. Only one still stalled this long is logged as a problem (and its recovery)
@@ -1220,7 +1220,7 @@ class HudApp {
         if (!this.marioT0) this.marioT0 = Date.now();
         const t = Math.round((Date.now() - this.marioT0) / 10) / 100, sent = new Set();
         this.widgets.forEach((x) => {
-            if (x.w.type !== 'marioghost' || !x.c || !x.ref) return;
+            if ((x.w.type !== 'marioghost' && x.w.type !== 'gbpic') || !x.c || !x.ref) return;
             const v = this.marioClk && this.marioClk.get(x.ci);
             if (v) { if (!sent.has(x.ci)) { sent.add(x.ci); x.c.setValue(v, [t]); } } else x.c.uniform(x.ref, 'u_clock', [t]);
         });
@@ -1896,6 +1896,7 @@ class HudApp {
             case 'speed2': { const v = this._raw('speed'); return fix(isNum(v) ? (us ? v : v * 0.621371) : v, 0); }   // the other unit
             case 'u:speed2Lc': return us ? 'km/h' : 'mph';
             case 'u:speed2': return us ? 'KM/H' : 'MPH';
+            case 'oilC': { const v = this._raw('oil'); return fix(v, 0); }          // always °C (Game Boi)
             case 'oil': case 'coolant': { const v = this._raw(tok); return fix(isNum(v) ? (usT ? v * 9 / 5 + 32 : v) : v, 0); }
             case 'boost': { const v = this._raw('boost'); return usP ? fix(isNum(v) ? v * 14.5038 : v, 1) : fix(v, 2); }
             case 'u:boost': return usP ? 'PSI' : 'BAR';
@@ -2518,6 +2519,15 @@ class HudApp {
             c.uniform(ref, 'u_s', [w.mode === 'sport' ? 1 : 0, 0]);
             x.shown = null;
             x.hard = 0;
+            // its clock: the Mario ghosts' (a value shared per connection, else a uniform), sent about 30 times a second
+            c.uniform(ref, 'u_clock', [0]);
+            if (c.values) {
+                if (!this.marioClk) this.marioClk = new Map();
+                let cv = this.marioClk.get(x.ci);
+                if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
+                if (cv) c.link(ref, 'u_clock', cv);
+            }
+            if (!this.marioClockTimer) this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33);
         } else if (w.type === 'ddash') {
             const pal = DD.PALETTES[this.ctx.settings.item('ddPalette') ? this.setting('ddPalette') : 'lime'] || DD.PALETTES.lime;
             c.uniform(ref, 'u_d', [0, 0, 0, 0], { type: 'vec4' });
@@ -3157,7 +3167,7 @@ class HudApp {
             // Comfort's picture in Comfort and Eco Pro (and before the car says), Sport's in Sport
             const on = (w.mode === 'sport') === (this.driveMode === 'sport');
             if (x.shown !== on) { x.shown = on; x.c.set(x.ref, { visible: on }); }
-            const rpm = this._raw('rpm'), hard = isNum(rpm) && rpm > 6000 ? 1 : 0;
+            const rpm = this._raw('rpm'), hard = isNum(rpm) && rpm > 6000 ? 1 : this.driveVariant === 'plus' ? 0.6 : 0;      // shake: Sport, harder in Sport Plus, hardest past 6000 rpm
             if (hard !== x.hard || force) { x.hard = hard; x.c.uniform(x.ref, 'u_s', [w.mode === 'sport' ? 1 : 0, hard]); }
         } else if (w.type === 'ddash') {
             const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
