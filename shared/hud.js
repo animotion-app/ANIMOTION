@@ -164,6 +164,13 @@
  *             Proven by Redline with CarPlay / Apple Maps only; Waze over CarPlay sends the car no turns.
  *             Any text or badge with "navHide": true is drawn empty while the nav widget shows a turn (a layout with no
  *             free corner puts the directions over something less needed then).
+ *   bssky / bsaura / bsplanet  effect layers, the Beerus Space theme (shared/bsdash.js, layout from tools/gen_bs_cluster.js):
+ *             the living space background (the drive mode's picture, R8 assets from tools/bake_bs_art.py, kept per
+ *             connection and dropped when another theme shows), Sport's fire round Beerus (bsaura, shown in Sport only),
+ *             and a dial planet ("planet": "speed" | "rpm": ring gauge, moon, rings, fuel / oil bar). On the clock below,
+ *             at 60 Hz for these.
+ * Text "outline" (a two-tone font with a fill atlas, hud_text.js): the glyph in that role, its fill in "color" / "color2";
+ *   "sportOutline" / "sportColor" / "sportColor2": the roles while the car is in Sport.
  * Any image widget: "own": true gives it its own image layer instead of a place in a packed sheet (above).
  * Any widget: "conn": 0..3 puts its layer (or its sheet) on that connection to cluster-render. The 8-layer limit
  *   is per connection, so a second socket from the same app gets another 8 (DukeAPenguin saw 28 layers over four
@@ -286,6 +293,7 @@ const DemoShow = require('./demo_script');
 const hudData = require('./hud_data');
 const DD = require('./ddash');                      // the Disc Dash theme's LCD layer (ddash)
 const GB = require('./gbdash');                     // the Game Boi theme's console (gbdash) and picture windows (gbpic)
+const BS = require('./bsdash');                     // the Beerus Space theme's sky (bssky) and dial planets (bsplanet)
 const PD = require('./pdash');                      // the Photo Dash theme's dial layer (pdash)
 const Photo = require('./photo');                   // its photo and the phone upload page
 const RS = require('./rs');                         // the 992 GT3 RS theme's dial layer (rsdash)
@@ -304,6 +312,8 @@ const BOOST_SCALE = { factor: 0.01, offset: 0, invalid: 255 }; // see header com
 // the widget types drawn as pixels (image layers, packed into sheets unless "own": true); the rest are shaders
 const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true, photo: true };
 const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true };   // effects that take u_time from the renderer's clock
+const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
+const CLOCK_TYPES = { marioghost: true, gbpic: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const STATUS_ASK_MS = 2000;      // after a rebuild: ask cluster-render for its own status text
 // an image layer is "stalled" until its first pixels reach cluster-render, which after a rebuild takes a second or two
 // through the upload budget: normal. Only one still stalled this long is logged as a problem (and its recovery)
@@ -1225,9 +1235,10 @@ class HudApp {
      */
     _marioClock() {
         if (!this.marioT0) this.marioT0 = Date.now();
-        const t = Math.round((Date.now() - this.marioT0) / 10) / 100, sent = new Set();
+        // ms steps (not 10 ms: at Beerus Space's 60 Hz that would step unevenly and judder)
+        const t = (Date.now() - this.marioT0) / 1000, sent = new Set();
         this.widgets.forEach((x) => {
-            if ((x.w.type !== 'marioghost' && x.w.type !== 'gbpic') || !x.c || !x.ref) return;
+            if (!CLOCK_TYPES[x.w.type] || !x.c || !x.ref) return;
             const v = this.marioClk && this.marioClk.get(x.ci);
             if (v) { if (!sent.has(x.ci)) { sent.add(x.ci); x.c.setValue(v, [t]); } } else x.c.uniform(x.ref, 'u_clock', [t]);
         });
@@ -1239,6 +1250,21 @@ class HudApp {
         if (x.panic === p) return;
         x.panic = p;
         x.c.uniform(x.ref, 'u_ctl', [p, x.w.seed || 0, x.w.size, x.w.wobble ? 1 : 0], { type: 'vec4' });
+    }
+
+    /** A Beerus Space picture or mask (hud/art/<name>.json, R8 or RGBA, tools/bake_bs_art.py) as an asset, kept per connection
+     *  and art across rebuilds (the client re-sends it after a reconnect). Null if missing or refused. */
+    _bsAsset(x, name) {
+        if (!this.bsTex) this.bsTex = new Map();
+        const key = x.ci + ':' + name;
+        if (this.bsTex.has(key)) return this.bsTex.get(key);
+        const a = BS.art(hudData, name);
+        if (!a) { this.log.warn('widget "' + x.w.id + '": art "' + name + '" missing'); return null; }
+        const ref = x.c.asset({ target: this.target, format: a.fmt, w: a.w, h: a.h, sampling: 'bilinear' });
+        if (!ref) { this.log.warn('widget "' + x.w.id + '": asset "' + name + '" refused'); return null; }
+        x.c.pixels(ref, null, a.buf);
+        this.bsTex.set(key, ref);
+        return ref;
     }
 
     _gEnvAsset(x) {
@@ -2103,6 +2129,11 @@ class HudApp {
         this._wazeWant();
         this.layoutSlots = layout.slots || [];
         this.layoutTheme = layout.theme && THEMES[layout.theme] ? layout.theme : null;
+        // leaving Beerus Space: its pictures go (4.7 MiB of the service's pixel memory, which every app shares)
+        if (this.bsTex && this.bsTex.size && !layout.widgets.some((w) => BS_TYPES[w.type])) {
+            this.bsTex.forEach((ref, k) => this._guard('drop art', () => this._clientAt(Number(k.split(':')[0])).drop(ref)));
+            this.bsTex.clear();
+        }
         this.themeName = this._themeName();
         this.theme = THEMES[this.themeName] || THEMES.classic;
         this.hudHoliday = this._hudHoliday();      // the HUD's holiday colours (hud_holiday.js), null for none
@@ -2535,7 +2566,38 @@ class HudApp {
                 if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
                 if (cv) c.link(ref, 'u_clock', cv);
             }
-            if (!this.marioClockTimer) this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33);
+            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33); }
+        } else if (w.type === 'bssky' || w.type === 'bsaura' || w.type === 'bsplanet') {
+            // the pictures and masks are assets, kept across rebuilds (one per connection and art)
+            const bind = (u, art) => { const a = this._bsAsset(x, art); if (a) c.bind(ref, u, a); };
+            if (w.type === 'bssky') {
+                bind('u_ty', 'bs-y'); bind('u_tc', 'bs-c');
+                c.uniform(ref, 'u_m', [0, 0, 0, 0], { type: 'vec4' });
+            } else if (w.type === 'bsaura') {
+                bind('u_ty', 'bs-y'); bind('u_tc', 'bs-c'); bind('u_ta', 'bs-aura');
+                const wf = [];
+                BS.layout.WISPS.forEach((p) => wf.push(p[0], p[1]));
+                c.uniform(ref, 'u_wisp', wf, { type: 'vec4' });
+                x.shown = null;
+            } else {
+                bind('u_ty', 'bs-ply'); bind('u_tc', 'bs-plc');
+                const o = BS.layout.ORBIT[w.planet] || BS.layout.ORBIT.rpm;
+                c.uniform(ref, 'u_orb', [o[0], o[1], o[2], o[3]], { type: 'vec4' });
+                c.uniform(ref, 'u_amb', BS.COLORS.amber, { type: 'vec4' });
+                c.uniform(ref, 'u_red', BS.COLORS.red, { type: 'vec4' });
+            }
+            x.last = null;
+            // the clock, as the Mario ghosts' (a value shared per connection, else a uniform), 60 times a second: the
+            // shooting stars and moons move far enough per frame that 30 would show as judder
+            c.uniform(ref, 'u_clock', [0]);
+            if (c.values) {
+                if (!this.marioClk) this.marioClk = new Map();
+                let cv = this.marioClk.get(x.ci);
+                if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
+                if (cv) c.link(ref, 'u_clock', cv);
+            }
+            if (this.marioClockTimer && this.marioClockMs !== 16) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }
+            if (!this.marioClockTimer) { this.marioClockMs = 16; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 16); }
         } else if (w.type === 'ddash') {
             const pal = DD.PALETTES[this.ctx.settings.item('ddPalette') ? this.setting('ddPalette') : 'lime'] || DD.PALETTES.lime;
             c.uniform(ref, 'u_d', [0, 0, 0, 0], { type: 'vec4' });
@@ -2580,7 +2642,7 @@ class HudApp {
                 if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
                 if (cv) c.link(ref, 'u_clock', cv);
             }
-            if (!this.marioClockTimer) this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33);
+            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33); }
             c.uniform(ref, 'u_poof', [x.poofSent]);
         } else if (w.type === 'mariotrack') {
             c.uniform(ref, 'u_size', [w.w, w.h, 0, 0], { type: 'vec4' });
@@ -2919,7 +2981,10 @@ class HudApp {
         else if (w.type === 'text') {
             if (!force && now - x.lastPaint < (w.rate || TEXT_MS)) return;
             let s = (w.navHide && this.navShown) || smartTemps.hidden(this, w) || !this._shownNow(w) ? '' : this._resolve(w.text);   // nav turn showing / "showWhen"
-            let role = w.color || 'fg';
+            // "sportColor" / "sportColor2" / "sportOutline": the roles to use while the car is in Sport (Beerus Space: blue in
+            // Comfort, purple in Sport)
+            const sportNow = this.driveMode === 'sport';
+            let role = (sportNow && w.sportColor) || w.color || 'fg';
             if (w.colorBy === 'verdict' && this.score.last) role = VERDICT[this.score.last.verdict] || role;
             if (w.near && this._nearMark(w.near[0]) === w.near[1]) role = w.nearColor || 'fg';
             // a readout slot goes red / blue at the shift point only while it shows engine speed or the shift point
@@ -2950,7 +3015,7 @@ class HudApp {
                     }), 33);
                 } else { wide = 0; x.scrollText = null; }
             } else x.scrollText = null;
-            const key = s + '|' + role + '|' + scrollX;
+            const key = s + '|' + role + '|' + scrollX + (w.outline ? '|' + sportNow : '');
             if (!force && key === x.last) return;
             x.last = key; x.lastPaint = now;
             if (wide) {
@@ -2980,8 +3045,10 @@ class HudApp {
             }
             const buf = textRaster.drawText(w.w, w.h, s, {
                 font, offsetY, color: color(this.theme, role), align: w.align, spacing: w.spacing,
-                color2: w.color2 && role !== 'hot' ? color(this.theme, w.color2) : null,
+                color2: w.color2 && role !== 'hot' ? color(this.theme, (sportNow && w.sportColor2) || w.color2) : null,
                 glow: w.glow ? this.theme.glow : 0,
+                // a two-tone font (alpha2): the glyph's outline in this role, its fill in role / color2
+                outline: w.outline ? color(this.theme, (sportNow && w.sportOutline) || w.outline) : null,
             });
             this._blitDiff(x, buf);
         } else if (w.type === 'badge') {
@@ -3177,6 +3244,43 @@ class HudApp {
             if (x.shown !== on) { x.shown = on; x.c.set(x.ref, { visible: on }); }
             const rpm = this._raw('rpm'), hard = isNum(rpm) && rpm > 6000 ? 1 : this.driveVariant === 'plus' ? 0.6 : 0;      // shake: Sport, harder in Sport Plus, hardest past 6000 rpm
             if (hard !== x.hard || force) { x.hard = hard; x.c.uniform(x.ref, 'u_s', [w.mode === 'sport' ? 1 : 0, hard]); }
+        } else if (w.type === 'bssky') {
+            const m = [this.driveMode === 'sport' ? 1 : 0, this.driveVariant === 'plus' ? 1 : 0, 0, 0];
+            const key = m.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_m', m, { type: 'vec4' });
+        } else if (w.type === 'bsaura') {
+            const on = this.driveMode === 'sport';       // the fire burns in Sport only
+            if (x.shown !== on || force) { x.shown = on; x.c.set(x.ref, { visible: on }); }
+        } else if (w.type === 'bsplanet') {
+            const sport = this.driveMode === 'sport', pal = BS.palette(w.planet, sport), cl = (v) => Math.min(1, Math.max(0, v));
+            const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw;
+            const blink = Math.floor(now / 400) % 2;
+            let v, z, b;
+            if (w.planet === 'speed') {
+                const us = this.setting('units') === 'us', fuel = this._raw('fuel');
+                v = [isNum(kmh) ? Math.round(cl(us ? kmh * 0.621371 / 200 : kmh / 320) * 440) / 440 : 0,
+                    isNum(fuel) ? Math.round(cl(fuel) * 100) / 100 : 0, isNum(fuel) && fuel < 0.15 && blink ? 1 : 0, 0];
+                z = [0, 0, 0, 0]; b = isNum(fuel) && fuel < 0.15 ? [0, 1, 0, 0] : [2, 2, 0, 0];      // under 15 %: the whole bar red
+            } else {
+                const oil = this._raw('oil'), wo = this.setting('warnOil');
+                v = [isNum(rpm) ? Math.round(cl(rpm / 8000) * 440) / 440 : 0, isNum(oil) ? Math.round(cl((oil - 50) / 100) * 100) / 100 : 0,
+                    isNum(oil) && wo > 0 && oil > wo && blink ? 1 : 0, 0];
+                z = [6500 / 8000, 7200 / 8000, 7200 / 8000, 0]; b = [0.8, 1, 0, 0];                      // 130 C and over: those segments red
+            }
+            const p = [(sport ? 2 : 0) + (w.planet === 'speed' ? 0 : 1), w.planet === 'speed' ? 1 : 0, sport && isNum(rpmRaw) && rpmRaw > 6000 ? 1 : 0, BS.layout.ORBIT[w.planet][4]];
+            const key = v.join('|') + '|' + p.join('|') + '|' + b.join('|') + '|' + sport;
+            if (!force && key === x.last) return;
+            if (force || x.sport !== sport || x.last === null) {
+                x.sport = sport;
+                ['lit', 'trk', 'halo', 'mlt', 'mdk', 'r0', 'r1'].forEach((k) => x.c.uniform(x.ref, 'u_' + k, pal[k], { type: 'vec4' }));
+                x.c.uniform(x.ref, 'u_z', z, { type: 'vec4' });
+            }
+            x.c.uniform(x.ref, 'u_b', b, { type: 'vec4' });
+            x.last = key;
+            x.c.uniform(x.ref, 'u_v', v, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_p', p, { type: 'vec4' });
         } else if (w.type === 'ddash') {
             const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
             const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));

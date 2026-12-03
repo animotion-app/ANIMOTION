@@ -5,12 +5,15 @@
  * rasterizing). Each font is JSON: glyph metrics plus the atlas as one alpha
  * byte per pixel (base64). We tint the coverage with the requested colour.
  *
- *   drawText(boxW, boxH, text, { font, color, align, spacing, glow }) -> RGBA Buffer (boxW*boxH*4)
+ *   drawText(boxW, boxH, text, { font, color, align, spacing, glow, outline }) -> RGBA Buffer (boxW*boxH*4)
  *
  * align: 'left' | 'center' | 'right' within the box; x shifts the start (px). The text's cell top sits at
  * the box top (y = 0). spacing: extra px between characters. glow: 0..1, a soft
  * halo in the same colour under the text (the HUD look); 0 = none.
  * Output is straight (non-premultiplied) RGBA, as cluster-render image layers take it.
+ * Two-tone fonts (Beerus Space's cartoon font, tools/bake_bs_art.py) carry a second atlas "alpha2", the glyphs' fill:
+ * with opts.outline set, the whole glyph ("alpha") is drawn in the outline colour, its fill over it in color (to color2
+ * at the bottom), and the glow in the outline colour.
  */
 const data = require('./hud_data');
 
@@ -23,7 +26,9 @@ function loadFont(name) {
     if (!metrics || !metrics.glyphs || !metrics.alpha) throw new Error('font "' + name + '" is missing from hud/fonts');
     const alpha = Buffer.from(metrics.alpha, 'base64');
     if (alpha.length !== metrics.width * metrics.height) throw new Error('font "' + name + '": atlas size does not match');
-    const font = { width: metrics.width, alpha, metrics: { size: metrics.size, cellHeight: metrics.cellHeight, baseline: metrics.baseline, glyphs: metrics.glyphs } };
+    const alpha2 = metrics.alpha2 ? Buffer.from(metrics.alpha2, 'base64') : null;
+    if (alpha2 && alpha2.length !== alpha.length) throw new Error('font "' + name + '": fill atlas size does not match');
+    const font = { width: metrics.width, alpha, alpha2, metrics: { size: metrics.size, cellHeight: metrics.cellHeight, baseline: metrics.baseline, glyphs: metrics.glyphs } };
     loadedFonts.set(name, font);
     return font;
 }
@@ -44,9 +49,10 @@ function measure(text, fontName, spacing) {
     return w;
 }
 
-/** Coverage mask (boxW*boxH bytes) of the text laid out in the box. */
+/** Coverage mask (boxW*boxH bytes) of the text laid out in the box (opts.fill: of a two-tone font's fill atlas). */
 function mask(boxW, boxH, text, opts) {
     const font = loadFont(opts.font);
+    const atlas = opts.fill && font.alpha2 ? font.alpha2 : font.alpha;
     const spacing = opts.spacing || 0;
     const out = Buffer.alloc(boxW * boxH, 0);
     const width = measure(text, opts.font, spacing);
@@ -63,7 +69,7 @@ function mask(boxW, boxH, text, opts) {
             for (let x = 0; x < g.w; x++) {
                 const dx = x0 + x;
                 if (dx < 0 || dx >= boxW) continue;
-                const a = font.alpha[srcRow + x];
+                const a = atlas[srcRow + x];
                 if (a > out[dstRow + dx]) out[dstRow + dx] = a; // overlapping cells: keep the stronger ink
             }
         }
@@ -100,7 +106,27 @@ function blur(src, w, h, r, passes) {
 }
 
 function drawText(boxW, boxH, text, opts) {
+    if (opts.outline && loadFont(opts.font).alpha2) return duo(boxW, boxH, text, opts);
     return tint(mask(boxW, boxH, text, opts), boxW, boxH, opts);
+}
+
+/** A two-tone font: the glyph in opts.outline, its fill in color (to color2 at the bottom) over it, the glow in the outline colour. */
+function duo(boxW, boxH, text, opts) {
+    const out = tint(mask(boxW, boxH, text, opts), boxW, boxH, Object.assign({}, opts, { color: opts.outline, color2: null }));
+    const fm = mask(boxW, boxH, text, Object.assign({}, opts, { fill: true }));
+    const color = opts.color || [255, 255, 255, 255], c2 = opts.color2;
+    let rowC = color, row = -1;
+    for (let i = 0; i < fm.length; i++) {
+        const f = fm[i] / 255;
+        if (f <= 0) continue;
+        if (c2) {
+            const y = Math.floor(i / boxW);
+            if (y !== row) { row = y; const k = boxH > 1 ? y / (boxH - 1) : 0; rowC = [0, 1, 2].map((j) => Math.round(color[j] + (c2[j] - color[j]) * k)); }
+        }
+        const o = i * 4;
+        for (let j = 0; j < 3; j++) out[o + j] = Math.round(out[o + j] + (rowC[j] - out[o + j]) * f);
+    }
+    return out;
 }
 
 /** Colour a coverage mask (plus optional glow) into straight RGBA. opts: color, color2 (bottom, for a gradient), glow, font. */

@@ -1,8 +1,8 @@
 {
   "id": "custom_clusters",
   "title": "Custom Clusters",
-  "description": "My own instrument cluster themes: the Mario night-sky cluster (ghosts, Waze window, now playing), the 992 GT3 RS five-dial cluster and the Game Boi handheld console (a sleepy picture with floating Zs in Comfort, a charged one with lightning in Sport), with shift lights, a music line and a Waze map window.",
-  "version": "1.5.1",
+  "description": "My own instrument cluster themes: the Mario night-sky cluster (ghosts, Waze window, now playing), the 992 GT3 RS five-dial cluster, the Game Boi handheld console (a sleepy picture with floating Zs in Comfort, a charged one with lightning in Sport) and Beerus Space (a living space background with planet dials), with shift lights, a music line and a Waze map window.",
+  "version": "1.6.0",
   "vendor": "custom",
   "loggingId": "CCL1",
   "autostart": true,
@@ -39,6 +39,7 @@
     "garland.js",
     "ddash.js",
     "gbdash.js",
+    "bsdash.js",
     "pdash.js",
     "photo.js"
   ],
@@ -147,6 +148,10 @@
         [
           "gb",
           "Game Boi"
+        ],
+        [
+          "bs",
+          "Beerus Space"
         ]
       ]
     },
@@ -185,6 +190,10 @@
         [
           "gb",
           "Game Boi"
+        ],
+        [
+          "bs",
+          "Beerus Space"
         ]
       ]
     },
@@ -217,6 +226,10 @@
         [
           "gb",
           "Game Boi"
+        ],
+        [
+          "bs",
+          "Beerus Space"
         ]
       ]
     },
@@ -249,6 +262,10 @@
         [
           "gb",
           "Game Boi"
+        ],
+        [
+          "bs",
+          "Beerus Space"
         ]
       ]
     },
@@ -285,6 +302,10 @@
         [
           "gb",
           "Game Boi"
+        ],
+        [
+          "bs",
+          "Beerus Space"
         ]
       ]
     },
@@ -321,6 +342,10 @@
         [
           "gb",
           "Game Boi"
+        ],
+        [
+          "bs",
+          "Beerus Space"
         ]
       ]
     },

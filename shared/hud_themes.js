@@ -273,6 +273,13 @@ const THEMES = {
     THEMES.gb_hud = mk('Game Boi', [196, 232, 82, 255], [150, 182, 60, 255]);
     THEMES.gb_hud_sport = mk('Game Boi', [255, 190, 70, 255], [205, 145, 45, 255]);
 })();
+// Beerus Space (layout bs.json): the cartoon font's two tones, white fading to ice blue inside a blue outline in Comfort,
+// to pink inside a purple outline in Sport (text "sportColor2" / "sportOutline"); the glow in the outline colour
+(function () {
+    THEMES.bs = Object.assign({}, THEMES.rs, { name: 'Beerus Space', fg: [255, 255, 255, 255], dim: [158, 196, 255, 255], accent: [111, 208, 255, 255],
+        arc: [111, 208, 255, 255], line: [111, 208, 255, 255], head: [111, 208, 255, 255], gear: [255, 255, 255, 255], track: [34, 53, 90, 255],
+        bsFill2: [160, 220, 255, 255], bsLine: [30, 110, 230, 255], bsFill2S: [240, 160, 255, 255], bsLineS: [150, 40, 220, 255], glow: 0.45 });
+})();
 Object.keys(THEMES).forEach((k) => { THEMES[k].hot = [255, 42, 42, 255]; });
 
 // Redline layout (after cauliflowermossgrape's Redline app): rev bar segments ramp rev.from -> rev.to up to
