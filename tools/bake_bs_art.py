@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Bake the Beerus Space cluster's art and fonts (shared/bsdash.js draws them):
 
-  apps/custom_clusters/hud/art/bs-y.json    the two backgrounds' brightness, R8 1440 x 990 (Comfort on top, Sport under)
-  apps/custom_clusters/hud/art/bs-c.json    their colour, R8 1440 x 496 (Cb | Cr, Comfort on top, Sport under)
-  apps/custom_clusters/hud/art/bs-aura.json Sport's fire round Beerus, RGBA 225 x 274 (R inner fire, G outer flare, B "not Beerus")
-  apps/custom_clusters/hud/art/bs-ply.json  the four dial planets' brightness, R8 832 x 832 (speed / rpm x Comfort / Sport)
-  apps/custom_clusters/hud/art/bs-plc.json  their colour, R8 832 x 416 (Cb row, Cr row)
+  apps/custom_clusters/hud/art/bs-sky.json  R8 1440 x 1760: the two backgrounds' brightness (1440 x 990, Comfort on top),
+                                            their colour (1440 x 496: Cb | Cr, Comfort on top) and Sport's fire round Beerus
+                                            (three 225 x 274 masks side by side: inner fire, outer flare, "not Beerus")
+  apps/custom_clusters/hud/art/bs-pl.json   R8 832 x 1248: the four dial planets' brightness (832 x 832, speed / rpm x
+                                            Comfort / Sport) and their colour (832 x 416, Cb row, Cr row)
+  One atlas per layer: the car's cluster-render compiles an effect only with a single sampler (Dec 3 2026: two and three
+  samplers were refused with "effect did not compile"; every theme that runs has one).
   apps/custom_clusters/hud/fonts/bs_*.json  the owner's cartoon font (art-src/beerus/font-chart.png) as two-tone fonts:
                                             "alpha" the outline (the glyph's whole shape), "alpha2" its fill
 
@@ -332,11 +334,17 @@ if __name__ == '__main__':
             y, cb, cr = ycc(b)
             Y[i * YH:(i + 1) * YH] = plane(y, YW, YH)
             C[i * CH:(i + 1) * CH, :CW] = plane(cb, CW, CH); C[i * CH:(i + 1) * CH, CW:] = plane(cr, CW, CH)
-        save_art('bs-y', YW, YH * 2, Y, 'r8')
-        save_art('bs-c', CW * 2, CH * 2, C, 'r8')
         a, core, wisps = aura(bgs[1])
-        save_art('bs-aura', a.shape[1], a.shape[0], a)
-        print('WISPS', json.dumps(wisps))
+        # ONE R8 atlas for the sky and the fire (the car's cluster-render compiles effects with one sampler, as every
+        # theme that runs on it has): brightness (rows 0..989), colour (990..1485), the fire's three masks side by side (1486..1759)
+        AH, AW = a.shape[0], a.shape[1]
+        SKY = np.zeros((YH * 2 + CH * 2 + AH, YW), np.uint8)
+        SKY[:YH * 2] = Y
+        SKY[YH * 2:YH * 2 + CH * 2, :CW * 2] = C
+        for i in range(3):
+            SKY[YH * 2 + CH * 2:, i * AW:(i + 1) * AW] = a[..., i]
+        save_art('bs-sky', YW, SKY.shape[0], SKY, 'r8')
+        print('WISPS', json.dumps(wisps), 'sky atlas', SKY.shape, 'aura', AW, AH)
         import planets
         ds = planets.discs()
         if PREVIEW:
@@ -347,8 +355,7 @@ if __name__ == '__main__':
             ox, oy = (i % 2) * 416, (i // 2) * 416
             PY[oy:oy + 416, ox:ox + 416] = plane(y, 416, 416)
             PC[0:208, i * 208:(i + 1) * 208] = plane(cb, 208, 208); PC[208:416, i * 208:(i + 1) * 208] = plane(cr, 208, 208)
-        save_art('bs-ply', 832, 832, PY, 'r8')
-        save_art('bs-plc', 832, 416, PC, 'r8')
+        save_art('bs-pl', 832, 1248, np.concatenate([PY, PC], 0), 'r8')      # brightness (rows 0..831), colour (832..1247)
         # the centre screen's two pictures, as brightness (1600 x 1040: Comfort on top) + half-size colour (1600 x 520:
         # Cb | Cr, Comfort on top), into Custom Screens' art folder
         SY = np.zeros((1040, 1600), np.uint8); SC = np.zeros((520, 1600), np.uint8)

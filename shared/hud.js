@@ -2570,17 +2570,18 @@ class HudApp {
         } else if (w.type === 'bssky' || w.type === 'bsaura' || w.type === 'bsplanet') {
             // the pictures and masks are assets, kept across rebuilds (one per connection and art)
             const bind = (u, art) => { const a = this._bsAsset(x, art); if (a) c.bind(ref, u, a); };
+            // one atlas per layer: the car compiles an effect only with one sampler
             if (w.type === 'bssky') {
-                bind('u_ty', 'bs-y'); bind('u_tc', 'bs-c');
+                bind('u_t', 'bs-sky');
                 c.uniform(ref, 'u_m', [0, 0, 0, 0], { type: 'vec4' });
             } else if (w.type === 'bsaura') {
-                bind('u_ty', 'bs-y'); bind('u_tc', 'bs-c'); bind('u_ta', 'bs-aura');
+                bind('u_t', 'bs-sky');
                 const wf = [];
                 BS.layout.WISPS.forEach((p) => wf.push(p[0], p[1]));
                 c.uniform(ref, 'u_wisp', wf, { type: 'vec4' });
                 x.shown = null;
             } else {
-                bind('u_ty', 'bs-ply'); bind('u_tc', 'bs-plc');
+                bind('u_t', 'bs-pl');
                 const o = BS.layout.ORBIT[w.planet] || BS.layout.ORBIT.rpm;
                 c.uniform(ref, 'u_orb', [o[0], o[1], o[2], o[3]], { type: 'vec4' });
                 c.uniform(ref, 'u_amb', BS.COLORS.amber, { type: 'vec4' });

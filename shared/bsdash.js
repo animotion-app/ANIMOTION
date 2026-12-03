@@ -21,9 +21,11 @@
  * second like the Mario ghosts' clock; the renderer's own time does not run on the car), so every movement is a
  * smooth function of time, never a step.
  *
- * bssky uniforms:  u_ty u_tc (pictures), u_ta (fire masks), u_clock, u_m (sport 0/1, Sport Plus 0/1, 0, 0),
- *                  u_wisp[5] (the ten flames' feet, two per vec4, panel px)
- * bsplanet:        u_ty u_tc (discs), u_clock, u_p (disc 0..3, rings 0/1, pulse 0/1, moon radius px),
+ * One sampler per layer (u_t, an R8 atlas: hud/art/bs-sky for the sky and the fire, bs-pl for the planets): the car's
+ * cluster-render refused two or three with "effect did not compile" (Dec 3 2026), and every theme that runs there has one.
+ * bssky uniforms:  u_t, u_clock, u_m (sport 0/1, Sport Plus 0/1, 0, 0)
+ * bsaura:          u_t, u_clock, u_wisp[5] (the ten flames' feet, two per vec4, panel px)
+ * bsplanet:        u_t, u_clock, u_p (disc 0..3, rings 0/1, pulse 0/1, moon radius px),
  *                  u_v (ring fill 0..1, bar fill 0..1, bar blink 0/1, 0), u_z (amber from, red from, redline from (0: none),
  *                  0), u_b (bar red from, bar red to, 0, 0: fractions), u_orb (orbit a, b px, direction +-1, period s),
  *                  colours u_lit u_trk u_halo u_amb u_red u_mlt u_mdk u_r0 u_r1 (rgb 0..1, a unused)
@@ -76,7 +78,7 @@ const COMMON = [
     '    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), q.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), q.x), q.y);',
     '}',
     // premultiplied "over"
-    'vec4 over(vec4 o, vec3 c, float a) { a = clamp(a, 0.0, 1.0); return vec4(c * a, a) + o * (1.0 - a); }',
+    'vec4 over(vec4 o, vec3 c, float a) { float k = clamp(a, 0.0, 1.0); return vec4(c * k, k) + o * (1.0 - k); }',
     'vec3 ycc(float y, float cb, float cr) {',
     '    return clamp(vec3(y + 1.402 * (cr - 0.5), y - 0.344136 * (cb - 0.5) - 0.714136 * (cr - 0.5), y + 1.772 * (cb - 0.5)), 0.0, 1.0);',
     '}',
@@ -85,18 +87,19 @@ const COMMON = [
 // ------------------------------------------------------------------------------------------------ the sky
 const SKY_FS = [
     'precision highp float;',
-    'uniform sampler2D u_ty;', 'uniform sampler2D u_tc;',
+    'uniform sampler2D u_t;',
     'uniform float u_clock;', 'uniform vec4 u_m;',
     'varying vec2 v_uv;',
     COMMON,
     'const vec2 SZ = vec2(' + f(LW) + ', ' + f(LH) + ');',
     'const float TAU = 6.28318;',
     // the picture: brightness at 3/4 size, colour at 3/8, the mode's half of each atlas
+    // (one R8 atlas, 1440 x 1760: brightness rows 0..989, colour rows 990..1485, the fire's masks 1486..1759)
     'vec3 picture(vec2 p, float s) {',
     '    vec2 u = clamp(p / SZ, vec2(0.002), vec2(0.998));',
-    '    float y = texture2D(u_ty, vec2(u.x, (u.y + s) * 0.5)).r;',
-    '    vec2 c = vec2(u.x * 0.5, (u.y + s) * 0.5);',
-    '    return ycc(y, texture2D(u_tc, c).r, texture2D(u_tc, c + vec2(0.5, 0.0)).r);',
+    '    float y = texture2D(u_t, vec2(u.x, (u.y + s) * 495.0 / 1760.0)).r;',
+    '    vec2 c = vec2(u.x * 0.5, (990.0 + (u.y + s) * 248.0) / 1760.0);',
+    '    return ycc(y, texture2D(u_t, c).r, texture2D(u_t, c + vec2(0.5, 0.0)).r);',
     '}',
     // a twinkling star in some of the 110 px cells, kept off the planets, Beerus and the strip
     'vec3 twinkle(vec2 p, float t, vec3 tint) {',
@@ -198,18 +201,19 @@ const SKY_FS = [
 // over the sky in Sport only (hud.js hides it otherwise), its own small layer so the flames' loop runs only here
 const AURA_FS = [
     'precision highp float;',
-    'uniform sampler2D u_ty;', 'uniform sampler2D u_tc;', 'uniform sampler2D u_ta;',
+    'uniform sampler2D u_t;',
     'uniform float u_clock;', 'uniform vec4 u_wisp[5];',
     'varying vec2 v_uv;',
     COMMON,
     'const vec2 SZ = vec2(' + f(LW) + ', ' + f(LH) + ');',
     'const float TAU = 6.28318;',
     // the picture: brightness at 3/4 size, colour at 3/8, the mode's half of each atlas
+    // (one R8 atlas, 1440 x 1760: brightness rows 0..989, colour rows 990..1485, the fire's masks 1486..1759)
     'vec3 picture(vec2 p, float s) {',
     '    vec2 u = clamp(p / SZ, vec2(0.002), vec2(0.998));',
-    '    float y = texture2D(u_ty, vec2(u.x, (u.y + s) * 0.5)).r;',
-    '    vec2 c = vec2(u.x * 0.5, (u.y + s) * 0.5);',
-    '    return ycc(y, texture2D(u_tc, c).r, texture2D(u_tc, c + vec2(0.5, 0.0)).r);',
+    '    float y = texture2D(u_t, vec2(u.x, (u.y + s) * 495.0 / 1760.0)).r;',
+    '    vec2 c = vec2(u.x * 0.5, (990.0 + (u.y + s) * 248.0) / 1760.0);',
+    '    return ycc(y, texture2D(u_t, c).r, texture2D(u_t, c + vec2(0.5, 0.0)).r);',
     '}',
     // one flame tongue rising off the fire: foot f, its own period and start
     'vec4 flame(vec2 p, vec2 foot, float i, float t) {',
@@ -240,7 +244,11 @@ const AURA_FS = [
     '    float t = u_clock;',
     '    vec3 base = picture(p, 1.0);',
     '    vec3 col = base;',
-    '    vec4 m = texture2D(u_ta, au);',
+    // the three masks: inner fire, outer flare, "not Beerus" (each 225 x 274 in the atlas, kept off each other's edges)
+    '    vec2 mu = clamp(au, vec2(0.003), vec2(0.997)) * vec2(225.0, 274.0);',
+    '    vec4 m = vec4(texture2D(u_t, vec2(mu.x / 1440.0, (1486.0 + mu.y) / 1760.0)).r,',
+    '        texture2D(u_t, vec2((225.0 + mu.x) / 1440.0, (1486.0 + mu.y) / 1760.0)).r,',
+    '        texture2D(u_t, vec2((450.0 + mu.x) / 1440.0, (1486.0 + mu.y) / 1760.0)).r, 1.0);',
     '    float beat = 0.5 - 0.5 * cos(t * TAU / 1.52);',
     // the outer flare and the inner fire, on opposite beats
     '    float kg = m.g * (0.9 - 0.85 * beat), kr = m.r * (0.2 + 0.8 * beat);',
@@ -273,7 +281,7 @@ const AURA_FS = [
 // ------------------------------------------------------------------------------------------------ a planet
 const PLANET_FS = [
     'precision highp float;',
-    'uniform sampler2D u_ty;', 'uniform sampler2D u_tc;',
+    'uniform sampler2D u_t;',
     'uniform float u_clock;', 'uniform vec4 u_p;', 'uniform vec4 u_v;', 'uniform vec4 u_z;', 'uniform vec4 u_b;', 'uniform vec4 u_orb;',
     'uniform vec4 u_lit;', 'uniform vec4 u_trk;', 'uniform vec4 u_halo;', 'uniform vec4 u_amb;', 'uniform vec4 u_red;',
     'uniform vec4 u_mlt;', 'uniform vec4 u_mdk;', 'uniform vec4 u_r0;', 'uniform vec4 u_r1;',
@@ -332,9 +340,10 @@ const PLANET_FS = [
     '    if (r < 1.0) {',
     '        float i = u_p.x;',
     '        vec2 q = d * 0.5 + 0.5;',
-    '        vec2 ty = (vec2(mod(i, 2.0), floor(i / 2.0)) * 416.0 + clamp(q, 0.002, 0.998) * 416.0) / 832.0;',
-    '        vec2 tc = (vec2(i * 208.0, 0.0) + clamp(q, 0.004, 0.996) * 208.0) / vec2(832.0, 416.0);',
-    '        vec3 c = ycc(texture2D(u_ty, ty).r, texture2D(u_tc, tc).r, texture2D(u_tc, tc + vec2(0.0, 0.5)).r);',
+    // one R8 atlas, 832 x 1248: brightness (four 416 discs, rows 0..831), colour (Cb row, Cr row of 208 discs, 832..1247)
+    '        vec2 ty = (vec2(mod(i, 2.0), floor(i / 2.0)) * 416.0 + clamp(q, 0.002, 0.998) * 416.0) / vec2(832.0, 1248.0);',
+    '        vec2 tc = (vec2(i * 208.0, 832.0) + clamp(q, 0.004, 0.996) * 208.0) / vec2(832.0, 1248.0);',
+    '        vec3 c = ycc(texture2D(u_t, ty).r, texture2D(u_t, tc).r, texture2D(u_t, tc + vec2(0.0, 208.0 / 1248.0)).r);',
     '        c *= 1.0 + 0.35 * pulse;',
     '        o = over(o, c, clamp((1.0 - r) * R, 0.0, 1.0));',
     '    }',
