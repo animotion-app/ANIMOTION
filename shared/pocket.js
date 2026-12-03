@@ -15,8 +15,9 @@ const PALETTES = {
     amber: ['#f4c872', '#da9b3b', '#8b5a1d', '#2e1b0a'],
     ice:   ['#c8e6f2', '#8dc0d8', '#3e7392', '#102a3b'],
     mono:  ['#d3d6cd', '#a4a89f', '#5a5e57', '#1b1e1a'],
+    lime:  ['#c6e83a', '#a2c81e', '#587010', '#1c2a06'],
 };
-const BODY = { body: '#34454f', bodyHi: '#40545f', bezel: '#161e24', btnA: '#e0604f', btnB: '#e8a13c', pad: '#161e24', text: '#aebcc6' };
+const BODY = { body: '#d6d5d0', bodyHi: '#e3e2de', low: '#c8c7c1', bezel: '#1f2a30', btnA: '#2fa7a0', btnB: '#e8a13c', pad: '#2a3338', text: '#5d6266' };
 
 const G = {
     '0': '01110 10001 10011 10101 11001 10001 01110', '1': '00100 01100 00100 00100 00100 00100 01110',
@@ -79,7 +80,7 @@ function draw(cv, d, o) {
     const pal = PALETTES[o.palette] || PALETTES.green, now = o.now || Date.now(), bottom = o.bottom || 500;
     // the body
     cv.clear(BODY.body);
-    cv.gradientRect(0, 0, SW, bottom, [[0, BODY.bodyHi], [0.5, BODY.body], [1, '#2b3a43']]);
+    cv.gradientRect(0, 0, SW, bottom, [[0, BODY.bodyHi], [0.5, BODY.body], [1, BODY.low]]);
     cv.roundRect(LCD.x - 18, LCD.y - 14, LCD.w + 36, LCD.h + 28, 26, BODY.bezel);
     cv.roundRect(LCD.x, LCD.y, LCD.w, LCD.h, 8, pal[0]);
     const ox = LCD.x + 20, oy = LCD.y + 10;
@@ -132,14 +133,14 @@ function draw(cv, d, o) {
     p.bitmap(CAR, 12, 77 + (rpm > 1200 && Math.floor(now / 90) % 2 ? 1 : 0), 1, pal[3]);
     p.text('POCKET DASH', 3, 69, 1, pal[2]);
 
-    // the body: d-pad and two buttons (the buttons work), a title
+    // the body: a d-pad and two round buttons (the buttons work)
     const mid = LCD.y + LCD.h / 2;
     cv.roundRect(150, mid - 24, 150, 48, 10, BODY.pad); cv.roundRect(201, mid - 75, 48, 150, 10, BODY.pad);
     cv.roundRect(206, mid - 6, 38, 12, 4, '#0c1217');
-    cv.circle(1340, mid + 40, 44, BODY.btnB); cv.circle(1430, mid - 30, 44, BODY.btnA);
-    cv.text('UNITS', 1340, mid + 110, 18, BODY.text, { align: 'center', font: 'bold', literal: true });
-    cv.text('STYLE', 1430, mid + 40, 18, BODY.text, { align: 'center', font: 'bold', literal: true });
-    return { unitsBtn: [1340, mid + 40, 44], styleBtn: [1430, mid - 30, 44] };
+    cv.circle(1330, mid, 46, BODY.btnB); cv.circle(1450, mid, 46, BODY.btnA);
+    cv.text('UNITS', 1330, mid + 84, 18, BODY.text, { align: 'center', font: 'bold', literal: true });
+    cv.text('STYLE', 1450, mid + 84, 18, BODY.text, { align: 'center', font: 'bold', literal: true });
+    return { unitsBtn: [1330, mid, 46], styleBtn: [1450, mid, 46] };
 }
 
 module.exports = { draw, PALETTES, SW };
