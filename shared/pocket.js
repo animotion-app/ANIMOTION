@@ -3,7 +3,7 @@
  * Pocket Dash: a retro handheld-style dashboard for the centre screen. A small four-shade LCD in a slate body, drawn
  * entirely in blocky "pixels" from our own 5x7 letters and sprites: rpm bar, speed, gear, oil and water temperatures,
  * a scrolling road with a little car, and a blinking mascot. Original artwork: no console maker's design, logos or
- * characters. draw(cv, d, o): d = car.data(); o = { palette, us, redline, bottom, now }.
+ * characters. draw(cv, d, o): d = car.data(); o = { palette, us, tempF, redline, bottom, now }.
  */
 const SW = 1600;                                   // the canvas the app draws on (width)
 const LCD = { x: 400, y: 54, w: 800, h: 392 };     // the LCD, bezel included
@@ -145,13 +145,13 @@ class Media {
             this.elapsed = e / k; this.total = t / k; this.at = Date.now();
         }
     }
-    /** { title, artist, playing, frac (0..1 or null) } for now; null with nothing to show. */
+    /** { title, artist, playing, frac (0..1 or null), elapsed, total (s; 0 unknown) } for now; null with nothing to show. */
     now(t) {
         if (!this.title) return null;
         const live = this.total > 0 && this.at && t - this.at < 5000;
         const playing = !this.total ? true : t - this.moved < 2500;
         const el = live ? this.elapsed + (playing ? (t - this.at) / 1000 : 0) : null;
-        return { title: this.title, artist: this.artist, playing, frac: el === null ? null : Math.max(0, Math.min(1, el / this.total)) };
+        return { title: this.title, artist: this.artist, playing, frac: el === null ? null : Math.max(0, Math.min(1, el / this.total)), elapsed: el, total: live ? this.total : 0 };
     }
 }
 
@@ -217,7 +217,8 @@ function draw(cv, d, o) {
     const spd = Math.round(us ? kmh * 0.621371 : kmh);
     const cool = isNum(d.coolant) ? d.coolant : null, oil = isNum(d.oil) ? d.oil : null;
     const red = o.redline || 7000;
-    const temp = (c) => (c === null ? '--' : String(Math.round(us ? c * 1.8 + 32 : c)));
+    const tF = o.tempF === undefined ? us : !!o.tempF;
+    const temp = (c) => (c === null ? '--' : String(Math.round(tF ? c * 1.8 + 32 : c)));
 
     // rpm
     p.text('RPM', 3, 3, 1, pal[3]);
@@ -267,7 +268,7 @@ function draw(cv, d, o) {
     // oil and water
     p.text('OIL', 3, 50, 1, pal[3]);
     segBar(p, 24, 50, 86, oil === null ? 0 : (oil - 60) / 80, pal, 0.85);
-    p.text(temp(oil) + '*' + (us ? 'F' : 'C'), 113, 50, 1, pal[3]);
+    p.text(temp(oil) + '*' + (tF ? 'F' : 'C'), 113, 50, 1, pal[3]);
     if (disc) {
         const fu = isNum(o.fuel) ? Math.max(0, Math.min(1, o.fuel)) : null;
         p.text('FUEL', 3, 59, 1, pal[3]);
@@ -278,7 +279,7 @@ function draw(cv, d, o) {
     } else {
         p.text('H2O', 3, 59, 1, pal[3]);
         segBar(p, 24, 59, 86, cool === null ? 0 : (cool - 60) / 80, pal, 0.85);
-        p.text(temp(cool) + '*' + (us ? 'F' : 'C'), 113, 59, 1, pal[3]);
+        p.text(temp(cool) + '*' + (tF ? 'F' : 'C'), 113, 59, 1, pal[3]);
     }
 
     // the road: a dashed line scrolling with the speed, the car bobbing with the engine

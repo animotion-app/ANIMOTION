@@ -1,0 +1,183 @@
+'use strict';
+/**
+ * Game Boi for the centre screen (Custom Screens): the Game Boi cluster's console (shared/gbdash.js) redrawn for the
+ * 1600 px canvas. Grey body, d-pad, A / B, SELECT / START, speaker slots, the slate bezel with its power light and the
+ * GAME BOI badge, and the LCD in the cluster's colours: the car's vitals on the left (rpm bar and counter, speed, gear,
+ * oil and water temperatures, fuel, a car driving along the road with the speed) and a music player in the right-hand
+ * window where the cluster has its picture: NOW PLAYING, a pixel equaliser that dances while the song plays, the title
+ * and artist (scrolling when long), a progress bar with the time, and play / pause.
+ * Drawn from the same 5x7 letters as Pocket Dash (shared/pocket.js). Original artwork.
+ *
+ * draw(cv, d, o): d = car.data(); o = { palette, us, tempF, redline, media, fuel, now }. Returns the tap areas.
+ */
+const Pocket = require('./pocket');
+const GLYPH = Pocket.GLYPH;
+
+const SW = 1600;
+// the Game Boi cluster's colours
+const BODY = { body: '#d8d8d4', shadow: '#9c9c98', pad: '#2f2f35', bezel: '#4b4b57', edge: '#2a2a30', led: '#e8332b', ledOff: '#7a2a26', pill: '#b4b4b8', btn: '#a8325e', btnEdge: '#6e1f3d', label: '#1e1e22', soft: '#cdcdd2', white: '#f5f5f5' };
+// LCD shades, lightest to darkest: the LCD, unlit segments, mid (artist, scale), ink. lime and amber are the cluster's own.
+const PALETTES = {
+    lime:  ['#bada4c', '#a3c23d', '#5d7a1c', '#10180a'],
+    amber: ['#f2b23a', '#d39628', '#8b5a1d', '#10180a'],
+    green: Pocket.PALETTES.green, ice: Pocket.PALETTES.ice, mono: Pocket.PALETTES.mono,
+};
+const G = {
+    BEZEL: [300, 56, 1000, 396, 28], LCD: [430, 70, 854, 340, 12],
+    LED: [365, 226, 12], DPAD: [150, 254, 200, 66, 10],
+    A: [1500, 214, 50], B: [1392, 284, 46],
+    PILLS: [[640, 462, 80, 14], [820, 462, 80, 14]],
+    U: 4,                                                // px per LCD pixel; the LCD's inside is 206 x 80 of them
+};
+// 22 x 10 car (the cluster's), a pixel note for NO MUSIC
+const CAR = ['......XXXXXXXX........', '.....XX..XX..XX.......', '....XX...XX...XX......', '..XXXXXXXXXXXXXXXXXX..', '.XX................XX.',
+    '.X..................X.', '.XXXXXXXXXXXXXXXXXXXX.', '...XXXX.......XXXX....', '..XX..XX.....XX..XX...', '...XXXX.......XXXX....'];
+const NOTE = ['....XXXX', '....X..X', '....X..X', '....X..X', '.XXXX.XX', 'XXXXXXX.', 'XXXXX...', '.XXX....'];
+const isNum = (x) => typeof x === 'number' && isFinite(x);
+
+function painter(cv, ox, oy, U) {
+    const px = (x, y, w, h, c) => cv.fillRect(ox + Math.round(x * U), oy + Math.round(y * U), Math.round(w * U), Math.round(h * U), c);
+    const text = (s, x, y, sc, c) => {
+        let cx = x;
+        String(s).toUpperCase().split('').forEach((ch) => {
+            const g = (GLYPH[ch] || GLYPH[' ']);
+            for (let r = 0; r < 7; r++) for (let q = 0; q < 5; q++) if (g[r][q] === '1') px(cx + q * sc, y + r * sc, sc, sc, c);
+            cx += 6 * sc;
+        });
+    };
+    const width = (s, sc) => Math.max(0, String(s).length * 6 * sc - sc);
+    const bitmap = (rows, x, y, sc, c) => rows.forEach((row, r) => row.split('').forEach((ch, q) => { if (ch === 'X') px(x + q * sc, y + r * sc, sc, sc, c); }));
+    const frame = (x, y, w, h, t, c) => { px(x, y, w, t, c); px(x, y + h - t, w, t, c); px(x, y, t, h, c); px(x + w - t, y, t, h, c); };
+    return { px, text, width, bitmap, frame };
+}
+
+/** Text clipped to [x0, x0 + w): centred when it fits, else scrolling round (as Disc Dash). */
+function windowText(p, s, x0, w, y, now, c) {
+    s = String(s || '');
+    const wid = p.width(s, 1);
+    if (wid <= w) { p.text(s, x0 + Math.floor((w - wid) / 2), y, 1, c); return; }
+    const loop = wid + 12, off = Math.floor(now / 120) % loop;
+    [-off, loop - off].forEach((o) => {
+        s.split('').forEach((ch, i) => {
+            const g = GLYPH[ch] || GLYPH[' '], gx = x0 + o + i * 6;
+            if (gx + 5 <= x0 || gx >= x0 + w) return;
+            for (let r = 0; r < 7; r++) for (let q = 0; q < 5; q++) if (g[r][q] === '1' && gx + q >= x0 && gx + q < x0 + w) p.px(gx + q, y + r, 1, 1, c);
+        });
+    });
+}
+
+/** Segments 3 LCD px apart (2 lit), the cluster's bars: lit in ink, all pale while `hot` blinks, unlit in the second shade. */
+function bar(p, x, y, w, frac, pal, hot, h) {
+    const n = Math.floor(w / 3), lit = Math.round(Math.max(0, Math.min(1, frac || 0)) * n);
+    for (let i = 0; i < n; i++) p.px(x + i * 3, y, 2, h || 6, i < lit && !hot ? pal[3] : pal[1]);
+}
+
+const mmss = (s) => (isNum(s) && s >= 0 ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '-:--');
+
+let carX = 0, lastT = 0;
+function draw(cv, d, o) {
+    const pal = PALETTES[o.palette] || PALETTES.lime, now = o.now || Date.now();
+    const us = o.us !== false, tF = !!o.tempF, red = o.redline || 7000;
+    const rpm = isNum(d.rpm) ? d.rpm : 0, kmh = isNum(d.speed) ? d.speed : 0;
+    const temp = (c) => (isNum(c) ? String(Math.round(tF ? c * 1.8 + 32 : c)) + '*' + (tF ? 'F' : 'C') : '--');
+    const blink = Math.floor(now / 160) % 2 === 1;
+    const shift = rpm >= red - 300 && blink;
+
+    // the body: d-pad (shadow, cross), A / B, SELECT / START, speaker slots
+    cv.clear(BODY.body);
+    const [dx, dy, dl, dt, dr] = G.DPAD;
+    [[6, BODY.shadow], [0, BODY.pad]].forEach(([s, c]) => {
+        cv.roundRect(dx - dt / 2 + s, dy - dl / 2 + s, dt, dl, dr, c);
+        cv.roundRect(dx - dl / 2 + s, dy - dt / 2 + s, dl, dt, dr, c);
+    });
+    [G.A, G.B].forEach(([x, y, r]) => { cv.circle(x + 4, y + 6, r, BODY.shadow); cv.circle(x, y, r, BODY.btnEdge); cv.circle(x, y, r - 4, BODY.btn); });
+    cv.text('A', G.A[0] + 40, G.A[1] + 82, 30, BODY.label, { align: 'center', font: 'bold', literal: true });
+    cv.text('B', G.B[0] + 36, G.B[1] + 78, 30, BODY.label, { align: 'center', font: 'bold', literal: true });
+    G.PILLS.forEach(([x, y, w, h]) => { cv.roundRect(x - 2, y - 2, w + 4, h + 4, (h + 4) / 2, BODY.shadow); cv.roundRect(x, y, w, h, h / 2, BODY.pill); });
+    cv.text('SELECT', G.PILLS[0][0] + 40, 498, 20, BODY.label, { align: 'center', font: 'bold', literal: true });
+    cv.text('START', G.PILLS[1][0] + 40, 498, 20, BODY.label, { align: 'center', font: 'bold', literal: true });
+    for (let i = 0; i < 6; i++) cv.line(1380 + i * 26, 500, 1412 + i * 26, 444, 7, BODY.pad);
+
+    // the bezel, its power light (blinks at the shift point), the badge
+    const [bx, by, bw, bh, br] = G.BEZEL;
+    cv.roundRect(bx - 3, by - 3, bw + 6, bh + 6, br + 3, BODY.edge);
+    cv.roundRect(bx, by, bw, bh, br, BODY.bezel);
+    cv.circle(G.LED[0], G.LED[1], G.LED[2], shift ? BODY.ledOff : BODY.led);
+    cv.text('POWER', G.LED[0], G.LED[1] + 40, 17, BODY.soft, { align: 'center', font: 'bold', literal: true });
+    cv.text('GAME BOI', bx + 140, by + bh - 12, 26, BODY.white, { font: 'bold', literal: true });
+
+    // the LCD with its ink frame
+    const [lx, ly, lw, lh, lr] = G.LCD;
+    cv.roundRect(lx - 5, ly - 5, lw + 10, lh + 10, lr + 4, pal[3]);
+    cv.roundRect(lx, ly, lw, lh, lr, pal[0]);
+    const p = painter(cv, lx + 14, ly + 10, G.U);
+    const ink = pal[3];
+
+    // vitals: rpm
+    p.text('RPM', 0, 0, 1, ink);
+    bar(p, 20, 0, 84, rpm / 8000, pal, shift, 7);
+    const rs = String(Math.round(rpm / 10) * 10);
+    p.text(rs, 128 - p.width(rs, 1), 0, 1, ink);
+    // speed
+    p.text(us ? 'MPH' : 'KMH', 0, 20, 1, ink);
+    const sp = String(Math.round(us ? kmh * 0.621371 : kmh));
+    p.text(sp, 90 - p.width(sp, 4), 12, 4, ink);
+    // gear: P R N as sent, the gear number in manual (M), else D
+    p.frame(96, 10, 33, 30, 1, ink);
+    p.text('GEAR', 99, 12, 1, ink);
+    const st = d.stage, g = d.gear;
+    const gl = st === 'P' || st === 'R' || st === 'N' ? st : isNum(g) && g > 0 && d.program === 'M' ? String(g) : 'D';
+    p.text(gl, 112 - Math.floor(p.width(gl, 2) / 2) + 1, 22, 2, ink);
+    // oil, water, fuel (blinking when hot or low)
+    const oil = d.oil, cool = d.coolant, fuel = isNum(o.fuel) ? Math.max(0, Math.min(1, o.fuel)) : null;
+    const rows = [
+        ['OIL', isNum(oil) ? (oil - 50) / 100 : 0, temp(oil), isNum(oil) && oil > 140 && blink],
+        ['H2O', isNum(cool) ? (cool - 40) / 90 : 0, temp(cool), isNum(cool) && cool > 120 && blink],
+        ['FUEL', fuel || 0, fuel === null ? '--' : Math.round(fuel * 100) + '%', fuel !== null && fuel < 0.15 && blink],
+    ];
+    rows.forEach(([l, f, v, hot], i) => {
+        const y = 42 + i * 8;
+        p.text(l, 0, y, 1, ink);
+        bar(p, 26, y, 63, f, pal, hot, 6);
+        p.text(v, 93, y, 1, ink);
+    });
+    // the road: the car drives along it, faster with the speed, and stops where it is
+    const dtS = lastT ? Math.min(0.5, (now - lastT) / 1000) : 0;
+    lastT = now;
+    carX = (carX + Math.min(kmh, 250) * 0.35 * dtS) % 106;
+    p.px(0, 76, 128, 1, ink);
+    for (let x = 0; x + 6 <= 128; x += 10) p.px(x, 78, 6, 1, ink);
+    p.bitmap(CAR, carX, 66, 1, ink);
+
+    // the music player: the cluster's picture window
+    const mx = 135, mw = 71;
+    p.frame(mx, 0, mw, 80, 2, ink);
+    const inX = mx + 3, inW = mw - 6;
+    windowText(p, 'NOW PLAYING', inX, inW, 4, now, pal[2]);
+    const mi = o.media;
+    if (mi) {
+        // the equaliser: 9 bars, dancing while it plays, resting low when paused
+        for (let i = 0; i < 9; i++) {
+            const lv = mi.playing ? 2 + Math.round(7 * Math.abs(Math.sin(now / 230 * (1 + i * 0.31) + i * 1.9))) : 1;
+            for (let k = 0; k < lv; k++) p.px(inX + 6 + i * 6, 31 - k * 2, 4, 1, k > 5 ? ink : pal[2]);
+        }
+        windowText(p, mi.title, inX, inW, 37, now, ink);
+        windowText(p, mi.artist || '', inX, inW, 46, now, pal[2]);
+        // progress and time
+        p.px(inX + 2, 56, inW - 4, 2, pal[1]);
+        if (mi.frac !== null && mi.frac !== undefined) p.px(inX + 2, 56, Math.max(1, Math.round((inW - 4) * mi.frac)), 2, ink);
+        const tl = mi.total ? mmss(mi.elapsed) + '/' + mmss(mi.total) : '';
+        if (tl) windowText(p, tl, inX, inW, 61, now, ink);
+        // previous, play / pause, next
+        const cy = 71, cx = inX + Math.floor(inW / 2);
+        if (mi.playing) { p.px(cx - 3, cy, 2, 7, ink); p.px(cx + 1, cy, 2, 7, ink); }
+        else for (let r = 0; r < 7; r++) p.px(cx - 2, cy + r, Math.min(r, 6 - r) + 1, 1, ink);
+        for (let r = 0; r < 5; r++) { const w = Math.min(r, 4 - r) + 1; p.px(cx - 13 - w, cy + 1 + r, w, 1, ink); p.px(cx - 9 - w, cy + 1 + r, w, 1, ink); p.px(cx + 9, cy + 1 + r, w, 1, ink); p.px(cx + 13, cy + 1 + r, w, 1, ink); }
+    } else {
+        p.bitmap(NOTE, inX + Math.floor(inW / 2) - 8, 20 + (Math.floor(now / 600) % 2), 2, pal[2]);
+        windowText(p, 'NO MUSIC', inX, inW, 44, now, ink);
+    }
+    return { styleBtn: G.A, unitsBtn: G.B, designBtn: G.PILLS[0], startBtn: G.PILLS[1] };
+}
+
+module.exports = { draw, PALETTES, SW };

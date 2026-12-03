@@ -1,5 +1,7 @@
 # Custom Screens
 
+**Game Boi** (the default): the Game Boi cluster's console on the centre screen, with the car's vitals (rpm, speed, gear, oil, water, fuel, a car on the road) and a music player in the right-hand window (now playing, equaliser, progress and time). SELECT under the screen changes the design, A the LCD colour, B the speed units.
+
 Designs for the iDrive 7 centre screen, drawn live from the car's data (rpm, speed, gear, oil and water temperatures).
 
 **Pocket Dash**: a retro handheld-style dashboard. A small four-shade LCD in a slate body, with a scrolling road, a
