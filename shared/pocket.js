@@ -49,6 +49,40 @@ const CAR = ['....XXXXXX....', '..XXXXXXXXXX..', 'XXXXXXXXXXXXXX', 'XXXXXXXXXXXX
 
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 
+// the driver's own mascot picture (tools/bake_mascot.py -> art/mascot.json), drawn in the LCD's four shades; none: the built-in critter
+let mascot, mascotRuns = {};
+function loadMascot() {
+    if (mascot !== undefined) return mascot;
+    mascot = null;
+    try {
+        const zlib = require('zlib'), path = require('path');
+        const j = require('./kit/pack').open(path.join(__dirname, 'art')).json('mascot.json');
+        if (j && j.z) { const buf = zlib.inflateSync(Buffer.from(j.z, 'base64')); if (buf.length === j.w * j.h * 4) mascot = { w: j.w, h: j.h, rgba: buf }; }
+    } catch (e) { mascot = null; }
+    return mascot;
+}
+/** The picture as horizontal runs [x, y, length, shade] for a palette: white / see-through parts are left out (the LCD shows). */
+function mascotRunsFor(pal) {
+    const m = loadMascot();
+    if (!m) return null;
+    if (mascotRuns[pal[0]]) return mascotRuns[pal[0]];
+    const runs = [];
+    for (let y = 0; y < m.h; y++) {
+        let start = -1, cur = -1;
+        const flush = (x) => { if (start >= 0) runs.push([start, y, x - start, cur]); start = -1; };
+        for (let x = 0; x <= m.w; x++) {
+            let sh = -1;
+            if (x < m.w) {
+                const i = (y * m.w + x) * 4, a = m.rgba[i + 3] / 255, lum = (0.299 * m.rgba[i] + 0.587 * m.rgba[i + 1] + 0.114 * m.rgba[i + 2]) / 255;
+                if (a >= 0.5 && lum < 0.82) sh = lum < 0.28 ? 3 : lum < 0.52 ? 2 : 1;
+            }
+            if (sh !== cur) { flush(x); if (sh >= 0) start = x; cur = sh; }
+        }
+    }
+    mascotRuns[pal[0]] = runs;
+    return runs;
+}
+
 /** Everything below draws in LCD pixels (1 unit = U screen px) inside the LCD's inner area. */
 function lcdPainter(cv, ox, oy) {
     const px = (x, y, w, h, c) => cv.fillRect(ox + Math.round(x) * U, oy + Math.round(y) * U, Math.round(w) * U, Math.round(h) * U, c);
@@ -115,8 +149,16 @@ function draw(cv, d, o) {
     const blink = now % 3200 < 160, bob = Math.floor(now / 400) % 2;
     const crit = CRITTER.slice();
     if (blink) { crit[4] = 'XXXXXXXXXXXX'; crit[5] = 'XXXXXXXXXXXX'; }
-    p.bitmap(crit, 161, 24 + bob * 2, 2, pal[3]);
-    p.text(kmh < 3 ? 'ZZ' : rpm > red - 300 ? '!!' : 'GO', 161, 52, 1, pal[3]);
+    const mr = mascotRunsFor(pal);
+    if (mr) {
+        // the driver's picture, 2 screen px per picture pixel, centred in the window (a pixel of an LCD pixel is U screen px)
+        const m = loadMascot(), wx = ox + 158 * U, wy = oy + 16 * U, ww = 27 * U, wh = 46 * U, s2 = 2;
+        const x0 = wx + Math.round((ww - m.w * s2) / 2), y0 = wy + Math.round((wh - m.h * s2) / 2) + bob * 2;
+        mr.forEach((q) => cv.fillRect(x0 + q[0] * s2, y0 + q[1] * s2, q[2] * s2, s2, pal[q[3]]));
+    } else {
+        p.bitmap(crit, 161, 24 + bob * 2, 2, pal[3]);
+        p.text(kmh < 3 ? 'ZZ' : rpm > red - 300 ? '!!' : 'GO', 161, 52, 1, pal[3]);
+    }
 
     // oil and water
     p.text('OIL', 3, 50, 1, pal[3]);

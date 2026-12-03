@@ -4,6 +4,8 @@ Newest first.
 
 ## Dec 3 2026
 
+- **Custom Screens 1.1.0:** your own mascot picture. Run `python3 tools/bake_mascot.py my_picture.png` on your computer (needs Pillow), commit and push `apps/custom_screens/art/mascot.json`, and Pocket Dash draws it in the mascot window in the LCD's shades. Without that file the built-in mascot is used; `--remove` goes back to it.
+
 - **Custom Screens 1.0.1:** Pocket Dash gets a light grey body, a bright lime LCD (the new default), and its own button layout (UNITS and STYLE side by side).
 
 - **Custom Screens 1.0.0 (new app):** designs for the centre screen. First design: Pocket Dash, a retro handheld-style dash with rpm bar, speed, gear, oil and water temperatures, a scrolling road and a blinking mascot; four LCD colours; UNITS and STYLE buttons on screen.

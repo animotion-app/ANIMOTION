@@ -2,7 +2,7 @@
   "id": "custom_screens",
   "title": "Custom Screens",
   "description": "Designs for the centre screen drawn live from the car: Pocket Dash, a retro handheld-style dashboard with rpm, speed, gear, oil and water temperatures.",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "vendor": "custom",
   "loggingId": "CSC1",
   "autostart": false,
