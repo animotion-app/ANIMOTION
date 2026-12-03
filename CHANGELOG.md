@@ -4,6 +4,8 @@ Newest first.
 
 ## Dec 3 2026
 
+- **Custom Clusters 1.2.1:** the Signals tab no longer slows the dash: the signal list is no longer read at app start, nor parsed whole into memory. It is scanned in small pieces, in the background, only the first time the tab opens, and keeps just the best 300 matches per filter (no more "Everything" list, which was the one that went over 600).
+
 - **Custom Clusters 1.2.0:** new **Signals** tab (Signal finder): reads the head unit's signal list (/etc/oap/someip/someip-interfaces.json) and shows the names that look like the BC button, the steering wheel, the cluster, or phone / lane-assist, so they can be read off the screen and wired up. Read only. The same lists are written to signal_matches.txt in the app's data folder and the first few go to the log.
 
 ## Dec 2 2026

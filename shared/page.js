@@ -494,19 +494,26 @@ class Page {
     /* ---------- Signal finder (cluster) ---------- */
     /** The head unit's signal names that look like the BC button, the wheel, the cluster or the phone (signal_finder.js). */
     signalsTab(cv, bottom) {
-        const fid = this.sigFilter || 'buttons', r = finder.find(fid), per = 14, pages = Math.max(1, Math.ceil(r.lines.length / per));
-        const page = Math.min(this.sigPage || 0, pages - 1);
+        // scanned once, the first time the tab opens (signal_finder.js reads the file in pieces, in the background)
+        if (!this.sig) {
+            this.sig = { state: 'scanning', pct: 0 };
+            finder.scan((r) => { this.sig = { state: 'done', r }; this.kick(); }, (p) => { if (this.sig && this.sig.state === 'scanning' && p !== this.sig.pct && p % 10 === 0) { this.sig.pct = p; this.kick(); } });
+        }
+        const fid = this.sigFilter || 'buttons';
         label(cv, CX, 70, 'Show');
         let cx = CX;
         finder.FILTERS.forEach((f) => { cx += chip(cv, cx, 82, f[1], f[0] === fid, () => { this.sigFilter = f[0]; this.sigPage = 0; this.kick(); }, 'sig:' + f[0]) + 6; });
+        if (this.sig.state === 'scanning') { cv.text('Scanning the signal list... ' + this.sig.pct + ' %', CX, 170, 19, C.dim, { literal: true }); return; }
+        const r = this.sig.r;
         if (!r.ok) {
             cv.text('Cannot read the signal list: ' + r.error, CX, 170, 19, '#e0a340', { literal: true });
             note(cv, CX, 206, ['Send this message to Claude, or copy /etc/oap/someip/someip-interfaces.json off the unit.']);
             return;
         }
-        cv.text(r.total + ' entries' + (pages > 1 ? ' · page ' + (page + 1) + ' of ' + pages : '') + ' · press the BC button, then find its name here', CX, 150, 16, C.dim, { literal: true });
+        const lines = r.results[fid] || [], per = 14, pages = Math.max(1, Math.ceil(lines.length / per)), page = Math.min(this.sigPage || 0, pages - 1);
+        cv.text((r.totals[fid] > lines.length ? 'best ' + lines.length + ' of ' + r.totals[fid] : lines.length + ' entries') + (pages > 1 ? ' · page ' + (page + 1) + ' of ' + pages : '') + ' · press the BC button, then find its name here', CX, 150, 16, C.dim, { literal: true });
         const colW = (CW - 24) / 2, rowH = 40, rows = Math.min(7, Math.floor((bottom - 170) / rowH));
-        r.lines.slice(page * per, page * per + per).forEach((l, i) => {
+        lines.slice(page * per, page * per + per).forEach((l, i) => {
             const x = CX + Math.floor(i / rows) * (colW + 24), y = 164 + (i % rows) * rowH;
             glass(cv, x, y, colW, rowH - 6, false);
             cv.text(l[0].length > 40 ? l[0].slice(0, 39) + '…' : l[0], x + 14, y + 25, 17, C.text, { literal: true });
