@@ -1,6 +1,7 @@
 'use strict';
 /**
- * Custom Screens: designs for the iDrive 7 centre screen, drawn live from the car's data. Game Boi (shared/gameboi_screen.js) is
+ * Custom Screens: designs for the iDrive 7 centre screen, drawn live from the car's data. Beerus Space (shared/beerus_screen.js) is the
+ * Beerus Space cluster's look with the car's vitals and a music player, blue in Comfort and purple in Sport. Game Boi (shared/gameboi_screen.js) is
  * the Game Boi cluster's console with the car's vitals and a music player. Pocket Dash and Disc Dash
  * are retro handheld-style dashboards (shared/pocket.js); Disc Dash adds a spinning record with the song playing, and fuel. A canvas screen: it draws only while the app is open on the
  * centre screen. Settings (palette, units, redline, demo data) are the kit's own list behind "All settings", and the
@@ -11,15 +12,30 @@ const Car = require('./kit/car');
 const G = require('./kit/gauges');
 const Pocket = require('./pocket');
 const GameBoi = require('./gameboi_screen');
+const Beerus = require('./beerus_screen');
 
 // SELECT (the pill under the screen) steps through these
-const DESIGNS = ['gameboi', 'disc', 'pocket'];
+const DESIGNS = ['beerus', 'gameboi', 'disc', 'pocket'];
 
 mgu.run({
     start(ctx) {
         const media = new Pocket.Media();
         let fuelL = null;
+        // the drive mode (FES), for Beerus Space's look: names or wire numbers (1..3 Sport, 4..6 Comfort, 7..9 Eco Pro, 10 Adaptive)
+        let drive = { sport: false, plus: false, name: null };
+        const MODE_NAMES = { 1: 'SPORT', 2: 'SPORT PLUS', 3: 'SPORT INDIVIDUAL', 4: 'COMFORT', 5: 'COMFORT PLUS', 6: 'COMFORT INDIVIDUAL', 7: 'ECO PRO', 8: 'ECO PRO PLUS', 9: 'ECO PRO INDIVIDUAL', 10: 'ADAPTIVE' };
         const extra = {
+            'de.bmw.infotainment.drivingexcitement.FES': {
+                statusFESVehicleDynamicSwitchHMI: (v) => {
+                    const raw = v && v.actualValueModeDrivingExperience;
+                    let name = typeof raw === 'number' ? MODE_NAMES[raw] : typeof raw === 'string' ? (/^\d+$/.test(raw.trim()) ? MODE_NAMES[Number(raw)] : raw.trim().toUpperCase().replace(/^PHEV_/, '').replace(/_/g, ' ')) : null;
+                    if (!name) return;
+                    if (name === 'SPORT DYNAMIC') name = 'SPORT';
+                    if (name === 'SPORT EXPERT') name = 'SPORT PLUS';
+                    if (name === 'ECO PRO EFFICIENT') name = 'ECO PRO';
+                    drive = { sport: /SPORT|BOOST/.test(name), plus: /PLUS|EXPERT/.test(name) && /SPORT/.test(name), name };
+                },
+            },
             // fuel in litres (255 = none); the tank size is a setting, the car sends litres only
             'de.bmw.infotainment.KombiIF': { statusRangeTankStatus: (v) => { const f = v && v.fluidLevelFuelTank; fuelL = typeof f === 'number' && f >= 0 && f < 255 ? f : null; } },
             // now playing, the front screen's media state (optional: a unit without it just shows NO MUSIC)
@@ -42,12 +58,13 @@ mgu.run({
             const demo = d && d.demo === true;
             const mi = media.now(now) || (demo ? { title: 'NIGHT DRIVE', artist: 'THE REVS', playing: true, frac: (now / 1000 % 200) / 200, elapsed: now / 1000 % 200, total: 200 } : null);
             const fuel = fuelL !== null ? fuelL / tank : demo ? 0.62 : null;
-            const design = DESIGNS.indexOf(ctx.settings.get('design')) >= 0 ? ctx.settings.get('design') : 'gameboi';
-            const opts = { design, media: mi, fuel, palette: ctx.settings.get('palette'), us: ctx.settings.get('units') !== 'metric', tempF: ctx.settings.get('tempUnit') === 'f', redline: ctx.settings.get('redline'), bottom, now: Date.now() };
-            const hit = design === 'gameboi' ? GameBoi.draw(cv, d, opts) : Pocket.draw(cv, d, opts);
+            const design = DESIGNS.indexOf(ctx.settings.get('design')) >= 0 ? ctx.settings.get('design') : 'beerus';
+            const opts = { design, media: mi, fuel, palette: ctx.settings.get('palette'), us: ctx.settings.get('units') !== 'metric', tempF: ctx.settings.get('tempUnit') === 'f', redline: ctx.settings.get('redline'), bottom, now: Date.now(),
+                sport: drive.sport, plus: drive.plus, mode: drive.name };
+            const hit = design === 'beerus' ? Beerus.draw(cv, d, opts) : design === 'gameboi' ? GameBoi.draw(cv, d, opts) : Pocket.draw(cv, d, opts);
             const tap = (b, run, key) => cv.target(b[0] - b[2], b[1] - b[2], b[2] * 2, b[2] * 2, run, key, b[2]);
             tap(hit.unitsBtn, () => set('units', ctx.settings.get('units') === 'metric' ? 'us' : 'metric'), 'pocket:units');
-            tap(hit.styleBtn, () => set('palette', next(Object.keys(design === 'gameboi' ? GameBoi.PALETTES : Pocket.PALETTES), ctx.settings.get('palette'))), 'pocket:style');
+            if (design !== 'beerus') tap(hit.styleBtn, () => set('palette', next(Object.keys(design === 'gameboi' ? GameBoi.PALETTES : Pocket.PALETTES), ctx.settings.get('palette'))), 'pocket:style');
             const pill = hit.designBtn;
             cv.target(pill[0], pill[1], pill[2], pill[3], () => set('design', next(DESIGNS, design)), 'pocket:design', 13);
             return ctx.ui.image('MAIN_GFX', cv);

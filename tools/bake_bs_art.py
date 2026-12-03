@@ -203,7 +203,7 @@ def glyph_pair(ch, cap):
     return (s, f), 'letter'
 
 
-def bake_font(name, cap, chars, gap=-0.03):
+def bake_font(name, cap, chars, gap=-0.03, folder=None):
     """cap: the capital (and digit) height in px. Same format as tools/bake_fonts.py plus "alpha2" (the fill)."""
     ref = {'letter': pk.H0, 'digit': pk.DH, 'sym': pk.H0}
     pad = max(2, int(round(cap * 0.10)))
@@ -245,9 +245,10 @@ def bake_font(name, cap, chars, gap=-0.03):
     d = {'source': 'art-src/beerus/font-chart.png (the owner\'s cartoon font), two-tone', 'size': cap, 'cellHeight': cell, 'baseline': pad + cap,
          'glyphs': glyphs, 'width': Wa, 'height': Ha,
          'alpha': base64.b64encode(A1.tobytes()).decode('ascii'), 'alpha2': base64.b64encode(A2.tobytes()).decode('ascii')}
-    with open(os.path.join(HUD, 'fonts', name + '.json'), 'w') as f:
+    out = os.path.join(folder or os.path.join(HUD, 'fonts'), name + '.json')
+    with open(out, 'w') as f:
         json.dump(d, f, separators=(',', ':'))
-    print('wrote fonts/%s.json cap %d cell %d' % (name, cap, cell))
+    print('wrote %s cap %d cell %d' % (os.path.relpath(out, os.path.join(HERE, '..')), cap, cell))
     return d
 
 
@@ -256,11 +257,71 @@ AZ = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 FONTS = [('bs_speed', 132, DIG + '-', -0.09), ('bs_gear', 132, DIG + 'PRND-', -0.03), ('bs_rpm', 44, DIG + '-', -0.06),
          ('bs_mode', 30, ' ' + AZ + '-+', -0.03), ('bs_label', 28, ' ' + AZ + '/', -0.03), ('bs_val', 26, DIG + '-%°CF ', -0.04)]
 
+# the HUD app's sizes (Custom HUDs, layouts bs / bs_sport) and the centre screen's (Custom Screens, Beerus design)
+HUD_APP = os.path.join(HERE, '..', 'apps', 'custom_huds', 'hud', 'fonts')
+SCREEN_ART = os.path.join(HERE, '..', 'apps', 'custom_screens', 'art')
+HUD_FONTS = [('bs_h_speed', 84, DIG + '-', -0.08), ('bs_h_gear', 84, DIG + 'PRND-', -0.03), ('bs_h_rpm', 30, DIG + '-', -0.06),
+             ('bs_h_label', 20, ' ' + AZ + '/', -0.03), ('bs_h_mode', 18, ' ' + AZ + '-+', -0.03)]
+SCREEN_FONTS = [('bs_c_speed', 104, DIG + '-', -0.08), ('bs_c_gear', 96, DIG + 'PRND-', -0.03), ('bs_c_rpm', 36, DIG + '-', -0.06),
+                ('bs_c_label', 24, ' ' + AZ + '/', -0.03), ('bs_c_val', 24, DIG + '-%°CF ', -0.04)]
+
+# the centre screen's picture (Custom Screens, shared/beerus_screen.js): the panel's background scaled to 1600 wide, cropped to
+# 1600 x 520, with the two dial planets (radius 160), their halos and the speed planet's rings painted in
+SCREEN_PLANETS = {'speed': (230, 265), 'rpm': (1370, 265)}
+SCREEN_R = 160
+
+
+def screen_picture(bg, disc_speed, disc_rpm, halo_speed, halo_rpm, ring_cols):
+    im = Image.fromarray((np.clip(bg, 0, 1) * 255).astype(np.uint8)).resize((1600, 550), Image.LANCZOS).crop((0, 15, 1600, 535))
+    a = np.asarray(im).astype(np.float32) / 255
+    H2, W2 = a.shape[:2]
+    yy, xx = np.mgrid[0:H2, 0:W2].astype(np.float32)
+    R = SCREEN_R
+    for key, disc, halo in (('speed', disc_speed, halo_speed), ('rpm', disc_rpm, halo_rpm)):
+        cx, cy = SCREEN_PLANETS[key]
+        dx, dy = (xx - cx) / R, (yy - cy) / R
+        r = np.sqrt(dx * dx + dy * dy)
+        g = np.array(halo, np.float32) / 255
+        h = np.clip(1 - (r - 1) / 0.22, 0, 1) ** 2 * 0.7 * (r > 1)
+        a = a * (1 - h[..., None]) + g * h[..., None]
+        ring = np.zeros_like(r); front = np.zeros_like(r)
+        if key == 'speed':
+            c, sn = math.cos(-0.33), math.sin(-0.33)
+            u = dx * c - dy * sn; v = (dx * sn + dy * c) / 0.27
+            tt = (np.sqrt(u * u + v * v) - 1.22) / 0.64
+            dens = 0.25 + 0.75 * np.clip(0.5 + 0.3 * np.sin(tt * 37 + 1) + 0.2 * np.sin(tt * 91 + 2) + 0.15 * np.sin(tt * 173), 0, 1)
+            dens *= np.where((tt > 0.62) & (tt < 0.68), 0.1, 1)
+            dens *= np.clip(tt / 0.06, 0, 1) * np.clip((1 - tt) / 0.06, 0, 1) * ((tt >= 0) & (tt <= 1))
+            ring = dens * 0.85; front = (v < 0).astype(np.float32)
+            rc = (np.array(ring_cols[0], np.float32)[None, None] * (1 - (1 - np.abs(np.clip(tt, 0, 1) * 2 - 1)))[..., None]
+                  + np.array(ring_cols[1], np.float32)[None, None] * (1 - np.abs(np.clip(tt, 0, 1) * 2 - 1))[..., None]) / 255
+            back = ring * (1 - front) * (r > 1)
+            a = a * (1 - back[..., None]) + rc * 0.8 * back[..., None]
+        D = disc.shape[0]
+        dimg = np.asarray(Image.fromarray((np.clip(disc, 0, 1) * 255).astype(np.uint8)).resize((2 * R, 2 * R), Image.LANCZOS)).astype(np.float32) / 255
+        x0, y0 = cx - R, cy - R
+        sub = a[max(0, y0):y0 + 2 * R, max(0, x0):x0 + 2 * R]
+        dd = dimg[max(0, -y0):max(0, -y0) + sub.shape[0], max(0, -x0):max(0, -x0) + sub.shape[1]]
+        rr = r[max(0, y0):y0 + 2 * R, max(0, x0):x0 + 2 * R]
+        cov = np.clip((1 - rr) * R, 0, 1)[..., None]
+        a[max(0, y0):y0 + 2 * R, max(0, x0):x0 + 2 * R] = sub * (1 - cov) + dd * cov
+        if key == 'speed':
+            fr = ring * front * np.where(r < 1, 0.42, 1.0)
+            a = a * (1 - fr[..., None]) + rc * fr[..., None]
+    return a
+
+
 if __name__ == '__main__':
     only = sys.argv[1:]
     if not only or 'fonts' in only:
         for n, cap, chars, gap in FONTS:
             bake_font(n, cap, chars, gap)
+    if not only or 'hudfonts' in only:
+        for n, cap, chars, gap in HUD_FONTS:
+            bake_font(n, cap, chars, gap, HUD_APP)
+    if not only or 'screenfonts' in only:
+        for n, cap, chars, gap in SCREEN_FONTS:
+            bake_font(n, cap, chars, gap, SCREEN_ART)
     if not only or 'art' in only:
         bgs = [background(os.path.join(SRC, n + '.png')) for n in ('comfort', 'sport')]
         if PREVIEW:
@@ -288,3 +349,19 @@ if __name__ == '__main__':
             PC[0:208, i * 208:(i + 1) * 208] = plane(cb, 208, 208); PC[208:416, i * 208:(i + 1) * 208] = plane(cr, 208, 208)
         save_art('bs-ply', 832, 832, PY, 'r8')
         save_art('bs-plc', 832, 416, PC, 'r8')
+        # the centre screen's two pictures, as brightness (1600 x 1040: Comfort on top) + half-size colour (1600 x 520:
+        # Cb | Cr, Comfort on top), into Custom Screens' art folder
+        SY = np.zeros((1040, 1600), np.uint8); SC = np.zeros((520, 1600), np.uint8)
+        looks = [(bgs[0], ds[0], ds[1], (120, 200, 255), (130, 210, 255), ((120, 150, 190), (200, 220, 245))),
+                 (bgs[1], ds[2], ds[3], (220, 120, 255), (225, 120, 255), ((150, 100, 200), (235, 190, 255)))]
+        for i, lk in enumerate(looks):
+            pic = screen_picture(*lk)
+            if PREVIEW: Image.fromarray((pic * 255).astype(np.uint8)).save(os.path.join(PREVIEW, 'bs_screen_%d.png' % i))
+            y, cb, cr = ycc(pic)
+            SY[i * 520:(i + 1) * 520] = plane(y, 1600, 520)
+            SC[i * 260:(i + 1) * 260, :800] = plane(cb, 800, 260); SC[i * 260:(i + 1) * 260, 800:] = plane(cr, 800, 260)
+        HUD_ = HUD
+        globals()['HUD'] = os.path.join(HERE, '..', 'apps', 'custom_screens')
+        save_art('bs-screen-y', 1600, 1040, SY, 'r8')
+        save_art('bs-screen-c', 1600, 520, SC, 'r8')
+        globals()['HUD'] = HUD_

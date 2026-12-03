@@ -280,6 +280,14 @@ const THEMES = {
         arc: [111, 208, 255, 255], line: [111, 208, 255, 255], head: [111, 208, 255, 255], gear: [255, 255, 255, 255], track: [34, 53, 90, 255],
         bsFill2: [160, 220, 255, 255], bsLine: [30, 110, 230, 255], bsFill2S: [240, 160, 255, 255], bsLineS: [150, 40, 220, 255], glow: 0.45 });
 })();
+// Beerus Space HUD (layouts bs / bs_sport in Custom HUDs): the cluster's two-tone font lit on the HUD (white to ice blue in a blue
+// outline; Sport: to pink in purple); fg / dim colour the Sport rpm bar
+(function () {
+    const mk = (name, accent, dim, fill2, line) => Object.assign({}, THEMES.mario, { name, fg: accent, dim, gold: accent, arc: accent, line: accent, head: accent, gear: accent,
+        accent, track: dim.slice(0, 3).concat(96), bsFill: [255, 255, 255, 255], bsFill2: fill2, bsLine: line, glow: 0.45 });
+    THEMES.bs_hud = mk('Beerus Space', [111, 208, 255, 255], [60, 110, 170, 255], [160, 220, 255, 255], [40, 120, 240, 255]);
+    THEMES.bs_hud_sport = mk('Beerus Space', [215, 123, 255, 255], [120, 60, 160, 255], [240, 160, 255, 255], [160, 50, 230, 255]);
+})();
 Object.keys(THEMES).forEach((k) => { THEMES[k].hot = [255, 42, 42, 255]; });
 
 // Redline layout (after cauliflowermossgrape's Redline app): rev bar segments ramp rev.from -> rev.to up to

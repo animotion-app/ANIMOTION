@@ -1,15 +1,16 @@
 {
   "id": "custom_screens",
   "title": "Custom Screens",
-  "description": "Designs for the centre screen drawn live from the car: Game Boi (the Game Boi cluster's console with the car's vitals and a music player), Pocket Dash and Disc Dash, retro handheld-style dashboards with rpm, speed, gear, oil and fuel, a road, and a mascot or a spinning record with the song playing.",
-  "version": "1.3.0",
+  "description": "Designs for the centre screen drawn live from the car: Beerus Space (the Beerus Space cluster's planets and Beerus with the car's vitals and a music player, blue in Comfort and purple in Sport), Game Boi (the Game Boi cluster's console with the car's vitals and a music player), Pocket Dash and Disc Dash, retro handheld-style dashboards with rpm, speed, gear, oil and fuel, a road, and a mascot or a spinning record with the song playing.",
+  "version": "1.4.0",
   "vendor": "custom",
   "loggingId": "CSC1",
   "autostart": false,
   "iconGlyph": "CSC",
   "shared": [
     "pocket.js",
-    "gameboi_screen.js"
+    "gameboi_screen.js",
+    "beerus_screen.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {
@@ -41,6 +42,10 @@
       "playerMetadata": "rs",
       "trackProgress": "rs",
       "_optional": "now playing (title, artist, progress) in Disc Dash and Game Boi"
+    },
+    "de.bmw.infotainment.drivingexcitement.FES": {
+      "statusFESVehicleDynamicSwitchHMI": "rs",
+      "_optional": "the drive mode, for Beerus Space's look (blue in Comfort, purple in Sport)"
     }
   },
   "screens": [
@@ -61,8 +66,12 @@
       "key": "design",
       "label": "Design",
       "type": "choice",
-      "default": "gameboi",
+      "default": "beerus",
       "options": [
+        [
+          "beerus",
+          "Beerus Space (vitals, music player)"
+        ],
         [
           "gameboi",
           "Game Boi (vitals, music player)"
