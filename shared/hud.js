@@ -973,6 +973,7 @@ class HudApp {
     }
 
     start() {
+        if (this.target === 'panel') this._guard('signal finder', () => require('./signal_finder').dump(this.ctx.dataDir || '.', this.log));
         if (this.photoServer && !this.photoServer.server) this._guard('photo page', () => this.photoServer.start());
         this.log.info('connecting to cluster-render at ' + this.socketPath);
         this.started = true;
