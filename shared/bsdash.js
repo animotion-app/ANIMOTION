@@ -390,4 +390,122 @@ const PLANET_FS = [
     '}',
 ].join('\n');
 
-module.exports = { bssky: SKY_FS, bsaura: AURA_FS, bsplanet: PLANET_FS, art, palette, COLORS, layout: { LW, LH, PLANET, PW, PH, PR, RING, BAR, AURA, WISPS, ORBIT } };
+// ------------------------------------------------------------------------------------------------ simpler versions
+// The car's cluster-render refused the full shaders above with "effect did not compile" (Dec 3 2026) although the bench and
+// ANGLE compile them. hud.js then steps a refused layer down through these, each simpler and closer to the shaders that run
+// on the car, until one compiles, and says on the status line which level each layer runs at and the car's own message.
+//   1: the sky without galaxies, twinkles, shooting stars or the drifting planet; the planets without moons or rings;
+//      the fire without its flames.   2: the bare pictures and the gauge ring, mediump.   3: no texture at all.
+const YCC = 'vec3 ycc(float y, float cb, float cr) { return clamp(vec3(y + 1.402 * (cr - 0.5), y - 0.344136 * (cb - 0.5) - 0.714136 * (cr - 0.5), y + 1.772 * (cb - 0.5)), 0.0, 1.0); }';
+function skyAt(level) {
+    if (!level) return SKY_FS;
+    if (level >= 3) return [
+        'precision mediump float;', 'uniform vec4 u_m;', 'varying vec2 v_uv;',
+        'void main() {',
+        '    vec3 top = mix(vec3(0.02, 0.04, 0.10), vec3(0.07, 0.02, 0.12), u_m.x);',
+        '    vec3 low = mix(vec3(0.05, 0.12, 0.30), vec3(0.25, 0.06, 0.35), u_m.x);',
+        '    gl_FragColor = vec4(mix(top, low, v_uv.y * v_uv.y), 1.0);',
+        '}'].join('\n');
+    return [
+        level >= 2 ? 'precision mediump float;' : 'precision highp float;',
+        'uniform sampler2D u_t;', 'uniform float u_clock;', 'uniform vec4 u_m;', 'varying vec2 v_uv;',
+        YCC,
+        'void main() {',
+        '    vec2 u = clamp(v_uv, vec2(0.002), vec2(0.998));',
+        '    float s = u_m.x;',
+        '    float y = texture2D(u_t, vec2(u.x, (u.y + s) * 495.0 / 1760.0)).r;',
+        '    vec2 c = vec2(u.x * 0.5, (990.0 + (u.y + s) * 248.0) / 1760.0);',
+        '    vec3 col = ycc(y, texture2D(u_t, c).r, texture2D(u_t, c + vec2(0.5, 0.0)).r);',
+    ].concat(level >= 2 ? [] : [
+        '    vec2 p = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
+        '    float t = u_clock;',
+        '    float lum = dot(col, vec3(0.299, 0.587, 0.114));',
+        '    float b1 = 0.5 + 0.5 * sin(t * 0.748), b2 = 0.5 + 0.5 * sin(t * 0.561 + 1.7);',
+        '    vec2 n1 = mix(vec2(1430.0, 55.0), vec2(1385.0, 55.0), s), n2 = mix(vec2(570.0, 70.0), vec2(600.0, 75.0), s);',
+        '    float e1 = 1.0 - smoothstep(0.6, 1.0, length((p - n1) / vec2(150.0, 62.0)));',
+        '    float e2 = 1.0 - smoothstep(0.6, 1.0, length((p - n2) / vec2(150.0, 75.0)));',
+        '    col += col * smoothstep(0.06, 0.35, lum) * 0.75 * (e1 * b1 + e2 * b2);',
+    ]).concat(['    gl_FragColor = vec4(col, 1.0);', '}']).join('\n');
+}
+function auraAt(level) {
+    if (!level) return AURA_FS;
+    if (level >= 2) return null;             // no fire
+    return [
+        'precision highp float;', 'uniform sampler2D u_t;', 'uniform float u_clock;', 'varying vec2 v_uv;',
+        'void main() {',
+        '    vec2 mu = clamp(v_uv, vec2(0.003), vec2(0.997)) * vec2(225.0, 274.0);',
+        '    float g = texture2D(u_t, vec2(mu.x / 1440.0, (1486.0 + mu.y) / 1760.0)).r;',
+        '    float fl = texture2D(u_t, vec2((225.0 + mu.x) / 1440.0, (1486.0 + mu.y) / 1760.0)).r;',
+        '    float beat = 0.5 - 0.5 * cos(u_clock * 4.1338);',
+        '    float kg = fl * (0.9 - 0.85 * beat), kr = g * (0.2 + 0.8 * beat);',
+        '    vec3 c = mix(vec3(0.75, 0.30, 1.0), vec3(0.85, 0.40, 1.0), kr / max(0.001, kg + kr));',
+        '    float a = 1.0 - (1.0 - kg) * (1.0 - kr);',
+        '    gl_FragColor = vec4(c * a, a);',
+        '}'].join('\n');
+}
+function planetAt(level) {
+    if (!level) return PLANET_FS;
+    const head = [level >= 2 ? 'precision mediump float;' : 'precision highp float;'];
+    if (level < 3) head.push('uniform sampler2D u_t;');
+    head.push('uniform float u_clock;', 'uniform vec4 u_p;', 'uniform vec4 u_v;', 'uniform vec4 u_z;', 'uniform vec4 u_b;',
+        'uniform vec4 u_lit;', 'uniform vec4 u_trk;', 'uniform vec4 u_halo;', 'uniform vec4 u_amb;', 'uniform vec4 u_red;', 'varying vec2 v_uv;');
+    const disc = level < 3 ? [
+        '        vec2 q = d * 0.5 + 0.5;',
+        '        float i = u_p.x;',
+        '        vec2 ty = (vec2(mod(i, 2.0), floor(i / 2.0)) * 416.0 + clamp(q, 0.002, 0.998) * 416.0) / vec2(832.0, 1248.0);',
+        '        vec2 tc = (vec2(i * 208.0, 832.0) + clamp(q, 0.004, 0.996) * 208.0) / vec2(832.0, 1248.0);',
+        '        vec3 c = ycc(texture2D(u_t, ty).r, texture2D(u_t, tc).r, texture2D(u_t, tc + vec2(0.0, 208.0 / 1248.0)).r);',
+    ] : [
+        '        float z = sqrt(max(0.0, 1.0 - r * r));',
+        '        float lam = clamp(dot(vec3(d, z), vec3(-0.6, -0.5, 0.62)), 0.0, 1.0);',
+        '        vec3 c = u_halo.rgb * (0.08 + 0.55 * lam);',
+    ];
+    return head.concat(level < 3 ? [YCC] : []).concat([
+        'void main() {',
+        '    vec2 p = v_uv * vec2(' + f(PW) + ', ' + f(PH) + ') - vec2(' + f(PW / 2) + ', ' + f(PH / 2) + ');',
+        '    vec2 d = p / ' + f(PR) + ';',
+        '    float r = length(d);',
+        '    vec4 o = vec4(0.0);',
+        '    if (r > 1.0) { float h = clamp(1.0 - (r - 1.0) / 0.22, 0.0, 1.0); h = h * h * 0.7; o = vec4(u_halo.rgb * h, h); }',
+        '    if (r < 1.0) {',
+    ]).concat(disc).concat([
+        '        float k = clamp((1.0 - r) * ' + f(PR) + ', 0.0, 1.0);',
+        '        o = vec4(c * k, k) + o * (1.0 - k);',
+        '    }',
+        '    float fr = (atan(p.x, -p.y) + 2.35619) / 4.71239;',
+        '    float pr = length(p);',
+        '    float band = 1.0 - smoothstep(' + f(RING.w / 2 - 0.8) + ', ' + f(RING.w / 2 + 0.8) + ', abs(pr - ' + f(RING.r) + '));',
+        '    if (fr >= 0.0 && fr <= 1.0 && band > 0.0) {',
+        '        float segL = 4.71239 * ' + f(RING.r) + ' / ' + f(RING.segs) + ';',
+        '        float sp = fr * 4.71239 * ' + f(RING.r) + ';',
+        '        float idx = floor(sp / segL);',
+        '        float inSeg = step(sp - idx * segL, segL - ' + f(RING.gap) + ');',
+        '        float mid = (idx + 0.5) / ' + f(RING.segs) + ';',
+        '        vec3 lc = u_lit.rgb;',
+        '        if (u_z.x > 0.0 && mid >= u_z.x) lc = u_amb.rgb;',
+        '        if (u_z.y > 0.0 && mid >= u_z.y) lc = u_red.rgb;',
+        '        vec3 cc = mix(u_trk.rgb, lc, step(mid, u_v.x));',
+        '        float k = band * inSeg;',
+        '        o = vec4(cc * k, k) + o * (1.0 - k);',
+        '    }',
+        '    vec2 bq = p - vec2(' + f(BAR[0]) + ', ' + f(BAR[1]) + ');',
+        '    if (bq.x >= 0.0 && bq.x <= ' + f(BAR[2]) + ' && bq.y >= 0.0 && bq.y <= ' + f(BAR[3]) + ') {',
+        '        float slot = (' + f(BAR[2]) + ' + 3.0) / 10.0;',
+        '        float kk = floor(bq.x / slot);',
+        '        float m = step(bq.x - kk * slot, slot - 3.0);',
+        '        float mid2 = (kk + 0.5) / 10.0;',
+        '        vec3 bc = u_lit.rgb;',
+        '        if (mid2 >= u_b.x && mid2 <= u_b.y) bc = u_red.rgb;',
+        '        if (u_v.z > 0.5) bc = u_red.rgb;',
+        '        vec3 cc2 = mix(u_trk.rgb, bc, step(mid2, u_v.y + 0.0001));',
+        '        o = vec4(cc2 * m, m) + o * (1.0 - m);',
+        '    }',
+        '    gl_FragColor = o;',
+        '}']).join('\n');
+}
+const LEVELS = { bssky: [skyAt, 3], bsaura: [auraAt, 2], bsplanet: [planetAt, 3] };
+/** The shader of a Beerus Space layer at a level (0 = full), null for none (the fire past its last level). */
+function shaderAt(type, level) { const e = LEVELS[type]; return e ? e[0](Math.min(level || 0, e[1])) : null; }
+const MAX_LEVEL = { bssky: 3, bsaura: 2, bsplanet: 3 };
+
+module.exports = { bssky: SKY_FS, bsaura: AURA_FS, bsplanet: PLANET_FS, shaderAt, MAX_LEVEL, art, palette, COLORS, layout: { LW, LH, PLANET, PW, PH, PR, RING, BAR, AURA, WISPS, ORBIT } };

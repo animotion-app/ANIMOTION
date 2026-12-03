@@ -2,7 +2,7 @@
   "id": "custom_clusters",
   "title": "Custom Clusters",
   "description": "My own instrument cluster themes: the Mario night-sky cluster (ghosts, Waze window, now playing), the 992 GT3 RS five-dial cluster, the Game Boi handheld console (a sleepy picture with floating Zs in Comfort, a charged one with lightning in Sport) and Beerus Space (a living space background with planet dials), with shift lights, a music line and a Waze map window.",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "vendor": "custom",
   "loggingId": "CCL1",
   "autostart": true,

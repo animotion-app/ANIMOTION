@@ -547,6 +547,7 @@ class HudApp {
         this.layoutTheme = null;         // the active layout's own theme, if it has one
         this.layouts = new Layouts(ctx.dataDir, this.log, this.size);
         this.widgets = new Map();        // widget.id -> { w, ref, sheet | null, last, lastPaint }
+        this.bsFs = new Map();           // Beerus Space widget id -> the shader it was made with (a level of bsdash.js shaderAt)
         this.sheets = [];                // the packed image layers: { ref, klass, z, x, y, w, h, members, buf }
         this.boostFes = null; this.boostFesAt = 0;    // bar, from the sport display signal
         this.boostDme = null; this.boostDmeAt = 0;    // bar, from the engine unit (fallback)
@@ -951,9 +952,11 @@ class HudApp {
             this.log.info('target ' + name + tag + ' ' + state + (holder ? ' (holder ' + holder + ')' : '') + (reason ? ': ' + reason : ''));
             this._statusSoon();
         });
-        c.on('refused', (op, ref, reason) => {
+        c.on('refused', (op, ref, reason, line) => {
             const w = this._widgetOf(ci, ref);
-            this.log.warn('refused ' + op + ' on ' + ref + tag + (w ? ' (' + w + ')' : '') + ': ' + reason);
+            this.log.warn('refused ' + op + ' on ' + ref + tag + (w ? ' (' + w + ')' : '') + ': ' + reason + (line ? ' [' + line + ']' : ''));
+            if (op === 'drop' && /no such layer/.test(String(reason))) return;      // a layer the service had refused anyway
+            if (this._bsRefused(w, op, reason, line, ci)) { this._statusSoon(); return; }
             if (!this.refused) this.refused = (w || op) + ': ' + reason;   // the first one, until the next rebuild
             this._statusSoon();
         });
@@ -1240,6 +1243,7 @@ class HudApp {
         this.widgets.forEach((x) => {
             if (!CLOCK_TYPES[x.w.type] || !x.c || !x.ref) return;
             const v = this.marioClk && this.marioClk.get(x.ci);
+            if (BS_TYPES[x.w.type] && (this.bsFs.get(x.w.id) || '').indexOf('u_clock') < 0) return;      // a Beerus level without the clock
             if (v) { if (!sent.has(x.ci)) { sent.add(x.ci); x.c.setValue(v, [t]); } } else x.c.uniform(x.ref, 'u_clock', [t]);
         });
     }
@@ -1250,6 +1254,61 @@ class HudApp {
         if (x.panic === p) return;
         x.panic = p;
         x.c.uniform(x.ref, 'u_ctl', [p, x.w.seed || 0, x.w.size, x.w.wobble ? 1 : 0], { type: 'vec4' });
+    }
+
+    /** The level (0 = full) Beerus Space's layer type runs at on this car (bsdash.js shaderAt), remembered in
+     *  <data>/bs_levels.json for the full shaders it was found with (a new version of them starts again at 0). */
+    _bsLevel(type) {
+        if (!this.bsLevels) {
+            const sig = String(BS.bssky.length) + '.' + BS.bsaura.length + '.' + BS.bsplanet.length;
+            this.bsLevelFile = path.join(this.ctx.dataDir || '.', 'bs_levels.json');
+            let saved = null;
+            try { saved = JSON.parse(fs.readFileSync(this.bsLevelFile, 'utf8')); } catch (e) { /* none yet */ }
+            this.bsLevels = saved && saved.sig === sig && saved.levels ? saved.levels : {};
+            this.bsWhy = saved && saved.sig === sig && saved.why ? saved.why : {};
+            this.bsSig = sig;
+        }
+        return this.bsLevels[type] || 0;
+    }
+
+    /** A Beerus Space layer refused (the car: "effect did not compile"): its type steps down a level and the layout is built
+     *  again; the car's reason (and its compiler's line) goes on the status line. True when it was one. */
+    _bsRefused(id, op, reason, line, ci) {
+        if (op === 'drop' || op === 'uniform' || op === 'bind' || op === 'link') return false;
+        const x = id && this.widgets.get(id);
+        let types = x && BS_TYPES[x.w.type] ? [x.w.type] : [];
+        // the service's refusal may not name the layer (Dec 3 2026: "refused layer: effect did not compile" with no widget):
+        // then every Beerus layer on that connection not drawn yet is taken as refused
+        if (!x && /compile/i.test(String(reason))) {
+            this.widgets.forEach((y) => {
+                const st = this.layerStates.get(y.ci + ':' + y.ref);
+                if (BS_TYPES[y.w.type] && y.ci === ci && !(st && st.state === 'shown') && types.indexOf(y.w.type) < 0) types.push(y.w.type);
+            });
+        }
+        if (!types.length) return false;
+        types.forEach((type) => this._bsStepDown(type, op, reason, line));
+        return true;
+    }
+
+    _bsStepDown(type, op, reason, line) {
+        const lvl = this._bsLevel(type);
+        if (this.bsStepped && this.bsStepped[type] === this.buildSeq) return;      // once per type per build
+        this.bsStepped = this.bsStepped || {};
+        this.bsStepped[type] = this.buildSeq;
+        this.bsWhy[type] = 'L' + lvl + ' ' + op + ': ' + reason + (line ? ' (' + String(line).slice(0, 140) + ')' : '');
+        if (lvl < BS.MAX_LEVEL[type]) this.bsLevels[type] = lvl + 1;
+        try { fs.writeFileSync(this.bsLevelFile, JSON.stringify({ sig: this.bsSig, levels: this.bsLevels, why: this.bsWhy })); } catch (e) { /* read-only */ }
+        this.log.warn('Beerus Space ' + type + ' refused at level ' + lvl + (lvl < BS.MAX_LEVEL[type] ? ', trying level ' + (lvl + 1) : '') + ': ' + reason + (line ? ' [' + line + ']' : ''));
+        if (lvl < BS.MAX_LEVEL[type] && !this.bsRebuildT) this.bsRebuildT = setTimeout(() => { this.bsRebuildT = null; this._rebuild(); }, 400);
+    }
+
+    /** What the Beerus Space layers run at here, for the status line: "Beerus sky L0 fire L0 planets L1 (planets: L0 layer: ...)" */
+    _bsNote() {
+        if (!this.widgets || ![...this.widgets.values()].some((x) => BS_TYPES[x.w.type]) && !(this.bsLevels && Object.keys(this.bsLevels).length)) return '';
+        this._bsLevel('bssky');
+        const n = (t) => 'L' + (this.bsLevels[t] || 0);
+        const why = Object.keys(this.bsWhy || {}).map((t) => t.replace('bs', '') + ' ' + this.bsWhy[t]).join('; ');
+        return ', Beerus sky ' + n('bssky') + ' fire ' + n('bsaura') + ' planets ' + n('bsplanet') + (why ? ' (' + why + ')' : '');
     }
 
     /** A Beerus Space picture or mask (hud/art/<name>.json, R8 or RGBA, tools/bake_bs_art.py) as an asset, kept per connection
@@ -1417,7 +1476,7 @@ class HudApp {
         if (ts && (ts.state === 'waiting' || ts.state === 'parked') && ts.holder) {
             return ts.holder === 'foreign' ? ', waiting: another app has this display' : ', waiting: BMW is using this display';
         }
-        const refused = this.refused ? ', refused ' + this.refused : '';
+        const refused = (this.refused ? ', refused ' + this.refused : '') + this._bsNote();
         const refs = this._layerRefs();
         if (!refs.length) return refused;
         let shown = 0, why = null, whyN = 0;
@@ -2094,6 +2153,8 @@ class HudApp {
         this._layerRefs().forEach((r) => r.c.drop(r.ref));
         this.placed = [];
         this.widgets.clear();
+        this.bsFs.clear();
+        this.buildSeq = (this.buildSeq || 0) + 1;
         this.navShown = false;           // the nav widget shows a turn ("navHide" texts are empty then)
         this.sheets = [];
         this.pixelBytes = 0;
@@ -2339,7 +2400,13 @@ class HudApp {
             c = this._clientAt(this._connOf(w));
             const base = { target: this.target, klass: w.class || 'content', z: w.z || 0, x: w.x, y: w.y, w: w.w, h: w.h };
             if (IMAGE_TYPES[w.type]) ref = c.image(Object.assign({ iw: w.w, ih: w.h }, w.type === 'nav' ? this._navImage(w) : null, base));
-            else ref = c.effect(Object.assign({ fs: w.type === 'swatch' ? calibration.SWATCH : shaders[w.type] }, base, TIME_TYPES[w.type] ? { time: true, blend: w.type === 'mariosky' ? undefined : 'premultiplied' } : null));
+            else {
+                // Beerus Space: the shader at the level the car compiles (_bsRefused steps a refused one down); none: no layer
+                const fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : shaders[w.type];
+                if (!fs) { this.log.info('widget "' + w.id + '": left out at Beerus level ' + this._bsLevel(w.type)); return; }
+                ref = c.effect(Object.assign({ fs }, base, TIME_TYPES[w.type] ? { time: true, blend: w.type === 'mariosky' ? undefined : 'premultiplied' } : null));
+                if (ref) this.bsFs.set(w.id, fs);
+            }
             if (!ref) { this.log.warn('widget "' + w.id + '": layer refused'); return; }
             this.placed.push({ c, ref, x: w.x, y: w.y, w: w.w, h: w.h });
         }
@@ -2568,8 +2635,12 @@ class HudApp {
             }
             if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33); }
         } else if (w.type === 'bssky' || w.type === 'bsaura' || w.type === 'bsplanet') {
+            // a simpler level may not declare every uniform or the sampler: only what its shader has is sent
+            const fs = this.bsFs.get(w.id) || '', has = (u) => fs.indexOf(u) >= 0;
+            c = { uniform: (r, u, v, o) => { if (has(u)) x.c.uniform(r, u, v, o); }, bind: (r, u, a) => { if (has(u)) x.c.bind(r, u, a); },
+                link: (r, u, v) => { if (has(u)) x.c.link(r, u, v); }, value: (o) => x.c.value(o), values: x.c.values };
             // the pictures and masks are assets, kept across rebuilds (one per connection and art)
-            const bind = (u, art) => { const a = this._bsAsset(x, art); if (a) c.bind(ref, u, a); };
+            const bind = (u, art) => { if (!has(u)) return; const a = this._bsAsset(x, art); if (a) c.bind(ref, u, a); };
             // one atlas per layer: the car compiles an effect only with one sampler
             if (w.type === 'bssky') {
                 bind('u_t', 'bs-sky');
@@ -2599,6 +2670,7 @@ class HudApp {
             }
             if (this.marioClockTimer && this.marioClockMs !== 16) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }
             if (!this.marioClockTimer) { this.marioClockMs = 16; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 16); }
+            c = x.c;
         } else if (w.type === 'ddash') {
             const pal = DD.PALETTES[this.ctx.settings.item('ddPalette') ? this.setting('ddPalette') : 'lime'] || DD.PALETTES.lime;
             c.uniform(ref, 'u_d', [0, 0, 0, 0], { type: 'vec4' });
@@ -3273,15 +3345,16 @@ class HudApp {
             const p = [(sport ? 2 : 0) + (w.planet === 'speed' ? 0 : 1), w.planet === 'speed' ? 1 : 0, sport && isNum(rpmRaw) && rpmRaw > 6000 ? 1 : 0, BS.layout.ORBIT[w.planet][4]];
             const key = v.join('|') + '|' + p.join('|') + '|' + b.join('|') + '|' + sport;
             if (!force && key === x.last) return;
+            const fs = this.bsFs.get(w.id) || '', U = (u, val) => { if (fs.indexOf(u) >= 0) x.c.uniform(x.ref, u, val, { type: 'vec4' }); };
             if (force || x.sport !== sport || x.last === null) {
                 x.sport = sport;
-                ['lit', 'trk', 'halo', 'mlt', 'mdk', 'r0', 'r1'].forEach((k) => x.c.uniform(x.ref, 'u_' + k, pal[k], { type: 'vec4' }));
-                x.c.uniform(x.ref, 'u_z', z, { type: 'vec4' });
+                ['lit', 'trk', 'halo', 'mlt', 'mdk', 'r0', 'r1'].forEach((k) => U('u_' + k, pal[k]));
+                U('u_z', z);
             }
-            x.c.uniform(x.ref, 'u_b', b, { type: 'vec4' });
+            U('u_b', b);
             x.last = key;
-            x.c.uniform(x.ref, 'u_v', v, { type: 'vec4' });
-            x.c.uniform(x.ref, 'u_p', p, { type: 'vec4' });
+            U('u_v', v);
+            U('u_p', p);
         } else if (w.type === 'ddash') {
             const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
             const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));
