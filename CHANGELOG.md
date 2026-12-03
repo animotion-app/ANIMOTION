@@ -4,6 +4,8 @@ Newest first.
 
 ## Dec 3 2026
 
+- **Custom Clusters 1.5.0, Custom HUDs 1.1.2:** temperatures are °C in every theme (Mario, 992 GT3 RS, Photo Dash, Disc Dash, Game Boi: oil, water, outside, intake, tyres and the warning limits), while the speed stays mph. A car still showed °F because an older saved "Temperature: Match speed" kept following the mph setting. The setting is now **Temperature (°C / °F)** under a new key (`tempUnit`, default °C, no "Match speed"), so old saved values no longer apply; pick °F there to go back. An app without the setting (the HUD) shows °C too. Game Boi's oil follows the setting again (no more `oilC`).
+
 - **Custom Clusters 1.4.2:** Game Boi is centred on the panel (a car photo showed it sitting left): the console's frame and LCD move 92 px right (frame x 422..1498, centre 960), the A / B buttons, their letters and the speaker slots 40 px left, so the d-pad and A are both 60 px from the edges. Still clear of the driver camera and the bottom strip.
 
 - **Custom Clusters 1.4.1, Custom HUDs 1.1.1:** Game Boi's picture window is animated by the same clock as the Mario ghosts (hud.js sends it about 30 times a second), not the renderer's own clock, so it moves on the car: in Comfort the Zs drift slowly up (3.6 s each, a new one every 1.2 s) and fade; in Sport the picture shakes (harder and tilting in Sport Plus, hardest past 6000 rpm), the lightning bolts strike faster, jump about and grow, and the frame flashes red. The oil temperature on Game Boi is always in °C (token `oilC`), whatever the Temperature setting. The HUD app ships the same hud.js.
