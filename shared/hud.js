@@ -284,6 +284,7 @@ const smartTemps = require('./smart_temps');        // "showWhen": "abnormal", t
 const hudHoliday = require('./hud_holiday');
 const DemoShow = require('./demo_script');
 const hudData = require('./hud_data');
+const DD = require('./ddash');                      // the Disc Dash theme's LCD layer (ddash)
 const PD = require('./pdash');                      // the Photo Dash theme's dial layer (pdash)
 const Photo = require('./photo');                   // its photo and the phone upload page
 const RS = require('./rs');                         // the 992 GT3 RS theme's dial layer (rsdash)
@@ -363,6 +364,8 @@ function mediaText(v) {
     return t.replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"')
         .replace(/[\u2013\u2014]/g, '-').replace(/\u2026/g, '...').replace(/[^\x20-\x7e]/g, '').replace(/\s+/g, ' ').trim();
 }
+/** A song's text for the Disc Dash pixel font (tools/bake_lcd_font.py): capitals, digits and - . : % ' / & , ! ? ( ) +. */
+function lcdText(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9 \-.:%'\/&,!?()+]/g, '').replace(/\s+/g, ' ').trim(); }
 /** Seconds as m:ss. */
 function clockOf(sec) { const t = Math.max(0, Math.floor(sec)); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }   // its speed scale: 0..200 mph by 20, 0..330 km/h by 30 (linear)
 const ROAD_DASH_M = 12;            // the Sport road: metres per dash and gap (shaders.js sdash u_road)
@@ -1479,6 +1482,11 @@ class HudApp {
 /* ---------------- theme, units, values ---------------- */
 
     _themeName() {
+        if (this.layoutTheme === 'dd') {
+            // Disc Dash: one theme per LCD colour (the ddPalette setting)
+            const k = 'dd_' + (this.ctx.settings.item('ddPalette') ? this.setting('ddPalette') : 'lime');
+            return THEMES[k] ? k : 'dd';
+        }
         if (this.layoutTheme) {
             // a theme with holiday editions (Ribbon): "<theme>_<holiday>" while the "holiday" setting picks one
             const base = THEMES[this.layoutTheme];
@@ -1876,6 +1884,8 @@ class HudApp {
             case 'speedMph': { const v = this._raw('speed'); return fix(isNum(v) ? v * 0.621371 : v, 0); }   // always mph, whatever the Units setting
             case 'u:speed': return us ? 'MPH' : 'KM/H';
             case 'mediaTitle': return this._mediaOn() ? this.media.title : '';
+            case 'mediaTitleLcd': return this._mediaOn() ? lcdText(this.media.title) : '';       // Disc Dash's pixel font: capitals, digits and a little punctuation
+            case 'mediaArtistLcd': return this._mediaOn() ? lcdText(this.media.artist) : '';
             case 'mediaTitleCaps': return this._mediaOn() ? String(this.media.title).toUpperCase().replace(/[^A-Z0-9-]+/g, ' ').replace(/ +/g, ' ').trim() : '';
             case 'mediaLeftCaps': { const e = this._mediaElapsed(); if (e === null) return ''; const t = Math.max(0, Math.floor(this.media.total - e)); return '-' + Math.floor(t / 60) + ' ' + ('0' + (t % 60)).slice(-2); }   // the Mario font has no colon
             case 'mediaLineCaps': { if (!this._mediaOn()) return ''; const m = this.media; return [m.artist, m.title].filter(Boolean).join(' - ').toUpperCase().replace(/[^A-Z0-9-]+/g, ' ').replace(/ +/g, ' ').trim(); }   // ARTIST - SONG
@@ -2479,6 +2489,12 @@ class HudApp {
             c.uniform(ref, 'u_c3', Photo.rgb(this.setting('pdAccent'), 'white'), { type: 'vec4' });
             c.uniform(ref, 'u_hole', this._hole(w), { type: 'vec4' });
             c.uniform(ref, 'u_holeR', [this._holeRadius(w)]);
+        } else if (w.type === 'ddash') {
+            const pal = DD.PALETTES[this.ctx.settings.item('ddPalette') ? this.setting('ddPalette') : 'lime'] || DD.PALETTES.lime;
+            c.uniform(ref, 'u_d', [0, 0, 0, 0], { type: 'vec4' });
+            c.uniform(ref, 'u_e', [0.85, 0, -1, 0], { type: 'vec4' });
+            c.uniform(ref, 'u_f', [0, 0, 0, 0], { type: 'vec4' });
+            pal.forEach((v, i) => c.uniform(ref, 'u_p' + i, [v[0] / 255, v[1] / 255, v[2] / 255, 1], { type: 'vec4' }));
         } else if (w.type === 'rsdash') {
             c.uniform(ref, 'u_d', [0, 0, 50, 0], { type: 'vec4' });
             c.uniform(ref, 'u_e', [7000, 200, 0, 0], { type: 'vec4' });
@@ -3074,6 +3090,28 @@ class HudApp {
             x.c.uniform(x.ref, 'u_c1', Photo.rgb(cols[0], 'red'), { type: 'vec4' });
             x.c.uniform(x.ref, 'u_c2', Photo.rgb(cols[1], 'red'), { type: 'vec4' });
             x.c.uniform(x.ref, 'u_c3', Photo.rgb(cols[2], 'white'), { type: 'vec4' });
+        } else if (w.type === 'ddash') {
+            const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
+            const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));
+            const now = Date.now(), dt = x.t0 ? Math.min(0.5, (now - x.t0) / 1000) : 0;
+            x.t0 = now;
+            // the record turns only while a song plays (its progress moving; a source without progress counts as playing)
+            const m = this.media, on = this._mediaOn(), playing = on && (!m.total || now - m.moved < 2500);
+            if (playing) x.rot = ((x.rot || 0) + 2.4 * dt) % (Math.PI * 2);
+            const rot = Math.round((x.rot || 0.6) / 0.15) * 0.15;
+            const el = on ? this._mediaElapsed() : null, prog = el === null || !m.total ? -1 : Math.round(cl(el / m.total) * 200) / 200;
+            // the road scrolls with the speed: 0.55 LCD pixels per km/h per second
+            x.road = ((x.road || 0) + (isNum(kmh) ? Math.max(0, Math.min(kmh, 200)) * 0.55 : 0) * dt) % 16;
+            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0;
+            const bob = isNum(rpm) && rpm > 1200 && Math.floor(now / 90) % 2 ? 1 : 0;
+            const d = [0, isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(fuel) ? Math.round(cl(fuel) * 100) / 100 : 0, isNum(oil) ? Math.round(cl((oil - 60) / 80) * 100) / 100 : 0];
+            const e = [(red - 500) / 8000, rot, prog, Math.floor(x.road)], fv = [bob, flash, 0, 0];
+            const key = d.join('|') + '|' + e.join('|') + '|' + fv.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_f', fv, { type: 'vec4' });
         } else if (w.type === 'rsdash') {
             const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm');
             const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cool = this._raw('coolant'), fuel = this._raw('fuel'), oil = this._raw('oil');

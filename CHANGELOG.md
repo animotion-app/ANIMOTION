@@ -4,6 +4,8 @@ Newest first.
 
 ## Dec 3 2026
 
+- **Custom Clusters 1.3.0, Custom HUDs 1.0.5:** new cluster theme **Disc Dash** (Themes: "LCD · spinning record · music"). The Disc Dash look on the instrument cluster: a four-shade LCD with the rpm bar, speed, gear box, oil and **fuel** bars, a car on a scrolling road, and a box on the right with an original pixel-art record that spins while a song plays, with the title and artist running through under it and a progress line (the head unit's media state). "Disc Dash: LCD colour" setting (lime, green, amber, ice blue, grey) so it is not glaring at night. Its pixel font is our own (tools/bake_lcd_font.py); layout from tools/gen_dd_cluster.js, shader shared/ddash.js. The HUD app ships ddash.js only because hud.js loads it.
+
 - **Custom Screens 1.2.0:** new design **Disc Dash** (now the default; the DESIGN pill under the screen or the Design setting switches back to Pocket Dash). The right-hand window is an original pixel-art record that spins while a song plays, with the title and artist scrolling under it and a progress line (the head unit's media state, as in the Vector cluster's music panel). FUEL bar in place of H2O (litres from the car, "Fuel tank size" setting for the full mark). The LCD font gains the missing letters (B J Q U V W X Y Z) and some punctuation.
 
 - **Custom Screens 1.1.0:** your own mascot picture. Run `python3 tools/bake_mascot.py my_picture.png` on your computer (needs Pillow), commit and push `apps/custom_screens/art/mascot.json`, and Pocket Dash draws it in the mascot window in the LCD's shades. Without that file the built-in mascot is used; `--remove` goes back to it.

@@ -2,7 +2,7 @@
   "id": "custom_clusters",
   "title": "Custom Clusters",
   "description": "My own instrument cluster themes: the Mario night-sky cluster (ghosts, Waze window, now playing) and the 992 GT3 RS five-dial cluster, with shift lights, a music line and a Waze map window.",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "vendor": "custom",
   "loggingId": "CCL1",
   "autostart": true,
@@ -37,6 +37,7 @@
     "smart_temps.js",
     "hud_holiday.js",
     "garland.js",
+    "ddash.js",
     "pdash.js",
     "photo.js"
   ],
@@ -137,6 +138,10 @@
         [
           "pd",
           "Photo Dash"
+        ],
+        [
+          "dd",
+          "Disc Dash"
         ]
       ]
     },
@@ -167,6 +172,10 @@
         [
           "pd",
           "Photo Dash"
+        ],
+        [
+          "dd",
+          "Disc Dash"
         ]
       ]
     },
@@ -191,6 +200,10 @@
         [
           "pd",
           "Photo Dash"
+        ],
+        [
+          "dd",
+          "Disc Dash"
         ]
       ]
     },
@@ -215,6 +228,10 @@
         [
           "pd",
           "Photo Dash"
+        ],
+        [
+          "dd",
+          "Disc Dash"
         ]
       ]
     },
@@ -243,6 +260,10 @@
         [
           "pd",
           "Photo Dash"
+        ],
+        [
+          "dd",
+          "Disc Dash"
         ]
       ]
     },
@@ -271,6 +292,10 @@
         [
           "pd",
           "Photo Dash"
+        ],
+        [
+          "dd",
+          "Disc Dash"
         ]
       ]
     },
@@ -1280,6 +1305,34 @@
         [
           "white",
           "White"
+        ]
+      ]
+    },
+    {
+      "key": "ddPalette",
+      "label": "Disc Dash: LCD colour",
+      "type": "choice",
+      "default": "lime",
+      "options": [
+        [
+          "lime",
+          "Lime"
+        ],
+        [
+          "green",
+          "Green"
+        ],
+        [
+          "amber",
+          "Amber"
+        ],
+        [
+          "ice",
+          "Ice blue"
+        ],
+        [
+          "mono",
+          "Grey"
         ]
       ]
     }

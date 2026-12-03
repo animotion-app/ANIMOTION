@@ -301,4 +301,4 @@ function draw(cv, d, o) {
     return { unitsBtn: [1330, mid, 46], styleBtn: [1450, mid, 46], designBtn: [740, LCD.y + LCD.h + 26, 120, 26] };
 }
 
-module.exports = { draw, PALETTES, SW, Media, mediaText };
+module.exports = { draw, PALETTES, SW, Media, mediaText, GLYPH };

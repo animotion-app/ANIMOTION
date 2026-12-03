@@ -28,6 +28,7 @@ const TYPES = {
     mariotrack: [],
     rsdash: [],
     pdash: [],
+    ddash: [],
     photo: [],
     mariobar: ['n', 'pw', 'pitch', 'segH', 'left', 'flatCy', 'rampSteps', 'rise', 'slant'],
     lights: [],
