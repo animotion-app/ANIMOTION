@@ -1,0 +1,127 @@
+{
+  "id": "custom_screens",
+  "title": "Custom Screens",
+  "description": "Designs for the centre screen drawn live from the car: Pocket Dash, a retro handheld-style dashboard with rpm, speed, gear, oil and water temperatures.",
+  "version": "1.0.0",
+  "vendor": "custom",
+  "loggingId": "CSC1",
+  "autostart": false,
+  "iconGlyph": "CSC",
+  "shared": [
+    "pocket.js"
+  ],
+  "signals": {
+    "de.bmw.infotainment.vehicle.CDS": {
+      "statusEngineSpeed2": "rs",
+      "statusEngineTemperature": "rs"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "statusGearboxDrive": "s",
+      "DataPowerTrain2": "s"
+    },
+    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
+      "_instances": "SystemFunctionsInternalTasuInst1",
+      "_methods": [
+        "sendTasuRequest"
+      ],
+      "_broadcasts": [
+        "sendTasuResponse"
+      ]
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "Custom Screens",
+      "buttons": [
+        [
+          "BTN_SETTINGS",
+          "All settings"
+        ]
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "palette",
+      "label": "Pocket Dash style",
+      "type": "choice",
+      "default": "green",
+      "options": [
+        [
+          "green",
+          "Green LCD"
+        ],
+        [
+          "amber",
+          "Amber LCD"
+        ],
+        [
+          "ice",
+          "Ice-blue LCD"
+        ],
+        [
+          "mono",
+          "Grey LCD"
+        ]
+      ]
+    },
+    {
+      "key": "units",
+      "label": "Units",
+      "type": "choice",
+      "default": "us",
+      "options": [
+        [
+          "us",
+          "mph, °F, psi"
+        ],
+        [
+          "metric",
+          "km/h, °C, bar"
+        ]
+      ]
+    },
+    {
+      "key": "redline",
+      "label": "Redline (shift light)",
+      "type": "number",
+      "unit": "rpm",
+      "default": 7000,
+      "steps": [
+        5500,
+        6000,
+        6500,
+        7000,
+        7500
+      ]
+    },
+    {
+      "key": "demo",
+      "label": "Demo data",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Auto (until the car sends data)"
+        ],
+        [
+          "on",
+          "On"
+        ],
+        [
+          "off",
+          "Off"
+        ]
+      ]
+    }
+  ],
+  "config": {
+    "tankLitres": 65
+  }
+}

@@ -1,0 +1,145 @@
+'use strict';
+/**
+ * Pocket Dash: a retro handheld-style dashboard for the centre screen. A small four-shade LCD in a slate body, drawn
+ * entirely in blocky "pixels" from our own 5x7 letters and sprites: rpm bar, speed, gear, oil and water temperatures,
+ * a scrolling road with a little car, and a blinking mascot. Original artwork: no console maker's design, logos or
+ * characters. draw(cv, d, o): d = car.data(); o = { palette, us, redline, bottom, now }.
+ */
+const SW = 1600;                                   // the canvas the app draws on (width)
+const LCD = { x: 400, y: 54, w: 800, h: 392 };     // the LCD, bezel included
+const U = 4;                                       // px per LCD pixel (inner 190 x 100 LCD pixels)
+
+// four shades, lightest to darkest
+const PALETTES = {
+    green: ['#b9d46f', '#8fb04a', '#4d6c2d', '#1d3017'],
+    amber: ['#f4c872', '#da9b3b', '#8b5a1d', '#2e1b0a'],
+    ice:   ['#c8e6f2', '#8dc0d8', '#3e7392', '#102a3b'],
+    mono:  ['#d3d6cd', '#a4a89f', '#5a5e57', '#1b1e1a'],
+};
+const BODY = { body: '#34454f', bodyHi: '#40545f', bezel: '#161e24', btnA: '#e0604f', btnB: '#e8a13c', pad: '#161e24', text: '#aebcc6' };
+
+const G = {
+    '0': '01110 10001 10011 10101 11001 10001 01110', '1': '00100 01100 00100 00100 00100 00100 01110',
+    '2': '01110 10001 00001 00010 00100 01000 11111', '3': '11110 00001 00001 01110 00001 00001 11110',
+    '4': '00010 00110 01010 10010 11111 00010 00010', '5': '11111 10000 11110 00001 00001 10001 01110',
+    '6': '00110 01000 10000 11110 10001 10001 01110', '7': '11111 00001 00010 00100 01000 01000 01000',
+    '8': '01110 10001 10001 01110 10001 10001 01110', '9': '01110 10001 10001 01111 00001 00010 01100',
+    A: '01110 10001 10001 11111 10001 10001 10001', C: '01110 10001 10000 10000 10000 10001 01110',
+    D: '11110 10001 10001 10001 10001 10001 11110', E: '11111 10000 10000 11110 10000 10000 11111',
+    F: '11111 10000 10000 11110 10000 10000 10000', G: '01110 10001 10000 10111 10001 10001 01111',
+    H: '10001 10001 10001 11111 10001 10001 10001', I: '01110 00100 00100 00100 00100 00100 01110',
+    K: '10001 10010 10100 11000 10100 10010 10001', L: '10000 10000 10000 10000 10000 10000 11111',
+    M: '10001 11011 10101 10101 10001 10001 10001', N: '10001 11001 10101 10011 10001 10001 10001',
+    O: '01110 10001 10001 10001 10001 10001 01110', P: '11110 10001 10001 11110 10000 10000 10000',
+    R: '11110 10001 10001 11110 10100 10010 10001', S: '01111 10000 10000 01110 00001 00001 11110',
+    T: '11111 00100 00100 00100 00100 00100 00100', '*': '01100 10010 10010 01100 00000 00000 00000',
+    '-': '00000 00000 00000 11111 00000 00000 00000', '.': '00000 00000 00000 00000 00000 01100 01100',
+    ' ': '00000 00000 00000 00000 00000 00000 00000',
+};
+const GLYPH = {};
+Object.keys(G).forEach((k) => { GLYPH[k] = G[k].split(' '); });
+
+// the mascot: an original round critter with ears (12 x 12), awake and blinking
+const CRITTER = [
+    '..XX....XX..', '.XXXX..XXXX.', '.XXXXXXXXXX.', 'XXXXXXXXXXXX', 'XX.XXXXXX.XX', 'XX.XXXXXX.XX',
+    'XXXXXXXXXXXX', 'XXXXXXXXXXXX', '.XXX.XX.XXX.', '.XXXXXXXXXX.', '..XXXXXXXX..', '...XX..XX...',
+];
+const CAR = ['....XXXXXX....', '..XXXXXXXXXX..', 'XXXXXXXXXXXXXX', 'XXXXXXXXXXXXXX', '.XX..XXXX..XX.', '.XX........XX.'];
+
+const isNum = (x) => typeof x === 'number' && isFinite(x);
+
+/** Everything below draws in LCD pixels (1 unit = U screen px) inside the LCD's inner area. */
+function lcdPainter(cv, ox, oy) {
+    const px = (x, y, w, h, c) => cv.fillRect(ox + Math.round(x) * U, oy + Math.round(y) * U, Math.round(w) * U, Math.round(h) * U, c);
+    const text = (s, x, y, sc, c) => {
+        let cx = x;
+        String(s).toUpperCase().split('').forEach((ch) => {
+            const g = GLYPH[ch] || GLYPH[' '];
+            for (let r = 0; r < 7; r++) for (let q = 0; q < 5; q++) if (g[r][q] === '1') px(cx + q * sc, y + r * sc, sc, sc, c);
+            cx += 6 * sc;
+        });
+        return cx - x - sc;
+    };
+    const width = (s, sc) => Math.max(0, String(s).length * 6 * sc - sc);
+    const bitmap = (rows, x, y, sc, c, flip) => rows.forEach((row, r) => row.split('').forEach((ch, q) => { if (ch === 'X') px(x + (flip ? row.length - 1 - q : q) * sc, y + r * sc, sc, sc, c); }));
+    return { px, text, width, bitmap };
+}
+
+/** A horizontal bar of 3-wide segments: n of total lit; those from `hot` on draw in the darkest shade. */
+function segBar(p, x, y, w, frac, shades, hotFrom) {
+    const n = Math.floor(w / 3);
+    const lit = Math.round(Math.max(0, Math.min(1, frac)) * n);
+    for (let i = 0; i < n; i++) {
+        const on = i < lit, hot = hotFrom !== undefined && i / n >= hotFrom;
+        p.px(x + i * 3, y, 2, 5, on ? (hot ? shades[3] : shades[2]) : shades[1]);
+    }
+}
+
+function draw(cv, d, o) {
+    const pal = PALETTES[o.palette] || PALETTES.green, now = o.now || Date.now(), bottom = o.bottom || 500;
+    // the body
+    cv.clear(BODY.body);
+    cv.gradientRect(0, 0, SW, bottom, [[0, BODY.bodyHi], [0.5, BODY.body], [1, '#2b3a43']]);
+    cv.roundRect(LCD.x - 18, LCD.y - 14, LCD.w + 36, LCD.h + 28, 26, BODY.bezel);
+    cv.roundRect(LCD.x, LCD.y, LCD.w, LCD.h, 8, pal[0]);
+    const ox = LCD.x + 20, oy = LCD.y + 10;
+    const p = lcdPainter(cv, ox, oy);
+
+    const us = o.us !== false;
+    const rpm = isNum(d.rpm) ? d.rpm : 0, kmh = isNum(d.speed) ? d.speed : 0;
+    const spd = Math.round(us ? kmh * 0.621371 : kmh);
+    const cool = isNum(d.coolant) ? d.coolant : null, oil = isNum(d.oil) ? d.oil : null;
+    const red = o.redline || 7000;
+    const temp = (c) => (c === null ? '--' : String(Math.round(us ? c * 1.8 + 32 : c)));
+
+    // rpm
+    p.text('RPM', 3, 3, 1, pal[3]);
+    segBar(p, 24, 3, 126, rpm / 8000, pal, red / 8000);
+    p.text(String(Math.round(rpm / 10) * 10), 186 - p.width(String(Math.round(rpm / 10) * 10), 1), 3, 1, pal[3]);
+
+    // speed
+    p.text(us ? 'MPH' : 'KMH', 3, 18, 1, pal[3]);
+    const sp = String(spd);
+    p.text(sp, 108 - p.width(sp, 3), 14, 3, pal[3]);
+
+    // gear
+    p.px(118, 14, 32, 1, pal[3]); p.px(118, 46, 32, 1, pal[3]); p.px(118, 14, 1, 33, pal[3]); p.px(149, 14, 1, 33, pal[3]);
+    p.text('GEAR', 122, 17, 1, pal[3]);
+    const st = d.stage, g = d.gear;
+    const gl = st === 'P' || st === 'R' || st === 'N' ? st : isNum(g) && g > 0 ? String(g) : 'D';
+    p.text(gl, 134 - Math.floor(p.width(gl, 3) / 2) + 2, 26, 3, pal[3]);
+
+    // mascot window
+    p.px(156, 14, 31, 2, pal[3]); p.px(156, 62, 31, 2, pal[3]); p.px(156, 14, 2, 50, pal[3]); p.px(185, 14, 2, 50, pal[3]);
+    const blink = now % 3200 < 160, bob = Math.floor(now / 400) % 2;
+    const crit = CRITTER.slice();
+    if (blink) { crit[4] = 'XXXXXXXXXXXX'; crit[5] = 'XXXXXXXXXXXX'; }
+    p.bitmap(crit, 161, 24 + bob * 2, 2, pal[3]);
+    p.text(kmh < 3 ? 'ZZ' : rpm > red - 300 ? '!!' : 'GO', 161, 52, 1, pal[3]);
+
+    // oil and water
+    p.text('OIL', 3, 50, 1, pal[3]);
+    segBar(p, 24, 50, 86, oil === null ? 0 : (oil - 60) / 80, pal, 0.85);
+    p.text(temp(oil) + '*' + (us ? 'F' : 'C'), 113, 50, 1, pal[3]);
+    p.text('H2O', 3, 59, 1, pal[3]);
+    segBar(p, 24, 59, 86, cool === null ? 0 : (cool - 60) / 80, pal, 0.85);
+    p.text(temp(cool) + '*' + (us ? 'F' : 'C'), 113, 59, 1, pal[3]);
+
+    // the road: a dashed line scrolling with the speed, the car bobbing with the engine
+    const off = Math.floor((now / 1000) * Math.min(kmh, 200) * 0.45) % 12;
+    p.px(3, 84, 150, 1, pal[3]);
+    for (let x = -12; x < 150; x += 12) { const dx = x - off + 12; if (dx >= 3 && dx + 6 <= 153) p.px(dx, 87, 6, 1, pal[2]); }
+    p.bitmap(CAR, 12, 77 + (rpm > 1200 && Math.floor(now / 90) % 2 ? 1 : 0), 1, pal[3]);
+    p.text('POCKET DASH', 3, 69, 1, pal[2]);
+
+    // the body: d-pad and two buttons (the buttons work), a title
+    const mid = LCD.y + LCD.h / 2;
+    cv.roundRect(150, mid - 24, 150, 48, 10, BODY.pad); cv.roundRect(201, mid - 75, 48, 150, 10, BODY.pad);
+    cv.roundRect(206, mid - 6, 38, 12, 4, '#0c1217');
+    cv.circle(1340, mid + 40, 44, BODY.btnB); cv.circle(1430, mid - 30, 44, BODY.btnA);
+    cv.text('UNITS', 1340, mid + 110, 18, BODY.text, { align: 'center', font: 'bold', literal: true });
+    cv.text('STYLE', 1430, mid + 40, 18, BODY.text, { align: 'center', font: 'bold', literal: true });
+    return { unitsBtn: [1340, mid + 40, 44], styleBtn: [1430, mid - 30, 44] };
+}
+
+module.exports = { draw, PALETTES, SW };

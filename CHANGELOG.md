@@ -4,6 +4,8 @@ Newest first.
 
 ## Dec 3 2026
 
+- **Custom Screens 1.0.0 (new app):** designs for the centre screen. First design: Pocket Dash, a retro handheld-style dash with rpm bar, speed, gear, oil and water temperatures, a scrolling road and a blinking mascot; four LCD colours; UNITS and STYLE buttons on screen.
+
 - **Custom HUDs 1.0.4:** fixes the HUD app not starting. It shares hud.js with the clusters, which since Photo Dash needs pdash.js and photo.js, and the HUD app did not ship them.
 
 - **Custom Clusters 1.2.2, Custom HUDs 1.0.3:** the Signals tab (Signal finder) is removed again.
