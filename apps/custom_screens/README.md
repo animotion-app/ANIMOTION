@@ -22,3 +22,10 @@ then update Custom Screens in the Store. The picture is scaled to fit (up to 52 
 the LCD's four shades by brightness: white and see-through parts show the LCD colour, darker parts get darker shades.
 Simple pictures with a clear dark outline look best. `python3 tools/bake_mascot.py --remove` brings back the built-in mascot.
 Use your own artwork only.
+
+## Designs
+
+- **Disc Dash** (default): the record window on the right spins while a song plays, with the title and artist scrolling under it and a progress line; a FUEL bar replaces the water temperature. Set "Fuel tank size" to your tank so the bar fills right.
+- **Pocket Dash**: the mascot window and water temperature.
+
+Switch with the DESIGN pill under the screen, or the Design setting. The music comes from the head unit's own now-playing state; with nothing playing the window says NO MUSIC. The record is drawn by the app (original artwork).

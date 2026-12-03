@@ -1,8 +1,8 @@
 {
   "id": "custom_screens",
   "title": "Custom Screens",
-  "description": "Designs for the centre screen drawn live from the car: Pocket Dash, a retro handheld-style dashboard with rpm, speed, gear, oil and water temperatures.",
-  "version": "1.1.0",
+  "description": "Designs for the centre screen drawn live from the car: Pocket Dash and Disc Dash, retro handheld-style dashboards with rpm, speed, gear, oil and fuel, a road, and a mascot or a spinning record with the song playing.",
+  "version": "1.2.0",
   "vendor": "custom",
   "loggingId": "CSC1",
   "autostart": false,
@@ -30,6 +30,16 @@
       "_broadcasts": [
         "sendTasuResponse"
       ]
+    },
+    "de.bmw.infotainment.KombiIF": {
+      "statusRangeTankStatus": "rs",
+      "_optional": "fuel level for the FUEL bar in Disc Dash"
+    },
+    "de.bmw.infotainment.hmi.hmimediastate.HmiMediaState": {
+      "_instances": "HMI_CID",
+      "playerMetadata": "rs",
+      "trackProgress": "rs",
+      "_optional": "now playing (title, artist, progress) in Disc Dash"
     }
   },
   "screens": [
@@ -46,6 +56,22 @@
     }
   ],
   "settings": [
+    {
+      "key": "design",
+      "label": "Design",
+      "type": "choice",
+      "default": "disc",
+      "options": [
+        [
+          "disc",
+          "Disc Dash (spinning record, music, fuel)"
+        ],
+        [
+          "pocket",
+          "Pocket Dash (mascot, water temp)"
+        ]
+      ]
+    },
     {
       "key": "palette",
       "label": "Pocket Dash style",
@@ -102,6 +128,30 @@
         6500,
         7000,
         7500
+      ]
+    },
+    {
+      "key": "tankLitres",
+      "label": "Fuel tank size",
+      "type": "number",
+      "unit": "L",
+      "default": 65,
+      "steps": [
+        30,
+        35,
+        40,
+        45,
+        50,
+        55,
+        60,
+        65,
+        70,
+        75,
+        80,
+        85,
+        90,
+        95,
+        100
       ]
     },
     {
