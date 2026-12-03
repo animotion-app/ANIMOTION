@@ -4,6 +4,8 @@ Newest first.
 
 ## Dec 3 2026
 
+- **Custom Clusters 1.4.2:** Game Boi is centred on the panel (a car photo showed it sitting left): the console's frame and LCD move 92 px right (frame x 422..1498, centre 960), the A / B buttons, their letters and the speaker slots 40 px left, so the d-pad and A are both 60 px from the edges. Still clear of the driver camera and the bottom strip.
+
 - **Custom Clusters 1.4.1, Custom HUDs 1.1.1:** Game Boi's picture window is animated by the same clock as the Mario ghosts (hud.js sends it about 30 times a second), not the renderer's own clock, so it moves on the car: in Comfort the Zs drift slowly up (3.6 s each, a new one every 1.2 s) and fade; in Sport the picture shakes (harder and tilting in Sport Plus, hardest past 6000 rpm), the lightning bolts strike faster, jump about and grow, and the frame flashes red. The oil temperature on Game Boi is always in °C (token `oilC`), whatever the Temperature setting. The HUD app ships the same hud.js.
 
 - **Custom HUDs 1.1.0:** new HUD layouts **Game Boi** and **Game Boi Sport**, to match the Game Boi cluster: the speed in mph, the gear in a framed box (D, gear numbers in Sport Plus) and the drive mode, in the cluster's pixel font, lit lime on the HUD. Game Boi Sport is amber and adds the rpm counter and a segmented rpm bar like the cluster's (0 to 8, red near the redline, every segment red while the shift light flashes). For both by drive mode: Settings, In Comfort: Game Boi, In Sport: Game Boi Sport. Both keep right of BMW's own speed and inside the part of the HUD seen through the windshield. Layouts from tools/gen_gb_hud.js, the `gbhud` effect in shared/gbdash.js, fonts gb_h_* (tools/bake_lcd_font.py).

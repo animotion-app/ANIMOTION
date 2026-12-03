@@ -6,7 +6,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { G, PIC } = require('../shared/gbdash').layout;
+const { G, PIC, DX, BX } = require('../shared/gbdash').layout;
 const HUD = path.join(__dirname, '..', 'apps', 'custom_clusters', 'hud');
 const cell = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'fonts', n + '.json'))).cellHeight;
 const W = [];
@@ -20,24 +20,24 @@ const text = (id, x, y, w, font, txt, extra) => {
     W.push(Object.assign({ id, type: 'text', z: 10, x, y, w, h: cell(font), text: txt, font, color: 'fg', align: 'left', conn: 0 }, extra));
 };
 const [gx0, gy0, gx1, gy1] = G.GEAR_BOX;
-text('rpm_l', 495, 183, 90, 'gb_m', 'RPM');
-text('rpm_v', 976, 183, 124, 'gb_m', '{{rpm}}', { align: 'right' });
-text('spd_u', 495, 282, 110, 'gb_m', '{{u:speed}}');
-text('spd_v', 610, 236, 300, 'gb_xl', '{{speed}}', { align: 'center', spacing: 0 });
+text('rpm_l', 495 + DX, 183, 90, 'gb_m', 'RPM');
+text('rpm_v', 976 + DX, 183, 124, 'gb_m', '{{rpm}}', { align: 'right' });
+text('spd_u', 495 + DX, 282, 110, 'gb_m', '{{u:speed}}');
+text('spd_v', 610 + DX, 236, 300, 'gb_xl', '{{speed}}', { align: 'center', spacing: 0 });
 text('gear_l', gx0 + 14, gy0 + 12, 110, 'gb_s', 'GEAR');
 text('gear_v', gx0 + 5, gy0 + 50, gx1 - gx0 - 10, 'gb_g', '{{gearMario}}', { align: 'center' });
 text('mode', gx0, gy1 + 8, gx1 - gx0, 'gb_xs', '{{mode}}', { align: 'center' });
-text('oil_l', 495, G.OIL_BAR[1], 100, 'gb_s', 'OIL');
-text('oil_v', 798, G.OIL_BAR[1], 120, 'gb_s', '{{oilC}}°C');
-text('fuel_l', 495, G.FUEL_BAR[1], 100, 'gb_s', 'FUEL');
-text('fuel_v', 798, G.FUEL_BAR[1], 120, 'gb_s', '{{fuelPct}}%');
+text('oil_l', 495 + DX, G.OIL_BAR[1], 100, 'gb_s', 'OIL');
+text('oil_v', 798 + DX, G.OIL_BAR[1], 120, 'gb_s', '{{oilC}}°C');
+text('fuel_l', 495 + DX, G.FUEL_BAR[1], 100, 'gb_s', 'FUEL');
+text('fuel_v', 798 + DX, G.FUEL_BAR[1], 120, 'gb_s', '{{fuelPct}}%');
 // on the bezel and the body
-text('brand', 470, 560, 300, 'badge', 'GAME BOI', { color: 'light' });
-text('power', 356, 336, 90, 'gb_xs', 'POWER', { color: 'soft', align: 'center' });
-text('select', 693, 626, 144, 'gb_s', 'SELECT', { color: 'label', align: 'center' });
-text('start', 905, 626, 120, 'gb_s', 'START', { color: 'label', align: 'center' });
-text('btn_a', 1874, 404, 30, 'gb_m', 'A', { color: 'label' });
-text('btn_b', 1754, 481, 30, 'gb_m', 'B', { color: 'label' });
+text('brand', 470 + DX, 560, 300, 'badge', 'GAME BOI', { color: 'light' });
+text('power', 356 + DX, 336, 90, 'gb_xs', 'POWER', { color: 'soft', align: 'center' });
+text('select', 693 + DX, 626, 144, 'gb_s', 'SELECT', { color: 'label', align: 'center' });
+text('start', 905 + DX, 626, 120, 'gb_s', 'START', { color: 'label', align: 'center' });
+text('btn_a', 1874 + BX, 404, 30, 'gb_m', 'A', { color: 'label' });
+text('btn_b', 1754 + BX, 481, 30, 'gb_m', 'B', { color: 'label' });
 
 const out = {
     schemaVersion: 2, name: 'Game Boi', theme: 'gb', packWaste: 3,

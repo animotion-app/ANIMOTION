@@ -26,18 +26,22 @@
 // the layer: 1920 x 660 from the panel's top-left (BMW keeps the bottom strip)
 const LW = 1920, LH = 660;
 // geometry, in panel pixels (measured so nothing sits under the camera notch, BMW's gear area or the bottom strip)
+// DX centres the console on the panel (its bezel spans 330..1406 before it, 422..1498 after: centre 960); the buttons on the
+// right move in by BX so the body is symmetric too (d-pad 60 px from the left edge, A 60 px from the right)
+const DX = 92, BX = -40;
+const sh = (b, d) => b.map((v, i) => (i % 2 === 0 && i < 4 ? v + d : v));
 const G = {
-    BEZEL: [330, 152, 1406, 600, 30], LCD: [470, 166, 1390, 550, 14],
-    LED: [401, 313, 13],
+    BEZEL: sh([330, 152, 1406, 600, 30], DX), LCD: sh([470, 166, 1390, 550, 14], DX),
+    LED: [401 + DX, 313, 13],
     DPAD: { cx: 180, cy: 365, len: 240, thick: 80, r: 12 },
-    BTN_A: [1840, 330, 60], BTN_B: [1725, 412, 55],
-    PILLS: [[720, 603, 810, 619], [920, 603, 1010, 619]],
-    GRILL: { x: 1690, y: 590, step: 30, n: 6, w: 8, h: 80 },
-    RPM_BAR: [590, 182, 380, 36, 16], OIL_BAR: [600, 388, 190, 28, 12], FUEL_BAR: [600, 436, 190, 28, 12],
-    GEAR_BOX: [930, 236, 1110, 392, 5],
-    ROAD: { x0: 495, x1: 1105, line: 522, dash: 536, dashW: 28, dashStep: 48 },
-    CAR: { y: 470, px: 5, travel: 510 },            // the car is 22 x 10 cells of 5 px; it drives x 495 .. 1005
-    PANEL: [1120, 180, 1370, 530, 12],
+    BTN_A: [1840 + BX, 330, 60], BTN_B: [1725 + BX, 412, 55],
+    PILLS: [sh([720, 603, 810, 619], DX), sh([920, 603, 1010, 619], DX)],
+    GRILL: { x: 1690 + BX, y: 590, step: 30, n: 6, w: 8, h: 80 },
+    RPM_BAR: [590 + DX, 182, 380, 36, 16], OIL_BAR: [600 + DX, 388, 190, 28, 12], FUEL_BAR: [600 + DX, 436, 190, 28, 12],
+    GEAR_BOX: [930 + DX, 236, 1110 + DX, 392, 5],
+    ROAD: { x0: 495 + DX, x1: 1105 + DX, line: 522, dash: 536, dashW: 28, dashStep: 48 },
+    CAR: { y: 470, px: 5, travel: 510 },            // the car is 22 x 10 cells of 5 px; it drives x0 .. x0 + 510
+    PANEL: sh([1120, 180, 1370, 530, 12], DX),
 };
 // the picture boxes inside the panel layer (x, y, w, h, relative to the panel's top-left)
 const PIC = { comfort: [7, 172, 236, 151], sport: [15, 20, 220, 310] };
@@ -277,4 +281,4 @@ const HUD_FS = [
 // HUD geometry (800 x 480 target; only x 120..680, y 100..380 shows, and BMW draws its speed at x 120..350, y 235..380)
 const HUD = { BOX: [360, 236, 500, 360, 4], BAR: [140, 150, 520, 36, 20], SPEED: [510, 680] };
 
-module.exports = { gbdash: DASH_FS, gbpic: PIC_FS, gbhud: HUD_FS, LCDS, layout: { LW, LH, G, PIC, HUD } };
+module.exports = { gbdash: DASH_FS, gbpic: PIC_FS, gbhud: HUD_FS, LCDS, layout: { LW, LH, G, PIC, HUD, DX, BX } };
