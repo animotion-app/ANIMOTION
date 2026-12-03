@@ -557,6 +557,13 @@ class HudApp {
         this.driveRaw = null;            // a drive mode value the car sent that we don't know (shown in the status)
         this.driveVariant = null;        // 'plus' (Sport+ / Comfort+ / Eco Pro+), 'individual', 'adaptive' (Comfort), or null
         this.drivePhev = null;           // a plug-in hybrid's 'hybrid' / 'electric' (phevSlotOf), else null
+        // the last drive mode, from the previous drive: the first layout is then the right one for it, not the default one
+        // that is dropped and drawn again when the car says the mode (the car's own report still wins)
+        this.modeFile = path.join(ctx.dataDir || '.', 'last_mode.json');
+        try {
+            const m = JSON.parse(fs.readFileSync(this.modeFile, 'utf8'));
+            if (m && MODE_KEY[m.mode]) { this.driveMode = m.mode; this.driveVariant = m.variant || null; this.drivePhev = m.phev || null; }
+        } catch (e) { /* none yet */ }
         this.phevSeen = false;           // the car sent a plug-in hybrid mode: the page shows In Hybrid / In Electric
         this.carUnits = { press: null, temp: null, psiSeen: false };   // the car's display units, for the TPMS values
         this.program = null;             // 'S' / 'M' from the MDrive gearbox display, else null (D)
@@ -1447,6 +1454,7 @@ class HudApp {
         if (m === this.driveMode && variant === this.driveVariant && phev === this.drivePhev) return;
         this.log.info('drive mode ' + MODE_NAME[m] + (variant ? ' ' + variant : '') + (phev ? ' (' + phev + ')' : '') + ' (' + raw + ')');
         this.driveMode = m; this.driveVariant = variant; this.drivePhev = phev;
+        try { fs.writeFileSync(this.modeFile, JSON.stringify({ mode: m, variant: variant || null, phev: phev || null })); } catch (e) { /* read-only: no memory */ }
         if (this._layoutName() !== this.activeName) this._rebuild(); else this._status();
     }
 
