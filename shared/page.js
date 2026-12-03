@@ -25,7 +25,6 @@ const sensors = require('./sensors');
 const visible = require('./visible');
 const badges = require('./badges');
 const tz = require('./tz');
-const finder = require('./signal_finder');
 
 const W = 1600, H = 520;
 const A = G.withAlpha;
@@ -50,7 +49,6 @@ const TAB = {
     alerts: { name: 'Alerts', icon: 'alert' },
     gmeter: { name: 'G-meter', icon: 'gmeter' },
     colours: { name: 'Colours', icon: 'colour' },
-    signals: { name: 'Signals', icon: 'lines' },
     settings: { name: 'Settings', icon: 'cog' },
 };
 
@@ -168,7 +166,7 @@ class Page {
         const target = cv.target;
         if (this.picker || this.confirm) cv.target = function () { return this; };
         this.rail(cv, bottom);
-        const body = { look: this.lookTab, readouts: this.readoutsTab, position: this.positionTab, map: this.mapTab, colours: this.coloursTab, badge: this.badgeTab, alerts: this.alertsTab, gmeter: this.gmeterTab, signals: this.signalsTab, settings: this.settingsTab }[this.tab];
+        const body = { look: this.lookTab, readouts: this.readoutsTab, position: this.positionTab, map: this.mapTab, colours: this.coloursTab, badge: this.badgeTab, alerts: this.alertsTab, gmeter: this.gmeterTab, settings: this.settingsTab }[this.tab];
         if (body) body.call(this, cv, bottom);
         this.demoButton(cv);
         cv.target = target;
@@ -230,7 +228,6 @@ class Page {
         if (id === 'badge') return badges.text(this.get('badge'), this.get('badgeBMW') === true) || 'none';
         if (id === 'alerts') { const n = WARN_KEYS.filter((k) => this.get(k) > 0).length; return n ? n + ' warning' + (n > 1 ? 's' : '') + ' on' : 'warnings off'; }
         if (id === 'gmeter') return this.optLabel('gRange', this.get('gRange')) + ' · trail ' + this.optLabel('gTrail', this.get('gTrail')).toLowerCase();
-        if (id === 'signals') return 'find the BC button';
         if (id === 'colours') return this.valueText('hudTheme').replace(/ \(.*\)$/, '');
         if (id === 'settings') return (this.get('units') === 'metric' ? 'km/h' : 'mph') + ' · ' + fmtInt(this.get('redline')) + ' rpm';
         return '';
@@ -489,36 +486,6 @@ class Page {
         cv.text('No badge', rx + 18, y + 35, 19, C.text, { literal: true });
         cv.target(rx, y, rw, 56, () => this.set('badge', 'none'), 'badge:none', 14);
         note(cv, rx, y + 92, ['Drawn as text in the theme\'s own font.', 'GT3: top left. Sport and M: bottom centre.']);
-    }
-
-    /* ---------- Signal finder (cluster) ---------- */
-    /** The head unit's signal names that look like the BC button, the wheel, the cluster or the phone (signal_finder.js). */
-    signalsTab(cv, bottom) {
-        // scanned once, the first time the tab opens (signal_finder.js reads the file in pieces, in the background)
-        if (!this.sig) {
-            this.sig = { state: 'scanning', pct: 0 };
-            finder.scan((r) => { this.sig = { state: 'done', r }; this.kick(); }, (p) => { if (this.sig && this.sig.state === 'scanning' && p !== this.sig.pct && p % 10 === 0) { this.sig.pct = p; this.kick(); } });
-        }
-        const fid = this.sigFilter || 'buttons';
-        label(cv, CX, 70, 'Show');
-        let cx = CX;
-        finder.FILTERS.forEach((f) => { cx += chip(cv, cx, 82, f[1], f[0] === fid, () => { this.sigFilter = f[0]; this.sigPage = 0; this.kick(); }, 'sig:' + f[0]) + 6; });
-        if (this.sig.state === 'scanning') { cv.text('Scanning the signal list... ' + this.sig.pct + ' %', CX, 170, 19, C.dim, { literal: true }); return; }
-        const r = this.sig.r;
-        if (!r.ok) {
-            cv.text('Cannot read the signal list: ' + r.error, CX, 170, 19, '#e0a340', { literal: true });
-            note(cv, CX, 206, ['Send this message to Claude, or copy /etc/oap/someip/someip-interfaces.json off the unit.']);
-            return;
-        }
-        const lines = r.results[fid] || [], per = 14, pages = Math.max(1, Math.ceil(lines.length / per)), page = Math.min(this.sigPage || 0, pages - 1);
-        cv.text((r.totals[fid] > lines.length ? 'best ' + lines.length + ' of ' + r.totals[fid] : lines.length + ' entries') + (pages > 1 ? ' · page ' + (page + 1) + ' of ' + pages : '') + ' · press the BC button, then find its name here', CX, 150, 16, C.dim, { literal: true });
-        const colW = (CW - 24) / 2, rowH = 40, rows = Math.min(7, Math.floor((bottom - 170) / rowH));
-        lines.slice(page * per, page * per + per).forEach((l, i) => {
-            const x = CX + Math.floor(i / rows) * (colW + 24), y = 164 + (i % rows) * rowH;
-            glass(cv, x, y, colW, rowH - 6, false);
-            cv.text(l[0].length > 40 ? l[0].slice(0, 39) + '…' : l[0], x + 14, y + 25, 17, C.text, { literal: true });
-        });
-        if (pages > 1) chip(cv, CR - 110, 82, 'More', false, () => { this.sigPage = (page + 1) % pages; this.kick(); }, 'sig:more');
     }
 
     /* ---------- Alerts (both) ---------- */
