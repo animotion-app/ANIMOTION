@@ -285,6 +285,7 @@ const hudHoliday = require('./hud_holiday');
 const DemoShow = require('./demo_script');
 const hudData = require('./hud_data');
 const DD = require('./ddash');                      // the Disc Dash theme's LCD layer (ddash)
+const GB = require('./gbdash');                     // the Game Boi theme's console (gbdash) and picture windows (gbpic)
 const PD = require('./pdash');                      // the Photo Dash theme's dial layer (pdash)
 const Photo = require('./photo');                   // its photo and the phone upload page
 const RS = require('./rs');                         // the 992 GT3 RS theme's dial layer (rsdash)
@@ -302,7 +303,7 @@ const CLAIM_MS = 1000;
 const BOOST_SCALE = { factor: 0.01, offset: 0, invalid: 255 }; // see header comment
 // the widget types drawn as pixels (image layers, packed into sheets unless "own": true); the rest are shaders
 const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true, photo: true };
-const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true };   // effects that take u_time from the renderer's clock
+const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true, gbpic: true };   // effects that take u_time from the renderer's clock
 const STATUS_ASK_MS = 2000;      // after a rebuild: ask cluster-render for its own status text
 // an image layer is "stalled" until its first pixels reach cluster-render, which after a rebuild takes a second or two
 // through the upload budget: normal. Only one still stalled this long is logged as a problem (and its recovery)
@@ -2489,6 +2490,27 @@ class HudApp {
             c.uniform(ref, 'u_c3', Photo.rgb(this.setting('pdAccent'), 'white'), { type: 'vec4' });
             c.uniform(ref, 'u_hole', this._hole(w), { type: 'vec4' });
             c.uniform(ref, 'u_holeR', [this._holeRadius(w)]);
+        } else if (w.type === 'gbdash') {
+            c.uniform(ref, 'u_d', [0, 0, 0, 0], { type: 'vec4' });
+            c.uniform(ref, 'u_e', [0, 0, 0, 0], { type: 'vec4' });
+            x.lcd = null;
+            x.carX = 0;
+        } else if (w.type === 'gbpic') {
+            // the picture is an RGBA asset, kept across rebuilds (one per connection and art)
+            if (!this.gbTex) this.gbTex = new Map();
+            const tk = x.ci + ':' + w.art;
+            let tex = this.gbTex.get(tk), art = Mario.artRgba(hudData, w.art);
+            if (!tex && art) {
+                tex = c.asset({ target: this.target, w: art.w, h: art.h, sampling: 'bilinear' });
+                if (tex) { c.pixels(tex, null, art.rgba); this.gbTex.set(tk, tex); }
+            }
+            if (!tex || !art) this.log.warn('widget "' + w.id + '": art "' + w.art + '" missing; no picture');
+            else { c.bind(ref, 'u_tex', tex); c.uniform(ref, 'u_art', [art.w, art.h]); }
+            c.uniform(ref, 'u_size', [w.w, w.h, 0, 0], { type: 'vec4' });
+            c.uniform(ref, 'u_pic', w.pic || [0, 0, w.w, w.h], { type: 'vec4' });
+            c.uniform(ref, 'u_s', [w.mode === 'sport' ? 1 : 0, 0]);
+            x.shown = null;
+            x.hard = 0;
         } else if (w.type === 'ddash') {
             const pal = DD.PALETTES[this.ctx.settings.item('ddPalette') ? this.setting('ddPalette') : 'lime'] || DD.PALETTES.lime;
             c.uniform(ref, 'u_d', [0, 0, 0, 0], { type: 'vec4' });
@@ -3090,6 +3112,37 @@ class HudApp {
             x.c.uniform(x.ref, 'u_c1', Photo.rgb(cols[0], 'red'), { type: 'vec4' });
             x.c.uniform(x.ref, 'u_c2', Photo.rgb(cols[1], 'red'), { type: 'vec4' });
             x.c.uniform(x.ref, 'u_c3', Photo.rgb(cols[2], 'white'), { type: 'vec4' });
+        } else if (w.type === 'gbdash') {
+            const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
+            const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));
+            const now = Date.now(), dt = x.t0 ? Math.min(0.5, (now - x.t0) / 1000) : 0;
+            x.t0 = now;
+            // the car drives along the road, faster the faster we go (1.6 px per km/h per second), and stops where it is
+            const travel = GB.layout.G.CAR.travel;
+            x.carX = ((x.carX || 0) + (isNum(kmh) ? Math.max(0, Math.min(kmh, 250)) * 1.6 : 0) * dt) % travel;
+            // the LCD: lime, amber in Sport
+            const lcd = GB.LCDS[this.driveMode === 'sport' ? 'amber' : 'lime'];
+            if (x.lcd !== lcd || force) {
+                x.lcd = lcd;
+                x.c.uniform(x.ref, 'u_lcd', [lcd[0][0] / 255, lcd[0][1] / 255, lcd[0][2] / 255, 1], { type: 'vec4' });
+                x.c.uniform(x.ref, 'u_off', [lcd[1][0] / 255, lcd[1][1] / 255, lcd[1][2] / 255, 1], { type: 'vec4' });
+            }
+            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0, blink = Math.floor(now / 160) % 2;
+            const wo = this.setting('warnOil'), oilHot = isNum(oil) && wo > 0 && oil > wo && blink ? 1 : 0;      // the Oil temperature warning setting (0: off)
+            const fuelLow = isNum(fuel) && fuel < 0.15 && blink ? 1 : 0;
+            const d = [isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(oil) ? Math.round(cl((oil - 50) / 100) * 100) / 100 : 0, isNum(fuel) ? Math.round(cl(fuel) * 100) / 100 : 0, Math.round(x.carX)];
+            const e = [0, flash, oilHot, fuelLow];
+            const key = d.join('|') + '|' + e.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
+        } else if (w.type === 'gbpic') {
+            // Comfort's picture in Comfort and Eco Pro (and before the car says), Sport's in Sport
+            const on = (w.mode === 'sport') === (this.driveMode === 'sport');
+            if (x.shown !== on) { x.shown = on; x.c.set(x.ref, { visible: on }); }
+            const rpm = this._raw('rpm'), hard = isNum(rpm) && rpm > 6000 ? 1 : 0;
+            if (hard !== x.hard || force) { x.hard = hard; x.c.uniform(x.ref, 'u_s', [w.mode === 'sport' ? 1 : 0, hard]); }
         } else if (w.type === 'ddash') {
             const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
             const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));

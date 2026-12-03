@@ -1,8 +1,8 @@
 {
   "id": "custom_clusters",
   "title": "Custom Clusters",
-  "description": "My own instrument cluster themes: the Mario night-sky cluster (ghosts, Waze window, now playing) and the 992 GT3 RS five-dial cluster, with shift lights, a music line and a Waze map window.",
-  "version": "1.3.0",
+  "description": "My own instrument cluster themes: the Mario night-sky cluster (ghosts, Waze window, now playing), the 992 GT3 RS five-dial cluster and the Game Boi handheld console (a sleepy picture with floating Zs in Comfort, a charged one with lightning in Sport), with shift lights, a music line and a Waze map window.",
+  "version": "1.4.0",
   "vendor": "custom",
   "loggingId": "CCL1",
   "autostart": true,
@@ -38,6 +38,7 @@
     "hud_holiday.js",
     "garland.js",
     "ddash.js",
+    "gbdash.js",
     "pdash.js",
     "photo.js"
   ],
@@ -142,6 +143,10 @@
         [
           "dd",
           "Disc Dash"
+        ],
+        [
+          "gb",
+          "Game Boi"
         ]
       ]
     },
@@ -176,6 +181,10 @@
         [
           "dd",
           "Disc Dash"
+        ],
+        [
+          "gb",
+          "Game Boi"
         ]
       ]
     },
@@ -204,6 +213,10 @@
         [
           "dd",
           "Disc Dash"
+        ],
+        [
+          "gb",
+          "Game Boi"
         ]
       ]
     },
@@ -232,6 +245,10 @@
         [
           "dd",
           "Disc Dash"
+        ],
+        [
+          "gb",
+          "Game Boi"
         ]
       ]
     },
@@ -264,6 +281,10 @@
         [
           "dd",
           "Disc Dash"
+        ],
+        [
+          "gb",
+          "Game Boi"
         ]
       ]
     },
@@ -296,6 +317,10 @@
         [
           "dd",
           "Disc Dash"
+        ],
+        [
+          "gb",
+          "Game Boi"
         ]
       ]
     },

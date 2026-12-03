@@ -262,6 +262,11 @@ const THEMES = {
     THEMES.dd = mk(P.lime, 'Disc Dash');
     Object.keys(P).forEach((k) => { THEMES['dd_' + k] = mk(P[k], 'Disc Dash'); });
 })();
+// Game Boi (layout gb.json): ink on the LCD (fg, dim), white on the bezel (light), grey for POWER (soft), dark on the body (label)
+(function () {
+    const ink = [16, 24, 10, 255];
+    THEMES.gb = Object.assign({}, THEMES.rs, { name: 'Game Boi', fg: ink, dim: [85, 96, 58, 255], accent: ink, arc: ink, line: ink, head: ink, gear: ink, track: [163, 194, 61, 255], light: [245, 245, 245, 255], soft: [205, 205, 210, 255], label: [30, 30, 34, 255] });
+})();
 Object.keys(THEMES).forEach((k) => { THEMES[k].hot = [255, 42, 42, 255]; });
 
 // Redline layout (after cauliflowermossgrape's Redline app): rev bar segments ramp rev.from -> rev.to up to

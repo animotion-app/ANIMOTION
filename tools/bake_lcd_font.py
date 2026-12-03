@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bake the Disc Dash cluster's pixel font from our own 5x7 letters (shared/pocket.js GLYPH) into the HUD's bitmap-font
 JSON (same format as tools/bake_fonts.py): apps/custom_clusters/hud/fonts/lcd.json (1 LCD pixel = 6 px, for labels and
-song titles) and lcd3.json (3x that, for the speed and the gear).
+song titles) and lcd3.json (3x that, for the speed and the gear); gb_*.json, the same letters at the Game Boi theme's sizes.
 
     python3 tools/bake_lcd_font.py     # needs numpy and node
 """
@@ -15,6 +15,12 @@ glyphs['°'] = glyphs['*']          # the degree sign
 FONTS = [
     ('lcd', 6, ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.:%\'/&,!?()+°'),
     ('lcd3', 18, ' 0123456789PRNDSM-'),
+    # Game Boi (shared/gbdash.js): small labels and values, RPM / MPH, the gear, the speed
+    ('gb_xs', 3, ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.:%\'/&,!?()+°'),
+    ('gb_s', 4, ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.:%\'/&,!?()+°'),
+    ('gb_m', 5, ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.:%\'/&,!?()+°'),
+    ('gb_g', 12, ' 0123456789PRNDSM-'),
+    ('gb_xl', 20, ' 0123456789-'),
 ]
 W = 1024
 for name, k, chars in FONTS:
