@@ -240,4 +240,37 @@ const PIC_FS = [
     '}',
 ]).join('\n');
 
-module.exports = { gbdash: DASH_FS, gbpic: PIC_FS, LCDS, layout: { LW, LH, G, PIC } };
+// The Game Boi HUD (Custom HUDs, layouts gb / gb_sport): one effect per part, in the theme's LCD colour on the black HUD.
+//   gbhud  part 0: the gear box (a frame); part 1: the rpm bar (segments like the cluster's: lit in the LCD colour, the
+//          last ones before the redline red, every one red while the shift light flashes, unlit ones faint)
+//   u_size (w, h), u_d (rpm, red zone from (rpm), flash 0/1, part), u_c / u_dim (lit and faint colour, rgba 0..1)
+//   u_bar (segments, gap, frame thickness)
+const HUD_FS = [
+    'precision mediump float;',
+    'uniform vec2 u_size;', 'uniform vec4 u_d;', 'uniform vec4 u_c;', 'uniform vec4 u_dim;', 'uniform vec3 u_bar;',
+    'varying vec2 v_uv;',
+    'void main() {',
+    '    vec2 p = v_uv * u_size;',
+    '    vec4 o = vec4(0.0);',
+    '    if (u_d.w < 0.5) {',
+    '        float t = u_bar.z;',
+    '        float inside = step(t, p.x) * step(p.x, u_size.x - t) * step(t, p.y) * step(p.y, u_size.y - t);',
+    '        o = vec4(u_c.rgb, u_c.a * (1.0 - inside));',
+    '    } else {',
+    '        float n = u_bar.x, gap = u_bar.y;',
+    '        float slot = (u_size.x + gap) / n;',
+    '        float i = floor(p.x / slot);',
+    '        float fx = p.x - i * slot;',
+    '        float m = step(fx, slot - gap) * step(0.0, i) * step(i, n - 1.0);',
+    '        float lit = step(i + 0.5, floor(clamp(u_d.x / 8000.0, 0.0, 1.0) * n + 0.5));',
+    '        float hot = step(u_d.y / 8000.0, (i + 0.5) / n);',
+    '        vec3 red = vec3(1.0, 0.165, 0.165);',
+    '        vec3 col = mix(u_c.rgb, red, max(hot, u_d.z));',
+    '        o = mix(vec4(u_dim.rgb, u_dim.a), vec4(col, 1.0), lit) * m;',
+    '    }',
+    '    gl_FragColor = o;',
+    '}'].join('\n');
+// HUD geometry (800 x 480 target; only x 120..680, y 100..380 shows, and BMW draws its speed at x 120..350, y 235..380)
+const HUD = { BOX: [360, 236, 500, 360, 4], BAR: [140, 150, 520, 36, 20], SPEED: [510, 680] };
+
+module.exports = { gbdash: DASH_FS, gbpic: PIC_FS, gbhud: HUD_FS, LCDS, layout: { LW, LH, G, PIC, HUD } };

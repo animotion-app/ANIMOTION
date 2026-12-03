@@ -31,6 +31,7 @@ const TYPES = {
     ddash: [],
     gbdash: [],
     gbpic: ['art'],
+    gbhud: [],
     photo: [],
     mariobar: ['n', 'pw', 'pitch', 'segH', 'left', 'flatCy', 'rampSteps', 'rise', 'slant'],
     lights: [],

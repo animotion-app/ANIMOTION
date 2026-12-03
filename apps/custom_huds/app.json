@@ -1,8 +1,8 @@
 {
   "id": "custom_huds",
   "title": "Custom HUDs",
-  "description": "My own HUD layouts: Mario and Mario Sport (rev bar), 992 GT3 RS and 992 GT3 RS Sport, with the gear, speed or rpm and the drive mode.",
-  "version": "1.0.6",
+  "description": "My own HUD layouts: Mario and Mario Sport (rev bar), 992 GT3 RS and 992 GT3 RS Sport, Game Boi and Game Boi Sport (rpm bar), with the gear, speed or rpm and the drive mode.",
+  "version": "1.1.0",
   "vendor": "custom",
   "loggingId": "CHD1",
   "autostart": true,
@@ -164,6 +164,14 @@
         [
           "rs_sport",
           "992 GT3 RS Sport (with the rev bar)"
+        ],
+        [
+          "gb",
+          "Game Boi"
+        ],
+        [
+          "gb_sport",
+          "Game Boi Sport"
         ]
       ]
     },
@@ -198,6 +206,14 @@
         [
           "rs_sport",
           "992 GT3 RS Sport (with the rev bar)"
+        ],
+        [
+          "gb",
+          "Game Boi"
+        ],
+        [
+          "gb_sport",
+          "Game Boi Sport"
         ]
       ]
     },
@@ -226,6 +242,14 @@
         [
           "rs_sport",
           "992 GT3 RS Sport (with the rev bar)"
+        ],
+        [
+          "gb",
+          "Game Boi"
+        ],
+        [
+          "gb_sport",
+          "Game Boi Sport"
         ]
       ]
     },
@@ -254,6 +278,14 @@
         [
           "rs_sport",
           "992 GT3 RS Sport (with the rev bar)"
+        ],
+        [
+          "gb",
+          "Game Boi"
+        ],
+        [
+          "gb_sport",
+          "Game Boi Sport"
         ]
       ]
     },

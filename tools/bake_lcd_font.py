@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Bake the Disc Dash cluster's pixel font from our own 5x7 letters (shared/pocket.js GLYPH) into the HUD's bitmap-font
 JSON (same format as tools/bake_fonts.py): apps/custom_clusters/hud/fonts/lcd.json (1 LCD pixel = 6 px, for labels and
-song titles) and lcd3.json (3x that, for the speed and the gear); gb_*.json, the same letters at the Game Boi theme's sizes.
+song titles) and lcd3.json (3x that, for the speed and the gear); gb_*.json, the same letters at the Game Boi theme's sizes,
+and gb_h_*.json in apps/custom_huds/hud/fonts for the Game Boi HUD.
 
     python3 tools/bake_lcd_font.py     # needs numpy and node
 """
@@ -21,9 +22,15 @@ FONTS = [
     ('gb_m', 5, ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.:%\'/&,!?()+°'),
     ('gb_g', 12, ' 0123456789PRNDSM-'),
     ('gb_xl', 20, ' 0123456789-'),
+    # the Game Boi HUD (Custom HUDs): the mode, labels, the speed, the gear
+    ('gb_h_xs', 2, ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.:%\'/&,!?()+°', 'custom_huds'),
+    ('gb_h_s', 3, ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.:%\'/&,!?()+°', 'custom_huds'),
+    ('gb_h_spd', 8, ' 0123456789-', 'custom_huds'),
+    ('gb_h_gear', 10, ' 0123456789PRNDSM-', 'custom_huds'),
 ]
 W = 1024
-for name, k, chars in FONTS:
+for name, k, chars, *app in FONTS:
+    out = os.path.join(HERE, '..', 'apps', app[0] if app else 'custom_clusters', 'hud', 'fonts')
     cell, gw, adv = 7 * k, 5 * k, 6 * k
     x = y = 0
     meta, pieces = {}, []
@@ -46,7 +53,7 @@ for name, k, chars in FONTS:
     atlas = np.zeros((H, W), np.uint8)
     for px, py, a in pieces:
         atlas[py:py + cell, px:px + a.shape[1]] = a
-    with open(os.path.join(OUT, name + '.json'), 'w') as f:
+    with open(os.path.join(out, name + '.json'), 'w') as f:
         json.dump({'source': 'own 5x7 pixel letters (shared/pocket.js)', 'size': cell, 'cellHeight': cell, 'baseline': cell, 'glyphs': meta,
                    'width': W, 'height': H, 'alpha': base64.b64encode(atlas.tobytes()).decode('ascii')}, f, separators=(',', ':'))
     print(name, cell, 'px cell,', len(meta), 'glyphs')

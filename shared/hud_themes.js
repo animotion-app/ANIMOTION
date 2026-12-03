@@ -267,6 +267,12 @@ const THEMES = {
     const ink = [16, 24, 10, 255];
     THEMES.gb = Object.assign({}, THEMES.rs, { name: 'Game Boi', fg: ink, dim: [85, 96, 58, 255], accent: ink, arc: ink, line: ink, head: ink, gear: ink, track: [163, 194, 61, 255], light: [245, 245, 245, 255], soft: [205, 205, 210, 255], label: [30, 30, 34, 255] });
 })();
+// Game Boi HUD (layouts gb / gb_sport in Custom HUDs): the cluster's LCD colours lit on the black HUD, lime for Comfort, amber for Sport
+(function () {
+    const mk = (name, fg, dim) => Object.assign({}, THEMES.mario, { name, fg, dim, gold: fg, arc: fg, line: fg, head: fg, gear: fg, accent: fg, track: dim.slice(0, 3).concat(96) });
+    THEMES.gb_hud = mk('Game Boi', [196, 232, 82, 255], [150, 182, 60, 255]);
+    THEMES.gb_hud_sport = mk('Game Boi', [255, 190, 70, 255], [205, 145, 45, 255]);
+})();
 Object.keys(THEMES).forEach((k) => { THEMES[k].hot = [255, 42, 42, 255]; });
 
 // Redline layout (after cauliflowermossgrape's Redline app): rev bar segments ramp rev.from -> rev.to up to

@@ -2495,6 +2495,13 @@ class HudApp {
             c.uniform(ref, 'u_e', [0, 0, 0, 0], { type: 'vec4' });
             x.lcd = null;
             x.carX = 0;
+        } else if (w.type === 'gbhud') {
+            const bar = w.part === 'bar', fg = color(t, 'fg'), dim = color(t, 'dim');
+            c.uniform(ref, 'u_size', [w.w, w.h]);
+            c.uniform(ref, 'u_c', [fg[0] / 255, fg[1] / 255, fg[2] / 255, 1], { type: 'vec4' });
+            c.uniform(ref, 'u_dim', [dim[0] / 255, dim[1] / 255, dim[2] / 255, 0.35], { type: 'vec4' });
+            c.uniform(ref, 'u_bar', [w.segments || 20, w.gap || 6, w.frame || 4]);
+            c.uniform(ref, 'u_d', [0, 7000, 0, bar ? 1 : 0], { type: 'vec4' });
         } else if (w.type === 'gbpic') {
             // the picture is an RGBA asset, kept across rebuilds (one per connection and art)
             if (!this.gbTex) this.gbTex = new Map();
@@ -3137,6 +3144,15 @@ class HudApp {
             x.last = key;
             x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
             x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
+        } else if (w.type === 'gbhud') {
+            if (w.part !== 'bar') return;
+            const rpmRaw = this._raw('rpm'), rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, red = this.setting('redline') || 7000;
+            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0;
+            const d = [isNum(rpm) ? Math.round(rpm / 20) * 20 : 0, red - 500, flash, 1];
+            const key = d.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
         } else if (w.type === 'gbpic') {
             // Comfort's picture in Comfort and Eco Pro (and before the car says), Sport's in Sport
             const on = (w.mode === 'sport') === (this.driveMode === 'sport');
