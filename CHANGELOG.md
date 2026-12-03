@@ -4,6 +4,8 @@ Newest first.
 
 ## Dec 3 2026
 
+- **Custom HUDs 1.0.4:** fixes the HUD app not starting. It shares hud.js with the clusters, which since Photo Dash needs pdash.js and photo.js, and the HUD app did not ship them.
+
 - **Custom Clusters 1.2.2, Custom HUDs 1.0.3:** the Signals tab (Signal finder) is removed again.
 
 - **Custom Clusters 1.2.1:** the Signals tab no longer slows the dash: the signal list is no longer read at app start, nor parsed whole into memory. It is scanned in small pieces, in the background, only the first time the tab opens, and keeps just the best 300 matches per filter (no more "Everything" list, which was the one that went over 600).
