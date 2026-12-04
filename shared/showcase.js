@@ -119,13 +119,9 @@ function scalePoint(f, inset) {
 /** A small corner scale's point (fuel left, oil right) at f (0 .. 1, bottom to top), at radius r from the corner's centre. */
 function smallPoint(f, r) { const a = (50 - 34 * f) * Math.PI / 180; return [GEO.cBL[0] - r * Math.cos(a), GEO.cBL[1] + r * Math.sin(a)]; }
 const n1 = (v) => v.toFixed(1);
-const SCFRAME = `precision highp float;
-varying vec2 v_uv;
-uniform vec2 u_scsize;
-uniform vec4 u_sccol;
-uniform vec4 u_scbar;
-uniform vec4 u_scaux;
-const float PI = 3.14159265;
+// the dash's geometry in GLSL: cv() coverage, sdo() distance to the scale's outline, spar() how far along it, winL() the window's
+// left edge (shared with oem_tint.js, which tints BMW's own dash by the same shapes)
+const GEO_GLSL = `const float PI = 3.14159265;
 const float S = ${n1(GEO.S)};
 float cv(float d) { return clamp(0.5 - d, 0.0, 1.0); }
 // distance to the scale's rounded outline (< 0 inside it), the left one's geometry (the right one mirrored)
@@ -147,7 +143,14 @@ float spar(vec2 p) {
     return ${n1(GEO.seg[0] + GEO.seg[1] + GEO.seg[2] + GEO.seg[3])} + p.x - ${n1(GEO.cTL[0])};
 }
 float winL(float y) { return ${n1(WIN[0])} + (y - ${n1(WIN[1])}) * ${(WIN_LEAN / WIN[3]).toFixed(5)}; }
-vec3 scale(vec3 c, vec2 p, float val, float steps, float majEvery, float red, float flash, vec3 col) {
+`;
+const SCFRAME = `precision highp float;
+varying vec2 v_uv;
+uniform vec2 u_scsize;
+uniform vec4 u_sccol;
+uniform vec4 u_scbar;
+uniform vec4 u_scaux;
+${GEO_GLSL}vec3 scale(vec3 c, vec2 p, float val, float steps, float majEvery, float red, float flash, vec3 col) {
     float sd = sdo(p), s = spar(p);
     float on = step(-6.0, s) * step(s, S + 6.0);
     vec3 RED = vec3(1.0, 0.13, 0.08);
@@ -236,4 +239,4 @@ const COLORS = { blue: [60, 150, 255], cyan: [40, 220, 255], green: [60, 235, 11
     red: [255, 55, 45], pink: [255, 80, 170], purple: [170, 90, 255], white: [235, 240, 250] };
 
 
-module.exports = { TARGETS, GEO, scalePoint, smallPoint, WIN_LEAN, COLORS, WIN, RADIUS, PW, PH, QR, VW, VH, FB, CLIP_FPS, CLIP_MAX_S, ACCENT, MediaStore, scframe: SCFRAME };
+module.exports = { TARGETS, GEO, GEO_GLSL, scalePoint, smallPoint, WIN_LEAN, COLORS, WIN, RADIUS, PW, PH, QR, VW, VH, FB, CLIP_FPS, CLIP_MAX_S, ACCENT, MediaStore, scframe: SCFRAME };

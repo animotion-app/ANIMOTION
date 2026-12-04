@@ -146,7 +146,7 @@ function sceneMeta() {
     return Array.from(layers.values()).map((l) => ({
         key: l.key, conn: l.conn, ref: l.ref, app: l.app, kind: l.kind, target: l.target,
         class: l.class, z: l.z, x: l.x, y: l.y, w: l.w, h: l.h, visible: l.visible, opacity: l.opacity,
-        sx: l.sx, sy: l.sy, px: l.px, py: l.py, rotate: l.rotate,
+        sx: l.sx, sy: l.sy, px: l.px, py: l.py, rotate: l.rotate, blend: l.blend,
         exclusive: l.exclusive, iw: l.iw, ih: l.ih, fs: l.fs, time: l.time, uniforms: l.uniforms, binds: l.binds, format: l.format,
         state: l.state, reason: l.reason, warnings: l.kind === 'asset' ? [] : layerWarnings(l),
     }));
@@ -249,7 +249,7 @@ const renderServer = net.createServer((sock) => {
             st.app = m.app || '?';
             if (m.proto !== 1) bad('hello proto ' + m.proto + ', service speaks 1');
             log('info', 'renderer: hello from ' + st.app + ' (proto ' + m.proto + ')');
-            writeEv(sock, Object.assign({ ev: 'hello', backend: 'bench', targets: Object.keys(TARGETS).join(',') }, HOST_LAYERS ? { host_layers: 1 } : {}));
+            writeEv(sock, Object.assign({ ev: 'hello', backend: 'bench', targets: Object.keys(TARGETS).join(','), render_state: 1 }, HOST_LAYERS ? { host_layers: 1 } : {}));
             return;
         }
         if (!st.hello) return bad(m.op + ' before hello');
@@ -272,7 +272,7 @@ const renderServer = net.createServer((sock) => {
                     exclusive: m.exclusive || 0, uniforms: {}, state: 'shown', reason: '',
                 };
                 // scale / rotation about the pivot (PROTOCOL.md: sx, sy default 1; px, py default the rect's centre)
-                ['sx', 'sy', 'px', 'py', 'rotate'].forEach((k) => { if (m[k] !== undefined) nl[k] = m[k]; });
+                ['sx', 'sy', 'px', 'py', 'rotate', 'blend'].forEach((k) => { if (m[k] !== undefined) nl[k] = m[k]; });
                 // The layer cap: count this connection's live layers that got a slot; past the cap, the
                 // layer is registered (so set/uniform/frames on it stay valid) but waits and is not drawn.
                 if (layerCap > 0) {
@@ -552,6 +552,11 @@ const web = http.createServer(async (req, res) => {
     const host = (req.headers.host || '').split(':')[0];
     if (host !== 'localhost' && host !== '127.0.0.1') { res.writeHead(403); return res.end(); }
     const url = req.url.split('?')[0];
+    // BENCH_BACKDROP=<png>: a picture of the real cluster (1920 x 660) to stand in for BMW's own gauges (?photo=1)
+    if (req.method === 'GET' && url === '/backdrop.png' && process.env.BENCH_BACKDROP) {
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+        return fs.createReadStream(process.env.BENCH_BACKDROP).pipe(res);
+    }
     if (req.method === 'GET' && url === '/') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         return fs.createReadStream(path.join(__dirname, 'page.html')).pipe(res);

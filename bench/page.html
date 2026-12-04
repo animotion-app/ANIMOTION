@@ -281,7 +281,11 @@
     ctx.beginPath(); ctx.moveTo(400, 222); ctx.lineTo(400, 480); ctx.stroke(); ctx.setLineDash([]);
   }
   // a rough stand-in for BMW's own cluster: two angular gauges and the map window (416,120 1088x480, from the car photo of Nov 4)
+  // ?photo=1 (with BENCH_BACKDROP): a photo of the real cluster as BMW's own gauges
+  const photoBd = /[?&]photo=1/.test(location.search) ? new Image() : null;
+  if (photoBd) photoBd.src = '/backdrop.png';
   function drawStockCluster() {
+    if (photoBd && photoBd.complete && photoBd.naturalWidth) { ctx.drawImage(photoBd, 0, 0, VW, Math.min(VH, 660)); if (VH > 660) { ctx.fillStyle = '#000'; ctx.fillRect(0, 660, VW, VH - 660); } return; }
     ctx.fillStyle = '#05070a'; ctx.fillRect(0, 0, VW, VH);
     ctx.fillStyle = '#1d3b5c'; ctx.fillRect(416, 120, 1088, 480);
     ctx.strokeStyle = '#2c5a8a'; ctx.lineWidth = 3;
@@ -330,7 +334,7 @@
           ctx.save(); ctx.translate(pvx, pvy); ctx.rotate(rot * Math.PI / 180); ctx.scale(sx, sy); ctx.translate(-pvx, -pvy);
         }
         if (l.kind === 'image' || l.kind === 'video') { const c = images.get(l.key); if (c) ctx.drawImage(c, l.x, l.y, l.w, l.h); }
-        else if (l.kind === 'effect') { const c = drawEffect(l, t); if (c) ctx.drawImage(c, l.x, l.y, l.w, l.h); }
+        else if (l.kind === 'effect') { const c = drawEffect(l, t); if (c) { if (l.blend === 'min') ctx.globalCompositeOperation = 'darken'; else if (l.blend === 'max') ctx.globalCompositeOperation = 'lighten'; else if (l.blend === 'add') ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(c, l.x, l.y, l.w, l.h); ctx.globalCompositeOperation = 'source-over'; } }
         if (sx !== 1 || sy !== 1 || rot) ctx.restore();
         ctx.globalAlpha = 1;
       });

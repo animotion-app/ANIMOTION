@@ -1,0 +1,139 @@
+'use strict';
+/**
+ * oem_tint.js - "BMW dash colour" (Custom Clusters, the oemTint setting and the BMW colour tab's wheel).
+ *
+ * With the cluster theme Off (BMW's own cluster), BMW's own dash in a colour: one effect layer over the whole panel, blended
+ * with "min" (cluster-render render state, hello render_state 1): each channel becomes the smaller of ours and BMW's. Ours is
+ * the colour over the speed and rev scales (their outlines, ticks, numbers, the big speed and gear) and the small fuel and
+ * oil scales, so BMW's white turns that colour, grey a darker shade of it, and black stays black; everywhere else ours is
+ * white, which changes nothing. Kept white too (so they keep their colour): around each needle (where it is now, from the
+ * speed and revs), the rev counter's red zone, the low ends of the small scales (reserve, cold), the window in the middle
+ * (the map, or the picture of oem_picture.js), and the bottom strip and the warning lights at the edges.
+ * The shapes are Showcase's (showcase.js GEO), traced from the G-series Live Cockpit's M view; the masks are wide, so BMW's
+ * own lines need not match them to the pixel.
+ *
+ * While this layer is up the panel target is shown, so the cluster takes BMW's media widget (slot 0x200) off screen, as
+ * with any theme. Connection <app id>_tint. Plain Node 8 (the car's 8.16.2).
+ */
+const { ClusterRender } = require('./cluster_render_client');
+const SC = require('./showcase');
+
+const W = 1920, H = 660;
+const SYNC_MS = 1000;
+const TINT_FS = `precision highp float;
+varying vec2 v_uv;
+uniform vec4 u_tcol;
+uniform vec4 u_tval;
+${SC.GEO_GLSL}
+// 1 where BMW's lines, ticks and numbers are to take the colour (one side's geometry: the right side mirrored onto it)
+float side(vec2 p, float val, float red, float isRev) {
+    float sd = sdo(p), s = spar(p), f = s / S;
+    // the scale's band: from outside its outline in to past its numbers, soft at both edges and at its two ends
+    float m = smoothstep(46.0, 22.0, sd) * smoothstep(-175.0, -130.0, sd) * smoothstep(-60.0, -20.0, s) * smoothstep(S + 60.0, S + 20.0, s);
+    // the needle where it is now, and the red zone: theirs (wide: BMW's own lines need not match ours)
+    float nd = abs(s - val * S);
+    m *= smoothstep(30.0, 56.0, nd);
+    m *= 1.0 - isRev * smoothstep(red - 0.17, red - 0.12, f) * smoothstep(-70.0, -40.0, sd);
+    // the small scale in the corner (fuel left, oil right), but not its low end
+    vec2 d = p - vec2(${SC.GEO.cBL[0].toFixed(1)}, ${SC.GEO.cBL[1].toFixed(1)});
+    float r = length(d), a = atan(d.y, -d.x) * 180.0 / PI, fs = (50.0 - a) / 34.0;
+    float sm = smoothstep(${(SC.GEO.small + 44).toFixed(1)}, ${(SC.GEO.small + 24).toFixed(1)}, r) * smoothstep(${(SC.GEO.small - 80).toFixed(1)}, ${(SC.GEO.small - 60).toFixed(1)}, r);
+    sm *= smoothstep(0.10, 0.26, fs) * smoothstep(1.3, 1.1, fs);
+    return max(m, sm);
+}
+void main() {
+    vec2 p = v_uv * vec2(${W.toFixed(1)}, ${H.toFixed(1)});
+    vec2 q = vec2(${W.toFixed(1)} - p.x, p.y);
+    float m = p.x < ${(W / 2).toFixed(1)} ? side(p, u_tval.x, 2.0, 0.0) : side(q, u_tval.y, u_tval.z, 1.0);
+    // not the window in the middle, the bottom strip, or the warning lights at the far edges
+    float wl = winL(p.y);
+    float inWin = smoothstep(wl - 30.0, wl + 10.0, p.x) * smoothstep(${W.toFixed(1)} - wl + 30.0, ${W.toFixed(1)} - wl - 10.0, p.x) * smoothstep(${(SC.WIN[1] - 40).toFixed(1)}, ${(SC.WIN[1]).toFixed(1)}, p.y);
+    m *= 1.0 - inWin;
+    m *= smoothstep(575.0, 545.0, p.y);
+    m *= smoothstep(10.0, 50.0, min(p.x, q.x));
+    gl_FragColor = vec4(mix(vec3(1.0), u_tcol.rgb, m * u_tcol.a), 1.0);
+}
+`;
+
+/**
+ * A hue (0..359) as rgb 0..1: BMW's white becomes exactly this. 15 % white in it, so BMW's dark navy and greys keep
+ * most of their tone (a pure colour's zero channels would take theirs away).
+ */
+function hueRgb(h) {
+    const f = (n) => { const k = (n + h / 60) % 6; return 1 - Math.max(0, Math.min(k, 4 - k, 1)); };
+    return [f(5), f(3), f(1)].map((v) => 0.15 + 0.85 * v);
+}
+
+class OemTint {
+    /** opts: { id, socketPath, log, hue () => -1 (off) or 0..359, wanted () => bool (the theme off), values () => [speed, rpm, red] 0..1 } */
+    constructor(opts) {
+        this.o = opts;
+        this.log = opts.log;
+        this.c = null;
+        this.ref = 0;
+        this.hue = -1;
+        this.last = '';
+        this.state = 'off';          // off | waiting | showing | old (the service has no render state)
+        this.syncT = null;
+        this.valT = null;
+    }
+    start() {
+        if (!this.syncT) this.syncT = setInterval(() => this._guard(() => this.sync()), SYNC_MS);
+        if (!this.valT) this.valT = setInterval(() => this._guard(() => this._values()), 100);
+        this.sync();
+    }
+    stop() {
+        clearInterval(this.syncT); this.syncT = null;
+        clearInterval(this.valT); this.valT = null;
+        this._off();
+    }
+    _guard(f) { try { f(); } catch (e) { this.log.warn('bmw colour: ' + (e && e.message)); } }
+    info() {
+        if (this.state === 'old') return 'BMW dash colour needs a newer cluster-render (render state)';
+        if (this.state === 'off') return '';
+        return this.state === 'showing' ? 'BMW dash colour on' : 'BMW dash colour: waiting for the cluster';
+    }
+    sync() {
+        const h = this.o.wanted() ? this.o.hue() : -1;
+        if (h < 0) { this._off(); return; }
+        if (!this.c) {
+            this.c = new ClusterRender(this.o.id + '_tint', this.o.socketPath);
+            this.c.on('ready', () => {
+                if (!this.c.renderState) { this.state = 'old'; this.log.warn('bmw colour: this cluster-render has no render state (blend min): update it'); return; }
+                this.hue = -1; this.ref = 0; this.sync();
+            });
+            this.c.on('target', (target, st) => { if (target === 'panel' && this.state !== 'old') this.state = st === 'shown' || st === 'lingering' ? 'showing' : 'waiting'; });
+            this.c.on('disconnected', () => { this.ref = 0; this.hue = -1; });
+            this.c.connect();
+            this.state = 'waiting';
+            return;
+        }
+        if (!this.c.ready || this.state === 'old') return;
+        if (!this.ref) {
+            this.ref = this.c.effect({ target: 'panel', klass: 'overlay', z: 50, x: 0, y: 0, w: W, h: H, fs: TINT_FS, blend: 'min' });
+            if (!this.ref) { this.log.warn('bmw colour: layer refused'); return; }
+            this.last = '';
+            this.log.info('bmw colour: on, over BMW\'s own dash (blend min)');
+        }
+        if (h !== this.hue) {
+            this.hue = h;
+            const c = h >= 360 ? [1, 1, 1] : hueRgb(h);
+            this.c.uniform(this.ref, 'u_tcol', [c[0], c[1], c[2], 1], { type: 'vec4' });
+            this._values(true);
+        }
+    }
+    _values(force) {
+        if (!this.ref || !this.c || !this.c.ready) return;
+        const v = this.o.values().map((x) => Math.round(Math.max(0, Math.min(1, x || 0)) * 200) / 200);
+        const key = v.join(',');
+        if (!force && key === this.last) return;
+        this.last = key;
+        this.c.uniform(this.ref, 'u_tval', [v[0], v[1], v[2] || 0.875, 0], { type: 'vec4' });
+    }
+    _off() {
+        if (this.c) { try { this.c.close(); } catch (e) { /* gone */ } this.log.info('bmw colour: off'); }
+        this.c = null; this.ref = 0; this.hue = -1; this.state = 'off';
+    }
+}
+
+module.exports = { OemTint, hueRgb, TINT_FS };

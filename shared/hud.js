@@ -295,7 +295,10 @@ const DD = require('./ddash');                      // the Disc Dash theme's LCD
 const GB = require('./gbdash');                     // the Game Boi theme's console (gbdash) and picture windows (gbpic)
 const BS = require('./bsdash');                     // the Beerus Space theme's sky (bssky) and dial planets (bsplanet)
 const SC = require('./showcase');                    // the Showcase theme: the driver's picture or clip in the cluster
-const { OemPicture } = require('./oem_picture');    // that picture in the middle of BMW's own dash (theme off)
+// the cluster app's own (the HUD app's package may not hold them: loaded only if there, never at the cost of the app)
+const optional = (m) => { try { return require(m); } catch (e) { return {}; } };
+const { OemPicture } = optional('./oem_picture');   // that picture in the middle of BMW's own dash (theme off)
+const { OemTint } = optional('./oem_tint');         // BMW's own dash in a colour (theme off, the BMW colour wheel)
 const { PopupWatch } = require('./popup_watch');
 const { Relay } = require('./relay');               // the phone link: pictures and clips through ntfy.sh, end to end encrypted
 const { Lyrics } = require('./lyrics');             // timed lyrics for the song playing (the Lyric HUD), from LRCLIB
@@ -678,10 +681,20 @@ class HudApp {
         this.slotsFile = path.join(ctx.dataDir || '.', 'slots.json');
         this.shows = new SC.MediaStore(ctx.dataDir, this.log, SC.TARGETS[this.target === 'hud' ? 'hud' : 'cluster']);
         // "Picture on BMW's own dash": with the theme off, the same picture or clip on the map target, under BMW's gauges
-        this.oem = this.target === 'panel' && ctx.settings.item('oemPicture') ? new OemPicture({
+        this.oem = this.target === 'panel' && OemPicture && ctx.settings.item('oemPicture') ? new OemPicture({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log, shows: this.shows, fps: SC.CLIP_FPS,
             wanted: () => this.setting('oemPicture') === true && this.activeName === 'off' && !this.vehHeld && !this.guardHit && !this._wazeOnMap(),
             parked: () => this._parkedNow(),
+        }) : null;
+        this.tint = this.target === 'panel' && OemTint && ctx.settings.item('oemTint') ? new OemTint({
+            id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
+            hue: () => { const v = this.setting('oemTint'); return isNum(v) ? v : -1; },
+            wanted: () => this.activeName === 'off' && !this.vehHeld && !this.guardHit,
+            values: () => {
+                const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), red = this.setting('redline') || 7000;
+                const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw;
+                return [isNum(kmh) ? (us ? kmh * 0.621371 / 200 : kmh / 300) : 0, isNum(rpm) ? rpm / 8000 : 0, red / 8000];
+            },
         }) : null;
         this.lyrics = new Lyrics({ dataDir: ctx.dataDir, log: this.log, host: process.env.MGU_LYRICS_HOST || undefined, insecure: !!process.env.MGU_LYRICS_HOST });
         // the phone link (relay.js): the phone page on GitHub Pages sends through ntfy.sh, the car follows it (needs the internet)
@@ -1171,6 +1184,7 @@ class HudApp {
         this.clients.forEach((c) => c.connect());
         this.tickTimer = setInterval(() => this._guard('tick', () => this._tick()), TICK_MS);
         if (this.oem) this._guard('oem picture', () => this.oem.start());
+        if (this.tint) this._guard('bmw colour', () => this.tint.start());
         // Auto theme: check for sunrise / sunset once a minute; the status line too
         this.themeTimer = setInterval(() => this._guard('theme check', () => {
             if (this._themeName() !== this.themeName || this._nightDim() !== this.nightOn || this._hudHoliday() !== (this.hudHoliday || null) ||
@@ -1309,6 +1323,7 @@ class HudApp {
         clearTimeout(this.diagTimer); this.diagTimer = null;
         this.vstate.stop();
         if (this.oem) this._guard('oem picture stop', () => this.oem.stop());
+        if (this.tint) this._guard('bmw colour stop', () => this.tint.stop());
         this.stallTimers.forEach((t) => clearTimeout(t)); this.stallTimers.clear();
         if (this.popupWatch) this._guard('pop-up watch stop', () => this.popupWatch.stop());
         if (this.relay) this._guard('relay stop', () => this.relay.stop());
@@ -1693,7 +1708,7 @@ class HudApp {
         if (this.activeName === 'off' && this.claimBy) return this.label + ' off: ' + this.claimBy.charAt(0).toUpperCase() + this.claimBy.slice(1) + ' has the HUD; it comes back when that app lets go';
         if (this.activeName === 'off' && this.screen.yielded) return this.label + ' off: ' + this.screen.otherName + ' has the screen, pick one here to take it back';
         if (this.activeName === 'off' && this.guardHit) return this.label + ' off: ' + this._layoutLabel(this.guardHit) + " made the cluster restart twice, so BMW's own " + what + ' shows; pick another theme and back to try it again';
-        if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows' + (this.oem && this.oem.info() ? '; ' + this.oem.info() : '');
+        if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows' + (this.oem && this.oem.info() ? '; ' + this.oem.info() : '') + (this.tint && this.tint.info() ? '; ' + this.tint.info() : '');
         const name = this._layoutLabel(this.activeName);
         const d = this.car.data();
         const demo = d.demoShow ? ', playing the demo' : d.demo ? ', demo data' : '';

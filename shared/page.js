@@ -26,6 +26,9 @@ const visible = require('./visible');
 const badges = require('./badges');
 const tz = require('./tz');
 const qr = require('./qr');
+const isNum = (v) => typeof v === 'number' && isFinite(v);
+/** A hue (0..359) as rgb 0..1 (oem_tint.js's; not required here: the HUD app has no oem_tint.js). */
+function hueRgb(h) { const f = (n) => { const k = (n + h / 60) % 6; return 1 - Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5), f(3), f(1)].map((v) => 0.15 + 0.85 * v); }
 
 const W = 1600, H = 520;
 const A = G.withAlpha;
@@ -36,6 +39,7 @@ const C = {
 const RAIL = { x: 16, y: 54, w: 252, h: 66, gap: 8 };
 const RAIL7 = { x: 16, y: 54, w: 252, h: 58, gap: 6 };     // seven tabs: a little shorter, so they fit
 const RAIL8 = { x: 16, y: 54, w: 252, h: 54, gap: 5 };     // eight
+const RAIL9 = { x: 16, y: 54, w: 252, h: 49, gap: 4 };     // nine
 const CX = 300, CR = 1584, CW = CR - CX;
 const MODES = [['inComfort', 'Comfort'], ['inSport', 'Sport'], ['inEco', 'Eco Pro']];
 // a plug-in hybrid's own (Cluster Themes; shown once the car has sent a plug-in hybrid mode, or one is set)
@@ -51,6 +55,7 @@ const TAB = {
     alerts: { name: 'Alerts', icon: 'alert' },
     gmeter: { name: 'G-meter', icon: 'gmeter' },
     colours: { name: 'Colours', icon: 'colour' },
+    bmw: { name: 'BMW colour', icon: 'colour' },
     settings: { name: 'Settings', icon: 'cog' },
     phone: { name: 'Phone', icon: 'phone' },
 };
@@ -108,6 +113,7 @@ class Page {
         if (s.type === 'number' && WARN_KEYS.indexOf(k) >= 0) return warnText(k, v, sensors.imperial((x) => this.get(x), k === 'warnBoost' ? 'pressure' : 'temp'));
         if (k === 'timeZone') return tzText(v);
         if (k === 'tankLitres') return fmtInt(v) + ' L';
+        if (s.type === 'number' && s.labels && s.labels[String(v)] !== undefined) return s.labels[String(v)];
         if (s.type === 'number') return k === 'shiftBefore' ? (v ? fmtInt(v) + ' rpm before' : 'At the redline') : fmtInt(v) + ' rpm';
         return this.optLabel(k, v);
     }
@@ -169,7 +175,7 @@ class Page {
         const target = cv.target;
         if (this.picker || this.confirm) cv.target = function () { return this; };
         this.rail(cv, bottom);
-        const body = { look: this.lookTab, readouts: this.readoutsTab, position: this.positionTab, map: this.mapTab, colours: this.coloursTab, badge: this.badgeTab, alerts: this.alertsTab, gmeter: this.gmeterTab, settings: this.settingsTab, phone: this.phoneTab }[this.tab];
+        const body = { look: this.lookTab, readouts: this.readoutsTab, position: this.positionTab, map: this.mapTab, colours: this.coloursTab, bmw: this.bmwTab, badge: this.badgeTab, alerts: this.alertsTab, gmeter: this.gmeterTab, settings: this.settingsTab, phone: this.phoneTab }[this.tab];
         if (body) body.call(this, cv, bottom);
         this.demoButton(cv);
         cv.target = target;
@@ -205,7 +211,7 @@ class Page {
 
     rail(cv, bottom) {
         cv.fillRect(RAIL.x + RAIL.w + 15, 50, 1, bottom - 56, C.line);
-        const R = this.cfg.tabs.length > 7 ? RAIL8 : this.cfg.tabs.length > 6 ? RAIL7 : RAIL, dy = (66 - R.h) / 2;
+        const R = this.cfg.tabs.length > 8 ? RAIL9 : this.cfg.tabs.length > 7 ? RAIL8 : this.cfg.tabs.length > 6 ? RAIL7 : RAIL, dy = (66 - R.h) / 2;
         this.cfg.tabs.forEach((id, i) => {
             const x = R.x, y = R.y + i * (R.h + R.gap), w = R.w, h = R.h, sel = id === this.tab;
             if (sel) {
@@ -232,6 +238,7 @@ class Page {
         if (id === 'alerts') { const n = WARN_KEYS.filter((k) => this.get(k) > 0).length; return n ? n + ' warning' + (n > 1 ? 's' : '') + ' on' : 'warnings off'; }
         if (id === 'gmeter') return this.optLabel('gRange', this.get('gRange')) + ' · trail ' + this.optLabel('gTrail', this.get('gTrail')).toLowerCase();
         if (id === 'colours') return this.valueText('hudTheme').replace(/ \(.*\)$/, '');
+        if (id === 'bmw') { const h = this.get('oemTint'); return isNum(h) && h >= 0 ? this.valueText('oemTint') : 'white (BMW\'s own)'; }
         if (id === 'phone') return this.hud.relay ? (this.hud.relay.state === 'on' ? 'ready · scan to send' : this.hud.relay.state === 'offline' ? 'car offline' : 'connecting') : 'off';
         if (id === 'settings') return (this.get('units') === 'metric' ? 'km/h' : 'mph') + ' · ' + fmtInt(this.get('redline')) + ' rpm';
         return '';
@@ -457,6 +464,45 @@ class Page {
             'Needs robertnisipeanu\'s Maps on cluster (its waze-on-cluster part 0.14.5 or newer)',
             'with cluster-render 0.8.2 or newer.',
             'Turning this off gives Waze its usual place back.',
+        ]);
+    }
+
+    /* ---------- BMW colour (cluster) ---------- */
+    /** A colour wheel for BMW's own dash (oem_tint.js): 24 hues round a ring, the one picked in the middle, a preview. */
+    bmwTab(cv, bottom) {
+        label(cv, CX, 70, 'BMW\'s own dash in a colour');
+        const h = this.get('oemTint'), on = isNum(h) && h >= 0;
+        const rgb = (hue) => { const c = hueRgb(hue); return '#' + c.map((v) => ('0' + Math.round(v * 255).toString(16)).slice(-2)).join(''); };
+        const cx = CX + 220, cy = Math.min(320, (bottom + 84) / 2 + 10), R = 168;
+        // the ring: tap a hue
+        for (let i = 0; i < 24; i++) {
+            const hue = i * 15, a = (hue - 90) * Math.PI / 180, x = cx + R * Math.cos(a), y = cy + R * Math.sin(a), sel = on && h === hue;
+            if (sel) cv.circle(x, y, 33, '#ffffff');
+            cv.circle(x, y, sel ? 28 : 25, rgb(hue));
+            cv.target(x - 30, y - 30, 60, 60, () => { this.set('oemTint', hue); this.kick(); }, 'bmw:' + hue, 30);
+        }
+        // the middle: the colour picked, or BMW's white; tap it for white (off)
+        cv.circle(cx, cy, 96, A('#ffffff', 0.10));
+        cv.circle(cx, cy, 84, on ? rgb(h) : '#f2f4f7');
+        cv.text(on ? this.valueText('oemTint') : 'White', cx, cy - 2, 22, '#0b0e13', { align: 'center', font: 'bold', literal: true });
+        cv.text(on ? 'tap for white' : 'BMW\'s own', cx, cy + 24, 15, '#0b0e13', { align: 'center', literal: true });
+        cv.target(cx - 84, cy - 84, 168, 168, () => { this.set('oemTint', -1); this.kick(); }, 'bmw:off', 84);
+        // a preview of the dash: the two scales' outlines in the colour
+        const px = cx + R + 110, pw = CR - px, py = cy - 150;
+        glass(cv, px, py, pw, 300, false);
+        const col = on ? rgb(h) : '#f2f4f7', pcx = px + pw / 2;
+        cv.arc(pcx - pw * 0.24, py + 175, 96, 104, 200, 360, col);
+        cv.arc(pcx + pw * 0.24, py + 175, 96, 104, 180, 340, col);
+        cv.arc(pcx + pw * 0.24, py + 175, 108, 114, 180, 215, '#ff3b2f');
+        cv.text('0', pcx - pw * 0.24, py + 182, 34, '#ffffff', { align: 'center', font: 'bold', literal: true });
+        cv.text('P', pcx + pw * 0.24, py + 182, 34, '#ffffff', { align: 'center', font: 'bold', literal: true });
+        cv.text('preview', px + 16, py + 28, 15, C.dim, { literal: true });
+        const st = this.hud.tint ? this.hud.tint.info() : '';
+        const offNow = this.hud.activeName !== 'off';
+        note(cv, px, py + 330, [
+            offNow ? 'Shows when the theme is Off (BMW\'s own cluster) for the drive mode.' : (st || (on ? 'On BMW\'s own dash now.' : 'BMW\'s own white.')),
+            'The white lines, ticks and numbers take the colour; the needles,',
+            'the red zone and the warning lights keep theirs.',
         ]);
     }
 

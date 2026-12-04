@@ -727,7 +727,7 @@ def main():
         try:
             r = subprocess.run(['node', check] + ids, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
             out = r.stdout.decode('utf-8', 'replace').strip()
-            print(('WARNING, the car would stop: ' if r.returncode else '') + out)
+            print(('WARNING: ' if r.returncode else '') + out)
         except (OSError, subprocess.SubprocessError):
             pass
 

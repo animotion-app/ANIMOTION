@@ -33,5 +33,17 @@ apps.forEach((app) => walk(path.join(__dirname, '..', 'dist', app, 'source', 'ja
         NEWER.forEach(([re, what]) => { if (re.test(line)) { bad++; console.log(rel + ':' + (i + 1) + ': ' + what + ': ' + line.trim().slice(0, 100)); } });
     });
 }));
-console.log(bad ? bad + ' problem(s) for Node 8' : 'Node 8 ok: ' + n + ' files' + (acorn ? '' : ' (no acorn here: syntax not checked)'));
+// every file the package ships, loaded from the package itself: a require of a file it lacks (an app's "shared" list
+// short of one) stops the app on the car (Custom HUDs 1.6.1: hud.js required oem_picture.js, which it did not ship)
+const { execFileSync } = require('child_process');
+apps.forEach((app) => {
+    const dir = path.join(__dirname, '..', 'dist', app, 'source', 'javascript');
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js') && f !== 'app.js');
+    const code = 'const r=[];' + JSON.stringify(files) + ".forEach((f)=>{try{require('./'+f)}catch(e){if(/Cannot find module/.test(e.message))r.push(f+': '+e.message.split('\\n')[0])}});console.log(JSON.stringify(r))";
+    try {
+        const out = JSON.parse(execFileSync(process.execPath, ['-e', code], { cwd: dir, timeout: 60000, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim().split('\n').pop() || '[]');
+        out.forEach((m) => { bad++; console.log(app + ': ' + m); });
+    } catch (e) { /* a module that runs on load: not this check's business */ }
+});
+console.log(bad ? bad + ' problem(s): the car would stop this app' : 'Node 8 ok: ' + n + ' files' + (acorn ? '' : ' (no acorn here: syntax not checked)'));
 process.exit(bad ? 1 : 0);
