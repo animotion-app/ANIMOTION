@@ -4,6 +4,8 @@ Newest first.
 
 ## Dec 4 2026
 
+- **Custom Clusters 1.7.2:** the see-through message area is nearly invisible: the theme stays at 88% of its opacity there (was 65%), fading in over 64 px, so the cluster looks whole and BMW's pop-ups show only faintly through it. "Clear" in the same setting still cuts it out fully.
+
 - **Custom Clusters 1.7.1:** the message area no longer cuts a hole in the theme. On the car the clear cut-out showed BMW's dark strip panel as a black notch in every theme. The setting is now a choice, "Room for the car's messages (bottom centre)": See-through (the new default) keeps the theme there at 65% of its opacity, fading in over 56 px with a smooth curve, so it still reads as one picture and a pop-up shows through it; Clear cuts it out fully as 1.7.0 did; Off draws over the area as before 1.7.0.
 
 - **Custom Clusters 1.7.0:** room for the car's messages. BMW shows its pop-ups (seatbelt, doors, Check Control) at the bottom centre of the cluster, and every theme drew over them. The app gets no signal when one shows, so the area is now kept see-through all the time, a rounded box round x 700..1220, y 600..720 that fades out over 24 px: every effect layer's shader is wrapped to fade there (constants only, no new uniform), and image layers' pixels are faded there as they are sent. On by default; Settings, "Leave room for the car's messages (bottom centre)" turns it off. What sat there in a theme (Mario's drive mode, Photo Dash's clock row, Beerus's feet) is cut or faded while it is on.

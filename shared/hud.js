@@ -320,7 +320,7 @@ const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true };   // effect
 // "msgRoom": 'soft' (the default) keeps the theme there at MSG_SOFT of its opacity, so it still reads as one picture and a
 // pop-up shows through it; 'clear' fades it out altogether; 'off' draws over the area as before (car photos Dec 4 2026: the
 // clear cut-out showed BMW's dark strip panel as a notch in every theme).
-const MSG_ROOM = [700, 600, 520, 120, 24], MSG_FEATHER = 56, MSG_SOFT = 0.65;
+const MSG_ROOM = [700, 600, 520, 120, 24], MSG_FEATHER = 64, MSG_SOFT = 0.88;
 let msgFloor = 0;                // the opacity left inside the box: set by _msgOn from the setting
 /** The see-through factor (0 inside the box .. 1 clear of it) at cluster px (px, py). */
 function msgFactor(px, py) {
