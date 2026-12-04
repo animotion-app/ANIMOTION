@@ -21,14 +21,14 @@
  * second like the Mario ghosts' clock; the renderer's own time does not run on the car), so every movement is a
  * smooth function of time, never a step.
  *
- * One sampler per layer (u_t, an R8 atlas: hud/art/bs-sky for the sky and the fire, bs-pl for the planets): the car's
+ * One sampler per layer (u_bstex, an R8 atlas: hud/art/bs-sky for the sky and the fire, bs-pl for the planets): the car's
  * cluster-render refused two or three with "effect did not compile" (Dec 3 2026), and every theme that runs there has one.
- * bssky uniforms:  u_t, u_clock, u_m (sport 0/1, Sport Plus 0/1, 0, 0)
- * bsaura:          u_t, u_clock, u_wisp[5] (the ten flames' feet, two per vec4, panel px)
- * bsplanet:        u_t, u_clock, u_p (disc 0..3, rings 0/1, pulse 0/1, moon radius px),
- *                  u_v (ring fill 0..1, bar fill 0..1, bar blink 0/1, 0), u_z (amber from, red from, redline from (0: none),
- *                  0), u_b (bar red from, bar red to, 0, 0: fractions), u_orb (orbit a, b px, direction +-1, period s),
- *                  colours u_lit u_trk u_halo u_amb u_red u_mlt u_mdk u_r0 u_r1 (rgb 0..1, a unused)
+ * bssky uniforms:  u_bstex, u_clock, u_bsmode (sport 0/1, Sport Plus 0/1, 0, 0)
+ * bsaura:          u_bstex, u_clock, u_bswisp[5] (the ten flames' feet, two per vec4, panel px)
+ * bsplanet:        u_bstex, u_clock, u_bsplan (disc 0..3, rings 0/1, pulse 0/1, moon radius px),
+ *                  u_bsval (ring fill 0..1, bar fill 0..1, bar blink 0/1, 0), u_bszone (amber from, red from, redline from (0: none),
+ *                  0), u_bsbar (bar red from, bar red to, 0, 0: fractions), u_bsorb (orbit a, b px, direction +-1, period s),
+ *                  colours u_bslit u_bstrk u_bshalo u_bsamb u_bsred u_bsmlt u_bsmdk u_bsr0 u_bsr1 (rgb 0..1, a unused)
  */
 
 const LW = 1920, LH = 660;
@@ -87,8 +87,8 @@ const COMMON = [
 // ------------------------------------------------------------------------------------------------ the sky
 const SKY_FS = [
     'precision highp float;',
-    'uniform sampler2D u_t;',
-    'uniform float u_clock;', 'uniform vec4 u_m;',
+    'uniform sampler2D u_bstex;',
+    'uniform float u_clock;', 'uniform vec4 u_bsmode;',
     'varying vec2 v_uv;',
     COMMON,
     'const vec2 SZ = vec2(' + f(LW) + ', ' + f(LH) + ');',
@@ -97,9 +97,9 @@ const SKY_FS = [
     // (one R8 atlas, 1440 x 1760: brightness rows 0..989, colour rows 990..1485, the fire's masks 1486..1759)
     'vec3 picture(vec2 p, float s) {',
     '    vec2 u = clamp(p / SZ, vec2(0.002), vec2(0.998));',
-    '    float y = texture2D(u_t, vec2(u.x, (u.y + s) * 495.0 / 1760.0)).r;',
+    '    float y = texture2D(u_bstex, vec2(u.x, (u.y + s) * 495.0 / 1760.0)).r;',
     '    vec2 c = vec2(u.x * 0.5, (990.0 + (u.y + s) * 248.0) / 1760.0);',
-    '    return ycc(y, texture2D(u_t, c).r, texture2D(u_t, c + vec2(0.5, 0.0)).r);',
+    '    return ycc(y, texture2D(u_bstex, c).r, texture2D(u_bstex, c + vec2(0.5, 0.0)).r);',
     '}',
     // a twinkling star in some of the 110 px cells, kept off the planets, Beerus and the strip
     'vec3 twinkle(vec2 p, float t, vec3 tint) {',
@@ -164,7 +164,7 @@ const SKY_FS = [
     '}',
     'void main() {',
     '    vec2 p = v_uv * SZ;',
-    '    float t = u_clock, s = u_m.x;',
+    '    float t = u_clock, s = u_bsmode.x;',
     '    vec3 col = picture(p, s);',
     '    float lum = dot(col, vec3(0.299, 0.587, 0.114));',
     // nebulae breathing (the bright cloud patches at the top)
@@ -201,8 +201,8 @@ const SKY_FS = [
 // over the sky in Sport only (hud.js hides it otherwise), its own small layer so the flames' loop runs only here
 const AURA_FS = [
     'precision highp float;',
-    'uniform sampler2D u_t;',
-    'uniform float u_clock;', 'uniform vec4 u_wisp[5];',
+    'uniform sampler2D u_bstex;',
+    'uniform float u_clock;', 'uniform vec4 u_bswisp[5];',
     'varying vec2 v_uv;',
     COMMON,
     'const vec2 SZ = vec2(' + f(LW) + ', ' + f(LH) + ');',
@@ -211,9 +211,9 @@ const AURA_FS = [
     // (one R8 atlas, 1440 x 1760: brightness rows 0..989, colour rows 990..1485, the fire's masks 1486..1759)
     'vec3 picture(vec2 p, float s) {',
     '    vec2 u = clamp(p / SZ, vec2(0.002), vec2(0.998));',
-    '    float y = texture2D(u_t, vec2(u.x, (u.y + s) * 495.0 / 1760.0)).r;',
+    '    float y = texture2D(u_bstex, vec2(u.x, (u.y + s) * 495.0 / 1760.0)).r;',
     '    vec2 c = vec2(u.x * 0.5, (990.0 + (u.y + s) * 248.0) / 1760.0);',
-    '    return ycc(y, texture2D(u_t, c).r, texture2D(u_t, c + vec2(0.5, 0.0)).r);',
+    '    return ycc(y, texture2D(u_bstex, c).r, texture2D(u_bstex, c + vec2(0.5, 0.0)).r);',
     '}',
     // one flame tongue rising off the fire: foot f, its own period and start
     'vec4 flame(vec2 p, vec2 foot, float i, float t) {',
@@ -246,9 +246,9 @@ const AURA_FS = [
     '    vec3 col = base;',
     // the three masks: inner fire, outer flare, "not Beerus" (each 225 x 274 in the atlas, kept off each other's edges)
     '    vec2 mu = clamp(au, vec2(0.003), vec2(0.997)) * vec2(225.0, 274.0);',
-    '    vec4 m = vec4(texture2D(u_t, vec2(mu.x / 1440.0, (1486.0 + mu.y) / 1760.0)).r,',
-    '        texture2D(u_t, vec2((225.0 + mu.x) / 1440.0, (1486.0 + mu.y) / 1760.0)).r,',
-    '        texture2D(u_t, vec2((450.0 + mu.x) / 1440.0, (1486.0 + mu.y) / 1760.0)).r, 1.0);',
+    '    vec4 m = vec4(texture2D(u_bstex, vec2(mu.x / 1440.0, (1486.0 + mu.y) / 1760.0)).r,',
+    '        texture2D(u_bstex, vec2((225.0 + mu.x) / 1440.0, (1486.0 + mu.y) / 1760.0)).r,',
+    '        texture2D(u_bstex, vec2((450.0 + mu.x) / 1440.0, (1486.0 + mu.y) / 1760.0)).r, 1.0);',
     '    float beat = 0.5 - 0.5 * cos(t * TAU / 1.52);',
     // the outer flare and the inner fire, on opposite beats
     '    float kg = m.g * (0.9 - 0.85 * beat), kr = m.r * (0.2 + 0.8 * beat);',
@@ -269,7 +269,7 @@ const AURA_FS = [
     '    vec4 o = vec4(max(col - base * (1.0 - a), 0.0), a);',
     // ten flames licking up off its edge
     '    for (int i = 0; i < 5; i++) {',
-    '        vec4 ww = u_wisp[i];',
+    '        vec4 ww = u_bswisp[i];',
     '        vec4 fa = flame(p, ww.xy, float(i * 2), t);',
     '        vec4 fb = flame(p, ww.zw, float(i * 2 + 1), t);',
     '        o = over(over(o, fa.rgb, fa.a), fb.rgb, fb.a);',
@@ -281,10 +281,10 @@ const AURA_FS = [
 // ------------------------------------------------------------------------------------------------ a planet
 const PLANET_FS = [
     'precision highp float;',
-    'uniform sampler2D u_t;',
-    'uniform float u_clock;', 'uniform vec4 u_p;', 'uniform vec4 u_v;', 'uniform vec4 u_z;', 'uniform vec4 u_b;', 'uniform vec4 u_orb;',
-    'uniform vec4 u_lit;', 'uniform vec4 u_trk;', 'uniform vec4 u_halo;', 'uniform vec4 u_amb;', 'uniform vec4 u_red;',
-    'uniform vec4 u_mlt;', 'uniform vec4 u_mdk;', 'uniform vec4 u_r0;', 'uniform vec4 u_r1;',
+    'uniform sampler2D u_bstex;',
+    'uniform float u_clock;', 'uniform vec4 u_bsplan;', 'uniform vec4 u_bsval;', 'uniform vec4 u_bszone;', 'uniform vec4 u_bsbar;', 'uniform vec4 u_bsorb;',
+    'uniform vec4 u_bslit;', 'uniform vec4 u_bstrk;', 'uniform vec4 u_bshalo;', 'uniform vec4 u_bsamb;', 'uniform vec4 u_bsred;',
+    'uniform vec4 u_bsmlt;', 'uniform vec4 u_bsmdk;', 'uniform vec4 u_bsr0;', 'uniform vec4 u_bsr1;',
     'varying vec2 v_uv;',
     COMMON,
     'const float R = ' + f(PR) + ';',
@@ -304,7 +304,7 @@ const PLANET_FS = [
     '    float c = cos(-0.33), sn = sin(-0.33);',
     '    float u = d.x * c - d.y * sn, v = (d.x * sn + d.y * c) / 0.27;',
     '    float tt = clamp((sqrt(u * u + v * v) - 1.22) / 0.64, 0.0, 1.0);',
-    '    return mix(u_r0.rgb, u_r1.rgb, 1.0 - abs(tt * 2.0 - 1.0));',
+    '    return mix(u_bsr0.rgb, u_bsr1.rgb, 1.0 - abs(tt * 2.0 - 1.0));',
     '}',
     // the moon: colour and coverage at p (px from the planet centre), mp its centre
     'vec4 moon(vec2 p, vec2 mp, float mr) {',
@@ -315,7 +315,7 @@ const PLANET_FS = [
     '    float lam = clamp(dot(vec3(d.x, d.y, z), normalize(vec3(-0.62, -0.5, 0.6))), 0.0, 1.0);',
     '    float sh = 0.75 + 0.25 * vnoise(d * 3.0 + 7.0);',
     '    sh -= 0.3 * smoothstep(0.55, 0.85, vnoise(d * 5.0 + 1.0));',
-    '    vec3 c = mix(u_mdk.rgb, u_mlt.rgb, sh) * (0.05 + 0.95 * lam);',
+    '    vec3 c = mix(u_bsmdk.rgb, u_bsmlt.rgb, sh) * (0.05 + 0.95 * lam);',
     '    return vec4(c, clamp((1.0 - r) * mr, 0.0, 1.0));',
     '}',
     'void main() {',
@@ -323,32 +323,32 @@ const PLANET_FS = [
     '    float t = u_clock;',
     '    vec2 d = p / R;',
     '    float r = length(d);',
-    '    float pulse = u_p.z * (0.5 + 0.5 * sin(t * TAU / 1.4));',
+    '    float pulse = u_bsplan.z * (0.5 + 0.5 * sin(t * TAU / 1.4));',
     '    vec4 o = vec4(0.0);',
     // halo
-    '    if (r > 1.0) { float h = clamp(1.0 - (r - 1.0) / 0.22, 0.0, 1.0); o = over(o, u_halo.rgb, h * h * (0.7 + 0.3 * pulse)); }',
+    '    if (r > 1.0) { float h = clamp(1.0 - (r - 1.0) / 0.22, 0.0, 1.0); o = over(o, u_bshalo.rgb, h * h * (0.7 + 0.3 * pulse)); }',
     // the rings' far side, outside the disc
     '    vec2 rg = vec2(0.0);',
-    '    if (u_p.y > 0.5) { rg = rings(d); if (rg.y < 0.5 && r > 1.0) o = over(o, ringCol(d) * 0.8, rg.x); }',
+    '    if (u_bsplan.y > 0.5) { rg = rings(d); if (rg.y < 0.5 && r > 1.0) o = over(o, ringCol(d) * 0.8, rg.x); }',
     // the moon (hidden behind the disc on the far half of its orbit)
-    '    float th = u_orb.z * TAU * t / u_orb.w;',
-    '    vec2 mp = vec2(u_orb.x * cos(th), -u_orb.y * sin(th));',
-    '    vec4 mo = moon(p, mp, u_p.w);',
+    '    float th = u_bsorb.z * TAU * t / u_bsorb.w;',
+    '    vec2 mp = vec2(u_bsorb.x * cos(th), -u_bsorb.y * sin(th));',
+    '    vec4 mo = moon(p, mp, u_bsplan.w);',
     '    bool front = sin(th) > 0.0;',
     '    if (!front) o = over(o, mo.rgb, mo.a);',
     // the disc
     '    if (r < 1.0) {',
-    '        float i = u_p.x;',
+    '        float i = u_bsplan.x;',
     '        vec2 q = d * 0.5 + 0.5;',
     // one R8 atlas, 832 x 1248: brightness (four 416 discs, rows 0..831), colour (Cb row, Cr row of 208 discs, 832..1247)
     '        vec2 ty = (vec2(mod(i, 2.0), floor(i / 2.0)) * 416.0 + clamp(q, 0.002, 0.998) * 416.0) / vec2(832.0, 1248.0);',
     '        vec2 tc = (vec2(i * 208.0, 832.0) + clamp(q, 0.004, 0.996) * 208.0) / vec2(832.0, 1248.0);',
-    '        vec3 c = ycc(texture2D(u_t, ty).r, texture2D(u_t, tc).r, texture2D(u_t, tc + vec2(0.0, 208.0 / 1248.0)).r);',
+    '        vec3 c = ycc(texture2D(u_bstex, ty).r, texture2D(u_bstex, tc).r, texture2D(u_bstex, tc + vec2(0.0, 208.0 / 1248.0)).r);',
     '        c *= 1.0 + 0.35 * pulse;',
     '        o = over(o, c, clamp((1.0 - r) * R, 0.0, 1.0));',
     '    }',
     // the rings' near side, over the disc (faint there, so the numbers read)
-    '    if (u_p.y > 0.5 && rg.y > 0.5) o = over(o, ringCol(d), rg.x * (r < 1.0 ? 0.42 : 1.0));',
+    '    if (u_bsplan.y > 0.5 && rg.y > 0.5) o = over(o, ringCol(d), rg.x * (r < 1.0 ? 0.42 : 1.0));',
     '    if (front) o = over(o, mo.rgb, mo.a);',
     // the gauge ring: segments from 7:30 round to 4:30, lit up to the value
     '    float ang = atan(p.x, -p.y);',
@@ -361,15 +361,15 @@ const PLANET_FS = [
     '        float idx = floor(sp / segL);',
     '        float inSeg = smoothstep(0.0, 1.0, sp - idx * segL) * (1.0 - smoothstep(segL - ' + f(RING.gap) + ' - 1.0, segL - ' + f(RING.gap) + ', sp - idx * segL));',
     '        float mid = (idx + 0.5) / ' + f(RING.segs) + ';',
-    '        float lit = step(mid, u_v.x);',
-    '        vec3 lc = u_lit.rgb;',
-    '        if (u_z.x > 0.0 && mid >= u_z.x) lc = u_amb.rgb;',
-    '        if (u_z.y > 0.0 && mid >= u_z.y) lc = u_red.rgb;',
+    '        float lit = step(mid, u_bsval.x);',
+    '        vec3 lc = u_bslit.rgb;',
+    '        if (u_bszone.x > 0.0 && mid >= u_bszone.x) lc = u_bsamb.rgb;',
+    '        if (u_bszone.y > 0.0 && mid >= u_bszone.y) lc = u_bsred.rgb;',
     '        float glow = lit * exp(-pow(max(0.0, abs(pr - ' + f(RING.r) + ') - ' + f(RING.w / 2) + ') / 7.0, 2.0)) * 0.55 * inSeg;',
     '        o = over(o, lc, glow * (1.0 - band));',
-    '        o = over(o, mix(u_trk.rgb, lc, lit), band * inSeg);',
+    '        o = over(o, mix(u_bstrk.rgb, lc, lit), band * inSeg);',
     // the redline mark: a thin red arc just outside
-    '        if (u_z.z > 0.0 && fr >= u_z.z) o = over(o, u_red.rgb, 1.0 - smoothstep(1.2, 2.4, abs(pr - ' + f(RING.r + RING.w / 2 + 5) + ')));',
+    '        if (u_bszone.z > 0.0 && fr >= u_bszone.z) o = over(o, u_bsred.rgb, 1.0 - smoothstep(1.2, 2.4, abs(pr - ' + f(RING.r + RING.w / 2 + 5) + ')));',
     '    }',
     // the fuel / oil bar
     '    vec2 bq = p - vec2(' + f(BAR[0]) + ', ' + f(BAR[1]) + ');',
@@ -378,13 +378,13 @@ const PLANET_FS = [
     '        float k = floor(bq.x / slot);',
     '        float m = step(bq.x - k * slot, slot - 3.0);',
     '        float mid = (k + 0.5) / 10.0;',
-    '        float lit = step(mid, u_v.y + 0.0001);',
-    '        vec3 bc = (mid >= u_b.x && mid <= u_b.y) ? u_red.rgb : u_lit.rgb;',
-    '        if (u_v.z > 0.5) bc = u_red.rgb;',
+    '        float lit = step(mid, u_bsval.y + 0.0001);',
+    '        vec3 bc = (mid >= u_bsbar.x && mid <= u_bsbar.y) ? u_bsred.rgb : u_bslit.rgb;',
+    '        if (u_bsval.z > 0.5) bc = u_bsred.rgb;',
     '        float rr = 3.0;',
     '        vec2 cq = clamp(bq, vec2(rr), vec2(' + f(BAR[2]) + ' - rr, ' + f(BAR[3]) + ' - rr));',
     '        float edge = 1.0 - smoothstep(rr - 1.0, rr, length(bq - cq));',
-    '        o = over(o, mix(u_trk.rgb, bc, lit), m * edge);',
+    '        o = over(o, mix(u_bstrk.rgb, bc, lit), m * edge);',
     '    }',
     '    gl_FragColor = o;',
     '}',
@@ -400,22 +400,22 @@ const YCC = 'vec3 ycc(float y, float cb, float cr) { return clamp(vec3(y + 1.402
 function skyAt(level) {
     if (!level) return SKY_FS;
     if (level >= 3) return [
-        'precision mediump float;', 'uniform vec4 u_m;', 'varying vec2 v_uv;',
+        'precision mediump float;', 'uniform vec4 u_bsmode;', 'varying vec2 v_uv;',
         'void main() {',
-        '    vec3 top = mix(vec3(0.02, 0.04, 0.10), vec3(0.07, 0.02, 0.12), u_m.x);',
-        '    vec3 low = mix(vec3(0.05, 0.12, 0.30), vec3(0.25, 0.06, 0.35), u_m.x);',
+        '    vec3 top = mix(vec3(0.02, 0.04, 0.10), vec3(0.07, 0.02, 0.12), u_bsmode.x);',
+        '    vec3 low = mix(vec3(0.05, 0.12, 0.30), vec3(0.25, 0.06, 0.35), u_bsmode.x);',
         '    gl_FragColor = vec4(mix(top, low, v_uv.y * v_uv.y), 1.0);',
         '}'].join('\n');
     return [
         level >= 2 ? 'precision mediump float;' : 'precision highp float;',
-        'uniform sampler2D u_t;', 'uniform float u_clock;', 'uniform vec4 u_m;', 'varying vec2 v_uv;',
+        'uniform sampler2D u_bstex;', 'uniform float u_clock;', 'uniform vec4 u_bsmode;', 'varying vec2 v_uv;',
         YCC,
         'void main() {',
         '    vec2 u = clamp(v_uv, vec2(0.002), vec2(0.998));',
-        '    float s = u_m.x;',
-        '    float y = texture2D(u_t, vec2(u.x, (u.y + s) * 495.0 / 1760.0)).r;',
+        '    float s = u_bsmode.x;',
+        '    float y = texture2D(u_bstex, vec2(u.x, (u.y + s) * 495.0 / 1760.0)).r;',
         '    vec2 c = vec2(u.x * 0.5, (990.0 + (u.y + s) * 248.0) / 1760.0);',
-        '    vec3 col = ycc(y, texture2D(u_t, c).r, texture2D(u_t, c + vec2(0.5, 0.0)).r);',
+        '    vec3 col = ycc(y, texture2D(u_bstex, c).r, texture2D(u_bstex, c + vec2(0.5, 0.0)).r);',
     ].concat(level >= 2 ? [] : [
         '    vec2 p = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
         '    float t = u_clock;',
@@ -431,11 +431,11 @@ function auraAt(level) {
     if (!level) return AURA_FS;
     if (level >= 2) return null;             // no fire
     return [
-        'precision highp float;', 'uniform sampler2D u_t;', 'uniform float u_clock;', 'varying vec2 v_uv;',
+        'precision highp float;', 'uniform sampler2D u_bstex;', 'uniform float u_clock;', 'varying vec2 v_uv;',
         'void main() {',
         '    vec2 mu = clamp(v_uv, vec2(0.003), vec2(0.997)) * vec2(225.0, 274.0);',
-        '    float g = texture2D(u_t, vec2(mu.x / 1440.0, (1486.0 + mu.y) / 1760.0)).r;',
-        '    float fl = texture2D(u_t, vec2((225.0 + mu.x) / 1440.0, (1486.0 + mu.y) / 1760.0)).r;',
+        '    float g = texture2D(u_bstex, vec2(mu.x / 1440.0, (1486.0 + mu.y) / 1760.0)).r;',
+        '    float fl = texture2D(u_bstex, vec2((225.0 + mu.x) / 1440.0, (1486.0 + mu.y) / 1760.0)).r;',
         '    float beat = 0.5 - 0.5 * cos(u_clock * 4.1338);',
         '    float kg = fl * (0.9 - 0.85 * beat), kr = g * (0.2 + 0.8 * beat);',
         '    vec3 c = mix(vec3(0.75, 0.30, 1.0), vec3(0.85, 0.40, 1.0), kr / max(0.001, kg + kr));',
@@ -446,19 +446,19 @@ function auraAt(level) {
 function planetAt(level) {
     if (!level) return PLANET_FS;
     const head = [level >= 2 ? 'precision mediump float;' : 'precision highp float;'];
-    if (level < 3) head.push('uniform sampler2D u_t;');
-    head.push('uniform float u_clock;', 'uniform vec4 u_p;', 'uniform vec4 u_v;', 'uniform vec4 u_z;', 'uniform vec4 u_b;',
-        'uniform vec4 u_lit;', 'uniform vec4 u_trk;', 'uniform vec4 u_halo;', 'uniform vec4 u_amb;', 'uniform vec4 u_red;', 'varying vec2 v_uv;');
+    if (level < 3) head.push('uniform sampler2D u_bstex;');
+    head.push('uniform float u_clock;', 'uniform vec4 u_bsplan;', 'uniform vec4 u_bsval;', 'uniform vec4 u_bszone;', 'uniform vec4 u_bsbar;',
+        'uniform vec4 u_bslit;', 'uniform vec4 u_bstrk;', 'uniform vec4 u_bshalo;', 'uniform vec4 u_bsamb;', 'uniform vec4 u_bsred;', 'varying vec2 v_uv;');
     const disc = level < 3 ? [
         '        vec2 q = d * 0.5 + 0.5;',
-        '        float i = u_p.x;',
+        '        float i = u_bsplan.x;',
         '        vec2 ty = (vec2(mod(i, 2.0), floor(i / 2.0)) * 416.0 + clamp(q, 0.002, 0.998) * 416.0) / vec2(832.0, 1248.0);',
         '        vec2 tc = (vec2(i * 208.0, 832.0) + clamp(q, 0.004, 0.996) * 208.0) / vec2(832.0, 1248.0);',
-        '        vec3 c = ycc(texture2D(u_t, ty).r, texture2D(u_t, tc).r, texture2D(u_t, tc + vec2(0.0, 208.0 / 1248.0)).r);',
+        '        vec3 c = ycc(texture2D(u_bstex, ty).r, texture2D(u_bstex, tc).r, texture2D(u_bstex, tc + vec2(0.0, 208.0 / 1248.0)).r);',
     ] : [
         '        float z = sqrt(max(0.0, 1.0 - r * r));',
         '        float lam = clamp(dot(vec3(d, z), vec3(-0.6, -0.5, 0.62)), 0.0, 1.0);',
-        '        vec3 c = u_halo.rgb * (0.08 + 0.55 * lam);',
+        '        vec3 c = u_bshalo.rgb * (0.08 + 0.55 * lam);',
     ];
     return head.concat(level < 3 ? [YCC] : []).concat([
         'void main() {',
@@ -466,7 +466,7 @@ function planetAt(level) {
         '    vec2 d = p / ' + f(PR) + ';',
         '    float r = length(d);',
         '    vec4 o = vec4(0.0);',
-        '    if (r > 1.0) { float h = clamp(1.0 - (r - 1.0) / 0.22, 0.0, 1.0); h = h * h * 0.7; o = vec4(u_halo.rgb * h, h); }',
+        '    if (r > 1.0) { float h = clamp(1.0 - (r - 1.0) / 0.22, 0.0, 1.0); h = h * h * 0.7; o = vec4(u_bshalo.rgb * h, h); }',
         '    if (r < 1.0) {',
     ]).concat(disc).concat([
         '        float k = clamp((1.0 - r) * ' + f(PR) + ', 0.0, 1.0);',
@@ -481,10 +481,10 @@ function planetAt(level) {
         '        float idx = floor(sp / segL);',
         '        float inSeg = step(sp - idx * segL, segL - ' + f(RING.gap) + ');',
         '        float mid = (idx + 0.5) / ' + f(RING.segs) + ';',
-        '        vec3 lc = u_lit.rgb;',
-        '        if (u_z.x > 0.0 && mid >= u_z.x) lc = u_amb.rgb;',
-        '        if (u_z.y > 0.0 && mid >= u_z.y) lc = u_red.rgb;',
-        '        vec3 cc = mix(u_trk.rgb, lc, step(mid, u_v.x));',
+        '        vec3 lc = u_bslit.rgb;',
+        '        if (u_bszone.x > 0.0 && mid >= u_bszone.x) lc = u_bsamb.rgb;',
+        '        if (u_bszone.y > 0.0 && mid >= u_bszone.y) lc = u_bsred.rgb;',
+        '        vec3 cc = mix(u_bstrk.rgb, lc, step(mid, u_bsval.x));',
         '        float k = band * inSeg;',
         '        o = vec4(cc * k, k) + o * (1.0 - k);',
         '    }',
@@ -494,10 +494,10 @@ function planetAt(level) {
         '        float kk = floor(bq.x / slot);',
         '        float m = step(bq.x - kk * slot, slot - 3.0);',
         '        float mid2 = (kk + 0.5) / 10.0;',
-        '        vec3 bc = u_lit.rgb;',
-        '        if (mid2 >= u_b.x && mid2 <= u_b.y) bc = u_red.rgb;',
-        '        if (u_v.z > 0.5) bc = u_red.rgb;',
-        '        vec3 cc2 = mix(u_trk.rgb, bc, step(mid2, u_v.y + 0.0001));',
+        '        vec3 bc = u_bslit.rgb;',
+        '        if (mid2 >= u_bsbar.x && mid2 <= u_bsbar.y) bc = u_bsred.rgb;',
+        '        if (u_bsval.z > 0.5) bc = u_bsred.rgb;',
+        '        vec3 cc2 = mix(u_bstrk.rgb, bc, step(mid2, u_bsval.y + 0.0001));',
         '        o = vec4(cc2 * m, m) + o * (1.0 - m);',
         '    }',
         '    gl_FragColor = o;',

@@ -2643,20 +2643,20 @@ class HudApp {
             const bind = (u, art) => { if (!has(u)) return; const a = this._bsAsset(x, art); if (a) c.bind(ref, u, a); };
             // one atlas per layer: the car compiles an effect only with one sampler
             if (w.type === 'bssky') {
-                bind('u_t', 'bs-sky');
-                c.uniform(ref, 'u_m', [0, 0, 0, 0], { type: 'vec4' });
+                bind('u_bstex', 'bs-sky');
+                c.uniform(ref, 'u_bsmode', [0, 0, 0, 0], { type: 'vec4' });
             } else if (w.type === 'bsaura') {
-                bind('u_t', 'bs-sky');
+                bind('u_bstex', 'bs-sky');
                 const wf = [];
                 BS.layout.WISPS.forEach((p) => wf.push(p[0], p[1]));
-                c.uniform(ref, 'u_wisp', wf, { type: 'vec4' });
+                c.uniform(ref, 'u_bswisp', wf, { type: 'vec4' });
                 x.shown = null;
             } else {
-                bind('u_t', 'bs-pl');
+                bind('u_bstex', 'bs-pl');
                 const o = BS.layout.ORBIT[w.planet] || BS.layout.ORBIT.rpm;
-                c.uniform(ref, 'u_orb', [o[0], o[1], o[2], o[3]], { type: 'vec4' });
-                c.uniform(ref, 'u_amb', BS.COLORS.amber, { type: 'vec4' });
-                c.uniform(ref, 'u_red', BS.COLORS.red, { type: 'vec4' });
+                c.uniform(ref, 'u_bsorb', [o[0], o[1], o[2], o[3]], { type: 'vec4' });
+                c.uniform(ref, 'u_bsamb', BS.COLORS.amber, { type: 'vec4' });
+                c.uniform(ref, 'u_bsred', BS.COLORS.red, { type: 'vec4' });
             }
             x.last = null;
             // the clock, as the Mario ghosts' (a value shared per connection, else a uniform), 60 times a second: the
@@ -3322,7 +3322,7 @@ class HudApp {
             const key = m.join('|');
             if (!force && key === x.last) return;
             x.last = key;
-            x.c.uniform(x.ref, 'u_m', m, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_bsmode', m, { type: 'vec4' });
         } else if (w.type === 'bsaura') {
             const on = this.driveMode === 'sport';       // the fire burns in Sport only
             if (x.shown !== on || force) { x.shown = on; x.c.set(x.ref, { visible: on }); }
@@ -3348,13 +3348,13 @@ class HudApp {
             const fs = this.bsFs.get(w.id) || '', U = (u, val) => { if (fs.indexOf(u) >= 0) x.c.uniform(x.ref, u, val, { type: 'vec4' }); };
             if (force || x.sport !== sport || x.last === null) {
                 x.sport = sport;
-                ['lit', 'trk', 'halo', 'mlt', 'mdk', 'r0', 'r1'].forEach((k) => U('u_' + k, pal[k]));
-                U('u_z', z);
+                ['lit', 'trk', 'halo', 'mlt', 'mdk', 'r0', 'r1'].forEach((k) => U('u_bs' + k, pal[k]));
+                U('u_bszone', z);
             }
-            U('u_b', b);
+            U('u_bsbar', b);
             x.last = key;
-            U('u_v', v);
-            U('u_p', p);
+            U('u_bsval', v);
+            U('u_bsplan', p);
         } else if (w.type === 'ddash') {
             const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
             const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));

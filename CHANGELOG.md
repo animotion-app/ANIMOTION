@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Dec 4 2026
+
+- **Custom Clusters 1.6.3:** Beerus Space's sky and planets should now draw on the car. 1.6.2's status line showed the cause: the fire's simple shader drew while the sky and planets were refused at every level, even the plainest one with no texture. What they had and the fire hadn't were uniforms named u_m, u_v and u_p, like the model / view / projection uniforms a renderer's own vertex shader declares; the car's cluster-render evidently does, so the program could not be built (the bench's vertex shader has none). Every Beerus uniform is now u_bs... (u_bsmode, u_bsplan, u_bsval, ...). The full shaders changed, so the saved levels start again at 0 (full detail); the step-down stays as a safety net.
+
 ## Dec 3 2026
 
 - **Custom Clusters 1.6.2:** Beerus Space finds a version of itself the car draws. 1.6.1's one-texture shaders were still refused on the car (the bench and ANGLE compile them, and the car names no line), so a refused Beerus layer now steps down through simpler shaders until one compiles: 1, the sky without galaxies, twinkles, shooting stars or the drifting planet, the planets without moons or rings, the fire without flames; 2, the bare pictures and the gauge rings in mediump; 3, no texture at all (a gradient sky, shaded discs). The level each layer runs at is kept in data/bs_levels.json (until the full shaders change), and the Settings tab's status line ends with it and the car's own reason, e.g. "Beerus sky L1 fire L1 planets L1 (sky L0 layer: effect did not compile ...)". A refusal that names no layer counts for every Beerus layer not yet drawn on that connection. Refused drops of layers the service never had are no longer shown.
