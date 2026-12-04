@@ -95,11 +95,16 @@ class MediaStore {
 // with the big speed or gear on it; small fuel and oil scales in the bottom corners; the picture in the trapezoid window in
 // the middle (see-through here: the picture and clip layers are under this one).
 //   u_sccol  the colour (rgb); u_scbar  speed 0..1, rpm 0..1 (of 8000), red zone 0..1, shift flash; u_scaux  fuel 0..1, oil 0..1
-const GEO = { L: 108, T: 60, B: 584, rTL: 258, rBL: 260, x0: 470, x1: 716, small: 322 };
-GEO.cTL = [GEO.L + GEO.rTL, GEO.T + GEO.rTL];
-GEO.cBL = [GEO.L + GEO.rBL, GEO.B - GEO.rBL];
-GEO.seg = [GEO.x0 - GEO.cBL[0], Math.PI / 2 * GEO.rBL, GEO.cBL[1] - GEO.cTL[1], Math.PI / 2 * GEO.rTL, GEO.x1 - GEO.cTL[0]];
-GEO.S = GEO.seg.reduce((a, b) => a + b, 0);
+/** A scale's shape, its corner centres, segment lengths and total length worked out. */
+function makeGeo(g) {
+    g = Object.assign({}, g);
+    g.cTL = [g.L + g.rTL, g.T + g.rTL];
+    g.cBL = [g.L + g.rBL, g.B - g.rBL];
+    g.seg = [g.x0 - g.cBL[0], Math.PI / 2 * g.rBL, g.cBL[1] - g.cTL[1], Math.PI / 2 * g.rTL, g.x1 - g.cTL[0]];
+    g.S = g.seg.reduce((a, b) => a + b, 0);
+    return g;
+}
+const GEO = makeGeo({ L: 108, T: 60, B: 584, rTL: 258, rBL: 260, x0: 470, x1: 716, small: 322 });
 // the window: a trapezoid, wide at the top (x, y, width at the top, height; the sides lean in by WIN_LEAN px over its height)
 const WIN = [600, 110, 720, 404], WIN_LEAN = 135;
 /** The point on the left scale's outline at f (0 bottom end .. 1 top end), moved `inset` px inwards: [x, y]. */
@@ -121,7 +126,9 @@ function smallPoint(f, r) { const a = (50 - 34 * f) * Math.PI / 180; return [GEO
 const n1 = (v) => v.toFixed(1);
 // the dash's geometry in GLSL: cv() coverage, sdo() distance to the scale's outline, spar() how far along it, winL() the window's
 // left edge (shared with oem_tint.js, which tints BMW's own dash by the same shapes)
-const GEO_GLSL = `const float PI = 3.14159265;
+/** The geometry's GLSL for a given shape (GEO-like: L, T, B, rTL, rBL, x0, x1, cTL, cBL, seg, S) and window. */
+function geoGlsl(GEO, WIN, WIN_LEAN) {
+    return `const float PI = 3.14159265;
 const float S = ${n1(GEO.S)};
 float cv(float d) { return clamp(0.5 - d, 0.0, 1.0); }
 // distance to the scale's rounded outline (< 0 inside it), the left one's geometry (the right one mirrored)
@@ -144,6 +151,8 @@ float spar(vec2 p) {
 }
 float winL(float y) { return ${n1(WIN[0])} + (y - ${n1(WIN[1])}) * ${(WIN_LEAN / WIN[3]).toFixed(5)}; }
 `;
+}
+const GEO_GLSL = geoGlsl(GEO, WIN, WIN_LEAN);
 const SCFRAME = `precision highp float;
 varying vec2 v_uv;
 uniform vec2 u_scsize;
@@ -239,4 +248,4 @@ const COLORS = { blue: [60, 150, 255], cyan: [40, 220, 255], green: [60, 235, 11
     red: [255, 55, 45], pink: [255, 80, 170], purple: [170, 90, 255], white: [235, 240, 250] };
 
 
-module.exports = { TARGETS, GEO, GEO_GLSL, scalePoint, smallPoint, WIN_LEAN, COLORS, WIN, RADIUS, PW, PH, QR, VW, VH, FB, CLIP_FPS, CLIP_MAX_S, ACCENT, MediaStore, scframe: SCFRAME };
+module.exports = { TARGETS, GEO, GEO_GLSL, geoGlsl, makeGeo, scalePoint, smallPoint, WIN_LEAN, COLORS, WIN, RADIUS, PW, PH, QR, VW, VH, FB, CLIP_FPS, CLIP_MAX_S, ACCENT, MediaStore, scframe: SCFRAME };

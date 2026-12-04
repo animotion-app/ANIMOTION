@@ -285,7 +285,7 @@
   const photoBd = /[?&]photo=1/.test(location.search) ? new Image() : null;
   if (photoBd) photoBd.src = '/backdrop.png';
   function drawStockCluster() {
-    if (photoBd && photoBd.complete && photoBd.naturalWidth) { ctx.drawImage(photoBd, 0, 0, VW, Math.min(VH, 660)); if (VH > 660) { ctx.fillStyle = '#000'; ctx.fillRect(0, 660, VW, VH - 660); } return; }
+    if (photoBd && photoBd.complete && photoBd.naturalWidth) { ctx.drawImage(photoBd, 0, 0, VW, VH); return; }
     ctx.fillStyle = '#05070a'; ctx.fillRect(0, 0, VW, VH);
     ctx.fillStyle = '#1d3b5c'; ctx.fillRect(416, 120, 1088, 480);
     ctx.strokeStyle = '#2c5a8a'; ctx.lineWidth = 3;
