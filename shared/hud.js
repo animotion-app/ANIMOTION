@@ -317,13 +317,18 @@ const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true };   // effect
 // leaves that area see-through all the time: an effect's shader is wrapped so it fades to nothing there, an image layer's
 // pixels are faded there as they are sent. A rounded box in cluster px (x, y, w, h, corner radius), fading over MSG_FEATHER px
 // round it. Measured off photos of the X3's popups (Dec 4 2026): the panel from about y 614, about 380 px wide.
-const MSG_ROOM = [700, 600, 520, 120, 24], MSG_FEATHER = 24;
+// "msgRoom": 'soft' (the default) keeps the theme there at MSG_SOFT of its opacity, so it still reads as one picture and a
+// pop-up shows through it; 'clear' fades it out altogether; 'off' draws over the area as before (car photos Dec 4 2026: the
+// clear cut-out showed BMW's dark strip panel as a notch in every theme).
+const MSG_ROOM = [700, 600, 520, 120, 24], MSG_FEATHER = 56, MSG_SOFT = 0.65;
+let msgFloor = 0;                // the opacity left inside the box: set by _msgOn from the setting
 /** The see-through factor (0 inside the box .. 1 clear of it) at cluster px (px, py). */
 function msgFactor(px, py) {
     const [x, y, w, h, r] = MSG_ROOM;
     const qx = Math.abs(px - (x + w / 2)) - (w / 2 - r), qy = Math.abs(py - (y + h / 2)) - (h / 2 - r);
     const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
-    return d <= 0 ? 0 : d >= MSG_FEATHER ? 1 : d / MSG_FEATHER;
+    const f = d <= 0 ? 0 : d >= MSG_FEATHER ? 1 : d / MSG_FEATHER;
+    return msgFloor + (1 - msgFloor) * f * f * (3 - 2 * f);
 }
 /** A layer at (lx, ly) of w x h reaches the message area (with its fade). */
 function msgTouches(lx, ly, w, h) {
@@ -346,7 +351,7 @@ function msgShader(fs, lx, ly, w, h) {
         '    vec2 msgp = v_uv * vec2(' + glf(w) + ', ' + glf(h) + ');\n' +
         '    vec2 msgq = abs(msgp - vec2(' + glf(cx) + ', ' + glf(cy) + ')) - vec2(' + glf(mw / 2 - r) + ', ' + glf(mh / 2 - r) + ');\n' +
         '    float msgd = length(max(msgq, 0.0)) + min(max(msgq.x, msgq.y), 0.0) - ' + glf(r) + ';\n' +
-        '    gl_FragColor *= clamp(msgd / ' + glf(MSG_FEATHER) + ', 0.0, 1.0);\n}\n';
+        '    gl_FragColor *= mix(' + glf(msgFloor) + ', 1.0, smoothstep(0.0, ' + glf(MSG_FEATHER) + ', msgd));\n}\n';
 }
 /**
  * Image pixels on their way to a layer at (ox, oy) (cluster px), faded over the message area: rects in the layer's px with
@@ -797,7 +802,11 @@ class HudApp {
     }
     _cameraOn() { return this.target === 'panel' && !!this.ctx.settings.item('cameraNotch') && this.setting('cameraNotch') === true; }
     /** The message area is kept see-through (MSG_ROOM): the cluster, the setting on (and in this app's list). */
-    _msgOn() { return this.target === 'panel' && !!this.ctx.settings.item('msgRoom') && this.setting('msgRoom') !== false; }
+    _msgOn() {
+        const v = this.target === 'panel' && this.ctx.settings.item('msgRoom') ? this.setting('msgRoom') : 'off';
+        msgFloor = v === 'clear' ? 0 : MSG_SOFT;
+        return v === 'soft' || v === 'clear';
+    }
 
     _scale() {
         if (!this.ctx.settings.item('hudScale')) return 1;
