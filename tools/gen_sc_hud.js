@@ -2,7 +2,7 @@
 'use strict';
 /**
  * Generates apps/custom_huds/hud/layouts/sc.json (the Showcase HUD): the driver's picture, or a short clip (only in Park),
- * in a window on the left of the HUD, the speed and gear on its right (shared/showcase.js TARGETS.hud).
+ * in a window on the right of the HUD, the speed and gear on its left, above BMW's own speed (shared/showcase.js TARGETS.hud).
  *     node tools/gen_sc_hud.js
  */
 const fs = require('fs');
@@ -10,14 +10,14 @@ const path = require('path');
 const { TARGETS } = require('../shared/showcase');
 const HUD = path.join(__dirname, '..', 'apps', 'custom_huds', 'hud');
 const cell = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'fonts', n + '.json'))).cellHeight;
-const T = TARGETS.hud, X = 228, Y = 176;
+const T = TARGETS.hud, X = 356, Y = 104;   // right of BMW's own speed and sign (x 120..350 from y 235 down)
 const W = [];
 W.push({ id: 'picture', type: 'scpic', class: 'content', z: 0, x: X, y: Y, w: T.pw, h: T.ph });
 W.push({ id: 'clip', type: 'scvideo', class: 'content', z: 1, x: X, y: Y, w: T.pw, h: T.ph });
 const text = (id, x, y, w, font, txt, align, extra) => W.push(Object.assign({ id, type: 'text', z: 10, x, y, w, h: cell(font), text: txt, font, align }, extra));
-text('speed', 556, 218, 124, 'big', '{{speed}}', 'center');
-text('speed_u', 556, 256, 124, 'label', '{{u:speed}}', 'center', { color: 'dim' });
-text('gear', 556, 286, 124, 'mid', '{{gearMario}}', 'center');
+text('speed', 140, 122, 200, 'big', '{{speed}}', 'center');
+text('speed_u', 140, 160, 200, 'label', '{{u:speed}}', 'center', { color: 'dim' });
+text('gear', 140, 190, 200, 'mid', '{{gearMario}}', 'center');
 text('add1', X, Y + 66, T.pw, 'label', '{{scLine1}}', 'center');
 text('add2', X, Y + 96, T.pw, 'label', '{{scLine2}}', 'center', { color: 'dim' });
 const out = {

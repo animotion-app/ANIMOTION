@@ -299,6 +299,7 @@ const Photo = require('./photo');                   // its photo and the phone u
 const SC = require('./showcase');                    // the Showcase theme: the driver's picture or clip in the cluster
 const { PopupWatch } = require('./popup_watch');
 const { Relay } = require('./relay');               // the phone link: pictures and clips through ntfy.sh, end to end encrypted
+const { Lyrics } = require('./lyrics');             // timed lyrics for the song playing (the Lyric HUD), from LRCLIB
 const qr = require('./qr');    // BMW's pop-ups: a window through the theme while one shows
 const RS = require('./rs');                         // the 992 GT3 RS theme's dial layer (rsdash)
 const Mario = require('./mario');                   // the Mario theme's widgets (mariobar, mariosky, mariogl, mariogr, artimg, marioghost)
@@ -387,6 +388,7 @@ function msgPixels(buf, rects, ox, oy, lw, lh) {
 }
 const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
 const CLOCK_TYPES = { marioghost: true, gbpic: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
 const GUARD_CALM_MS = 60000;   // a theme up this long starts its count again
@@ -679,11 +681,12 @@ class HudApp {
         // Photo Dash: the driver's photo (photo.js) and the page a phone sends it from; panel target only
         this.photo = new Photo.PhotoStore(ctx.dataDir, this.log);
         this.photoServer = this.target === 'panel' && this.config.photoPage !== false ? new Photo.PhotoServer(this.photo, ctx.settings, () => { const v = this._raw('speed'); return this.car.data().demo === true || !isNum(v) || v < Photo.MAX_KMH; }, this.log) : null;
-        this.media = new SC.MediaStore(ctx.dataDir, this.log, SC.TARGETS[this.target === 'hud' ? 'hud' : 'cluster']);
+        this.shows = new SC.MediaStore(ctx.dataDir, this.log, SC.TARGETS[this.target === 'hud' ? 'hud' : 'cluster']);
+        this.lyrics = new Lyrics({ dataDir: ctx.dataDir, log: this.log, host: process.env.MGU_LYRICS_HOST || undefined, insecure: !!process.env.MGU_LYRICS_HOST });
         // the phone link (relay.js): the phone page on GitHub Pages sends through ntfy.sh, the car follows it (needs the internet)
         this.relay = this.target === 'panel' || this.target === 'hud' ? new Relay({ dataDir: ctx.dataDir, log: this.log, take: (kind, buf, h) => this._relayTake(kind, buf, h), target: this.target === 'hud' ? 'hud' : 'cluster',
             host: process.env.MGU_RELAY_HOST || undefined, insecure: !!process.env.MGU_RELAY_HOST, pageUrl: process.env.MGU_RELAY_PAGE || undefined }) : null;
-        if (this.photoServer) this.photoServer.extra = (req, res, u, pinOk, send) => SC.handle(req, res, u, this.media, pinOk, () => this._parkedSlow(), send, this.log);
+        if (this.photoServer) this.photoServer.extra = (req, res, u, pinOk, send) => SC.handle(req, res, u, this.shows, pinOk, () => this._parkedSlow(), send, this.log);
         // "msgRoom" Auto: the theme opens a real window (cluster-render's cut-out) while the cluster shows one of BMW's pop-ups
         this.popupWatch = this.target === 'panel' ? new PopupWatch({
             ask: () => { if (this.client.ready) this.client.status(); },
@@ -2149,9 +2152,9 @@ class HudApp {
             case 'runState': return this.runs.word();
             case 'runLabel': return us ? '0-60 MPH' : '0-100 KM/H';
             case 'warm': { const o = this._raw('oil'); return isNum(o) ? (o < 80 ? 'WARMING UP' : 'ENGINE WARM') : ''; }
-            case 'scLine1': return !this.media || this.media.hasPicture() ? '' : this.media.hasClip() ? (this._parkedNow() ? '' : this.target === 'hud' ? 'VIDEO PLAYS IN PARK' : 'YOUR VIDEO PLAYS IN PARK') : this.target === 'hud' ? 'ADD A PICTURE OR VIDEO' : 'SCAN WITH YOUR PHONE';
-            case 'scLine2': return this.media && (this.media.hasPicture() || this.media.hasClip()) ? '' : this.target === 'hud' ? 'Phone tab, centre screen' : 'to send a picture or a video';
-            case 'scLine3': return this.media && (this.media.hasPicture() || this.media.hasClip()) || !this.relay ? '' : this.relay.state === 'on' ? 'The car is online' : this.relay.state === 'offline' ? 'Get the car online: Store, Settings, Wi-Fi' : 'Connecting...';
+            case 'scLine1': return !this.shows || this.shows.hasPicture() ? '' : this.shows.hasClip() ? (this._parkedNow() ? '' : this.target === 'hud' ? 'VIDEO PLAYS IN PARK' : 'YOUR VIDEO PLAYS IN PARK') : this.target === 'hud' ? 'ADD A PICTURE OR VIDEO' : 'SCAN WITH YOUR PHONE';
+            case 'scLine2': return this.shows && (this.shows.hasPicture() || this.shows.hasClip()) ? '' : this.target === 'hud' ? 'Phone tab, centre screen' : 'to send a picture or a video';
+            case 'scLine3': return this.shows && (this.shows.hasPicture() || this.shows.hasClip()) || !this.relay ? '' : this.relay.state === 'on' ? 'The car is online' : this.relay.state === 'offline' ? 'Get the car online: Store, Settings, Wi-Fi' : 'Connecting...';
             case 'photoLine1': return this.photo && this.photo.has() ? '' : 'SCAN TO ADD YOUR PHOTO';
             case 'photoLine2': return this.photo && this.photo.has() || !this.relay ? '' : this.relay.state === 'on' ? 'The car is online' : this.relay.state === 'offline' ? 'Get the car online first' : 'Connecting...';
             case 'photoLine3': return '';
@@ -2161,6 +2164,8 @@ class HudApp {
             case 'speedMph': { const v = this._raw('speed'); return fix(isNum(v) ? v * 0.621371 : v, 0); }   // always mph, whatever the Units setting
             case 'u:speed': return us ? 'MPH' : 'KM/H';
             case 'mediaTitle': return this._mediaOn() ? this.media.title : '';
+            // the Lyric HUD: the line being sung (wrapped over two rows), the next one, and what is going on without one
+            case 'lyric1': case 'lyric2': case 'lyricNext': case 'lyricInfo': case 'lyricSong': return this._lyricText(tok);
             case 'mediaTitleLcd': return this._mediaOn() ? lcdText(this.media.title) : '';       // Disc Dash's pixel font: capitals, digits and a little punctuation
             case 'mediaArtistLcd': return this._mediaOn() ? lcdText(this.media.artist) : '';
             case 'mediaTitleCaps': return this._mediaOn() ? String(this.media.title).toUpperCase().replace(/[^A-Z0-9-]+/g, ' ').replace(/ +/g, ' ').trim() : '';
@@ -2590,7 +2595,7 @@ class HudApp {
             c = this._clientAt(this._connOf(w));
             const base = { target: this.target, klass: w.class || 'content', z: w.z || 0, x: w.x, y: w.y, w: w.w, h: w.h };
             if (IMAGE_TYPES[w.type]) ref = c.image(Object.assign({ iw: w.w, ih: w.h }, w.type === 'nav' ? this._navImage(w) : null, base));
-            else if (w.type === 'scvideo') ref = c.video(Object.assign({ vw: this.media.vw, vh: this.media.vh, fps: SC.CLIP_FPS, stall_ms: 0, visible: 0 }, base));
+            else if (w.type === 'scvideo') ref = c.video(Object.assign({ vw: this.shows.vw, vh: this.shows.vh, fps: SC.CLIP_FPS, stall_ms: 0, visible: 0 }, base));
             else {
                 // Beerus Space: the shader at the level the car compiles (_bsRefused steps a refused one down); none: no layer
                 let fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : shaders[w.type];
@@ -3175,6 +3180,26 @@ class HudApp {
         }
     }
 
+    /** The Lyric HUD's texts (lyrics.js): looked up once per song, the line for the song's position now. */
+    _lyricText(tok) {
+        const on = this._mediaOn(), m = this.media;
+        if (!on) { this.lyrics.song('', '', 0); return tok === 'lyricInfo' ? 'NOTHING PLAYING' : ''; }
+        this.lyrics.song(m.title, m.artist, m.total || 0);
+        if (tok === 'lyricSong') { const t = (m.title + (m.artist ? '  -  ' + m.artist : '')).replace(/[^\x20-\x7e]/g, ''); return t.length > 44 ? t.slice(0, 41) + '...' : t; }
+        const a = this.lyrics.at(this._mediaElapsed());
+        if (tok === 'lyricInfo') {
+            return { synced: '', looking: 'LOOKING UP THE LYRICS', missing: 'NO TIMED LYRICS FOR THIS SONG', instrumental: 'INSTRUMENTAL',
+                offline: 'NO INTERNET FOR LYRICS', none: '' }[a.state] || '';
+        }
+        if (tok === 'lyricNext') return a.next.length > 34 ? a.next.slice(0, 31) + '...' : a.next;
+        // the line in up to two rows of about LYRIC_ROW characters, split at a word
+        const words = String(a.line || (a.state === 'synced' && !a.line ? '' : '')).split(' ');
+        let r1 = '', r2 = '';
+        words.forEach((w) => { if (!r2 && (r1 + ' ' + w).trim().length <= LYRIC_ROW) r1 = (r1 + ' ' + w).trim(); else r2 = (r2 + ' ' + w).trim(); });
+        if (r2.length > LYRIC_ROW) r2 = r2.slice(0, LYRIC_ROW - 3) + '...';
+        return tok === 'lyric1' ? r1 : r2;
+    }
+
     /** Something is playing that has a title (the music panel shows it; "showWhen": "media"). */
     _mediaOn() { return !!(this.media && this.media.title); }
 
@@ -3189,13 +3214,13 @@ class HudApp {
     /** Showcase: the picture (SC.PW x SC.PH at the widget's size), or nothing (transparent: the frame's dark window) without one. */
     _scPicPaint(x) {
         x.mediaV = this._scKey();
-        const w = x.w, ok = this.media.hasPicture() && w.w === this.media.pw && w.h === this.media.ph;
-        if (ok) { this._blit(x, null, this.media.pic); return; }
+        const w = x.w, ok = this.shows.hasPicture() && w.w === this.shows.pw && w.h === this.shows.ph;
+        if (ok) { this._blit(x, null, this.shows.pic); return; }
         // no picture: the window dark and opaque (the cluster's own dials would show through a see-through one), and
         // without a clip either the phone link's QR code on its left
         const buf = Buffer.alloc(w.w * w.h * 4);
         for (let i = 0; i < buf.length; i += 4) { buf[i] = 4; buf[i + 1] = 6; buf[i + 2] = 14; buf[i + 3] = 255; }
-        const code = !this.media.hasClip() && this.target === 'panel' ? this._qrRgba(SC.QR[2]) : null;
+        const code = !this.shows.hasClip() && this.target === 'panel' ? this._qrRgba(SC.QR[2]) : null;
         if (code) {
             const [qx, qy, qs] = SC.QR;
             for (let y = 0; y < qs; y++) code.copy(buf, ((qy + y) * w.w + qx) * 4, y * qs * 4, (y + 1) * qs * 4);
@@ -3203,7 +3228,7 @@ class HudApp {
         this._blit(x, null, buf);
     }
     /** What the Showcase picture layer shows: redrawn when it changes. */
-    _scKey() { return this.media.version + '|' + (this.relay ? this.relay.url() : ''); }
+    _scKey() { return this.shows.version + '|' + (this.relay ? this.relay.url() : ''); }
     /** The phone link's QR code, px x px RGBA (null without the link), kept for the address. */
     _qrRgba(px) {
         if (!this.relay) return null;
@@ -3221,14 +3246,14 @@ class HudApp {
     _relayTake(kind, buf, h) {
         const gone = () => { if (typeof buf === 'string') { try { fs.unlinkSync(buf); } catch (e) { /* gone */ } } };
         if (kind !== 'clear' && !this._parkedSlow()) { gone(); return 'Only while the car is parked'; }
-        if (kind === 'pic') return this.media.savePicture(buf) ? null : 'The picture is the wrong size: update the phone page';
+        if (kind === 'pic') return this.shows.savePicture(buf) ? null : 'The picture is the wrong size: update the phone page';
         if (kind === 'photo') return this.photo.save(buf) ? null : 'The photo is the wrong size: update the phone page';
-        if (kind === 'clip') { if (typeof buf !== 'string') return 'Broken clip'; return this.media.takeClip(buf) ? null : 'The clip is the wrong size: update the phone page'; }
+        if (kind === 'clip') { if (typeof buf !== 'string') return 'Broken clip'; return this.shows.takeClip(buf) ? null : 'The clip is the wrong size: update the phone page'; }
         if (kind === 'clear') {
             // the phone's Remove buttons: the picture, the clip, or the Photo Dash photo
             const what = h && h.what;
             if (what === 'photo') { if (this.photo) this.photo.clear(); return null; }
-            if (what === 'pic' || what === 'clip') { this.media.clear(what === 'pic' ? 'picture' : 'clip'); return null; }
+            if (what === 'pic' || what === 'clip') { this.shows.clear(what === 'pic' ? 'picture' : 'clip'); return null; }
             return 'Nothing to remove';
         }
         gone();
@@ -3246,7 +3271,7 @@ class HudApp {
     /** The clip's player: the next frame CLIP_FPS times a second to every shown scvideo layer; stops itself once there is none. */
     _scPlayer() {
         if (this.scTimer) return;
-        this.scBuf = this.scBuf || Buffer.alloc(this.media.fb);
+        this.scBuf = this.scBuf || Buffer.alloc(this.shows.fb);
         this.scTimer = setInterval(() => this._guard('clip', () => {
             let any = false;
             this.widgets.forEach((x) => {
@@ -3254,8 +3279,8 @@ class HudApp {
                 any = true;
                 if (!x.shown || !x.c.ready) return;
                 const i = x.frameI || 0;
-                if (this.media.readFrame(i, this.scBuf)) x.c.frame(x.ref, this.scBuf, i + 1);
-                x.frameI = (i + 1) % Math.max(1, this.media.frames);
+                if (this.shows.readFrame(i, this.scBuf)) x.c.frame(x.ref, this.scBuf, i + 1);
+                x.frameI = (i + 1) % Math.max(1, this.shows.frames);
             });
             if (!any) { clearInterval(this.scTimer); this.scTimer = null; }
         }), Math.round(1000 / SC.CLIP_FPS));
@@ -3575,7 +3600,7 @@ class HudApp {
             x.c.uniform(x.ref, 'u_sccol', [a[0] / 255, a[1] / 255, a[2] / 255, 1], { type: 'vec4' });
             x.c.uniform(x.ref, 'u_scbar', b, { type: 'vec4' });
         } else if (w.type === 'scvideo') {
-            const on = this.media.hasClip() && this._parkedNow();
+            const on = this.shows.hasClip() && this._parkedNow();
             if (x.shown !== on || force) { x.shown = on; x.c.set(x.ref, { visible: on ? 1 : 0 }); if (on) x.frameI = 0; }
         } else if (w.type === 'pdash') {
             const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm');

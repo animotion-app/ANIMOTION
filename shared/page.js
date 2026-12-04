@@ -489,7 +489,7 @@ class Page {
             'so the phone can be on any network. Only while parked; a clip plays only in Park.',
         ]);
         // what the car has, and Remove for each
-        const md = this.hud.media, ph = this.hud.photo;
+        const md = this.hud.shows, ph = this.hud.photo;
         const items = [['Picture', md && md.hasPicture(), () => md.clear('picture')], ['Video clip', md && md.hasClip(), () => md.clear('clip')]];
         if (!hud) items.push(['Photo Dash photo', ph && ph.has(), () => ph.clear()]);
         let iy = 316;

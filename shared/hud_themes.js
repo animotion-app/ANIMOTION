@@ -317,4 +317,6 @@ function color(theme, c) {
     THEMES.sc_hud = Object.assign({}, THEMES.mario, { name: 'Showcase', fg: [235, 245, 255, 255], dim: [140, 190, 240, 255], gold: [235, 245, 255, 255], arc: [110, 196, 255, 255],
         line: [110, 196, 255, 255], head: [110, 196, 255, 255], gear: [235, 245, 255, 255], accent: [110, 196, 255, 255], track: [70, 110, 160, 96] });
 })();
+// Lyric HUD (layout lyrics.json in Custom HUDs): the line in white, the rest in a soft blue
+(function () { THEMES.ly_hud = Object.assign({}, THEMES.sc_hud, { name: 'Lyric HUD' }); })();
 module.exports = { THEMES, M_STRIPE, LIGHTS, VERDICT, color };

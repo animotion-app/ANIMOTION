@@ -42,6 +42,8 @@ HUD_FONTS = [
     # Vector: now playing (any printable ASCII: a song's text is folded to it, hud.js mediaText)
     ('np_title', 'BarlowSemiCondensed-SemiBold.ttf', 22, ''.join(chr(i) for i in range(32, 127))),
     ('np_small', 'Barlow-Medium.ttf', 16, ''.join(chr(i) for i in range(32, 127))),
+    # Lyric HUD: the line being sung, big, and the next one (any printable ASCII: lyrics are folded to it, lyrics.js)
+    ('ly_big', 'BarlowSemiCondensed-SemiBold.ttf', 32, ''.join(chr(i) for i in range(32, 127))),
 ]
 # Cluster Themes, 1920x720 LCD. GT3: the race-dash look, Barlow Condensed.
 CLUSTER_FONTS = [

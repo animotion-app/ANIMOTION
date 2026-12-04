@@ -2,7 +2,7 @@
   "id": "custom_huds",
   "title": "Custom HUDs",
   "description": "My own HUD layouts: Mario and Mario Sport (rev bar), 992 GT3 RS and 992 GT3 RS Sport, Game Boi and Game Boi Sport (rpm bar), Beerus Space and Beerus Space Sport (rpm bar), with the gear, speed or rpm and the drive mode.",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "internet": true,
   "maxDiskUsage": 62914560,
   "vendor": "custom",
@@ -49,7 +49,8 @@
     "showcase.js",
     "popup_watch.js",
     "relay.js",
-    "qr.js"
+    "qr.js",
+    "lyrics.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {
@@ -191,6 +192,10 @@
         [
           "sc",
           "Showcase"
+        ],
+        [
+          "lyrics",
+          "Lyric HUD"
         ]
       ]
     },
@@ -245,6 +250,10 @@
         [
           "sc",
           "Showcase"
+        ],
+        [
+          "lyrics",
+          "Lyric HUD"
         ]
       ]
     },
@@ -293,6 +302,10 @@
         [
           "sc",
           "Showcase"
+        ],
+        [
+          "lyrics",
+          "Lyric HUD"
         ]
       ]
     },
@@ -341,6 +354,10 @@
         [
           "sc",
           "Showcase"
+        ],
+        [
+          "lyrics",
+          "Lyric HUD"
         ]
       ]
     },
