@@ -59,16 +59,24 @@ class Relay {
         try { j = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { /* new */ }
         if (j && /^cc[0-9a-f]{24}$/.test(j.topic) && typeof j.key === 'string' && Buffer.from(j.key, 'base64').length === 32) {
             this.topic = j.topic; this.key = Buffer.from(j.key, 'base64'); this.since = j.since || '';
+            this.devCode = /^\d{6}$/.test(j.devCode || '') ? j.devCode : this._code();
+            if (j.devCode !== this.devCode) this._save();
         } else this._new();
+        this.devTries = []; this.devLockUntil = 0;
     }
+    /** A new 6-digit developer code (the signal list download asks for it). */
+    _code() { return String(crypto.randomInt(0, 1000000)).padStart(6, '0'); }
+    /** A new developer code (the centre screen's "New code"): the old one stops working. */
+    newDevCode() { this.devCode = this._code(); this.devTries = []; this.devLockUntil = 0; this._save(); }
     _new() {
         this.topic = 'cc' + crypto.randomBytes(12).toString('hex');
         this.key = crypto.randomBytes(32);
         this.since = '';
+        this.devCode = this._code();
         this._save();
     }
     _save() {
-        try { fs.writeFileSync(this.file, JSON.stringify({ topic: this.topic, key: this.key.toString('base64'), since: this.since || '' })); } catch (e) { /* read-only */ }
+        try { fs.writeFileSync(this.file, JSON.stringify({ topic: this.topic, key: this.key.toString('base64'), since: this.since || '', devCode: this.devCode })); } catch (e) { /* read-only */ }
     }
     /** The address the QR code carries. */
     url() { return this.pageUrl + '#1.' + this.topic + '.' + b64u(this.key) + (this.o.target && this.o.target !== 'cluster' ? '.' + this.o.target : ''); }
@@ -217,8 +225,19 @@ class Relay {
      * The phone page's "signal list" button: the head unit's catalog, deflated and sealed with the key, put on the channel as
      * an attachment (catalog.bin) for the phone to download, then the answer. Works in any gear.
      */
-    _catalog(id) {
+    _catalog(id, code) {
         const no = (msg) => { this.log.warn('relay: catalog: ' + msg); this._answer({ t: 'done', id, ok: false, msg }); };
+        // the developer code (shown only on the car's centre screen): 5 wrong ones in 15 minutes lock it for an hour
+        const now = Date.now();
+        if (now < this.devLockUntil) { no('Locked after too many wrong codes: try again in ' + Math.ceil((this.devLockUntil - now) / 60000) + ' min'); return; }
+        const ok = typeof code === 'string' && code.length === 6 && this.devCode && crypto.timingSafeEqual(Buffer.from(code), Buffer.from(this.devCode));
+        if (!ok) {
+            this.devTries = this.devTries.filter((t) => now - t < 15 * 60000).concat(now);
+            if (this.devTries.length >= 5) { this.devLockUntil = now + 3600000; this.devTries = []; no('Wrong code. Locked for an hour'); return; }
+            no('Wrong developer code (on the car: Custom Clusters, Phone tab)');
+            return;
+        }
+        this.devTries = [];
         const file = process.env.MGU_SOMEIP_CATALOG || CATALOG;
         fs.readFile(file, (err, raw) => {
             if (err) { no('The car would not let the app read its signal list (' + (err.code || err.message) + ')'); return; }
@@ -252,7 +271,7 @@ class Relay {
         if (u.have < h.parts) return;
         this.uploads.delete(h.id);
         let data = Buffer.concat(u.parts);
-        if (h.kind === 'catalog') { this._catalog(h.id); return; }
+        if (h.kind === 'catalog') { this._catalog(h.id, h.code); return; }
         const finish = (buf) => {
             Promise.resolve().then(() => this.o.take(h.kind, buf, h)).then((why) => {
                 this.log.info('relay: ' + h.kind + (Buffer.isBuffer(buf) ? ' of ' + buf.length + ' bytes ' : ' ') + (why ? 'refused: ' + why : 'kept'));
