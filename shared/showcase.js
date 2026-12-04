@@ -1,10 +1,10 @@
 'use strict';
 /**
- * Showcase cluster theme (layout sc.json): the driver's own picture, or a short video clip, in a big window in the middle
- * of the cluster, the speed on the left and the gear, drive mode and revs on the right, fuel and oil as bars under them.
+ * Showcase cluster theme (layout sc.json): BMW's own M dash in one colour, with the driver's own picture, or a short video
+ * clip, in the trapezoid window in the middle.
  *
- * The picture and the clip come from the phone, on the Photo Dash page's server (photo.js, same PIN): /show. The phone's
- * browser does all the decoding, so the head unit needs none:
+ * The picture and the clip come from the phone page (cluster-phone, through relay.js). The phone's browser does all the
+ * decoding, so the head unit needs none:
  *   - a picture: cropped and scaled to PW x PH and sent as raw RGBA (an image layer);
  *   - a clip: the phone seeks through the video it picked and sends CLIP_FPS frames a second, each scaled to VW x VH and
  *     turned into cluster-render's 4:2:0 atlas (PROTOCOL.md: Y w x h, then U and V side by side, w/2 each, in h/2 rows;
@@ -16,9 +16,9 @@ const fs = require('fs');
 const path = require('path');
 
 // the window, in panel px (the hood line hides the top corners, the camera sits over the top middle, BMW's strip is below 660)
-const WIN = [600, 140, 720, 404], RADIUS = 22;
+const RADIUS = 0;
 const PW = 720, PH = 404;                       // the picture, at the window's size
-const QR = [40, 62, 280];                       // without a picture or clip: the phone link's QR code in the window (x, y, size)
+const QR = [230, 14, 260];                      // without a picture or clip: the phone link's QR code in the window (x, y, size), top centre
 const VW = 640, VH = 360;                       // a clip's frames (scaled up 1.5x to the window): 345,600 bytes each
 const FB = VW * VH * 3 / 2;
 const CLIP_FPS = 12, CLIP_MAX_S = 10, CLIP_MAX_FRAMES = CLIP_FPS * CLIP_MAX_S;
@@ -89,76 +89,144 @@ class MediaStore {
     }
 }
 
-// The theme's dials and the frame round the window, in one colour (the "scColor" setting, or the drive mode's): the stock
-// arrangement, a speedometer arc on the left and a rev counter on the right, both open towards the middle (shared/pdash.js's
-// geometry), drawn as glowing lines: the arc's edges, its ticks, the band lit up to the value, the rev counter's red zone in
-// red; transparent inside the window.
-//   u_scwin  the window (x, y, w, h, layer px); u_sccol  the colour (rgb); u_scbar  speed 0..1, rpm 0..1, red zone 0..1, shift flash
-const DIAL = { spd: [350, 392], rev: [1570, 392], r: 270, band: 44, a0: -140, span: 180 };
+// Showcase's frame (the "scframe" layer, 1920 x 660): BMW's own M dash (G-series Live Cockpit, 2019 on) drawn in one colour. Two
+// big scales hug the screen's sides, each a rounded outline running from the bottom up and round into the top edge (speed on
+// the left, 0 at the bottom; revs on the right, mirrored), the numbers inside it, a red needle; a grey mesh panel inside each
+// with the big speed or gear on it; small fuel and oil scales in the bottom corners; the picture in the trapezoid window in
+// the middle (see-through here: the picture and clip layers are under this one).
+//   u_sccol  the colour (rgb); u_scbar  speed 0..1, rpm 0..1 (of 8000), red zone 0..1, shift flash; u_scaux  fuel 0..1, oil 0..1
+const GEO = { L: 108, T: 60, B: 584, rTL: 258, rBL: 260, x0: 470, x1: 716, small: 322 };
+GEO.cTL = [GEO.L + GEO.rTL, GEO.T + GEO.rTL];
+GEO.cBL = [GEO.L + GEO.rBL, GEO.B - GEO.rBL];
+GEO.seg = [GEO.x0 - GEO.cBL[0], Math.PI / 2 * GEO.rBL, GEO.cBL[1] - GEO.cTL[1], Math.PI / 2 * GEO.rTL, GEO.x1 - GEO.cTL[0]];
+GEO.S = GEO.seg.reduce((a, b) => a + b, 0);
+// the window: a trapezoid, wide at the top (x, y, width at the top, height; the sides lean in by WIN_LEAN px over its height)
+const WIN = [600, 110, 720, 404], WIN_LEAN = 135;
+/** The point on the left scale's outline at f (0 bottom end .. 1 top end), moved `inset` px inwards: [x, y]. */
+function scalePoint(f, inset) {
+    const g = GEO, s0 = g.seg;
+    let s = Math.max(0, Math.min(1, f)) * g.S;
+    if (s <= s0[0]) return [g.x0 - s, g.B - inset];
+    s -= s0[0];
+    if (s <= s0[1]) { const a = Math.PI / 2 - s / g.rBL, r = g.rBL - inset; return [g.cBL[0] - r * Math.cos(a), g.cBL[1] + r * Math.sin(a)]; }
+    s -= s0[1];
+    if (s <= s0[2]) return [g.L + inset, g.cBL[1] - s];
+    s -= s0[2];
+    if (s <= s0[3]) { const a = s / g.rTL, r = g.rTL - inset; return [g.cTL[0] - r * Math.cos(a), g.cTL[1] - r * Math.sin(a)]; }
+    s -= s0[3];
+    return [g.cTL[0] + s, g.T + inset];
+}
+/** A small corner scale's point (fuel left, oil right) at f (0 .. 1, bottom to top), at radius r from the corner's centre. */
+function smallPoint(f, r) { const a = (50 - 34 * f) * Math.PI / 180; return [GEO.cBL[0] - r * Math.cos(a), GEO.cBL[1] + r * Math.sin(a)]; }
+const n1 = (v) => v.toFixed(1);
 const SCFRAME = `precision highp float;
 varying vec2 v_uv;
 uniform vec2 u_scsize;
-uniform vec4 u_scwin;
 uniform vec4 u_sccol;
 uniform vec4 u_scbar;
+uniform vec4 u_scaux;
 const float PI = 3.14159265;
-const float R = ${DIAL.r.toFixed(1)};
-const float B = ${DIAL.band.toFixed(1)};
+const float S = ${n1(GEO.S)};
 float cv(float d) { return clamp(0.5 - d, 0.0, 1.0); }
-float sdbox(vec2 p, vec2 b, float r) {
-    vec2 q = abs(p) - b + vec2(r);
-    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+// distance to the scale's rounded outline (< 0 inside it), the left one's geometry (the right one mirrored)
+float sdo(vec2 p) {
+    vec2 c = vec2(${n1(GEO.L + 1000)}, ${n1((GEO.T + GEO.B) / 2)});
+    vec2 b = vec2(1000.0, ${n1((GEO.B - GEO.T) / 2)});
+    vec2 d = p - c;
+    float r = d.x < 0.0 ? (d.y < 0.0 ? ${n1(GEO.rTL)} : ${n1(GEO.rBL)}) : 0.0;
+    vec2 q = abs(d) - b + vec2(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
-vec3 dial(vec3 c, vec2 d, float fp, float val, float red, vec3 col, float n, float m, float flash) {
-    float r = length(d);
-    float inA = step(-0.003, fp) * step(fp, 1.003);
-    vec3 RED = vec3(1.0, 0.16, 0.12);
-    vec3 fc = mix(col, RED, step(red, fp));
-    fc = mix(fc, vec3(1.0), flash * 0.5);
-    // the band lit up to the value: a soft fill that is brightest at its outer edge
-    float inB = step(R - B, r) * step(r, R) * inA;
-    float lit = inB * step(0.0, fp) * step(fp, val);
-    float t = clamp((R - r) / B, 0.0, 1.0);
-    c += fc * lit * (0.10 + 0.30 * (1.0 - t));
-    // the edges: a bright outer line with a glow, a dim inner one
-    float edge = cv(abs(r - R) - 1.3) * inA;
-    c = mix(c, mix(fc, vec3(1.0), 0.25), edge);
-    c += fc * exp(-abs(r - R) / 7.0) * inA * 0.30;
-    c = mix(c, col * 0.45, cv(abs(r - (R - B)) - 0.8) * inA);
-    // ticks: n major intervals of m minor steps
-    float u = fp * n * m, k = floor(u + 0.5);
-    float off = (u - k) / (n * m) * PI * r;
-    float isMaj = step(abs(mod(k, m)), 0.1);
-    float inr = step(-0.2, u) * step(u, n * m + 0.2);
-    float maj = isMaj * cv(abs(off) - 1.6) * cv(max(R - 26.0 - r, r - R + 2.0)) * inr;
-    float mnr = (1.0 - isMaj) * cv(abs(off) - 0.8) * cv(max(R - 14.0 - r, r - R + 2.0)) * inr;
-    vec3 tc = mix(col, RED, step(red, k / (n * m)));
-    c = mix(c, mix(tc, vec3(1.0), 0.35), maj);
-    c = mix(c, tc * 0.8, mnr);
-    // the pointer: a short bright bar across the band
-    float pe = abs(fp - val) * PI * r;
-    c = mix(c, vec3(1.0), cv(pe - 2.0) * inB * step(0.0, val) * step(val, 1.0));
-    c += fc * exp(-max(pe - 2.0, 0.0) / 10.0) * inB * 0.35;
+// how far along the outline (px from its bottom end) the point nearest p is
+float spar(vec2 p) {
+    float mid = ${n1((GEO.cTL[1] + GEO.cBL[1]) / 2)};
+    if (p.y >= mid && p.x >= ${n1(GEO.cBL[0])}) return ${n1(GEO.x0)} - p.x;
+    if (p.y >= ${n1(GEO.cBL[1])}) return ${n1(GEO.seg[0])} + ${n1(GEO.rBL)} * (PI * 0.5 - atan(p.y - ${n1(GEO.cBL[1])}, ${n1(GEO.cBL[0])} - p.x));
+    if (p.y >= ${n1(GEO.cTL[1])} && p.x < ${n1(GEO.cTL[0])}) return ${n1(GEO.seg[0] + GEO.seg[1])} + ${n1(GEO.cBL[1])} - p.y;
+    if (p.x < ${n1(GEO.cTL[0])}) return ${n1(GEO.seg[0] + GEO.seg[1] + GEO.seg[2])} + ${n1(GEO.rTL)} * atan(${n1(GEO.cTL[1])} - p.y, ${n1(GEO.cTL[0])} - p.x);
+    return ${n1(GEO.seg[0] + GEO.seg[1] + GEO.seg[2] + GEO.seg[3])} + p.x - ${n1(GEO.cTL[0])};
+}
+float winL(float y) { return ${n1(WIN[0])} + (y - ${n1(WIN[1])}) * ${(WIN_LEAN / WIN[3]).toFixed(5)}; }
+vec3 scale(vec3 c, vec2 p, float val, float steps, float majEvery, float red, float flash, vec3 col) {
+    float sd = sdo(p), s = spar(p);
+    float on = step(-6.0, s) * step(s, S + 6.0);
+    vec3 RED = vec3(1.0, 0.13, 0.08);
+    vec3 lc = mix(col, vec3(1.0), 0.18 + flash * 0.5);
+    // the outline: a bright line with its glow, both sides
+    c = mix(c, lc, cv(abs(sd) - 1.8) * on);
+    c += col * exp(-abs(sd) / 9.0) * 0.32 * on;
+    // the lit trail behind the needle, just inside the line
+    float sv = val * S;
+    c += col * 0.28 * step(0.0, s) * step(s, sv) * step(-14.0, sd) * step(sd, 0.0) * smoothstep(-14.0, -2.0, sd);
+    // the ticks: long ones at the numbers, short between
+    float u = s / S * steps, k = floor(u + 0.5), off = (u - k) * S / steps;
+    float maj = step(abs(mod(k, majEvery)), 0.1);
+    float len = mix(15.0, 30.0, maj), wid = mix(0.9, 1.7, maj);
+    float tick = cv(abs(off) - wid) * step(-len, sd) * step(sd, 0.0) * step(-0.3, u) * step(u, steps + 0.3);
+    c = mix(c, mix(lc, RED, step(red, k / steps) * 0.85), tick);
+    // the red zone: a band outside the line from the red mark up, amber for the last 1000 rpm before it
+    float band = step(4.0, sd) * step(sd, 14.0) * step(s, S);
+    float fr = s / S;
+    c = mix(c, RED, band * step(red, fr));
+    c = mix(c, vec3(1.0, 0.62, 0.12), band * step(red - 0.125, fr) * step(fr, red));
+    // the needle: a red bar across the line with a red glow inside it
+    float pe = abs(s - sv);
+    float bar = cv(pe - 2.2) * step(-58.0, sd) * step(sd, 5.0);
+    c = mix(c, vec3(1.0, 0.25, 0.18), bar);
+    c += RED * exp(-pe / 16.0) * smoothstep(-90.0, -4.0, sd) * step(sd, 0.0) * 0.55 * step(-0.01, val);
     return c;
+}
+vec3 small(vec3 c, vec2 p, float val, vec3 col) {
+    vec2 d = p - vec2(${n1(GEO.cBL[0])}, ${n1(GEO.cBL[1])});
+    float r = length(d), a = atan(d.y, -d.x) * 180.0 / PI;     // 0 to the left, 90 down
+    float f = (50.0 - a) / 34.0;
+    float on = step(-0.02, f) * step(f, 1.02);
+    float R = ${n1(GEO.small)};
+    c = mix(c, mix(col, vec3(1.0), 0.18), cv(abs(r - R) - 1.3) * on);
+    c += col * exp(-abs(r - R) / 8.0) * 0.25 * on;
+    float k = floor(f * 2.0 + 0.5), off = (f * 2.0 - k) * 17.0 * PI / 180.0 * R;
+    c = mix(c, col, cv(abs(off) - 1.1) * step(R - 14.0, r) * step(r, R) * step(-0.1, f) * step(f, 1.1));
+    float pe = abs(f - val) * 34.0 * PI / 180.0 * R;
+    c = mix(c, vec3(1.0, 0.25, 0.18), cv(pe - 2.0) * step(R - 24.0, r) * step(r, R + 4.0));
+    // the low end in red (fuel: reserve; oil: cold)
+    c = mix(c, vec3(1.0, 0.13, 0.08), step(R + 4.0, r) * step(r, R + 11.0) * step(-0.02, f) * step(f, 0.12));
+    return c;
+}
+vec3 panel(vec3 c, vec2 p, float y) {
+    float sd = sdo(p);
+    float e = max(max(sd + 96.0, p.x - (winL(y) - 22.0)), max(118.0 - y, y - 512.0));
+    float a = smoothstep(1.0, -1.0, e);
+    vec2 g = fract(p / 4.0) - 0.5;
+    float mesh = 0.035 * step(length(g), 0.3);
+    vec3 pc = vec3(0.105, 0.115, 0.14) + mesh + vec3(0.03) * (1.0 - clamp((y - 118.0) / 394.0, 0.0, 1.0));
+    return mix(c, pc, a * 0.92);
 }
 void main() {
     vec2 p = v_uv * u_scsize;
     vec3 col = u_sccol.rgb;
-    vec3 c = vec3(0.0);
-    vec2 d = p - vec2(${DIAL.spd[0].toFixed(1)}, ${DIAL.spd[1].toFixed(1)});
-    float fp = (atan(d.x, -d.y) - ${(DIAL.a0 * Math.PI / 180).toFixed(5)}) / PI;
-    c = dial(c, d, fp, u_scbar.x, 2.0, col, 10.0, 2.0, 0.0);
-    d = p - vec2(${DIAL.rev[0].toFixed(1)}, ${DIAL.rev[1].toFixed(1)});
-    fp = (${(-DIAL.a0 * Math.PI / 180).toFixed(5)} - atan(d.x, -d.y)) / PI;
-    c = dial(c, d, fp, u_scbar.y, u_scbar.z, col, 8.0, 4.0, u_scbar.w);
-    // the window: a thin line in the colour, its glow outside, see-through inside
-    vec2 wc = u_scwin.xy + u_scwin.zw * 0.5;
-    float dw = sdbox(p - wc, u_scwin.zw * 0.5, ${RADIUS.toFixed(1)});
-    c += col * exp(-max(dw, 0.0) / 22.0) * step(0.0, dw) * 0.22;
-    float ring = cv(abs(dw - 1.0) - 1.0);
-    c = mix(c, mix(col, vec3(1.0), 0.2), ring * 0.9);
+    float y = p.y;
+    // the background: a deep navy, a little lighter in the middle
+    vec3 c = vec3(0.025, 0.03, 0.055) + vec3(0.02, 0.025, 0.05) * (1.0 - clamp(abs(p.x - 960.0) / 960.0, 0.0, 1.0));
+    vec2 q = vec2(1920.0 - p.x, p.y);           // the right half, mirrored onto the left geometry
+    c = panel(c, p.x < 960.0 ? p : q, y);
+    // the lines across the panels (under the speed and the gear), bright towards the outside
+    float lx = p.x < 960.0 ? p.x : q.x;
+    float ln = cv(abs(y - 352.0) - 1.0) * step(232.0, lx) * step(lx, winL(352.0) - 34.0);
+    c = mix(c, mix(col, vec3(1.0), 0.5), ln * (0.35 + 0.65 * smoothstep(380.0, 240.0, lx)));
+    if (p.x < 960.0) {
+        c = scale(c, p, u_scbar.x, 20.0, 2.0, 2.0, 0.0, col);
+        c = small(c, p, u_scaux.x, col);
+    } else {
+        c = scale(c, q, u_scbar.y, 16.0, 2.0, u_scbar.z, u_scbar.w, col);
+        c = small(c, q, u_scaux.y, col);
+    }
+    // the window: see-through inside, a thin edge in the colour
+    float wl = winL(y), wr = 1920.0 - wl;
+    float dw = max(max(wl - p.x, p.x - wr), max(${n1(WIN[1])} - y, y - ${n1(WIN[1] + WIN[3])}));
+    c = mix(c, mix(col, vec3(1.0), 0.3), cv(abs(dw - 1.0) - 0.8) * 0.55);
+    c += col * exp(-max(dw, 0.0) / 14.0) * step(0.0, dw) * 0.10;
     float inside = smoothstep(0.6, -0.6, dw);
-    gl_FragColor = vec4(c, max(1.0 - inside, ring * 0.9));
+    gl_FragColor = vec4(c, 1.0 - inside * (1.0 - cv(abs(dw - 1.0) - 0.8) * 0.55));
 }
 `;
 
@@ -167,97 +235,5 @@ const ACCENT = { comfort: [60, 170, 255], eco: [70, 220, 150], sport: [255, 70, 
 const COLORS = { blue: [60, 150, 255], cyan: [40, 220, 255], green: [60, 235, 110], lime: [170, 240, 60], yellow: [255, 214, 40], orange: [255, 140, 30],
     red: [255, 55, 45], pink: [255, 80, 170], purple: [170, 90, 255], white: [235, 240, 250] };
 
-const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Showcase</title><style>
-body{font:16px system-ui,sans-serif;background:#0b0c10;color:#eee;margin:0;padding:16px;max-width:520px;margin:auto}
-h1{font-size:20px}h2{font-size:17px;margin-top:26px}label{display:block;margin:12px 0 4px;color:#9aa}
-input,button{font:inherit;width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #345;background:#151821;color:#eee}
-button{background:#3aa0ff;color:#071019;border:0;font-weight:600;margin-top:12px}.sec{background:#333;color:#eee}
-canvas{width:100%;border-radius:14px;background:#000;margin-top:8px;touch-action:none}
-.msg{margin-top:10px;color:#8d8;min-height:1.2em}.row{display:flex;gap:8px}.row>*{flex:1}progress{width:100%;height:10px;margin-top:8px}
-small{color:#889}</style></head><body>
-<h1>Showcase</h1><p><a href="/" style="color:#3aa0ff">&larr; Photo Dash</a></p><small>Your picture or a video clip in the middle of the cluster. The clip plays only while the car is in Park.</small>
-<label>PIN (on the cluster)</label><input id="pin" inputmode="numeric" maxlength="4">
-<h2>Picture</h2>
-<input id="pf" type="file" accept="image/*"><canvas id="pc" width="__PW__" height="__PH__"></canvas>
-<label>Zoom</label><input id="pz" type="range" min="1" max="4" step="0.01" value="1">
-<div class="row"><div><label>Left / right</label><input id="px" type="range" min="-1" max="1" step="0.01" value="0"></div>
-<div><label>Up / down</label><input id="py" type="range" min="-1" max="1" step="0.01" value="0"></div></div>
-<button id="psend">Show the picture</button><button id="pclear" class="sec">Remove the picture</button><div id="pmsg" class="msg"></div>
-<h2>Video clip</h2>
-<input id="vf" type="file" accept="video/*"><canvas id="vc" width="__VW__" height="__VH__"></canvas>
-<label>Start at <span id="vst">0.0</span> s</label><input id="vs" type="range" min="0" max="0" step="0.1" value="0">
-<label>Length <span id="vlt">__MAX__</span> s</label><input id="vl" type="range" min="1" max="__MAX__" step="0.5" value="__MAX__">
-<button id="vsend">Make the clip and send it</button><progress id="vp" max="1" value="0"></progress>
-<button id="vclear" class="sec">Remove the clip</button><div id="vmsg" class="msg"></div>
-<script>
-var PW=__PW__,PH=__PH__,VW=__VW__,VH=__VH__,FPS=__FPS__,MAX=__MAX__,$=function(i){return document.getElementById(i)};
-try{$('pin').value=localStorage.getItem('pdpin')||''}catch(e){}
-function say(id,t,bad){var m=$(id);m.style.color=bad?'#f88':'#8d8';m.textContent=t}
-function pin(){try{localStorage.setItem('pdpin',$('pin').value)}catch(e){}return encodeURIComponent($('pin').value)}
-function send(url,body,prog){return new Promise(function(ok,no){var x=new XMLHttpRequest();x.open('POST',url+'?pin='+pin());
-x.upload.onprogress=function(e){if(prog&&e.lengthComputable)prog(e.loaded/e.total)};x.onload=function(){x.status==200?ok(x.responseText):no(new Error(x.responseText||('HTTP '+x.status)))};
-x.onerror=function(){no(new Error('The car did not answer: same Wi-Fi as the car?'))};x.send(body)})}
-function cover(cx,src,sw,sh,W,H,z,ox,oy){var s=Math.max(W/sw,H/sh)*z,w=W/s,h=H/s,x=(sw-w)/2*(1+ox),y=(sh-h)/2*(1+oy);cx.fillStyle='#000';cx.fillRect(0,0,W,H);cx.drawImage(src,x,y,w,h,0,0,W,H)}
-var img=null,pc=$('pc'),px=pc.getContext('2d');
-function pdraw(){if(img)cover(px,img,img.width,img.height,PW,PH,+$('pz').value,+$('px').value,+$('py').value)}
-$('pf').onchange=function(e){var f=e.target.files[0];if(!f)return;var i=new Image();i.onload=function(){img=i;pdraw()};i.src=URL.createObjectURL(f)};
-['pz','px','py'].forEach(function(i){$(i).oninput=pdraw});
-$('psend').onclick=function(){if(!img)return say('pmsg','Pick a picture first',1);pdraw();say('pmsg','Sending...');
-send('/show/picture',px.getImageData(0,0,PW,PH).data.buffer).then(function(){say('pmsg','Done: it is on the cluster')}).catch(function(e){say('pmsg',e.message,1)})};
-$('pclear').onclick=function(){send('/show/clear?what=picture','').then(function(){say('pmsg','Removed')}).catch(function(e){say('pmsg',e.message,1)})};
-var vid=document.createElement('video');vid.muted=true;vid.playsInline=true;vid.setAttribute('playsinline','');vid.preload='auto';
-var vc=$('vc'),vx=vc.getContext('2d',{willReadFrequently:true});
-function seek(t){return new Promise(function(ok){var done=function(){vid.removeEventListener('seeked',done);ok()};vid.addEventListener('seeked',done);vid.currentTime=t})}
-function vlabels(){$('vst').textContent=(+$('vs').value).toFixed(1);$('vlt').textContent=$('vl').value}
-$('vf').onchange=function(e){var f=e.target.files[0];if(!f)return;vid.src=URL.createObjectURL(f);vid.onloadedmetadata=function(){
-$('vs').max=Math.max(0,vid.duration-1).toFixed(1);$('vs').value=0;vlabels();seek(0).then(function(){cover(vx,vid,vid.videoWidth,vid.videoHeight,VW,VH,1,0,0)})}};
-$('vs').oninput=function(){vlabels();if(vid.src)seek(+$('vs').value).then(function(){cover(vx,vid,vid.videoWidth,vid.videoHeight,VW,VH,1,0,0)})};$('vl').oninput=vlabels;
-function yuv(d,out,o){var W=VW,H=VH,cw=W/2,Y=o,C=o+W*H,i,x,y;
-for(i=0,y=0;y<H;y++)for(x=0;x<W;x++,i+=4)out[Y+y*W+x]=Math.max(0,Math.min(255,Math.round(0.299*d[i]+0.587*d[i+1]+0.114*d[i+2])));
-for(y=0;y<H/2;y++)for(x=0;x<cw;x++){var r=0,g=0,b=0,k,j;for(k=0;k<2;k++)for(j=0;j<2;j++){i=((y*2+k)*W+x*2+j)*4;r+=d[i];g+=d[i+1];b+=d[i+2]}r/=4;g/=4;b/=4;
-out[C+y*W+x]=Math.max(0,Math.min(255,Math.round(-0.168736*r-0.331264*g+0.5*b+128)));out[C+y*W+cw+x]=Math.max(0,Math.min(255,Math.round(0.5*r-0.418688*g-0.081312*b+128)))}}
-$('vsend').onclick=function(){if(!vid.src||!vid.duration)return say('vmsg','Pick a video first',1);var st=+$('vs').value,len=Math.min(+$('vl').value,vid.duration-st);
-var n=Math.max(1,Math.min(MAX*FPS,Math.floor(len*FPS))),FB=VW*VH*3/2,out=new Uint8Array(FB*n),i=0;$('vsend').disabled=true;
-(function next(){if(i>=n){say('vmsg','Sending to the car...');return send('/show/clip',out,function(f){$('vp').value=0.5+f/2}).then(function(){say('vmsg','Done: the clip plays in Park');$('vp').value=1}).catch(function(e){say('vmsg',e.message,1)}).then(function(){$('vsend').disabled=false})}
-seek(st+i/FPS).then(function(){cover(vx,vid,vid.videoWidth,vid.videoHeight,VW,VH,1,0,0);yuv(vx.getImageData(0,0,VW,VH).data,out,i*FB);i++;$('vp').value=i/n/2;say('vmsg','Making the clip: frame '+i+' of '+n);next()})})()};
-$('vclear').onclick=function(){send('/show/clear?what=clip','').then(function(){say('vmsg','Removed')}).catch(function(e){say('vmsg',e.message,1)})};
-</script></body></html>`;
 
-/** The page, filled in. */
-function page() {
-    return PAGE.replace(/__PW__/g, PW).replace(/__PH__/g, PH).replace(/__VW__/g, VW).replace(/__VH__/g, VH).replace(/__FPS__/g, CLIP_FPS).replace(/__MAX__/g, CLIP_MAX_S);
-}
-
-/**
- * The /show routes on the photo page's server: true when the request was one of them (answered, or being read).
- * media: MediaStore; pin: the page's PIN; isParked(); send(code, body, type).
- */
-function handle(req, res, u, media, pinOk, isParked, send, log) {
-    if (u.pathname === '/show' && req.method === 'GET') { send(200, page(), 'text/html; charset=utf-8'); return true; }
-    if (u.pathname.indexOf('/show/') !== 0) return false;
-    if (req.method !== 'POST') { send(404, 'not found'); return true; }
-    if (!pinOk) { send(403, 'Wrong PIN'); req.resume(); return true; }
-    if (!isParked()) { send(409, 'Only while parked'); req.resume(); return true; }
-    if (u.pathname === '/show/clip') {
-        const tmp = media.clipFile + '.tmp';
-        let n = 0, out;
-        try { out = fs.createWriteStream(tmp); } catch (e) { send(500, 'Cannot save'); req.resume(); return true; }
-        req.on('data', (c) => { n += c.length; if (n > FB * CLIP_MAX_FRAMES) { req.destroy(); out.destroy(); } });
-        req.pipe(out);
-        out.on('finish', () => send(media.takeClip(tmp) ? 200 : 400, media.hasClip() ? 'ok' : 'Bad clip'));
-        out.on('error', (e) => { log.warn('showcase: clip upload: ' + e); send(500, 'Cannot save'); });
-        return true;
-    }
-    const chunks = []; let n = 0;
-    req.on('data', (c) => { n += c.length; if (n > PW * PH * 4 + 1024) { req.destroy(); return; } chunks.push(c); });
-    req.on('end', () => {
-        const body = Buffer.concat(chunks);
-        if (u.pathname === '/show/picture') return media.savePicture(body) ? send(200, 'ok') : send(400, 'Bad picture');
-        if (u.pathname === '/show/clear') { media.clear(u.searchParams.get('what')); return send(200, 'ok'); }
-        send(404, 'not found');
-    });
-    return true;
-}
-
-module.exports = { TARGETS, DIAL, COLORS, WIN, RADIUS, PW, PH, QR, VW, VH, FB, CLIP_FPS, CLIP_MAX_S, ACCENT, MediaStore, scframe: SCFRAME, handle, page };
+module.exports = { TARGETS, GEO, scalePoint, smallPoint, WIN_LEAN, COLORS, WIN, RADIUS, PW, PH, QR, VW, VH, FB, CLIP_FPS, CLIP_MAX_S, ACCENT, MediaStore, scframe: SCFRAME };

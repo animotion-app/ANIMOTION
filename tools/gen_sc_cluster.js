@@ -1,50 +1,50 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * Generates apps/custom_clusters/hud/layouts/sc.json (the Showcase cluster): the stock arrangement, a speedometer arc on
- * the left and a rev counter on the right, drawn as glowing lines in one colour (the scColor setting, or the drive mode's),
- * with the driver's picture or video clip in a window between them (shared/showcase.js).     node tools/gen_sc_cluster.js
+ * Generates apps/custom_clusters/hud/layouts/sc.json (the Showcase cluster): BMW's own M dash (G-series Live Cockpit) in one
+ * colour (the scColor setting, or the drive mode's), with the driver's picture or video clip in the trapezoid window in the
+ * middle. The dash itself is one shader layer (shared/showcase.js scframe); this places the numbers along its outlines,
+ * the big speed and gear, and the texts the empty window shows.          node tools/gen_sc_cluster.js
  */
 const fs = require('fs');
 const path = require('path');
-const { WIN, PW, PH, DIAL } = require('../shared/showcase');
+const { WIN, PW, PH, scalePoint, smallPoint, GEO } = require('../shared/showcase');
 const HUD = path.join(__dirname, '..', 'apps', 'custom_clusters', 'hud');
 const cell = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'fonts', n + '.json'))).cellHeight;
-const rad = (d) => d * Math.PI / 180;
 const W = [];
-// the picture, then the clip over it (shown only while it plays), then the dials and the window's frame over both
+// the picture, then the clip over it (shown only while it plays), then the dash over both (see-through in the window)
 W.push({ id: 'picture', type: 'scpic', class: 'content', z: 0, x: WIN[0], y: WIN[1], w: PW, h: PH, conn: 1 });
 W.push({ id: 'clip', type: 'scvideo', class: 'content', z: 1, x: WIN[0], y: WIN[1], w: WIN[2], h: WIN[3], conn: 1 });
 W.push({ id: 'frame', type: 'scframe', class: 'content', z: 2, x: 0, y: 0, w: 1920, h: 660, conn: 1 });
 const text = (id, cx, cy, w, font, txt, extra) => {
     const h = cell(font);
-    W.push(Object.assign({ id, type: 'text', z: 10, x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h, text: txt, font, align: 'center', conn: 0 }, extra));
+    const al = (extra && extra.align) || 'center';
+    const x = al === 'right' ? cx - w : al === 'left' ? cx : cx - w / 2;
+    W.push(Object.assign({ id, type: 'text', z: 10, x: Math.round(x), y: Math.round(cy - h / 2), w, h, text: txt, font, align: 'center', conn: 0 }, extra));
 };
-// the scale numbers inside each arc: speed 0..200 mph (0..300 km/h) in tens of steps, revs 0..8
-const LR = DIAL.r - 56, [sx, sy] = DIAL.spd, [rx, ry] = DIAL.rev;
-const polar = (cx, cy, deg, r) => [cx + r * Math.sin(rad(deg)), cy - r * Math.cos(rad(deg))];
-for (let i = 0; i <= 10; i++) { const [x, y] = polar(sx, sy, DIAL.a0 + DIAL.span * i / 10, LR); text('s' + i, x, y, 60, 'b_scale', '{{lin:' + i + '}}', { color: 'accent', sportColor: 'scRed' }); }
-for (let i = 0; i <= 8; i++) { const [x, y] = polar(rx, ry, -DIAL.a0 - DIAL.span * i / 8, LR); text('r' + i, x, y, 44, 'scale', String(i), { color: 'accent', sportColor: 'scRed' }); }
-// in the dials: the speed in the left one, the gear and drive mode in the right one; fuel and oil under them
-text('speed', sx + 30, sy + 10, 220, 'c_val', '{{speed}}', { rate: 100 });
-text('speed_u', sx + 30, sy + 74, 140, 'r_label', '{{u:speed}}', { color: 'dim' });
-text('gear', rx - 30, sy - 4, 200, 'm_gear', '{{gearMario}}', { color: 'accent', sportColor: 'scRed' });
-text('mode', rx - 30, sy + 74, 240, 'r_label', '{{mode}}', { color: 'dim' });
-text('fuel', sx + 30, sy + 118, 200, 'm_label', 'FUEL {{fuelPct}} %', { color: 'dim' });
-text('oil', rx - 30, sy + 118, 200, 'm_label', 'OIL {{oil}}{{u:temp}}', { color: 'dim' });
-// under the window: time and outside temperature
-const by = WIN[1] + WIN[3] + 36;
-text('time', 960 - 90, by, 160, 'r_label', '{{time}}');
-text('temp', 960 + 90, by, 160, 'r_label', '{{ambientN}}{{u:temp}}', { color: 'dim' });
-// the window without a picture or clip: the QR code on its left (hud.js), these on its right
-const cx = WIN[0] + 530, cy = WIN[1] + WIN[3] / 2;
-text('add1', cx, cy - 36, 350, 'v_title', '{{scLine1}}');
-text('add2', cx, cy + 10, 350, 'v_artist', '{{scLine2}}', { color: 'accent' });
-text('add3', cx, cy + 52, 350, 'v_artist', '{{scLine3}}', { color: 'dim' });
+const mirror = ([x, y]) => [1920 - x, y];
+// the speed scale: 0..200 mph (0..300 km/h) every 20 (30), inside the outline; the rev counter 0..8, mirrored
+for (let i = 0; i <= 10; i++) { const [x, y] = scalePoint(i / 10, 58); text('s' + i, x, y, 100, 'm_num', '{{lin:' + i + '}}', { color: 'accent' }); }
+for (let i = 0; i <= 8; i++) { const [x, y] = mirror(scalePoint(i / 8, 52)); text('r' + i, x, y, 40, 'm_num', String(i), { color: 'accent', sportColor: 'scRed' }); }
+{ const [x, y] = mirror(scalePoint(0, 0)); text('rpm_u', x - 150, y - 22, 190, 'm_tiny', '1/min x1000', { color: 'dim' }); }
+// the big speed on the left panel over its line, the unit after it; the gear on the right one
+text('speed', 600, 296, 300, 's_hero', '{{speed}}', { align: 'right', rate: 100 });
+text('speed_u', 606, 326, 90, 'm_tiny', '{{u:speedLc}}', { align: 'left', color: 'dim' });
+text('gear', 1330, 296, 220, 'm_gear', '{{gearMario}}', { align: 'left' });
+// the small scales in the bottom corners: fuel (0, 1/2, 1) on the left, oil (50, 100, 150 C) on the right
+const R = GEO.small - 30;
+[['0', 0], ['1/2', 0.5], ['1', 1]].forEach(([t, f], i) => { const [x, y] = smallPoint(f, R); text('f' + i, x, y, 44, 'm_label', t, { color: 'accent' }); });
+[['50', 0], ['100', 0.5], ['150', 1]].forEach(([t, f], i) => { const [x, y] = mirror(smallPoint(f, R)); text('o' + i, x, y, 50, 'm_label', t, { color: 'accent' }); });
+{ const [x, y] = mirror(smallPoint(1.18, GEO.small)); text('oil_u', x, y, 40, 'm_label', '{{u:temp}}', { color: 'dim' }); }
+// the window without a picture or clip: the phone link's QR code at the top (hud.js), these under it
+const cx = WIN[0] + WIN[2] / 2;
+text('add1', cx, WIN[1] + 300, 460, 'v_title', '{{scLine1}}');
+text('add2', cx, WIN[1] + 338, 440, 'v_artist', '{{scLine2}}', { color: 'accent' });
+text('add3', cx, WIN[1] + 370, 420, 'v_artist', '{{scLine3}}', { color: 'dim' });
 
 const out = {
     schemaVersion: 2, name: 'Showcase', theme: 'sc', packWaste: 3,
-    _about: 'Showcase, generated by tools/gen_sc_cluster.js: the stock arrangement (a speedometer arc on the left, a rev counter on the right) drawn as glowing lines in one colour (Settings, Showcase colour: ten colours, or by drive mode), with the driver\'s picture, or a short video clip (only in Park), in the window between them, sent from the phone (shared/showcase.js, relay.js).',
+    _about: 'Showcase, generated by tools/gen_sc_cluster.js: BMW\'s own M dash (the G-series Live Cockpit: the speed and rev scales hugging the sides, grey panels with the big speed and gear, small fuel and oil scales) drawn in one colour (Settings, Showcase colour: ten colours, or by drive mode), with the driver\'s picture, or a short video clip (only in Park), in the trapezoid window in the middle, sent from the phone (shared/showcase.js, relay.js).',
     widgets: W,
 };
 fs.writeFileSync(path.join(HUD, 'layouts', 'sc.json'), JSON.stringify(out, null, 2) + '\n');

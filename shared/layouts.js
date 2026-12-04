@@ -26,8 +26,6 @@ const TYPES = {
     artimg: ['art'],
     marioghost: ['art'],
     mariotrack: [],
-    rsdash: [],
-    pdash: [],
     ddash: [],
     gbdash: [],
     gbpic: ['art'],

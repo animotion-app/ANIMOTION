@@ -128,7 +128,7 @@ const THEMES = {
         ink: [12, 12, 14, 255], accent: [41, 163, 255, 255], well: [0, 0, 0, 255], gear: [255, 255, 255, 255],
         gold: [255, 209, 64, 255], sky: [41, 163, 255, 255],
     },
-    // 992 GT3 RS (layout rs.json in Cluster Themes): five dials, yellow needles, white scales on black.
+    // the base the Game Boi, Beerus Space and Showcase themes build on (once the 992 GT3 RS theme's, removed Dec 2026)
     rs: {
         name: '992 GT3 RS',
         fg: [255, 255, 255, 255], dim: [150, 156, 164, 255], track: [255, 255, 255, 40], arc: [255, 204, 0, 255],

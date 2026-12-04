@@ -461,7 +461,7 @@ class Page {
     }
 
     /* ---------- Phone (cluster) ---------- */
-    /** The phone link's QR code (relay.js): a picture or clip for Showcase, a photo for Photo Dash, from the phone. */
+    /** The phone link's QR code (relay.js): a picture or clip for Showcase, from the phone. */
     phoneTab(cv, bottom) {
         const relay = this.hud.relay;
         if (!relay) { note(cv, CX, 100, ['Not in this app.']); return; }
@@ -484,14 +484,13 @@ class Page {
         const hud = this.cfg.what !== 'cluster';
         note(cv, rx, 226, [
             hud ? 'The page it opens sends a picture or a video clip to the Showcase HUD layout.'
-                : 'The page it opens sends a picture or a video clip to the Showcase theme, or a photo to Photo Dash.',
+                : 'The page it opens sends a picture or a video clip to the Showcase theme.',
             'It goes through the internet, encrypted with a key only this car and the code have,',
             'so the phone can be on any network. Only while parked; a clip plays only in Park.',
         ]);
         // what the car has, and Remove for each
-        const md = this.hud.shows, ph = this.hud.photo;
+        const md = this.hud.shows;
         const items = [['Picture', md && md.hasPicture(), () => md.clear('picture')], ['Video clip', md && md.hasClip(), () => md.clear('clip')]];
-        if (!hud) items.push(['Photo Dash photo', ph && ph.has(), () => ph.clear()]);
         let iy = 316;
         items.forEach(([name, has, rm], i) => {
             const x = rx + i * 222, w = 210, h = 46;

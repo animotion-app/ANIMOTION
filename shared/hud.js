@@ -294,14 +294,11 @@ const hudData = require('./hud_data');
 const DD = require('./ddash');                      // the Disc Dash theme's LCD layer (ddash)
 const GB = require('./gbdash');                     // the Game Boi theme's console (gbdash) and picture windows (gbpic)
 const BS = require('./bsdash');                     // the Beerus Space theme's sky (bssky) and dial planets (bsplanet)
-const PD = require('./pdash');                      // the Photo Dash theme's dial layer (pdash)
-const Photo = require('./photo');                   // its photo and the phone upload page
 const SC = require('./showcase');                    // the Showcase theme: the driver's picture or clip in the cluster
 const { PopupWatch } = require('./popup_watch');
 const { Relay } = require('./relay');               // the phone link: pictures and clips through ntfy.sh, end to end encrypted
 const { Lyrics } = require('./lyrics');             // timed lyrics for the song playing (the Lyric HUD), from LRCLIB
 const qr = require('./qr');    // BMW's pop-ups: a window through the theme while one shows
-const RS = require('./rs');                         // the 992 GT3 RS theme's dial layer (rsdash)
 const Mario = require('./mario');                   // the Mario theme's widgets (mariobar, mariosky, mariogl, mariogr, artimg, marioghost)
 const Garland = require('./garland');               // the holiday light string (widget type "garland")
 const DEMO_AMBER = [255, 176, 40];      // the DEMO tag's colour
@@ -315,7 +312,7 @@ const CLAIM_MS = 1000;
 
 const BOOST_SCALE = { factor: 0.01, offset: 0, invalid: 255 }; // see header comment
 // the widget types drawn as pixels (image layers, packed into sheets unless "own": true); the rest are shaders
-const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true, photo: true, scpic: true };
+const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true, scpic: true };
 const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true };   // effects that take u_time from the renderer's clock
 // Room for the car's messages ("msgRoom", on by default, cluster only): BMW shows its pop-ups (seatbelt, doors, Check Control)
 // at the bottom centre of the cluster, over the top of its strip. The app gets no signal when one shows, so every layer
@@ -678,15 +675,11 @@ class HudApp {
         this.diagAt = {};                // when each busy candidate (Engine, Sport2: boost rides on it) was last looked at
 
         this.slotsFile = path.join(ctx.dataDir || '.', 'slots.json');
-        // Photo Dash: the driver's photo (photo.js) and the page a phone sends it from; panel target only
-        this.photo = new Photo.PhotoStore(ctx.dataDir, this.log);
-        this.photoServer = this.target === 'panel' && this.config.photoPage !== false ? new Photo.PhotoServer(this.photo, ctx.settings, () => { const v = this._raw('speed'); return this.car.data().demo === true || !isNum(v) || v < Photo.MAX_KMH; }, this.log) : null;
         this.shows = new SC.MediaStore(ctx.dataDir, this.log, SC.TARGETS[this.target === 'hud' ? 'hud' : 'cluster']);
         this.lyrics = new Lyrics({ dataDir: ctx.dataDir, log: this.log, host: process.env.MGU_LYRICS_HOST || undefined, insecure: !!process.env.MGU_LYRICS_HOST });
         // the phone link (relay.js): the phone page on GitHub Pages sends through ntfy.sh, the car follows it (needs the internet)
         this.relay = this.target === 'panel' || this.target === 'hud' ? new Relay({ dataDir: ctx.dataDir, log: this.log, take: (kind, buf, h) => this._relayTake(kind, buf, h), target: this.target === 'hud' ? 'hud' : 'cluster',
             host: process.env.MGU_RELAY_HOST || undefined, insecure: !!process.env.MGU_RELAY_HOST, pageUrl: process.env.MGU_RELAY_PAGE || undefined }) : null;
-        if (this.photoServer) this.photoServer.extra = (req, res, u, pinOk, send) => SC.handle(req, res, u, this.shows, pinOk, () => this._parkedSlow(), send, this.log);
         // "msgRoom" Auto: the theme opens a real window (cluster-render's cut-out) while the cluster shows one of BMW's pop-ups
         this.popupWatch = this.target === 'panel' ? new PopupWatch({
             ask: () => { if (this.client.ready) this.client.status(); },
@@ -1166,7 +1159,6 @@ class HudApp {
     }
 
     start() {
-        if (this.photoServer && !this.photoServer.server) this._guard('photo page', () => this.photoServer.start());
         this.log.info('connecting to cluster-render at ' + this.socketPath);
         this.started = true;
         this.clients.forEach((c) => c.connect());
@@ -1309,7 +1301,6 @@ class HudApp {
         clearTimeout(this.diagTimer); this.diagTimer = null;
         this.vstate.stop();
         this.stallTimers.forEach((t) => clearTimeout(t)); this.stallTimers.clear();
-        if (this.photoServer) this._guard('photo stop', () => this.photoServer.stop());
         if (this.popupWatch) this._guard('pop-up watch stop', () => this.popupWatch.stop());
         if (this.relay) this._guard('relay stop', () => this.relay.stop());
         if (this.waze) this._guard('waze stop', () => this.waze.stop());
@@ -1702,7 +1693,7 @@ class HudApp {
         const layers = ', ' + this._layerCount(this._layerRefs().length) + (conns > 1 ? ' on ' + conns + ' connections' : '')
             + (this.pixelBytes ? ', ' + mib(this.pixelBytes) + ' of 16 MiB pixels' : '');
         const pop = this.popupWatch && this._msgMode() === 'auto' ? (this.client.cuts ? ', ' + this.popupWatch.info() : ', pop-up windows need cluster-render 0.8.19 or newer') : '';
-        const link = this.relay && (this.activeName === 'sc' || this.activeName === 'pd') ? ', ' + this.relay.info() : '';
+        const link = this.relay && this.activeName === 'sc' ? ', ' + this.relay.info() : '';
         if (this.layoutTheme) return this.label + ' on' + mode + ': ' + name + ' theme' + layers + demo + drawn + pop + link;
         const theme = THEMES[this.themeName] ? THEMES[this.themeName].name : this.themeName;
         const auto = this.setting('hudTheme') === 'auto' ? ' (Auto)' : '';
@@ -1804,7 +1795,7 @@ class HudApp {
     _themeName() {
         if (this.layoutTheme === 'sc') {
             // Showcase: one theme per colour (the scColor setting; 'mode' keeps the drive mode's, the plain sc theme)
-            const k = 'sc_' + (this.ctx.settings.item('scColor') ? this.setting('scColor') : 'mode');
+            const k = 'sc_' + this._scColorName();
             return THEMES[k] ? k : 'sc';
         }
         if (this.layoutTheme === 'dd') {
@@ -2203,9 +2194,6 @@ class HudApp {
             case 'scLine1': return !this.shows || this.shows.hasPicture() ? '' : this.shows.hasClip() ? (this._parkedNow() ? '' : this.target === 'hud' ? 'VIDEO PLAYS IN PARK' : 'YOUR VIDEO PLAYS IN PARK') : this.target === 'hud' ? 'ADD A PICTURE OR VIDEO' : 'SCAN WITH YOUR PHONE';
             case 'scLine2': return this.shows && (this.shows.hasPicture() || this.shows.hasClip()) ? '' : this.target === 'hud' ? 'Phone tab, centre screen' : 'to send a picture or a video';
             case 'scLine3': return this.shows && (this.shows.hasPicture() || this.shows.hasClip()) || !this.relay ? '' : this.relay.state === 'on' ? 'The car is online' : this.relay.state === 'offline' ? 'Get the car online first' : 'Connecting...';
-            case 'photoLine1': return this.photo && this.photo.has() ? '' : 'SCAN TO ADD YOUR PHOTO';
-            case 'photoLine2': return this.photo && this.photo.has() || !this.relay ? '' : this.relay.state === 'on' ? 'The car is online' : this.relay.state === 'offline' ? 'Get the car online first' : 'Connecting...';
-            case 'photoLine3': return '';
             case 'badgeRs': return badges.text(this.setting('badge'), false) || '992 GT3 RS';   // the model name alone (X3 M), the theme's own name without one
             case 'badge': return badges.text(this.setting('badge'), this.setting('badgeBMW') === true);
             case 'speed': { const v = this._raw('speed'); return fix(isNum(v) ? (us ? v * 0.621371 : v) : v, 0); }
@@ -2679,11 +2667,10 @@ class HudApp {
         else if (w.type === 'nav') this._navCreate(x);
         else if (w.type === 'garland') { x.tw = new Garland.Twinkle(w); this._blit(x, null, Garland.paint(w, x.tw.lvl, null)); }
         else if (w.type === 'icon') this._blit(x, null, paintIcon(w.icon, w.w, w.h, color(t, w.color || 'fg')));
-        else if (w.type === 'photo') this._photoPaint(x);
         else if (w.type === 'scpic') this._scPicPaint(x);
         else if (w.type === 'scframe') {
             c.uniform(ref, 'u_scsize', [w.w, w.h]);
-            c.uniform(ref, 'u_scwin', [SC.WIN[0] - w.x, SC.WIN[1] - w.y, SC.WIN[2], SC.WIN[3]], { type: 'vec4' });
+            c.uniform(ref, 'u_scaux', [0, 0, 0, 0], { type: 'vec4' });
         } else if (w.type === 'scvideo') this._scPlayer();
         else if (w.type === 'artimg') { const a = Mario.artRgba(hudData, w.art); if (a) this._blit(x, null, a.rgba); else this.log.warn('widget "' + w.id + '": art "' + w.art + '" missing'); }
         else if (w.type === 'sdash') {
@@ -2843,14 +2830,6 @@ class HudApp {
         } else if (w.type === 'mariosky') {
             c.uniform(ref, 'u_hole', this._hole(w), { type: 'vec4' });
             c.uniform(ref, 'u_holeR', [this._holeRadius(w)]);
-        } else if (w.type === 'pdash') {
-            c.uniform(ref, 'u_d', [0, 0, 50, 0], { type: 'vec4' });
-            c.uniform(ref, 'u_e', [7000, 200, 0, 0], { type: 'vec4' });
-            c.uniform(ref, 'u_c1', Photo.rgb(this.setting('pdSpeedColor'), 'red'), { type: 'vec4' });
-            c.uniform(ref, 'u_c2', Photo.rgb(this.setting('pdRevColor'), 'red'), { type: 'vec4' });
-            c.uniform(ref, 'u_c3', Photo.rgb(this.setting('pdAccent'), 'white'), { type: 'vec4' });
-            c.uniform(ref, 'u_hole', this._hole(w), { type: 'vec4' });
-            c.uniform(ref, 'u_holeR', [this._holeRadius(w)]);
         } else if (w.type === 'gbdash') {
             c.uniform(ref, 'u_d', [0, 0, 0, 0], { type: 'vec4' });
             c.uniform(ref, 'u_e', [0, 0, 0, 0], { type: 'vec4' });
@@ -2952,13 +2931,6 @@ class HudApp {
             c.uniform(ref, 'u_e', [0.85, 0, -1, 0], { type: 'vec4' });
             c.uniform(ref, 'u_f', [0, 0, 0, 0], { type: 'vec4' });
             pal.forEach((v, i) => c.uniform(ref, 'u_p' + i, [v[0] / 255, v[1] / 255, v[2] / 255, 1], { type: 'vec4' }));
-        } else if (w.type === 'rsdash') {
-            c.uniform(ref, 'u_d', [0, 0, 50, 0], { type: 'vec4' });
-            c.uniform(ref, 'u_e', [7000, 200, 0, 0], { type: 'vec4' });
-            c.uniform(ref, 'u_b', [0, 0, 0, 0], { type: 'vec4' });
-            c.uniform(ref, 'u_f', [0, 0, 0, 0], { type: 'vec4' });
-            c.uniform(ref, 'u_hole', this._hole(w), { type: 'vec4' });
-            c.uniform(ref, 'u_holeR', [this._holeRadius(w)]);
         } else if (w.type === 'mariogl' || w.type === 'mariogr') {
             c.uniform(ref, 'u_d', [0, 0, 50, -1], { type: 'vec4' });
             c.uniform(ref, 'u_f', [0, 0, 0, 0], { type: 'vec4' });
@@ -3217,15 +3189,20 @@ class HudApp {
                 const rows = String(v.threeRowText).split(/[\r\n]+/).map(mediaText).filter(Boolean);
                 title = rows[0] || ''; artist = rows[1] || '';
             }
-            if (title !== m.title || artist !== m.artist) { m.elapsed = 0; m.total = 0; m.moved = 0; }
-            m.title = title; m.artist = artist;
+            if (title !== m.title || artist !== m.artist) {
+                // a new song: its progress may already have come (the head unit sends either first); kept when it is this track's
+                const same = m.progTrack !== undefined && v.trackId !== undefined && String(m.progTrack) === String(v.trackId);
+                if (!same) { m.elapsed = 0; m.total = 0; m.moved = 0; }
+                m.since = Date.now();
+            }
+            m.title = title; m.artist = artist; m.track = v.trackId;
         } else {
             const e = Number(v.elapsed), t = Number(v.total);
             if (!isFinite(e) || !isFinite(t) || v.hasProgress === false) { m.total = 0; return; }
             // milliseconds or seconds: a track over ~3 hours in seconds is unlikely, so a big total is ms
             const k = t > 10800 ? 1000 : 1;
             if (e / k !== m.elapsed) m.moved = Date.now();
-            m.elapsed = e / k; m.total = t / k; m.at = Date.now();
+            m.elapsed = e / k; m.total = t / k; m.at = Date.now(); m.progTrack = v.trackId;
         }
     }
 
@@ -3233,7 +3210,8 @@ class HudApp {
     _lyricText(tok) {
         const on = this._mediaOn(), m = this.media;
         if (!on) { this.lyrics.song('', '', 0); return tok === 'lyricInfo' ? 'NOTHING PLAYING' : ''; }
-        this.lyrics.song(m.title, m.artist, m.total || 0);
+        // the song's length picks the right version of it: wait for it (5 s at most: some sources never send one)
+        if (m.total > 0 || Date.now() - (m.since || 0) > 5000) this.lyrics.song(m.title, m.artist, m.total || 0);
         if (tok === 'lyricSong') { const t = (m.title + (m.artist ? '  -  ' + m.artist : '')).replace(/[^\x20-\x7e]/g, ''); return t.length > 44 ? t.slice(0, 41) + '...' : t; }
         const a = this.lyrics.at(this._mediaElapsed());
         if (tok === 'lyricInfo') {
@@ -3262,9 +3240,13 @@ class HudApp {
 
     /** Showcase's colour (rgb 0..255): the "scColor" setting's, or the drive mode's with 'mode'. */
     _scColor() {
+        return SC.COLORS[this._scColorName()];
+    }
+    /** Showcase's colour by name: the setting's, or with 'mode' the drive mode's (blue, green in Eco Pro, red in Sport). */
+    _scColorName() {
         const c = this.ctx.settings.item('scColor') ? this.setting('scColor') : 'mode';
-        if (SC.COLORS[c]) return SC.COLORS[c];
-        return SC.ACCENT[this.driveMode === 'sport' ? 'sport' : this.driveMode === 'eco' ? 'eco' : 'comfort'];
+        if (SC.COLORS[c]) return c;
+        return this.driveMode === 'sport' ? 'red' : this.driveMode === 'eco' ? 'green' : 'blue';
     }
     /** Showcase: the picture (SC.PW x SC.PH at the widget's size), or nothing (transparent: the frame's dark window) without one. */
     _scPicPaint(x) {
@@ -3302,12 +3284,10 @@ class HudApp {
         const gone = () => { if (typeof buf === 'string') { try { fs.unlinkSync(buf); } catch (e) { /* gone */ } } };
         if (kind !== 'clear' && !this._parkedSlow()) { gone(); return 'Only while the car is parked'; }
         if (kind === 'pic') return this.shows.savePicture(buf) ? null : 'The picture is the wrong size: update the phone page';
-        if (kind === 'photo') return this.photo.save(buf) ? null : 'The photo is the wrong size: update the phone page';
         if (kind === 'clip') { if (typeof buf !== 'string') return 'Broken clip'; return this.shows.takeClip(buf) ? null : 'The clip is the wrong size: update the phone page'; }
         if (kind === 'clear') {
-            // the phone's Remove buttons: the picture, the clip, or the Photo Dash photo
+            // the phone's Remove buttons: the picture or the clip
             const what = h && h.what;
-            if (what === 'photo') { if (this.photo) this.photo.clear(); return null; }
             if (what === 'pic' || what === 'clip') { this.shows.clear(what === 'pic' ? 'picture' : 'clip'); return null; }
             return 'Nothing to remove';
         }
@@ -3321,8 +3301,8 @@ class HudApp {
         if (d.stage) return d.stage === 'P';
         return isNum(v) && v < 1;
     }
-    /** Slow enough to send a picture or clip from the phone (as Photo Dash's page). */
-    _parkedSlow() { const v = this._raw('speed'); return this.car.data().demo === true || !isNum(v) || v < Photo.MAX_KMH; }
+    /** Slow enough to send a picture or clip from the phone (5 km/h at most). */
+    _parkedSlow() { const v = this._raw('speed'); return this.car.data().demo === true || !isNum(v) || v < 5; }
     /** The clip's player: the next frame CLIP_FPS times a second to every shown scvideo layer; stops itself once there is none. */
     _scPlayer() {
         if (this.scTimer) return;
@@ -3340,19 +3320,6 @@ class HudApp {
             if (!any) { clearInterval(this.scTimer); this.scTimer = null; }
         }), Math.round(1000 / SC.CLIP_FPS));
     }
-    /** The photo widget's picture: the driver's photo, or nothing (transparent) without one or while the Waze map is up. */
-    _photoPaint(x) {
-        const w = x.w, mapUp = this.setting('mapUp') === true;
-        x.photoKey = this.photo.version + '|' + mapUp;
-        const has = this.photo.has() && !mapUp && w.w === Photo.SIZE && w.h === Photo.SIZE;
-        x.photoKey += '|' + (has || !this.relay ? '' : this.relay.url());
-        const buf = has ? this.photo.rgba : Buffer.alloc(w.w * w.h * 4);
-        // no photo: the phone link's QR code, 260 px, in the window's top part (the two lines under it say what it is)
-        const code = !has && !mapUp && w.w >= 300 ? this._qrRgba(260) : null;
-        if (code) { const qx = Math.round((w.w - 260) / 2), qy = 24; for (let y = 0; y < 260; y++) code.copy(buf, ((qy + y) * w.w + qx) * 4, y * 260 * 4, (y + 1) * 260 * 4); }
-        this._blit(x, null, buf);
-    }
-
     /** "showWhen": "media" / "!media" (the music panel or what shows instead), "mapUp" / "!mapUp": empty otherwise. */
     _shownNow(w) {
         const sw = w.showWhen;
@@ -3637,10 +3604,6 @@ class HudApp {
             x.c.uniform(x.ref, 'u_rpm', [vals[1]]);
             x.c.uniform(x.ref, 'u_fuel', [vals[2]]);
             x.c.uniform(x.ref, 'u_oil', [vals[3]]);
-        } else if (w.type === 'photo') {
-            const mapUp = this.setting('mapUp') === true, has = this.photo.has() && !mapUp;
-            const key = this.photo.version + '|' + mapUp + '|' + (has || !this.relay ? '' : this.relay.url());
-            if (key !== x.photoKey) this._photoPaint(x);
         } else if (w.type === 'scpic') {
             if (this._scKey() !== x.mediaV) this._scPicPaint(x);
         } else if (w.type === 'scframe') {
@@ -3649,31 +3612,18 @@ class HudApp {
             const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));
             const spd = isNum(kmh) ? (us ? kmh * 0.621371 / 200 : kmh / 300) : 0;
             const b = [Math.round(cl(spd) * 400) / 400, isNum(rpm) ? Math.round(cl(rpm / 8000) * 400) / 400 : 0, cl(red / 8000), this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0];
-            const key = a.join(',') + '|' + b.join(',');
+            // the small scales: fuel (0..1 of the tank) and oil (50..150 C)
+            const fuel = this._raw('fuel'), oil = this._raw('oil');
+            const aux = [isNum(fuel) ? Math.round(cl(fuel / 100) * 100) / 100 : 0, isNum(oil) ? Math.round(cl((oil - 50) / 100) * 100) / 100 : 0, 0, 0];
+            const key = a.join(',') + '|' + b.join(',') + '|' + aux.join(',');
             if (!force && key === x.last) return;
             x.last = key;
             x.c.uniform(x.ref, 'u_sccol', [a[0] / 255, a[1] / 255, a[2] / 255, 1], { type: 'vec4' });
             x.c.uniform(x.ref, 'u_scbar', b, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_scaux', aux, { type: 'vec4' });
         } else if (w.type === 'scvideo') {
             const on = this.shows.hasClip() && this._parkedNow();
             if (x.shown !== on || force) { x.shown = on; x.c.set(x.ref, { visible: on ? 1 : 0 }); if (on) x.frameI = 0; }
-        } else if (w.type === 'pdash') {
-            const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm');
-            const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cool = this._raw('coolant'), fuel = this._raw('fuel'), red = this.setting('redline') || 7000;
-            const q = (v, k) => Math.round(v * k) / k;
-            const sh = isNum(kmh) ? (us ? kmh * 0.621371 : kmh) : 0;
-            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0;
-            const d = [q(sh * (us ? 1 : 0.621371), 4), isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(cool) ? q(cool, 2) : 50, isNum(fuel) ? q(fuel / 100, 100) : 0];
-            const e = [red, us ? 200 : 320, q(sh, 4), flash];
-            const cols = [this.setting('pdSpeedColor'), this.setting('pdRevColor'), this.setting('pdAccent')];
-            const key = d.join('|') + '|' + e.join('|') + '|' + cols.join('|');
-            if (!force && key === x.last) return;
-            x.last = key;
-            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
-            x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
-            x.c.uniform(x.ref, 'u_c1', Photo.rgb(cols[0], 'red'), { type: 'vec4' });
-            x.c.uniform(x.ref, 'u_c2', Photo.rgb(cols[1], 'red'), { type: 'vec4' });
-            x.c.uniform(x.ref, 'u_c3', Photo.rgb(cols[2], 'white'), { type: 'vec4' });
         } else if (w.type === 'gbdash') {
             const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
             const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));
@@ -3774,23 +3724,6 @@ class HudApp {
             x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
             x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
             x.c.uniform(x.ref, 'u_f', fv, { type: 'vec4' });
-        } else if (w.type === 'rsdash') {
-            const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm');
-            const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cool = this._raw('coolant'), fuel = this._raw('fuel'), oil = this._raw('oil');
-            const boost = this._raw('boost'), red = this.setting('redline') || 7000;
-            const q = (v, k) => Math.round(v * k) / k, cl = (v) => Math.min(1, Math.max(0, v));
-            const sh = isNum(kmh) ? (us ? kmh * 0.621371 : kmh) : 0;
-            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0;
-            const d = [q(sh * (us ? 1 : 0.621371), 4), isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(cool) ? q(cool, 2) : 50, isNum(fuel) ? q(cl(fuel / 100), 100) : 0];
-            const e = [red, us ? 200 : 320, q(sh, 4), flash];
-            const b = [d[3], isNum(oil) ? q(cl((oil - 60) / 70), 100) : 0, isNum(cool) ? q(cl((cool - 60) / 60), 100) : 0, isNum(boost) ? q(cl(boost / 1.5), 100) : 0];
-            const key = d.join('|') + '|' + e.join('|') + '|' + b.join('|');
-            if (!force && key === x.last) return;
-            x.last = key;
-            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
-            x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
-            x.c.uniform(x.ref, 'u_b', b, { type: 'vec4' });
-            x.c.uniform(x.ref, 'u_f', [b[2], 0, 0, 0], { type: 'vec4' });
         } else if (w.type === 'mariogl' || w.type === 'mariogr') {
             const sp = this._raw('speed'), rpm = this._raw('rpm'), cool = this._raw('coolant'), fuel = this._raw('fuel');
             const panic = this._marioPanic() ? 1 : 0, sport = this.driveMode === 'sport' ? 1 : 0;

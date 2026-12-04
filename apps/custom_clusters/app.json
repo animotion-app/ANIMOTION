@@ -1,8 +1,8 @@
 {
   "id": "custom_clusters",
   "title": "Custom Clusters",
-  "description": "My own instrument cluster themes: the Mario night-sky cluster (ghosts, Waze window, now playing), the 992 GT3 RS five-dial cluster, the Game Boi handheld console (a sleepy picture with floating Zs in Comfort, a charged one with lightning in Sport) and Beerus Space (a living space background with planet dials), with shift lights, a music line and a Waze map window.",
-  "version": "1.10.2",
+  "description": "My own instrument cluster themes: the Mario night-sky cluster (ghosts, Waze window, now playing), Disc Dash (LCD and a spinning record), the Game Boi handheld console (a sleepy picture with floating Zs in Comfort, a charged one with lightning in Sport), Beerus Space (a living space background with planet dials) and Showcase (BMW's own M dash in your colour, with your picture or video in the middle, sent from your phone), with shift lights, a music line and a Waze map window.",
+  "version": "1.11.0",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -17,7 +17,6 @@
     "layouts.js",
     "shaders.js",
     "mario.js",
-    "rs.js",
     "icons.js",
     "shift_score.js",
     "demo_script.js",
@@ -42,8 +41,6 @@
     "ddash.js",
     "gbdash.js",
     "bsdash.js",
-    "pdash.js",
-    "photo.js",
     "showcase.js",
     "popup_watch.js",
     "relay.js",
@@ -156,14 +153,6 @@
           "Mario"
         ],
         [
-          "rs",
-          "992 GT3 RS"
-        ],
-        [
-          "pd",
-          "Photo Dash"
-        ],
-        [
           "dd",
           "Disc Dash"
         ],
@@ -208,14 +197,6 @@
           "Mario"
         ],
         [
-          "rs",
-          "992 GT3 RS"
-        ],
-        [
-          "pd",
-          "Photo Dash"
-        ],
-        [
           "dd",
           "Disc Dash"
         ],
@@ -248,14 +229,6 @@
           "Mario"
         ],
         [
-          "rs",
-          "992 GT3 RS"
-        ],
-        [
-          "pd",
-          "Photo Dash"
-        ],
-        [
           "dd",
           "Disc Dash"
         ],
@@ -286,14 +259,6 @@
         [
           "mario",
           "Mario"
-        ],
-        [
-          "rs",
-          "992 GT3 RS"
-        ],
-        [
-          "pd",
-          "Photo Dash"
         ],
         [
           "dd",
@@ -332,14 +297,6 @@
           "Mario"
         ],
         [
-          "rs",
-          "992 GT3 RS"
-        ],
-        [
-          "pd",
-          "Photo Dash"
-        ],
-        [
           "dd",
           "Disc Dash"
         ],
@@ -374,14 +331,6 @@
         [
           "mario",
           "Mario"
-        ],
-        [
-          "rs",
-          "992 GT3 RS"
-        ],
-        [
-          "pd",
-          "Photo Dash"
         ],
         [
           "dd",
@@ -1283,150 +1232,6 @@
         [
           "off",
           "Off"
-        ]
-      ]
-    },
-    {
-      "key": "pdSpeedColor",
-      "label": "Photo Dash: speedometer colour",
-      "type": "choice",
-      "default": "red",
-      "options": [
-        [
-          "red",
-          "Red"
-        ],
-        [
-          "orange",
-          "Orange"
-        ],
-        [
-          "amber",
-          "Amber"
-        ],
-        [
-          "yellow",
-          "Yellow"
-        ],
-        [
-          "green",
-          "Green"
-        ],
-        [
-          "cyan",
-          "Cyan"
-        ],
-        [
-          "blue",
-          "Blue"
-        ],
-        [
-          "purple",
-          "Purple"
-        ],
-        [
-          "pink",
-          "Pink"
-        ],
-        [
-          "white",
-          "White"
-        ]
-      ]
-    },
-    {
-      "key": "pdRevColor",
-      "label": "Photo Dash: rev counter colour",
-      "type": "choice",
-      "default": "red",
-      "options": [
-        [
-          "red",
-          "Red"
-        ],
-        [
-          "orange",
-          "Orange"
-        ],
-        [
-          "amber",
-          "Amber"
-        ],
-        [
-          "yellow",
-          "Yellow"
-        ],
-        [
-          "green",
-          "Green"
-        ],
-        [
-          "cyan",
-          "Cyan"
-        ],
-        [
-          "blue",
-          "Blue"
-        ],
-        [
-          "purple",
-          "Purple"
-        ],
-        [
-          "pink",
-          "Pink"
-        ],
-        [
-          "white",
-          "White"
-        ]
-      ]
-    },
-    {
-      "key": "pdAccent",
-      "label": "Photo Dash: photo frame colour",
-      "type": "choice",
-      "default": "white",
-      "options": [
-        [
-          "red",
-          "Red"
-        ],
-        [
-          "orange",
-          "Orange"
-        ],
-        [
-          "amber",
-          "Amber"
-        ],
-        [
-          "yellow",
-          "Yellow"
-        ],
-        [
-          "green",
-          "Green"
-        ],
-        [
-          "cyan",
-          "Cyan"
-        ],
-        [
-          "blue",
-          "Blue"
-        ],
-        [
-          "purple",
-          "Purple"
-        ],
-        [
-          "pink",
-          "Pink"
-        ],
-        [
-          "white",
-          "White"
         ]
       ]
     },

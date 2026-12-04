@@ -40,6 +40,26 @@ function parseLrc(lrc) {
     });
     return out.sort((a, b) => a.t - b.t);
 }
+/** A name compared loosely: folded, lower case, only letters and digits. */
+function norm(s) { return fold(s).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim(); }
+/** The artists of a "A, B & C feat. D" string, each normalised. */
+function artists(s) { return String(s || '').split(/\s*(?:,|&|\+|\/|;|\bx\b|\band\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b)\s*/i).map(norm).filter(Boolean); }
+/**
+ * How well a search result fits the song playing, -1 when it is another song: its title must be the song's (bare,
+ * loosely compared), one of its artists one of the song's, and its length within 4 s of the song's when both are known.
+ */
+function fit(x, title, artist, secs) {
+    if (!x || !x.syncedLyrics) return -1;
+    const t1 = norm(bare(title)), t2 = norm(bare(x.trackName || x.name || ''));
+    if (!t1 || !t2 || (t1 !== t2 && t1.indexOf(t2) !== 0 && t2.indexOf(t1) !== 0)) return -1;
+    const mine = artists(artist), theirs = artists(x.artistName || '');
+    const shared = mine.filter((a) => theirs.some((b) => a === b || a.indexOf(b) === 0 || b.indexOf(a) === 0)).length;
+    if (mine.length && theirs.length && !shared) return -1;
+    // the very title (not a remix, live or other version of it) counts most
+    let score = 10 + shared * 5 + (t1 === t2 ? 5 : 0) + (norm(title) === norm(x.trackName || x.name || '') ? 8 : 0);
+    if (secs > 0 && x.duration) { const d = Math.abs(x.duration - secs); if (d > 4) return -1; score += 10 - d * 2; }
+    return score;
+}
 /** A title without what lyrics databases leave out: "(feat. X)", "- Remastered 2011", "[Live]" ... */
 function bare(title) {
     return String(title || '').replace(/\s*[([].*?(feat|ft\.|with |remaster|live|version|edit|mix|explicit|mono|stereo).*?[)\]]/ig, '')
@@ -88,9 +108,11 @@ class Lyrics {
     _file(key) { return path.join(this.dir, crypto.createHash('sha1').update(key).digest('hex').slice(0, 20) + '.json'); }
     /** The song playing now (title, artist, its length in seconds or 0): looked up once per song. */
     song(title, artist, secs) {
-        const key = fold(title).toLowerCase() + '|' + fold(artist).toLowerCase();
+        // v2: answers kept by 1.10.2 and before may be another song's (looked up without the song's length)
+        const key = 'v2|' + fold(title).toLowerCase() + '|' + fold(artist).toLowerCase() + '|' + (secs > 0 ? Math.round(secs / 5) : 0);
         if (!title) { this.key = ''; this.lines = null; this.state = 'none'; return; }
         if (key === this.key) return;
+        if (key === this.failKey && Date.now() - this.failAt < 30000) return;     // offline: try again in 30 s
         this.key = key; this.lines = null; this.plain = false; this.state = 'looking';
         // kept from before?
         try {
@@ -109,20 +131,28 @@ class Lyrics {
             else { this.state = instrumental ? 'instrumental' : 'missing'; keep({ miss: true, instrumental: !!instrumental, at: Date.now() }); }
             this.log.info('lyrics: "' + fold(title) + '" by ' + fold(artist) + ': ' + this.state);
         };
-        const fail = (e) => { if (this.key !== want) return; this.state = 'offline'; this.key = ''; this.log.info('lyrics: lookup failed (' + (e && (e.code || e.message)) + ')'); };
+        const fail = (e) => { if (this.key !== want) return; this.state = 'offline'; this.key = ''; this.failKey = want; this.failAt = Date.now(); this.log.info('lyrics: lookup failed (' + (e && (e.code || e.message)) + ')'); };
         const exact = '/api/get?' + q({ track_name: title, artist_name: artist, duration: secs > 0 ? Math.round(secs) : '' });
         this._get(exact, (err, st, body) => {
             if (err) { fail(err); return; }
             let j = null; try { j = JSON.parse(body); } catch (e) { /* none */ }
-            if (st === 200 && j && (j.syncedLyrics || j.instrumental)) { got(j.syncedLyrics, j.instrumental); return; }
-            // not found as it is: search with the bare title, and take the closest in length that has timed lyrics
-            this._get('/api/search?' + q({ track_name: bare(title), artist_name: artist }), (err2, st2, body2) => {
-                if (err2) { fail(err2); return; }
-                let list = []; try { list = JSON.parse(body2) || []; } catch (e) { /* none */ }
-                const ok = (Array.isArray(list) ? list : []).filter((x) => x && x.syncedLyrics && (!secs || !x.duration || Math.abs(x.duration - secs) <= 4));
-                ok.sort((a, b) => Math.abs((a.duration || 0) - secs) - Math.abs((b.duration || 0) - secs));
-                got(ok.length ? ok[0].syncedLyrics : null, false);
-            });
+            if (st === 200 && j && (j.syncedLyrics || j.instrumental) && (j.instrumental || fit(j, title, artist, secs) >= 0)) { got(j.syncedLyrics, j.instrumental); return; }
+            // not found as it is: search with the bare title and the first artist, then the title alone; only a result
+            // that is this song (fit: its title, one of its artists, its length) counts, the best fit first
+            const first = (String(artist || '').split(/\s*(?:,|&|;|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b)\s*/i)[0] || '').trim();
+            const tries = [q({ track_name: bare(title), artist_name: first }), q({ q: bare(title) + ' ' + first })];
+            const next = (n) => {
+                if (n >= tries.length) { got(null, false); return; }
+                this._get('/api/search?' + tries[n], (err2, st2, body2) => {
+                    if (err2) { fail(err2); return; }
+                    let list = []; try { list = JSON.parse(body2) || []; } catch (e) { /* none */ }
+                    const ok = (Array.isArray(list) ? list : []).map((x, i) => ({ x, s: fit(x, title, artist, secs) - i * 0.01 })).filter((r) => r.s >= 0);
+                    ok.sort((a, b) => b.s - a.s);
+                    if (ok.length) { this.log.info('lyrics: matched "' + fold(ok[0].x.trackName) + '" by ' + fold(ok[0].x.artistName) + ' (' + ok[0].x.duration + ' s)'); got(ok[0].x.syncedLyrics, false); return; }
+                    next(n + 1);
+                });
+            };
+            next(0);
         });
     }
     _trim() {
@@ -145,4 +175,4 @@ class Lyrics {
     }
 }
 
-module.exports = { Lyrics, parseLrc, fold, bare };
+module.exports = { Lyrics, parseLrc, fold, bare, fit, artists };
