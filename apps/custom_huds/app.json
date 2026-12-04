@@ -2,7 +2,7 @@
   "id": "custom_huds",
   "title": "Custom HUDs",
   "description": "My own HUD layouts: Mario and Mario Sport (rev bar), 992 GT3 RS and 992 GT3 RS Sport, Game Boi and Game Boi Sport (rpm bar), Beerus Space and Beerus Space Sport (rpm bar), with the gear, speed or rpm and the drive mode.",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "vendor": "custom",
   "loggingId": "CHD1",
   "autostart": true,
