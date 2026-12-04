@@ -2674,17 +2674,24 @@ class HudApp {
                 c.uniform(ref, 'u_bsred', BS.COLORS.red, { type: 'vec4' });
             }
             x.last = null;
-            // the clock: a shared value the SERVICE animates (0 to 3600 s over an hour, looping, linear), so it moves on
-            // every frame the cluster draws, with nothing to send (the head unit's timer reached it unevenly: choppy on the
-            // car, Dec 4 2026). If the service refuses that, the Mario ghosts' clock instead: hud.js sends it 60 times a second.
+            // the clock: as the Mario ghosts' (a value shared per connection, else a uniform), sent from here 60 times a
+            // second. Setting "Beerus Space motion: on the cluster (test)": a shared value the SERVICE animates (0 to 60 s,
+            // looping, linear) instead, which would move on every frame drawn. 1.6.4 made that the default with an hour-long
+            // key and the car accepted it but never moved it (Dec 4 2026: animations stopped), so it is a test for now, with a
+            // one-minute key; the motions' periods are not all whole divisors of a minute yet, so some jump once a minute.
             c.uniform(ref, 'u_clock', [0]);
             let svcClock = false;
-            if (c.values && this.bsSvcClock !== false) {
+            const wantSvc = this.setting('bsClock') === 'cluster';
+            if (!wantSvc && this.bsClk && this.bsClk.size) {
+                this.bsClk.forEach((e, ci) => this._guard('drop clock', () => this._clientAt(Number(ci)).drop(e.v)));
+                this.bsClk.clear();
+            }
+            if (wantSvc && c.values && this.bsSvcClock !== false) {
                 if (!this.bsClk) this.bsClk = new Map();
                 let e = this.bsClk.get(x.ci);
                 if (!e) {
                     const v = x.c.value({ target: this.target, type: 'float', v: 0 });
-                    const anim = v ? x.c.animate(v, { property: 'value', keys: [[0, 0], [3600000, 3600]], loop: true, interp: 'linear' }) : 0;
+                    const anim = v ? x.c.animate(v, { property: 'value', keys: [[0, 0], [60000, 60]], loop: true, interp: 'linear' }) : 0;
                     if (v && anim) { e = { v, anim }; this.bsClk.set(x.ci, e); }
                 }
                 if (e) { c.link(ref, 'u_clock', e.v); svcClock = true; }
