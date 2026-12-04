@@ -31,6 +31,8 @@ const PAGE_URL = 'https://abbas03aa-dev.github.io/cluster-phone/';
 const AAD = Buffer.from('cc-relay/1');
 const MAX_PART = 16 * 1024 * 1024;       // an attachment (ntfy.sh takes 15 MB)
 const MAX_UPLOAD = 64 * 1024 * 1024;     // an upload once inflated
+const CATALOG = '/etc/oap/someip/someip-interfaces.json';   // the head unit's signal list ("catalog": the phone page's developer button)
+const CATALOG_NAME = 'catalog.bin';
 const RETRY_MS = [2000, 5000, 15000, 30000, 60000];
 const LEASES = (dataDir) => [path.join(dataDir || '.', 'uplink.json'), '/run/mgu-uplink/lease.json'];
 
@@ -179,6 +181,7 @@ class Relay {
         if (!m || m.event !== 'message') return;
         if (m.id) { this.since = m.id; this._saveSoon(); }
         if (!m.attachment || !m.attachment.url) return;            // our own answers, and anything else
+        if (m.attachment.name === CATALOG_NAME) return;             // our own signal list, for the phone
         if (m.attachment.size > MAX_PART) return;
         const u = (() => { try { const x = new (require('url').URL)(m.attachment.url); return x.host === this.host || this.o.insecure ? x.pathname + x.search : null; } catch (e) { return null; } })();
         if (!u) return;
@@ -210,6 +213,29 @@ class Relay {
             if (err || status !== 200) this.log.warn('relay: answer not sent (' + (err ? err.code || err.message : status) + ')');
         });
     }
+    /**
+     * The phone page's "signal list" button: the head unit's catalog, deflated and sealed with the key, put on the channel as
+     * an attachment (catalog.bin) for the phone to download, then the answer. Works in any gear.
+     */
+    _catalog(id) {
+        const no = (msg) => { this.log.warn('relay: catalog: ' + msg); this._answer({ t: 'done', id, ok: false, msg }); };
+        const file = process.env.MGU_SOMEIP_CATALOG || CATALOG;
+        fs.readFile(file, (err, raw) => {
+            if (err) { no('The car would not let the app read its signal list (' + (err.code || err.message) + ')'); return; }
+            zlib.deflate(raw, { level: 9 }, (e2, z) => {
+                if (e2) { no('Could not pack the signal list'); return; }
+                const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', this.key, iv);
+                c.setAAD(AAD);
+                const blob = Buffer.concat([iv, c.update(z), c.final(), c.getAuthTag()]);
+                if (blob.length > MAX_PART - 1024 * 1024) { no('The signal list is too big for the relay (' + Math.round(blob.length / 1048576) + ' MB packed)'); return; }
+                this.log.info('relay: catalog: sending ' + raw.length + ' bytes (' + blob.length + ' packed)');
+                this._request('PUT', '/' + this.topic + '?filename=' + CATALOG_NAME, { 'Content-Type': 'application/octet-stream', 'Content-Length': blob.length }, blob, null, (e3, status) => {
+                    if (e3 || status !== 200) { no('The relay did not take the signal list (' + (e3 ? e3.code || e3.message : status) + ')'); return; }
+                    this._answer({ t: 'done', id, ok: true, msg: '', file: CATALOG_NAME, size: raw.length });
+                });
+            });
+        });
+    }
     _part(blob) {
         const p = this._open(blob);
         if (!p) { this.log.warn('relay: a message that does not open with our key (an old QR code?): ignored'); return; }
@@ -226,6 +252,7 @@ class Relay {
         if (u.have < h.parts) return;
         this.uploads.delete(h.id);
         let data = Buffer.concat(u.parts);
+        if (h.kind === 'catalog') { this._catalog(h.id); return; }
         const finish = (buf) => {
             Promise.resolve().then(() => this.o.take(h.kind, buf, h)).then((why) => {
                 this.log.info('relay: ' + h.kind + (Buffer.isBuffer(buf) ? ' of ' + buf.length + ' bytes ' : ' ') + (why ? 'refused: ' + why : 'kept'));
