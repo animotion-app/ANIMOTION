@@ -719,6 +719,17 @@ def main():
     ids = args.apps or sorted(d for d in os.listdir(APPS) if os.path.exists(os.path.join(APPS, d, 'app.json')))
     for i in ids:
         build(i, args.language)
+    # the car runs Node 8.16.2: warn (never fail) when the build uses anything newer; only off the car (a PC build),
+    # where tools/node8_check.js is (the Store builds on the head unit, which is Node 8 itself)
+    import subprocess
+    check = os.path.join(ROOT, 'tools', 'node8_check.js')
+    if os.path.isfile(check) and not os.path.isfile('/etc/oap/someip/someip-interfaces.json'):
+        try:
+            r = subprocess.run(['node', check] + ids, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+            out = r.stdout.decode('utf-8', 'replace').strip()
+            print(('WARNING, the car would stop: ' if r.returncode else '') + out)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
 
 if __name__ == '__main__':

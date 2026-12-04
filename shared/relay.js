@@ -65,7 +65,8 @@ class Relay {
         this.devTries = []; this.devLockUntil = 0;
     }
     /** A new 6-digit developer code (the signal list download asks for it). */
-    _code() { return String(crypto.randomInt(0, 1000000)).padStart(6, '0'); }
+    // (Node 8, the car's: no crypto.randomInt; 4 random bytes taken mod 10^6, the bias is under one in 4000)
+    _code() { return String(crypto.randomBytes(4).readUInt32LE(0) % 1000000).padStart(6, '0'); }
     /** A new developer code (the centre screen's "New code"): the old one stops working. */
     newDevCode() { this.devCode = this._code(); this.devTries = []; this.devLockUntil = 0; this._save(); }
     _new() {

@@ -4,6 +4,7 @@ Newest first.
 
 ## Dec 4 2026
 
+- **Custom Clusters 1.11.2, Custom HUDs 1.6.1: both apps start again.** 1.11.1's developer code was made with `crypto.randomInt`, which Node 8.16.2 (the car's) lacks, and every start makes or reads that code (both apps run the phone link), so both stopped at once. Now made with `crypto.randomBytes`. The bench here ran on a newer Node, so it did not show: a new check, `tools/node8_check.js` (syntax newer than ES2018 and library calls Node 8 lacks, in the built apps), runs after every build off the car and warns.
 - **Custom Clusters 1.11.1:** the signal list download is code locked. Besides the QR code's key, the phone page now asks for a 6-digit **developer code** that the car makes and shows only on its centre screen (Custom Clusters, Phone tab: "Developer code", hidden until tapped; "New" makes another and the old one stops working). The code travels inside the encrypted message and is compared in constant time; 5 wrong codes in 15 minutes lock the download for an hour. The phone tab's "New code" is "New QR code" now.
 - **Custom Clusters 1.11.0, Custom HUDs 1.6.0: a clean-up.**
   - **Removed:** Photo Dash (the first photo cluster: its layout, dial shader `pdash.js`, photo store and the car's own upload server `photo.js` on port 8099, which the car's firewall blocks on a hotspot anyway, its three colour settings and the phone page's Photo Dash tab) and the 992 GT3 RS cluster and HUD layouts (`rs.json`, `rs_sport.json`, `rs.js`, their generators). A theme setting left on one of them falls back to BMW's own.
