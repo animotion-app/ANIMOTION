@@ -14,7 +14,7 @@ const Pocket = require('./pocket');
 const GameBoi = require('./gameboi_screen');
 const Beerus = require('./beerus_screen');
 
-// SELECT (the pill under the screen) steps through these
+// a sideways swipe or the DESIGN pill steps through these
 const DESIGNS = ['beerus', 'gameboi', 'disc', 'pocket'];
 
 mgu.run({
@@ -60,15 +60,22 @@ mgu.run({
             const fuel = fuelL !== null ? fuelL / tank : demo ? 0.62 : null;
             const design = DESIGNS.indexOf(ctx.settings.get('design')) >= 0 ? ctx.settings.get('design') : 'beerus';
             const opts = { design, media: mi, fuel, palette: ctx.settings.get('palette'), us: ctx.settings.get('units') !== 'metric', tempF: ctx.settings.get('tempUnit') === 'f', redline: ctx.settings.get('redline'), bottom, now: Date.now(),
-                sport: drive.sport, plus: drive.plus, mode: drive.name };
+                sport: drive.sport, plus: drive.plus, mode: drive.name, place: cv.place };
             const hit = design === 'beerus' ? Beerus.draw(cv, d, opts) : design === 'gameboi' ? GameBoi.draw(cv, d, opts) : Pocket.draw(cv, d, opts);
             const tap = (b, run, key) => cv.target(b[0] - b[2], b[1] - b[2], b[2] * 2, b[2] * 2, run, key, b[2]);
             tap(hit.unitsBtn, () => set('units', ctx.settings.get('units') === 'metric' ? 'us' : 'metric'), 'pocket:units');
             if (design !== 'beerus') tap(hit.styleBtn, () => set('palette', next(Object.keys(design === 'gameboi' ? GameBoi.PALETTES : Pocket.PALETTES), ctx.settings.get('palette'))), 'pocket:style');
             const pill = hit.designBtn;
             cv.target(pill[0], pill[1], pill[2], pill[3], () => set('design', next(DESIGNS, design)), 'pocket:design', 13);
+            // which design this is, one dot each, right of the pill (swipe sideways for the next / previous one)
+            const di = DESIGNS.indexOf(design), dcy = pill[1] + pill[3] / 2;
+            const dk = design === 'beerus' ? '#ffffff' : '#2a2a35';   // light dots on the space picture, dark ones on the consoles' light bodies
+            DESIGNS.forEach((n, i) => cv.circle(pill[0] + pill[2] + 20 + i * 18, dcy, i === di ? 5.5 : 4, i === di ? dk : dk + '55'));
             return ctx.ui.image('MAIN_GFX', cv);
         };
+        // swipe sideways through the designs: left for the next one, right for the one before
+        const step = (k) => { const cur = DESIGNS.indexOf(ctx.settings.get('design')); set('design', DESIGNS[((cur < 0 ? 0 : cur) + k + DESIGNS.length) % DESIGNS.length]); };
+        if (ctx.onSwipe) ctx.onSwipe((dir) => step(dir === 'left' ? 1 : -1));
         loop = ctx.loop('MAIN', 15, render);
         ctx.settings.onChange(() => { if (loop && loop.kick) loop.kick(); });
         render();

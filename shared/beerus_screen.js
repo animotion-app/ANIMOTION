@@ -19,9 +19,12 @@ const zlib = require('zlib');
 const Rec = require('./kit/record');
 
 const SW = 1600;
-const PLANETS = { speed: [230, 265], rpm: [1370, 265] }, PR = 160;
-const VITALS = [425, 118, 240, 296], MUSIC = [935, 118, 240, 296];
-const PILL = [24, 478, 120, 26];
+const PLANETS0 = { speed: [230, 265], rpm: [1370, 265] }, PR = 160;
+const VITALS0 = [425, 118, 240, 296], MUSIC0 = [935, 118, 240, 296];
+const PILL0 = [40, 478, 120, 26];
+// the design moves down by DY (each frame) when the page reaches below the app's 520 px (the full-screen layout's spare
+// room under it): the picture then fills the screen down to its bottom instead of leaving a black strip
+let DY = 0, PLANETS = PLANETS0, VITALS = VITALS0, MUSIC = MUSIC0, PILL = PILL0;
 // colours per look: the font's fill (top, bottom) and outline, the rings' lit and unlit segments, the panels' edge
 const LOOK = {
     comfort: { f0: [255, 255, 255], f1: [160, 220, 255], line: [30, 110, 230], lit: '#6fd0ff', trk: '#22355a', edge: '#6fd0ff55', moon: ['#d2d7e1', '#5a5f6e'] },
@@ -154,6 +157,7 @@ function twinkles(cv, t, tint) {
         const k = Math.pow(0.5 + 0.5 * Math.sin(t * (1.3 + (i % 5) * 0.37) + i * 2.1), 3);
         if (k < 0.05) return;
         const a = Math.round(k * 255).toString(16).padStart(2, '0'), s = 4 + (i % 3) * 3;
+        y += DY;
         cv.fillRect(x - s * 2, y - 0.75, s * 4, 1.5, tint + a);
         cv.fillRect(x - 0.75, y - s * 2, 1.5, s * 4, tint + a);
         cv.circle(x, y, 1.8 + k * 1.5, '#ffffff' + a);
@@ -163,7 +167,7 @@ function twinkles(cv, t, tint) {
 function shootingStar(cv, t, tint) {
     const ph = (t % 9) / 9;
     if (ph > 0.15) return;
-    const k = ph / 0.15, ax = 1500, ay = 30, bx = 1020, by = 110;
+    const k = ph / 0.15, ax = 1500, ay = 30 + DY, bx = 1020, by = 110 + DY;
     const hx = ax + (bx - ax) * k, hy = ay + (by - ay) * k, fade = Math.min(1, k / 0.1) * Math.min(1, (1 - k) / 0.25);
     const dx = (ax - bx) / Math.hypot(ax - bx, ay - by), dy = (ay - by) / Math.hypot(ax - bx, ay - by);
     for (let i = 0; i < 8; i++) {
@@ -199,8 +203,19 @@ function draw(cv, d, o) {
     const rpm = isNum(d.rpm) ? d.rpm : 0, kmh = isNum(d.speed) ? d.speed : 0;
     const blink = Math.floor(now / 400) % 2 === 1;
 
+    const bottom = Math.max(520, o.bottom || 520);
+    DY = Math.min(64, bottom - 520);
+    PLANETS = { speed: [PLANETS0.speed[0], PLANETS0.speed[1] + DY], rpm: [PLANETS0.rpm[0], PLANETS0.rpm[1] + DY] };
+    VITALS = [VITALS0[0], VITALS0[1] + DY, VITALS0[2], VITALS0[3]]; MUSIC = [MUSIC0[0], MUSIC0[1] + DY, MUSIC0[2], MUSIC0[3]];
+    PILL = [PILL0[0], PILL0[1] + DY, PILL0[2], PILL0[3]];
     const pic = picture(look);
-    if (pic) cv.image(pic, 0, 0, SW, 520); else cv.clear(o.sport ? '#12061e' : '#050a1a');
+    cv.clear(o.sport ? '#12061e' : '#050a1a');
+    if (pic) {
+        // stretched to the page's whole height underneath (only its starry top and its bottom edge show), the picture
+        // itself over it, moved down by DY
+        if (DY > 0) cv.image(pic, 0, 0, SW, bottom);
+        cv.image(pic, 0, DY, SW, 520);
+    }
     twinkles(cv, t, tint);
     shootingStar(cv, t, tint);
 
@@ -272,6 +287,10 @@ function draw(cv, d, o) {
     // DESIGN: the pill under the screen steps to the next design
     cv.roundRect(PILL[0], PILL[1], PILL[2], PILL[3], PILL[3] / 2, L.edge);
     cv.text('DESIGN', PILL[0] + PILL[2] / 2, PILL[1] + 19, 16, '#ffffff', { align: 'center', font: 'bold', literal: true });
+    // the HMI's back arrow column (the page's left 12 px in the full-screen layout) kept black from top to bottom
+    if (o.place) {
+        cv.fillRect(0, 0, 12, bottom, '#000000');
+    }
     return { styleBtn: [-100, -100, 1], unitsBtn: [sx, sy, 140], designBtn: PILL, startBtn: PILL };
 }
 

@@ -422,6 +422,16 @@ class Display {
             const tgt = !bar && !tab && !this.sheet ? (this.pageTargets || []).find(inside) : null;
             const key = bar ? 'bar:' + bar.id : tab ? 'tab:' + tab.i : tgt ? 'tgt:' + tgt.key : this.sheet ? 'sheet:' + (this.sheetTargets || []).findIndex(inside) : null;
             if (phase === 3 && this.dragging && !this.sheet) { this.dragging = false; this.ownDown = null; return; }
+            // a sideways swipe on the page (ctx.onSwipe): not a tap on whatever it started on
+            if (phase === 3 && this.onSwipe && !this.sheet && !bar && this.downAt && this.downPage) {
+                const dx = x - this.downAt.x, dy = y - this.downAt.y;
+                if (Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+                    this.ownDown = null; this.downAt = null;
+                    const dir = dx < 0 ? 'left' : 'right';
+                    Promise.resolve().then(() => this.onSwipe(dir)).catch((e) => this.log.error('swipe', e));
+                    return;
+                }
+            }
             if (phase === 3 && !this.dragging && key && key === this.ownDown && (tab || tgt)) {
                 this.ownDown = null;
                 if (tab) this._openTab(tab.i);
@@ -433,7 +443,7 @@ class Display {
                 return;
             }
             // a finger moved on a sheet: its list follows (no tap then)
-            if (phase === 1) { this.ownDown = key; this.downAt = { x, y }; this.lastY = y; this.dragging = false; } else if (phase === 2) {
+            if (phase === 1) { this.ownDown = key; this.downPage = !bar && !tab && !this.sheet; this.downAt = { x, y }; this.lastY = y; this.dragging = false; } else if (phase === 2) {
                 if (!this.sheet && this.pageScroll && this.onScroll && !bar && !tab && this.downAt) {
                     if (!this.dragging && Math.abs(y - this.downAt.y) > 14) this.dragging = true;
                     if (this.dragging) this._scrollBy(this.lastY - y);
@@ -820,6 +830,9 @@ class Display {
         // the column under them is covered, so the HMI's own bar doesn't show at the bottom left, nor the
         // mark the HMI draws above it when its bar is wider than the screen (eDrive's "Reset drive totals")
         c.clip(sx, 0, W - sx, HMI.status.h).clear(0).noclip();
+        // under the back arrow the column stays the HMI's black down to the screen's bottom (it showed whatever was under the
+        // surface there, a lighter block beside the page's bottom left)
+        if (hx > 0) c.fillRect(0, HMI.colEnd - pl.y, hx, H - (HMI.colEnd - pl.y), HMI.headBg);
         if (hx > 0) c.clip(0, 0, hx, HMI.colEnd - pl.y).clear(0).noclip();
         drawCredit(c, W - 18, FULL.headH + 17);
         r.xf(1, 0, 0).append(c).xf();
