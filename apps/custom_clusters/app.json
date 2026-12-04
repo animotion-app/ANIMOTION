@@ -2,7 +2,7 @@
   "id": "custom_clusters",
   "title": "Custom Clusters",
   "description": "My own instrument cluster themes: the Mario night-sky cluster (ghosts, Waze window, now playing), the 992 GT3 RS five-dial cluster, the Game Boi handheld console (a sleepy picture with floating Zs in Comfort, a charged one with lightning in Sport) and Beerus Space (a living space background with planet dials), with shift lights, a music line and a Waze map window.",
-  "version": "1.7.2",
+  "version": "1.8.0",
   "vendor": "custom",
   "loggingId": "CCL1",
   "autostart": true,
@@ -41,7 +41,9 @@
     "gbdash.js",
     "bsdash.js",
     "pdash.js",
-    "photo.js"
+    "photo.js",
+    "showcase.js",
+    "popup_watch.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {
@@ -152,6 +154,10 @@
         [
           "bs",
           "Beerus Space"
+        ],
+        [
+          "sc",
+          "Showcase (your picture or video)"
         ]
       ]
     },
@@ -194,6 +200,10 @@
         [
           "bs",
           "Beerus Space"
+        ],
+        [
+          "sc",
+          "Showcase (your picture or video)"
         ]
       ]
     },
@@ -230,6 +240,10 @@
         [
           "bs",
           "Beerus Space"
+        ],
+        [
+          "sc",
+          "Showcase (your picture or video)"
         ]
       ]
     },
@@ -266,6 +280,10 @@
         [
           "bs",
           "Beerus Space"
+        ],
+        [
+          "sc",
+          "Showcase (your picture or video)"
         ]
       ]
     },
@@ -306,6 +324,10 @@
         [
           "bs",
           "Beerus Space"
+        ],
+        [
+          "sc",
+          "Showcase (your picture or video)"
         ]
       ]
     },
@@ -346,6 +368,10 @@
         [
           "bs",
           "Beerus Space"
+        ],
+        [
+          "sc",
+          "Showcase (your picture or video)"
         ]
       ]
     },
@@ -359,15 +385,19 @@
       "key": "msgRoom",
       "label": "Room for the car's messages (bottom centre)",
       "type": "choice",
-      "default": "soft",
+      "default": "auto",
       "options": [
         [
+          "auto",
+          "Auto (faint, opens fully while a pop-up shows)"
+        ],
+        [
           "soft",
-          "See-through (theme stays, faded)"
+          "See-through (faint, always)"
         ],
         [
           "clear",
-          "Clear (fully cut out)"
+          "Clear (fully cut out, always)"
         ],
         [
           "off",

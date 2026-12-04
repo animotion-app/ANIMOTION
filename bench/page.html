@@ -329,7 +329,7 @@
           const pvx = l.x + (l.px === undefined ? l.w / 2 : l.px), pvy = l.y + (l.py === undefined ? l.h / 2 : l.py);
           ctx.save(); ctx.translate(pvx, pvy); ctx.rotate(rot * Math.PI / 180); ctx.scale(sx, sy); ctx.translate(-pvx, -pvy);
         }
-        if (l.kind === 'image') { const c = images.get(l.key); if (c) ctx.drawImage(c, l.x, l.y, l.w, l.h); }
+        if (l.kind === 'image' || l.kind === 'video') { const c = images.get(l.key); if (c) ctx.drawImage(c, l.x, l.y, l.w, l.h); }
         else if (l.kind === 'effect') { const c = drawEffect(l, t); if (c) ctx.drawImage(c, l.x, l.y, l.w, l.h); }
         if (sx !== 1 || sy !== 1 || rot) ctx.restore();
         ctx.globalAlpha = 1;

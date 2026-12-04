@@ -93,6 +93,7 @@ h1{font-size:20px}label{display:block;margin:12px 0 4px;color:#9aa}input,select,
 button{background:#e0a020;color:#111;border:0;font-weight:600;margin-top:12px}canvas{width:100%;border-radius:16px;background:#000;margin-top:8px;touch-action:none}
 #msg{margin-top:12px;color:#8d8}.row{display:flex;gap:8px}.row>*{flex:1}</style></head><body>
 <h1>Photo Dash</h1>
+<p><a href="/show" style="color:#3aa0ff">Showcase theme: your picture or a video clip &rarr;</a></p>
 <label>PIN (shown on the cluster)</label><input id="pin" inputmode="numeric" maxlength="4">
 <label>Photo</label><input id="file" type="file" accept="image/*">
 <canvas id="cv" width="380" height="380"></canvas>
@@ -149,6 +150,8 @@ class PhotoServer {
     _handle(req, res) {
         const u = new URL(req.url, 'http://x');
         const send = (code, body, type) => { res.writeHead(code, { 'Content-Type': type || 'text/plain', 'Cache-Control': 'no-store' }); res.end(body); };
+        // the Showcase theme's picture and clip (showcase.js): /show, its own page and uploads
+        if (this.extra && this.extra(req, res, u, u.searchParams.get('pin') === this.store.pin, send)) return;
         if (req.method === 'GET' && u.pathname === '/') return send(200, this.page, 'text/html; charset=utf-8');
         if (req.method === 'GET' && u.pathname === '/state') {
             return send(200, JSON.stringify({ speed: this.settings.get('pdSpeedColor') || 'red', rev: this.settings.get('pdRevColor') || 'red', accent: this.settings.get('pdAccent') || 'white' }), 'application/json');

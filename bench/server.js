@@ -291,6 +291,10 @@ const renderServer = net.createServer((sock) => {
                     nl.iw = m.iw; nl.ih = m.ih; nl.bpp = 4;
                     if (!(m.iw > 0 && m.ih > 0 && m.iw <= 1920 && m.ih <= 720)) return refuse('layer', m.ref, 'image iw/ih out of range');
                     nl.image = Buffer.alloc(m.iw * m.ih * 4);
+                } else if (m.kind === 'video') {
+                    // drawn as an image of its frame's size: each 4:2:0 frame turned into RGBA here (full-range BT.601, as cluster-render's shader)
+                    nl.vw = m.vw || 1088; nl.vh = m.vh || 480; nl.iw = nl.vw; nl.ih = nl.vh; nl.bpp = 4;
+                    nl.image = Buffer.alloc(nl.vw * nl.vh * 4);
                 } else if (m.kind === 'effect') {
                     if (!m.fs) return refuse('layer', m.ref, 'effect without fs');
                     nl.fs = m.fs; nl.time = !!m.time; nl.binds = {};
@@ -412,6 +416,21 @@ const renderServer = net.createServer((sock) => {
         const n = body.readUInt16LE(12);
         const l = layers.get(conn + ':' + ref);
         if (!l) return bad('frame for unknown ref ' + ref);
+        if (l.kind === 'video') {
+            const W = l.vw, H = l.vh, yuv = body.slice(14 + n * 8), out = l.image;
+            if (yuv.length !== W * H * 3 / 2) return bad('video frame for ref ' + ref + ' is ' + yuv.length + ' bytes, needs ' + W * H * 3 / 2);
+            const cl = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
+            for (let y = 0; y < H; y++) {
+                const cr = W * H + (y >> 1) * W;
+                for (let x = 0; x < W; x++) {
+                    const Y = yuv[y * W + x], u = yuv[cr + (x >> 1)] - 128, v = yuv[cr + W / 2 + (x >> 1)] - 128, i = (y * W + x) * 4;
+                    out[i] = cl(Y + 1.402 * v); out[i + 1] = cl(Y - 0.344136 * u - 0.714136 * v); out[i + 2] = cl(Y + 1.772 * u); out[i + 3] = 255;
+                }
+            }
+            l.sentWhole = true;
+            sendPixels(l);
+            return;
+        }
         if (l.kind !== 'image' && l.kind !== 'asset') return bad('frame for a ' + l.kind + ' layer (ref ' + ref + ')');
         const head = 14 + n * 8, bpp = l.bpp || 4;
         const px = body.slice(head);

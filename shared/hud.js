@@ -296,6 +296,8 @@ const GB = require('./gbdash');                     // the Game Boi theme's cons
 const BS = require('./bsdash');                     // the Beerus Space theme's sky (bssky) and dial planets (bsplanet)
 const PD = require('./pdash');                      // the Photo Dash theme's dial layer (pdash)
 const Photo = require('./photo');                   // its photo and the phone upload page
+const SC = require('./showcase');                    // the Showcase theme: the driver's picture or clip in the cluster
+const { PopupWatch } = require('./popup_watch');    // BMW's pop-ups: a window through the theme while one shows
 const RS = require('./rs');                         // the 992 GT3 RS theme's dial layer (rsdash)
 const Mario = require('./mario');                   // the Mario theme's widgets (mariobar, mariosky, mariogl, mariogr, artimg, marioghost)
 const Garland = require('./garland');               // the holiday light string (widget type "garland")
@@ -310,7 +312,7 @@ const CLAIM_MS = 1000;
 
 const BOOST_SCALE = { factor: 0.01, offset: 0, invalid: 255 }; // see header comment
 // the widget types drawn as pixels (image layers, packed into sheets unless "own": true); the rest are shaders
-const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true, photo: true };
+const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true, photo: true, scpic: true };
 const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true };   // effects that take u_time from the renderer's clock
 // Room for the car's messages ("msgRoom", on by default, cluster only): BMW shows its pop-ups (seatbelt, doors, Check Control)
 // at the bottom centre of the cluster, over the top of its strip. The app gets no signal when one shows, so every layer
@@ -383,6 +385,9 @@ function msgPixels(buf, rects, ox, oy, lw, lh) {
 }
 const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
 const CLOCK_TYPES = { marioghost: true, gbpic: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
+const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
+const GUARD_CALM_MS = 60000;   // a theme up this long starts its count again
 const STATUS_ASK_MS = 2000;      // after a rebuild: ask cluster-render for its own status text
 // an image layer is "stalled" until its first pixels reach cluster-render, which after a rebuild takes a second or two
 // through the upload budget: normal. Only one still stalled this long is logged as a problem (and its recovery)
@@ -672,6 +677,23 @@ class HudApp {
         // Photo Dash: the driver's photo (photo.js) and the page a phone sends it from; panel target only
         this.photo = new Photo.PhotoStore(ctx.dataDir, this.log);
         this.photoServer = this.target === 'panel' && this.config.photoPage !== false ? new Photo.PhotoServer(this.photo, ctx.settings, () => { const v = this._raw('speed'); return this.car.data().demo === true || !isNum(v) || v < Photo.MAX_KMH; }, this.log) : null;
+        this.media = new SC.MediaStore(ctx.dataDir, this.log);
+        if (this.photoServer) this.photoServer.extra = (req, res, u, pinOk, send) => SC.handle(req, res, u, this.media, pinOk, () => this._parkedSlow(), send, this.log);
+        // "msgRoom" Auto: the theme opens a real window (cluster-render's cut-out) while the cluster shows one of BMW's pop-ups
+        this.popupWatch = this.target === 'panel' ? new PopupWatch({
+            ask: () => { if (this.client.ready) this.client.status(); },
+            cut: (on) => this._msgCut(on),
+            log: this.log, dataDir: ctx.dataDir,
+            enabled: () => this._msgMode() === 'auto' && this.client.ready && this.client.cuts === true,
+        }) : null;
+        // Theme guard: a theme after which the cluster went down twice within GUARD_MS of showing is turned off (BMW's own
+        // cluster shows) until it is picked again or the app is updated; kept in <data>/theme_guard.json
+        this.guardFile = path.join(ctx.dataDir || '.', 'theme_guard.json');
+        this.guardBlocked = {}; this.guardStrikes = {}; this.guardShown = null;
+        try {
+            const g = JSON.parse(fs.readFileSync(this.guardFile, 'utf8'));
+            Object.keys(g || {}).forEach((k) => { if (g[k] === ((ctx.spec && ctx.spec.version) || '')) this.guardBlocked[k] = g[k]; });
+        } catch (e) { /* none yet */ }
         this.slotPicks = {};             // { layout: { slot id: sensor id } }: the readout slots' picks (page.js Readouts)
         try { this.slotPicks = JSON.parse(fs.readFileSync(this.slotsFile, 'utf8')) || {}; } catch (e) { /* none yet */ }
         this.layoutSlots = [];           // the active layout's "slots"
@@ -705,6 +727,7 @@ class HudApp {
         ctx.settings.onChange((key) => {
             // a theme or layout picked anywhere (the page asks first, the kit's All settings list doesn't): no longer stepping aside
             if (['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric', 'byMode'].indexOf(key) >= 0 && this.screen.yielded) this.screen.release();
+            if (['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric'].indexOf(key) >= 0 && this.guardBlocked[this.setting(key)]) this._guardClear(this.setting(key));
             if (PLACE_KEYS.indexOf(key) >= 0) this._guard('place', () => this._place());
             else if (LIVE_KEYS.indexOf(key) >= 0) this.widgets.forEach((x) => { x.last = null; });
             else if (key === 'autoStart') { /* read by main.js at the next start only */ }
@@ -802,10 +825,50 @@ class HudApp {
     }
     _cameraOn() { return this.target === 'panel' && !!this.ctx.settings.item('cameraNotch') && this.setting('cameraNotch') === true; }
     /** The message area is kept see-through (MSG_ROOM): the cluster, the setting on (and in this app's list). */
+    /**
+     * Theme guard: the target shown (a theme on the cluster since now), or gone ('unavailable': the cluster's display
+     * service went away; 'disconnected': cluster-render itself). Gone within GUARD_MS of a theme showing counts against
+     * that theme, twice turns it off. Not while the car is switching off.
+     */
+    _guardTarget(state) {
+        const now = Date.now(), name = this.activeName;
+        if (state === 'shown') {
+            if (name && name !== 'off') {
+                if (this.guardShown && this.guardShown.name === name && now - this.guardShown.at > GUARD_CALM_MS) this.guardStrikes[name] = 0;
+                this.guardShown = { name, at: now };
+            }
+            return;
+        }
+        if (state !== 'unavailable' && state !== 'disconnected') return;
+        const g = this.guardShown;
+        this.guardShown = null;
+        if (!g || now - g.at > GUARD_MS || this.vstate.hold() || this.vehHeld) return;
+        const n = this.guardStrikes[g.name] = (this.guardStrikes[g.name] || 0) + 1;
+        this.log.warn('theme guard: the cluster went down ' + ((now - g.at) / 1000).toFixed(1) + ' s after ' + g.name + ' showed (' + n + ' of 2)');
+        if (n < 2) return;
+        this.guardBlocked[g.name] = (this.ctx.spec && this.ctx.spec.version) || '';
+        this.guardStrikes[g.name] = 0;
+        try { fs.writeFileSync(this.guardFile, JSON.stringify(this.guardBlocked)); } catch (e) { /* read-only: for this run only */ }
+        this.log.warn('theme guard: ' + g.name + ' turned off, BMW\'s own cluster shows; pick the theme again (or update the app) to try it again');
+        this._rebuild();
+    }
+    _guardClear(name) {
+        delete this.guardBlocked[name]; this.guardStrikes[name] = 0;
+        try { fs.writeFileSync(this.guardFile, JSON.stringify(this.guardBlocked)); } catch (e) { /* read-only */ }
+        this.log.info('theme guard: ' + name + ' picked again, trying it');
+    }
     _msgOn() {
-        const v = this.target === 'panel' && this.ctx.settings.item('msgRoom') ? this.setting('msgRoom') : 'off';
+        const v = this._msgMode();
         msgFloor = v === 'clear' ? 0 : MSG_SOFT;
-        return v === 'soft' || v === 'clear';
+        return v === 'soft' || v === 'clear' || v === 'auto';
+    }
+    /** The "msgRoom" setting on the cluster: auto, soft, clear or off. */
+    _msgMode() { return this.target === 'panel' && this.ctx.settings.item('msgRoom') ? this.setting('msgRoom') : 'off'; }
+    /** cluster-render's cut-out over the message area (every app's layers, PROTOCOL.md "Cut-outs"): on while a pop-up shows. */
+    _msgCut(on) {
+        const [x, y, w, h] = MSG_ROOM;
+        this.client.cutout('panel', on ? { x, y, w, h } : null, 7);
+        this._statusSoon();
     }
 
     _scale() {
@@ -985,6 +1048,7 @@ class HudApp {
         });
         c.on('disconnected', () => {
             this.log.warn('cluster-render disconnected' + tag + ', client will retry');
+            if (ci === 0) this._guardTarget('disconnected');
             if (ci === this.hostCi && this.waze) this.waze.hostState(null);
             this._status();
         });
@@ -1024,6 +1088,7 @@ class HudApp {
         c.on('target', (name, state, holder, reason) => {
             if (name !== this.target) return;
             this.targetState = { state, holder, reason };
+            if (ci === 0) this._guardTarget(state);
             this.log.info('target ' + name + tag + ' ' + state + (holder ? ' (holder ' + holder + ')' : '') + (reason ? ': ' + reason : ''));
             this._statusSoon();
         });
@@ -1045,7 +1110,8 @@ class HudApp {
         });
         c.on('budget', (capKb, maxKb, reason) => this.log.info('budget' + tag + ' ' + capKb + '/' + maxKb + ' kb/s (' + reason + ')'));
         c.on('status', (text) => {
-            this.log.info('cluster-render status: ' + text);
+            if (ci === 0 && this.popupWatch && this.popupWatch.expecting()) this._guard('pop-up watch', () => this.popupWatch.onStatus(text));
+            else this.log.info('cluster-render status: ' + text);
             this._stallsFromStatus(text);
             const ids = sceneIdsOf(text);
             if (!ids) return;
@@ -1093,6 +1159,7 @@ class HudApp {
             if (this.client.ready) this.client.status();      // the scene ids (scenesApart) can change: guard, update
         }), 60000);
         this.statusTimer = setInterval(() => this._guard('status', () => this._status()), 5000);
+        if (this.popupWatch) this.popupWatch.start();
         if (this.target === 'hud') this.claimTimer = setInterval(() => this._guard('hud claim', () => this._hudClaim()), CLAIM_MS);
         this._status();
         this._startDme();
@@ -1216,10 +1283,13 @@ class HudApp {
         clearInterval(this.dmeTimer);
         clearInterval(this.claimTimer);
         clearTimeout(this.statusAskT);
+        clearTimeout(this.modeT);
+        clearInterval(this.scTimer); this.scTimer = null;
         clearTimeout(this.diagTimer); this.diagTimer = null;
         this.vstate.stop();
         this.stallTimers.forEach((t) => clearTimeout(t)); this.stallTimers.clear();
         if (this.photoServer) this._guard('photo stop', () => this.photoServer.stop());
+        if (this.popupWatch) this._guard('pop-up watch stop', () => this.popupWatch.stop());
         if (this.waze) this._guard('waze stop', () => this.waze.stop());
         if (this.directions) this._guard('directions stop', () => this.directions.stop());
         this._guard('screen stop', () => this.screen.stop());
@@ -1460,6 +1530,13 @@ class HudApp {
     }
     /** The layout the driver picked for now, before anything that makes us step aside. */
     _chosenName() {
+        const n = this._pickedName();
+        if (n && n !== 'off' && this.guardBlocked[n]) { this.guardHit = n; return 'off'; }
+        this.guardHit = null;
+        return n;
+    }
+    /** The layout the settings pick for now. */
+    _pickedName() {
         if (this.setting('byMode') === true && this.drivePhev) {
             const v = this.setting(PHEV_KEY[this.drivePhev]);
             if (v && v !== 'same') return v;
@@ -1593,6 +1670,7 @@ class HudApp {
         if (this.activeName === 'off' && this.vehHeld) return this.label + ' paused: the car is off or switching on / off (vehicle state ' + this.vstate.text() + '); it comes back when the car is on';
         if (this.activeName === 'off' && this.claimBy) return this.label + ' off: ' + this.claimBy.charAt(0).toUpperCase() + this.claimBy.slice(1) + ' has the HUD; it comes back when that app lets go';
         if (this.activeName === 'off' && this.screen.yielded) return this.label + ' off: ' + this.screen.otherName + ' has the screen, pick one here to take it back';
+        if (this.activeName === 'off' && this.guardHit) return this.label + ' off: ' + this._layoutLabel(this.guardHit) + " made the cluster restart twice, so BMW's own " + what + ' shows; pick another theme and back to try it again';
         if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows';
         const name = this._layoutLabel(this.activeName);
         const d = this.car.data();
@@ -1601,7 +1679,8 @@ class HudApp {
         const conns = this._connCount();
         const layers = ', ' + this._layerCount(this._layerRefs().length) + (conns > 1 ? ' on ' + conns + ' connections' : '')
             + (this.pixelBytes ? ', ' + mib(this.pixelBytes) + ' of 16 MiB pixels' : '');
-        if (this.layoutTheme) return this.label + ' on' + mode + ': ' + name + ' theme' + layers + demo + drawn;
+        const pop = this.popupWatch && this._msgMode() === 'auto' ? (this.client.cuts ? ', ' + this.popupWatch.info() : ', pop-up windows need cluster-render 0.8.19 or newer') : '';
+        if (this.layoutTheme) return this.label + ' on' + mode + ': ' + name + ' theme' + layers + demo + drawn + pop;
         const theme = THEMES[this.themeName] ? THEMES[this.themeName].name : this.themeName;
         const auto = this.setting('hudTheme') === 'auto' ? ' (Auto)' : '';
         return this.label + ' on' + mode + ': ' + name + ' layout, ' + theme + ' theme' + auto + layers + demo + drawn;
@@ -1630,7 +1709,10 @@ class HudApp {
         this.log.info('drive mode ' + MODE_NAME[m] + (variant ? ' ' + variant : '') + (phev ? ' (' + phev + ')' : '') + ' (' + raw + ')');
         this.driveMode = m; this.driveVariant = variant; this.drivePhev = phev;
         try { fs.writeFileSync(this.modeFile, JSON.stringify({ mode: m, variant: variant || null, phev: phev || null })); } catch (e) { /* read-only: no memory */ }
-        if (this._layoutName() !== this.activeName) this._rebuild(); else this._status();
+        // the theme follows once the mode has held MODE_HOLD_MS, so stepping through the modes doesn't flick through themes
+        clearTimeout(this.modeT);
+        if (this._layoutName() === this.activeName) { this._status(); return; }
+        this.modeT = setTimeout(() => this._guard('drive mode', () => { this.modeT = null; if (this._layoutName() !== this.activeName) this._rebuild(); }), this.activeName ? MODE_HOLD_MS : 0);
     }
 
     _diag(name, v, drop) {
@@ -2059,6 +2141,9 @@ class HudApp {
             case 'runState': return this.runs.word();
             case 'runLabel': return us ? '0-60 MPH' : '0-100 KM/H';
             case 'warm': { const o = this._raw('oil'); return isNum(o) ? (o < 80 ? 'WARMING UP' : 'ENGINE WARM') : ''; }
+            case 'scLine1': return !this.media || this.media.hasPicture() ? '' : this.media.hasClip() ? (this._parkedNow() ? '' : 'YOUR VIDEO PLAYS IN PARK') : 'YOUR PICTURE OR VIDEO HERE';
+            case 'scLine2': return this.media && (this.media.hasPicture() || this.media.hasClip()) ? '' : (() => { const u = this.photoServer ? this.photoServer.urls() : []; return u.length ? 'http://' + u[Math.floor(Date.now() / 4000) % u.length] + '/show' : 'JOIN THE CAR TO YOUR PHONE\'S HOTSPOT'; })();
+            case 'scLine3': return this.media && (this.media.hasPicture() || this.media.hasClip()) ? '' : 'PIN ' + this.photo.pin;
             case 'photoLine1': return this.photo && this.photo.has() ? '' : 'ADD YOUR PHOTO';
             case 'photoLine2': return this.photo && this.photo.has() ? '' : (() => { const u = this.photoServer ? this.photoServer.urls() : []; return u.length ? 'http://' + u[Math.floor(Date.now() / 3000) % u.length] : 'phone link unavailable'; })();
             case 'photoLine3': return this.photo && this.photo.has() ? '' : 'PIN ' + this.photo.pin;
@@ -2497,6 +2582,7 @@ class HudApp {
             c = this._clientAt(this._connOf(w));
             const base = { target: this.target, klass: w.class || 'content', z: w.z || 0, x: w.x, y: w.y, w: w.w, h: w.h };
             if (IMAGE_TYPES[w.type]) ref = c.image(Object.assign({ iw: w.w, ih: w.h }, w.type === 'nav' ? this._navImage(w) : null, base));
+            else if (w.type === 'scvideo') ref = c.video(Object.assign({ vw: SC.VW, vh: SC.VH, fps: SC.CLIP_FPS, stall_ms: 0, visible: 0 }, base));
             else {
                 // Beerus Space: the shader at the level the car compiles (_bsRefused steps a refused one down); none: no layer
                 let fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : shaders[w.type];
@@ -2532,6 +2618,11 @@ class HudApp {
         else if (w.type === 'garland') { x.tw = new Garland.Twinkle(w); this._blit(x, null, Garland.paint(w, x.tw.lvl, null)); }
         else if (w.type === 'icon') this._blit(x, null, paintIcon(w.icon, w.w, w.h, color(t, w.color || 'fg')));
         else if (w.type === 'photo') this._photoPaint(x);
+        else if (w.type === 'scpic') this._scPicPaint(x);
+        else if (w.type === 'scframe') {
+            c.uniform(ref, 'u_scsize', [w.w, w.h]);
+            c.uniform(ref, 'u_scwin', [SC.WIN[0] - w.x, SC.WIN[1] - w.y, SC.WIN[2], SC.WIN[3]], { type: 'vec4' });
+        } else if (w.type === 'scvideo') this._scPlayer();
         else if (w.type === 'artimg') { const a = Mario.artRgba(hudData, w.art); if (a) this._blit(x, null, a.rgba); else this.log.warn('widget "' + w.id + '": art "' + w.art + '" missing'); }
         else if (w.type === 'sdash') {
             c.uniform(ref, 'u_size', [w.w, w.h]);
@@ -3087,6 +3178,42 @@ class HudApp {
         return Math.min(m.total, m.elapsed + run);
     }
 
+    /** Showcase: the picture (SC.PW x SC.PH at the widget's size), or nothing (transparent: the frame's dark window) without one. */
+    _scPicPaint(x) {
+        x.mediaV = this.media.version;
+        const w = x.w, ok = this.media.hasPicture() && w.w === SC.PW && w.h === SC.PH;
+        if (ok) { this._blit(x, null, this.media.pic); return; }
+        // no picture: the window dark and opaque (the cluster's own dials would show through a see-through one)
+        const buf = Buffer.alloc(w.w * w.h * 4);
+        for (let i = 0; i < buf.length; i += 4) { buf[i] = 4; buf[i + 1] = 6; buf[i + 2] = 14; buf[i + 3] = 255; }
+        this._blit(x, null, buf);
+    }
+    /** The car in Park (or, with no gear known, standing still): the clip plays. */
+    _parkedNow() {
+        const d = this.car.data(), v = this._raw('speed');
+        if (d.demo === true) return true;
+        if (d.stage) return d.stage === 'P';
+        return isNum(v) && v < 1;
+    }
+    /** Slow enough to send a picture or clip from the phone (as Photo Dash's page). */
+    _parkedSlow() { const v = this._raw('speed'); return this.car.data().demo === true || !isNum(v) || v < Photo.MAX_KMH; }
+    /** The clip's player: the next frame CLIP_FPS times a second to every shown scvideo layer; stops itself once there is none. */
+    _scPlayer() {
+        if (this.scTimer) return;
+        this.scBuf = this.scBuf || Buffer.alloc(SC.FB);
+        this.scTimer = setInterval(() => this._guard('clip', () => {
+            let any = false;
+            this.widgets.forEach((x) => {
+                if (x.w.type !== 'scvideo') return;
+                any = true;
+                if (!x.shown || !x.c.ready) return;
+                const i = x.frameI || 0;
+                if (this.media.readFrame(i, this.scBuf)) x.c.frame(x.ref, this.scBuf, i + 1);
+                x.frameI = (i + 1) % Math.max(1, this.media.frames);
+            });
+            if (!any) { clearInterval(this.scTimer); this.scTimer = null; }
+        }), Math.round(1000 / SC.CLIP_FPS));
+    }
     /** The photo widget's picture: the driver's photo, or nothing (transparent) without one or while the Waze map is up. */
     _photoPaint(x) {
         const w = x.w, mapUp = this.setting('mapUp') === true;
@@ -3382,6 +3509,22 @@ class HudApp {
         } else if (w.type === 'photo') {
             const mapUp = this.setting('mapUp') === true, key = this.photo.version + '|' + mapUp;
             if (key !== x.photoKey) this._photoPaint(x);
+        } else if (w.type === 'scpic') {
+            if (this.media.version !== x.mediaV) this._scPicPaint(x);
+        } else if (w.type === 'scframe') {
+            const sport = this.driveMode === 'sport', eco = this.driveMode === 'eco';
+            const a = SC.ACCENT[sport ? 'sport' : eco ? 'eco' : 'comfort'];
+            const fuel = this._raw('fuel'), rpm = this._raw('rpm'), red = this.setting('redline') || 7000;
+            const cl = (v) => Math.min(1, Math.max(0, v));
+            const b = [isNum(fuel) ? Math.round(cl(fuel) * 100) / 100 : 0, isNum(rpm) ? Math.round(cl(rpm / (red + 1000)) * 100) / 100 : 0, isNum(rpm) && rpm >= red - 300 ? 1 : 0, 0];
+            const key = a.join(',') + '|' + b.join(',');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_sccol', [a[0] / 255, a[1] / 255, a[2] / 255, 1], { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_scbar', b, { type: 'vec4' });
+        } else if (w.type === 'scvideo') {
+            const on = this.media.hasClip() && this._parkedNow();
+            if (x.shown !== on || force) { x.shown = on; x.c.set(x.ref, { visible: on ? 1 : 0 }); if (on) x.frameI = 0; }
         } else if (w.type === 'pdash') {
             const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm');
             const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cool = this._raw('coolant'), fuel = this._raw('fuel'), red = this.setting('redline') || 7000;

@@ -307,4 +307,9 @@ function color(theme, c) {
     return theme[c] || theme.fg;
 }
 
+// Showcase (layout sc.json): white numbers, a blue-grey for labels, the accent ice blue (red in Sport: "sportColor")
+(function () {
+    THEMES.sc = Object.assign({}, THEMES.rs, { name: 'Showcase', fg: [245, 248, 255, 255], dim: [128, 146, 178, 255], accent: [110, 196, 255, 255],
+        arc: [110, 196, 255, 255], line: [110, 196, 255, 255], head: [110, 196, 255, 255], gear: [245, 248, 255, 255], track: [30, 42, 66, 255], scRed: [255, 96, 80, 255] });
+})();
 module.exports = { THEMES, M_STRIPE, LIGHTS, VERDICT, color };
