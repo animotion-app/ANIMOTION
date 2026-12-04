@@ -86,6 +86,18 @@ function localIps() {
 /** The best guess at the address the phone types, '' when there is none. */
 function localIp() { return localIps()[0] || ''; }
 
+const CATALOG = '/etc/oap/someip/someip-interfaces.json';
+const CATALOG_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Signal list</title><style>body{font:16px system-ui,sans-serif;background:#0b0c10;color:#eee;margin:0;padding:16px;max-width:480px;margin:auto}
+input,button{font:inherit;width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #345;background:#151821;color:#eee;margin-top:8px}
+button{background:#3aa0ff;color:#071019;border:0;font-weight:600}#msg{margin-top:12px;color:#f88}small{color:#889}</style></head><body>
+<h1>The car's signal list</h1><small>Every signal apps can read on this head unit, as one file to send to the developer (to find the BC button's signal, for one). Nothing about you or the car's VIN is in it.</small>
+<input id="pin" inputmode="numeric" maxlength="4" placeholder="PIN (on the cluster, or Photo Dash's)"><button id="go">Download the list</button><div id="msg"></div>
+<script>var $=function(i){return document.getElementById(i)};try{$('pin').value=localStorage.getItem('pdpin')||''}catch(e){}
+$('go').onclick=function(){var p=$('pin').value;try{localStorage.setItem('pdpin',p)}catch(e){}$('msg').textContent='';
+fetch('/catalog/file?pin='+encodeURIComponent(p)).then(function(r){if(!r.ok)return r.text().then(function(t){throw new Error(t)});return r.blob()}).then(function(b){
+var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='someip-interfaces.json';document.body.appendChild(a);a.click();$('msg').style.color='#8d8';$('msg').textContent='Downloaded ('+Math.round(b.size/1024)+' KB): send this file over.'}).catch(function(e){$('msg').style.color='#f88';$('msg').textContent=e.message})};</script></body></html>`;
+
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Photo Dash</title><style>
 body{font:16px system-ui,sans-serif;background:#0b0c10;color:#eee;margin:0;padding:16px;max-width:480px;margin:auto}
@@ -93,7 +105,7 @@ h1{font-size:20px}label{display:block;margin:12px 0 4px;color:#9aa}input,select,
 button{background:#e0a020;color:#111;border:0;font-weight:600;margin-top:12px}canvas{width:100%;border-radius:16px;background:#000;margin-top:8px;touch-action:none}
 #msg{margin-top:12px;color:#8d8}.row{display:flex;gap:8px}.row>*{flex:1}</style></head><body>
 <h1>Photo Dash</h1>
-<p><a href="/show" style="color:#3aa0ff">Showcase theme: your picture or a video clip &rarr;</a></p>
+<p><a href="/show" style="color:#3aa0ff">Showcase theme: your picture or a video clip &rarr;</a><br><a href="/catalog" style="color:#3aa0ff">The car&#39;s signal list (for the developer) &rarr;</a></p>
 <label>PIN (shown on the cluster)</label><input id="pin" inputmode="numeric" maxlength="4">
 <label>Photo</label><input id="file" type="file" accept="image/*">
 <canvas id="cv" width="380" height="380"></canvas>
@@ -150,6 +162,24 @@ class PhotoServer {
     _handle(req, res) {
         const u = new URL(req.url, 'http://x');
         const send = (code, body, type) => { res.writeHead(code, { 'Content-Type': type || 'text/plain', 'Cache-Control': 'no-store' }); res.end(body); };
+        // the head unit's list of every signal an app can read (to find a signal, such as the BC button's): /catalog asks for
+        // the PIN, /catalog/file?pin= downloads it, or says why it can't be read
+        if (req.method === 'GET' && u.pathname === '/catalog') return send(200, CATALOG_PAGE, 'text/html; charset=utf-8');
+        if (req.method === 'GET' && u.pathname === '/catalog/file') {
+            if (u.searchParams.get('pin') !== this.store.pin) return send(403, 'Wrong PIN');
+            const file = process.env.MGU_SOMEIP_CATALOG || CATALOG;
+            let st;
+            try { st = fs.statSync(file); fs.accessSync(file, fs.constants.R_OK); } catch (e) {
+                this.log.warn('catalog: ' + file + ': ' + e.code);
+                return send(500, 'The car would not let the app read its signal list (' + file + ': ' + (e.code || e.message) + ').');
+            }
+            this.log.info('catalog: sending ' + file + ' (' + st.size + ' bytes)');
+            res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': st.size, 'Content-Disposition': 'attachment; filename="someip-interfaces.json"', 'Cache-Control': 'no-store' });
+            const rs = fs.createReadStream(file);
+            rs.on('error', (e) => { this.log.warn('catalog: ' + e); try { res.destroy(); } catch (e2) { /* gone */ } });
+            rs.pipe(res);
+            return;
+        }
         // the Showcase theme's picture and clip (showcase.js): /show, its own page and uploads
         if (this.extra && this.extra(req, res, u, u.searchParams.get('pin') === this.store.pin, send)) return;
         if (req.method === 'GET' && u.pathname === '/') return send(200, this.page, 'text/html; charset=utf-8');
