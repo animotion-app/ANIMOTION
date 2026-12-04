@@ -966,6 +966,18 @@ class HudApp {
                     this.gradeMode = PROGRAMS[raw] || (raw === 0 || /^D/i.test(String(raw)) ? 'D' : null);
                 },
             },
+            // the Button test (finding the BC button on the stalk): the stalks' and the wheel's raw values (the unit's catalog:
+            // de.bmw.body.Light IndicatorSteeringColumn.operationColumnStalks, de.bmw.body.Wiper wiperSteeringColumn)
+            'de.bmw.body.Light': {
+                IndicatorSteeringColumn: (v) => this._btn('Stalk L', v),
+                IndicatorSteeringColumnComplete: (v) => this._btn('Stalk L+', v),
+            },
+            'de.bmw.body.Wiper': { wiperSteeringColumn: (v) => this._btn('Stalk R', v, ['aliveWiperSwitch']) },
+            'de.bmw.infotainment.controlelements.SteeringWheelPushButton': {
+                statusSpecialFunctionButton: (v) => this._btn('Wheel *', v),
+                statusSpecialFunctionButton2: (v) => this._btn('Wheel *2', v),
+                operationSteerWheelFAV: (v) => this._btn('Wheel FAV', v),
+            },
             // outside temperature: raw * 0.5 - 40 deg C, 255 = none (car_vitals, MIT)
             'de.bmw.infrastructure.EnvironmentalInformation': {
                 ExteriorTemperature: (v) => {
@@ -1748,12 +1760,43 @@ class HudApp {
         } catch (e) { /* a diagnostic never stops the app */ }
     }
     /**
+     * The Button test: a signal's raw value (without its counters: drop), kept for the Settings tab and every change logged
+     * (the app log and <data>/buttons.log, 2000 lines at most) while the buttonTest setting is on.
+     */
+    _btn(name, v, drop) {
+        try {
+            let o = v;
+            if (v && typeof v === 'object') { o = {}; Object.keys(v).forEach((k) => { if (!drop || drop.indexOf(k) < 0) o[k] = v[k]; }); }
+            const vals = o && typeof o === 'object' ? Object.keys(o).map((k) => o[k]) : [o];
+            const t = vals.map((x) => typeof x === 'number' ? x + ' (0x' + x.toString(16) + ')' : String(JSON.stringify(x)).replace(/"/g, '')).join(' ');
+            if (!this.btnVals) { this.btnVals = {}; this.btnLast = ''; this.btnLines = 0; }
+            const was = this.btnVals[name];
+            if (was === t) return;
+            this.btnVals[name] = t;
+            if (this.setting('buttonTest') !== true) return;
+            const line = name + ': ' + (was === undefined ? '' : was + ' -> ') + t;
+            this.btnLast = new Date().toTimeString().slice(0, 8) + '  ' + line;
+            this.log.info('button test ' + line + '  ' + String(JSON.stringify(v)).slice(0, 160));
+            if (this.btnLines++ < 2000) { try { fs.appendFileSync(path.join(this.ctx.dataDir || '.', 'buttons.log'), new Date().toISOString() + ' ' + line + '  ' + JSON.stringify(v) + '\n'); } catch (e) { /* no room */ } }
+            if (!this.diagTimer) this.diagTimer = setTimeout(() => { this.diagTimer = null; try { this._status(); } catch (e) { /* next status */ } }, 300);
+        } catch (e) { /* a diagnostic never stops the app */ }
+    }
+    btnLines_() {
+        if (this.setting('buttonTest') !== true) return [];
+        const v = this.btnVals || {};
+        return ['Button test: press the BC button, watch what changes',
+            'Stalk L  ' + (v['Stalk L'] || '--') + '   Stalk R  ' + (v['Stalk R'] || '--'),
+            'Wheel  ' + ['Wheel *', 'Wheel *2', 'Wheel FAV'].map((k) => v[k] || '--').join(' / '),
+            'Last: ' + ((this.btnLast) || 'nothing yet')];
+    }
+    /**
      * The drive mode check's lines for the Settings tab (one per signal), [] while byMode is off. names: the
      * candidates the app listens to (its app.json; main.js gives them to the page), so none shows "--" for ever.
      */
     modeDiagLines(names) {
-        if (this.setting('byMode') !== true) return [];
-        return (names || ['HMI', 'MDrive', 'Engine', 'Sport2']).map((n, i) => (i ? '' : 'Drive mode check: ') + n + '  ' + (this.modeDiag[n] || '--'));
+        const btn = this.btnLines_ ? this.btnLines_() : [];
+        if (this.setting('byMode') !== true) return btn;
+        return (names || ['HMI', 'MDrive', 'Engine', 'Sport2']).map((n, i) => (i ? '' : 'Drive mode check: ') + n + '  ' + (this.modeDiag[n] || '--')).concat(btn);
     }
 
 /* ---------------- theme, units, values ---------------- */

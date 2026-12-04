@@ -2,7 +2,7 @@
   "id": "custom_clusters",
   "title": "Custom Clusters",
   "description": "My own instrument cluster themes: the Mario night-sky cluster (ghosts, Waze window, now playing), the 992 GT3 RS five-dial cluster, the Game Boi handheld console (a sleepy picture with floating Zs in Comfort, a charged one with lightning in Sport) and Beerus Space (a living space background with planet dials), with shift lights, a music line and a Waze map window.",
-  "version": "1.10.1",
+  "version": "1.10.2",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -110,6 +110,21 @@
     "de.bmw.infrastructure.VehicleCondition": {
       "VehicleCondition": "s",
       "_optional": "the car switching off: no new layer while it does (cluster-render's switch-off guard)"
+    },
+    "de.bmw.body.Light": {
+      "IndicatorSteeringColumn": "s",
+      "IndicatorSteeringColumnComplete": "s",
+      "_optional": "the left stalk's raw value, for the Button test (the BC button)"
+    },
+    "de.bmw.body.Wiper": {
+      "wiperSteeringColumn": "s",
+      "_optional": "the right stalk's raw value, for the Button test (the BC button)"
+    },
+    "de.bmw.infotainment.controlelements.SteeringWheelPushButton": {
+      "statusSpecialFunctionButton": "rs",
+      "statusSpecialFunctionButton2": "rs",
+      "operationSteerWheelFAV": "rs",
+      "_optional": "steering wheel buttons, for the Button test"
     }
   },
   "screens": [
@@ -171,6 +186,12 @@
       "label": "Change with SPORT / COMFORT / ECO PRO",
       "type": "bool",
       "default": true
+    },
+    {
+      "key": "buttonTest",
+      "label": "Button test (BC stalk)",
+      "type": "bool",
+      "default": false
     },
     {
       "key": "inComfort",
