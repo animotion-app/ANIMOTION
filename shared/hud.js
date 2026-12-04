@@ -295,6 +295,7 @@ const DD = require('./ddash');                      // the Disc Dash theme's LCD
 const GB = require('./gbdash');                     // the Game Boi theme's console (gbdash) and picture windows (gbpic)
 const BS = require('./bsdash');                     // the Beerus Space theme's sky (bssky) and dial planets (bsplanet)
 const SC = require('./showcase');                    // the Showcase theme: the driver's picture or clip in the cluster
+const { OemPicture } = require('./oem_picture');    // that picture in the middle of BMW's own dash (theme off)
 const { PopupWatch } = require('./popup_watch');
 const { Relay } = require('./relay');               // the phone link: pictures and clips through ntfy.sh, end to end encrypted
 const { Lyrics } = require('./lyrics');             // timed lyrics for the song playing (the Lyric HUD), from LRCLIB
@@ -676,6 +677,12 @@ class HudApp {
 
         this.slotsFile = path.join(ctx.dataDir || '.', 'slots.json');
         this.shows = new SC.MediaStore(ctx.dataDir, this.log, SC.TARGETS[this.target === 'hud' ? 'hud' : 'cluster']);
+        // "Picture on BMW's own dash": with the theme off, the same picture or clip on the map target, under BMW's gauges
+        this.oem = this.target === 'panel' && ctx.settings.item('oemPicture') ? new OemPicture({
+            id: ctx.spec.id, socketPath: this.socketPath, log: this.log, shows: this.shows, fps: SC.CLIP_FPS,
+            wanted: () => this.setting('oemPicture') === true && this.activeName === 'off' && !this.vehHeld && !this.guardHit && !this._wazeOnMap(),
+            parked: () => this._parkedNow(),
+        }) : null;
         this.lyrics = new Lyrics({ dataDir: ctx.dataDir, log: this.log, host: process.env.MGU_LYRICS_HOST || undefined, insecure: !!process.env.MGU_LYRICS_HOST });
         // the phone link (relay.js): the phone page on GitHub Pages sends through ntfy.sh, the car follows it (needs the internet)
         this.relay = this.target === 'panel' || this.target === 'hud' ? new Relay({ dataDir: ctx.dataDir, log: this.log, take: (kind, buf, h) => this._relayTake(kind, buf, h), target: this.target === 'hud' ? 'hud' : 'cluster',
@@ -1163,6 +1170,7 @@ class HudApp {
         this.started = true;
         this.clients.forEach((c) => c.connect());
         this.tickTimer = setInterval(() => this._guard('tick', () => this._tick()), TICK_MS);
+        if (this.oem) this._guard('oem picture', () => this.oem.start());
         // Auto theme: check for sunrise / sunset once a minute; the status line too
         this.themeTimer = setInterval(() => this._guard('theme check', () => {
             if (this._themeName() !== this.themeName || this._nightDim() !== this.nightOn || this._hudHoliday() !== (this.hudHoliday || null) ||
@@ -1300,6 +1308,7 @@ class HudApp {
         clearInterval(this.scTimer); this.scTimer = null;
         clearTimeout(this.diagTimer); this.diagTimer = null;
         this.vstate.stop();
+        if (this.oem) this._guard('oem picture stop', () => this.oem.stop());
         this.stallTimers.forEach((t) => clearTimeout(t)); this.stallTimers.clear();
         if (this.popupWatch) this._guard('pop-up watch stop', () => this.popupWatch.stop());
         if (this.relay) this._guard('relay stop', () => this.relay.stop());
@@ -1684,7 +1693,7 @@ class HudApp {
         if (this.activeName === 'off' && this.claimBy) return this.label + ' off: ' + this.claimBy.charAt(0).toUpperCase() + this.claimBy.slice(1) + ' has the HUD; it comes back when that app lets go';
         if (this.activeName === 'off' && this.screen.yielded) return this.label + ' off: ' + this.screen.otherName + ' has the screen, pick one here to take it back';
         if (this.activeName === 'off' && this.guardHit) return this.label + ' off: ' + this._layoutLabel(this.guardHit) + " made the cluster restart twice, so BMW's own " + what + ' shows; pick another theme and back to try it again';
-        if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows';
+        if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows' + (this.oem && this.oem.info() ? '; ' + this.oem.info() : '');
         const name = this._layoutLabel(this.activeName);
         const d = this.car.data();
         const demo = d.demoShow ? ', playing the demo' : d.demo ? ', demo data' : '';
@@ -3293,6 +3302,11 @@ class HudApp {
         }
         gone();
         return 'This car does not know "' + kind + '": update Custom Clusters';
+    }
+    /** Waze on Cluster's map showing on its own slot (the middle of BMW's dash): the picture there keeps out of its way. */
+    _wazeOnMap() {
+        const st = this.waze && this.waze.st;
+        return !!(st && (st.state === 'showing' || st.state === 'starting') && (st.target || 'map') === 'map' && !st.hosted);
     }
     /** The car in Park (or, with no gear known, standing still): the clip plays. */
     _parkedNow() {
