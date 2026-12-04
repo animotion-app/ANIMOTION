@@ -312,6 +312,70 @@ const BOOST_SCALE = { factor: 0.01, offset: 0, invalid: 255 }; // see header com
 // the widget types drawn as pixels (image layers, packed into sheets unless "own": true); the rest are shaders
 const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true, photo: true };
 const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true };   // effects that take u_time from the renderer's clock
+// Room for the car's messages ("msgRoom", on by default, cluster only): BMW shows its pop-ups (seatbelt, doors, Check Control)
+// at the bottom centre of the cluster, over the top of its strip. The app gets no signal when one shows, so every layer
+// leaves that area see-through all the time: an effect's shader is wrapped so it fades to nothing there, an image layer's
+// pixels are faded there as they are sent. A rounded box in cluster px (x, y, w, h, corner radius), fading over MSG_FEATHER px
+// round it. Measured off photos of the X3's popups (Dec 4 2026): the panel from about y 614, about 380 px wide.
+const MSG_ROOM = [700, 600, 520, 120, 24], MSG_FEATHER = 24;
+/** The see-through factor (0 inside the box .. 1 clear of it) at cluster px (px, py). */
+function msgFactor(px, py) {
+    const [x, y, w, h, r] = MSG_ROOM;
+    const qx = Math.abs(px - (x + w / 2)) - (w / 2 - r), qy = Math.abs(py - (y + h / 2)) - (h / 2 - r);
+    const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+    return d <= 0 ? 0 : d >= MSG_FEATHER ? 1 : d / MSG_FEATHER;
+}
+/** A layer at (lx, ly) of w x h reaches the message area (with its fade). */
+function msgTouches(lx, ly, w, h) {
+    const [x, y, mw, mh] = MSG_ROOM, f = MSG_FEATHER;
+    return lx < x + mw + f && lx + w > x - f && ly < y + mh + f && ly + h > y - f;
+}
+const glf = (v) => (Math.round(v * 100) / 100).toFixed(2);
+/**
+ * An effect's shader with the message area cut out: its main() renamed and a new one that calls it, then fades the colour
+ * (alpha and colour together: right for premultiplied and plain blending alike) to nothing over the area, at the layer's
+ * own px (v_uv x its size, from the layer's top left). Constants only, no uniform to send. null when the shader has no
+ * v_uv or main() to wrap (left as it is).
+ */
+function msgShader(fs, lx, ly, w, h) {
+    const re = /void\s+main\s*\(\s*(?:void)?\s*\)/;
+    if (!re.test(fs) || !/varying\s+(?:highp\s+|mediump\s+)?vec2\s+v_uv\s*;/.test(fs) || /msg_main/.test(fs)) return null;
+    const [x, y, mw, mh, r] = MSG_ROOM;
+    const cx = x + mw / 2 - lx, cy = y + mh / 2 - ly;
+    return fs.replace(re, 'void msg_main()') + '\nvoid main() {\n    msg_main();\n' +
+        '    vec2 msgp = v_uv * vec2(' + glf(w) + ', ' + glf(h) + ');\n' +
+        '    vec2 msgq = abs(msgp - vec2(' + glf(cx) + ', ' + glf(cy) + ')) - vec2(' + glf(mw / 2 - r) + ', ' + glf(mh / 2 - r) + ');\n' +
+        '    float msgd = length(max(msgq, 0.0)) + min(max(msgq.x, msgq.y), 0.0) - ' + glf(r) + ';\n' +
+        '    gl_FragColor *= clamp(msgd / ' + glf(MSG_FEATHER) + ', 0.0, 1.0);\n}\n';
+}
+/**
+ * Image pixels on their way to a layer at (ox, oy) (cluster px), faded over the message area: rects in the layer's px with
+ * their rows packed one after another in buf (null: the whole w x h layer). A copy when anything changes, so the caller's
+ * buffer (kept to find what changed next time) stays as painted.
+ */
+function msgPixels(buf, rects, ox, oy, lw, lh) {
+    const rs = rects && rects.length ? rects : [{ x: 0, y: 0, w: lw, h: lh }];
+    const [mx, my, mw, mh] = MSG_ROOM, f = MSG_FEATHER;
+    let out = null, off = 0;
+    rs.forEach((r) => {
+        const x0 = Math.max(r.x, mx - f - ox), x1 = Math.min(r.x + r.w, mx + mw + f - ox);
+        const y0 = Math.max(r.y, my - f - oy), y1 = Math.min(r.y + r.h, my + mh + f - oy);
+        if (x0 < x1 && y0 < y1) {
+            if (!out) out = Buffer.from(buf);
+            for (let yy = y0; yy < y1; yy++) {
+                for (let xx = x0; xx < x1; xx++) {
+                    const k = msgFactor(xx + ox + 0.5, yy + oy + 0.5);
+                    if (k >= 1) continue;
+                    const i = off + ((yy - r.y) * r.w + (xx - r.x)) * 4;
+                    if (k <= 0) { out[i] = 0; out[i + 1] = 0; out[i + 2] = 0; out[i + 3] = 0; }
+                    else { out[i] = Math.round(out[i] * k); out[i + 1] = Math.round(out[i + 1] * k); out[i + 2] = Math.round(out[i + 2] * k); out[i + 3] = Math.round(out[i + 3] * k); }
+                }
+            }
+        }
+        off += r.w * r.h * 4;
+    });
+    return out || buf;
+}
 const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
 const CLOCK_TYPES = { marioghost: true, gbpic: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const STATUS_ASK_MS = 2000;      // after a rebuild: ask cluster-render for its own status text
@@ -732,6 +796,8 @@ class HudApp {
         return half < inner ? Math.asin(half / inner) : 0;
     }
     _cameraOn() { return this.target === 'panel' && !!this.ctx.settings.item('cameraNotch') && this.setting('cameraNotch') === true; }
+    /** The message area is kept see-through (MSG_ROOM): the cluster, the setting on (and in this app's list). */
+    _msgOn() { return this.target === 'panel' && !!this.ctx.settings.item('msgRoom') && this.setting('msgRoom') !== false; }
 
     _scale() {
         if (!this.ctx.settings.item('hudScale')) return 1;
@@ -2366,8 +2432,9 @@ class HudApp {
         s.buf = Buffer.alloc(s.w * s.h * 4, 0);
         this.sheets.push(s);
         s.members.forEach((w) => this._guard('widget ' + w.id, () => this._create(w, s)));
-        const buf = s.buf;
+        let buf = s.buf;
         s.buf = null;                    // from here on _blit sends dirty rects
+        if (this._msgOn() && msgTouches(s.x, s.y, s.w, s.h)) buf = msgPixels(buf, null, s.x, s.y, s.w, s.h);
         c.pixels(ref, null, buf);
     }
 
@@ -2378,11 +2445,12 @@ class HudApp {
      */
     _blit(x, rects, buf) {
         const w = x.w, s = x.sheet;
-        if (!s) { x.c.pixels(x.ref, rects, buf); return; }
+        const msg = this._msgOn();
+        if (!s) { x.c.pixels(x.ref, rects, msg && msgTouches(w.x, w.y, w.w, w.h) ? msgPixels(buf, rects, w.x, w.y, w.w, w.h) : buf); return; }
         const rs = rects && rects.length ? rects : [{ x: 0, y: 0, w: w.w, h: w.h }];
         const dx = w.x - s.x, dy = w.y - s.y;
         const moved = rs.map((r) => ({ x: r.x + dx, y: r.y + dy, w: r.w, h: r.h }));
-        if (!s.buf) { s.c.pixels(s.ref, moved, buf); return; }
+        if (!s.buf) { s.c.pixels(s.ref, moved, msg && msgTouches(s.x, s.y, s.w, s.h) ? msgPixels(buf, moved, s.x, s.y, s.w, s.h) : buf); return; }
         let off = 0;
         moved.forEach((r) => {
             for (let y = 0; y < r.h; y++) {
@@ -2422,8 +2490,12 @@ class HudApp {
             if (IMAGE_TYPES[w.type]) ref = c.image(Object.assign({ iw: w.w, ih: w.h }, w.type === 'nav' ? this._navImage(w) : null, base));
             else {
                 // Beerus Space: the shader at the level the car compiles (_bsRefused steps a refused one down); none: no layer
-                const fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : shaders[w.type];
+                let fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : shaders[w.type];
                 if (!fs) { this.log.info('widget "' + w.id + '": left out at Beerus level ' + this._bsLevel(w.type)); return; }
+                if (this._msgOn() && msgTouches(w.x, w.y, w.w, w.h)) {
+                    const cut = msgShader(fs, w.x, w.y, w.w, w.h);
+                    if (cut) fs = cut; else this.log.warn('widget "' + w.id + '": its shader could not leave room for the car\'s messages');
+                }
                 ref = c.effect(Object.assign({ fs }, base, TIME_TYPES[w.type] ? { time: true, blend: w.type === 'mariosky' ? undefined : 'premultiplied' } : null));
                 if (ref) this.bsFs.set(w.id, fs);
             }
