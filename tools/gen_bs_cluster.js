@@ -10,12 +10,14 @@ const { PLANET, PW, PH, BAR, AURA } = require('../shared/bsdash').layout;
 const HUD = path.join(__dirname, '..', 'apps', 'custom_clusters', 'hud');
 const cell = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'fonts', n + '.json'))).cellHeight;
 const W = [];
-// effects first (one layer each), then text (packed into sheets)
-W.push({ id: 'sky', type: 'bssky', class: 'content', z: 0, x: 0, y: 0, w: 1920, h: 660, conn: 0 });
-W.push({ id: 'fire', type: 'bsaura', class: 'content', z: 1, x: AURA[0], y: AURA[1], w: AURA[2], h: AURA[3], conn: 0 });
+// effects first (one layer each), then text (packed into sheets). The effects are on a connection of their own (1): their
+// clock goes out 60 times a second and shouldn't queue behind the text's pixel writes on connection 0 (the Mario layout
+// splits its layers over connections the same way, z order holds across them)
+W.push({ id: 'sky', type: 'bssky', class: 'content', z: 0, x: 0, y: 0, w: 1920, h: 660, conn: 1 });
+W.push({ id: 'fire', type: 'bsaura', class: 'content', z: 1, x: AURA[0], y: AURA[1], w: AURA[2], h: AURA[3], conn: 1 });
 ['speed', 'rpm'].forEach((p, i) => {
     const [cx, cy] = PLANET[p];
-    W.push({ id: 'planet_' + p, type: 'bsplanet', planet: p, class: 'content', z: 2 + i, x: cx - PW / 2, y: cy - PH / 2, w: PW, h: PH, conn: 0 });
+    W.push({ id: 'planet_' + p, type: 'bsplanet', planet: p, class: 'content', z: 2 + i, x: cx - PW / 2, y: cy - PH / 2, w: PW, h: PH, conn: 1 });
 });
 // every text in the two-tone cartoon font: white to ice blue in a blue outline (Comfort), to pink in purple (Sport)
 const DUO = { color: 'fg', color2: 'bsFill2', sportColor2: 'bsFill2S', outline: 'bsLine', sportOutline: 'bsLineS', glow: true };
