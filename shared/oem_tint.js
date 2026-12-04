@@ -24,33 +24,40 @@ const TINT_FS = `precision highp float;
 varying vec2 v_uv;
 uniform vec4 u_tcol;
 uniform vec4 u_tval;
+uniform vec4 u_tsm;
 ${SC.GEO_GLSL}
 // 1 where BMW's lines, ticks and numbers are to take the colour (one side's geometry: the right side mirrored onto it)
-float side(vec2 p, float val, float red, float isRev) {
+float side(vec2 p, float val, float red, float isRev, float small) {
     float sd = sdo(p), s = spar(p), f = s / S;
-    // the scale's band: from outside its outline in to past its numbers, soft at both edges and at its two ends
-    float m = smoothstep(46.0, 22.0, sd) * smoothstep(-175.0, -130.0, sd) * smoothstep(-60.0, -20.0, s) * smoothstep(S + 60.0, S + 20.0, s);
-    // the needle where it is now, and the red zone: theirs (wide: BMW's own lines need not match ours)
+    // the scale's band: from outside its outline in to past its numbers, soft at both edges; at its top end it stops by
+    // the camera, at its bottom end it runs on along BMW's line under the dial towards the middle
+    float m = smoothstep(46.0, 22.0, sd) * smoothstep(-175.0, -130.0, sd) * smoothstep(S + 60.0, S + 20.0, s);
+    float bottom = step(s, 0.0) * smoothstep(30.0, 14.0, abs(p.y - ${(SC.GEO.B - 22).toFixed(1)})) * smoothstep(860.0, 820.0, p.x);
+    m = max(m * step(0.0, s), max(m * smoothstep(-60.0, -20.0, s), bottom));
+    // the needle where it is now: BMW's red bar, kept narrow so the numbers next to it still take the colour
     float nd = abs(s - val * S);
-    m *= smoothstep(30.0, 56.0, nd);
+    m *= smoothstep(14.0, 26.0, nd) + step(sd, -75.0);
+    // the red zone: theirs
     m *= 1.0 - isRev * smoothstep(red - 0.17, red - 0.12, f) * smoothstep(-70.0, -40.0, sd);
-    // the small scale in the corner (fuel left, oil right), but not its low end
+    // the small scale in the corner (fuel left, oil right): its outline, ticks and numbers, not its low end or its needle
     vec2 d = p - vec2(${SC.GEO.cBL[0].toFixed(1)}, ${SC.GEO.cBL[1].toFixed(1)});
     float r = length(d), a = atan(d.y, -d.x) * 180.0 / PI, fs = (50.0 - a) / 34.0;
-    float sm = smoothstep(${(SC.GEO.small + 44).toFixed(1)}, ${(SC.GEO.small + 24).toFixed(1)}, r) * smoothstep(${(SC.GEO.small - 80).toFixed(1)}, ${(SC.GEO.small - 60).toFixed(1)}, r);
-    sm *= smoothstep(0.10, 0.26, fs) * smoothstep(1.3, 1.1, fs);
+    float sm = smoothstep(${(SC.GEO.small + 50).toFixed(1)}, ${(SC.GEO.small + 28).toFixed(1)}, r) * smoothstep(${(SC.GEO.small - 84).toFixed(1)}, ${(SC.GEO.small - 62).toFixed(1)}, r);
+    sm *= smoothstep(0.02, 0.12, fs) * smoothstep(1.35, 1.15, fs);
+    sm *= smoothstep(0.035, 0.075, abs(fs - small)) + step(r, ${(SC.GEO.small - 40).toFixed(1)});
     return max(m, sm);
 }
 void main() {
     vec2 p = v_uv * vec2(${W.toFixed(1)}, ${H.toFixed(1)});
     vec2 q = vec2(${W.toFixed(1)} - p.x, p.y);
-    float m = p.x < ${(W / 2).toFixed(1)} ? side(p, u_tval.x, 2.0, 0.0) : side(q, u_tval.y, u_tval.z, 1.0);
-    // not the window in the middle, the bottom strip, or the warning lights at the far edges
+    float m = p.x < ${(W / 2).toFixed(1)} ? side(p, u_tval.x, 2.0, 0.0, u_tval.w) : side(q, u_tval.y, u_tval.z, 1.0, u_tsm.x);
+    // not the window in the middle (the map, or the picture), the bottom strip, or the warning lights by the top corners
     float wl = winL(p.y);
-    float inWin = smoothstep(wl - 30.0, wl + 10.0, p.x) * smoothstep(${W.toFixed(1)} - wl + 30.0, ${W.toFixed(1)} - wl - 10.0, p.x) * smoothstep(${(SC.WIN[1] - 40).toFixed(1)}, ${(SC.WIN[1]).toFixed(1)}, p.y);
+    float inWin = smoothstep(wl - 30.0, wl + 10.0, p.x) * smoothstep(${W.toFixed(1)} - wl + 30.0, ${W.toFixed(1)} - wl - 10.0, p.x)
+        * smoothstep(${(SC.WIN[1] - 40).toFixed(1)}, ${SC.WIN[1].toFixed(1)}, p.y) * smoothstep(${(SC.WIN[1] + SC.WIN[3] + 26).toFixed(1)}, ${(SC.WIN[1] + SC.WIN[3] + 6).toFixed(1)}, p.y);
     m *= 1.0 - inWin;
-    m *= smoothstep(575.0, 545.0, p.y);
-    m *= smoothstep(10.0, 50.0, min(p.x, q.x));
+    m *= smoothstep(600.0, 586.0, p.y);
+    m *= smoothstep(44.0, 66.0, length(vec2(min(p.x, q.x), p.y) - vec2(72.0, 213.0)));
     gl_FragColor = vec4(mix(vec3(1.0), u_tcol.rgb, m * u_tcol.a), 1.0);
 }
 `;
@@ -65,7 +72,7 @@ function hueRgb(h) {
 }
 
 class OemTint {
-    /** opts: { id, socketPath, log, hue () => -1 (off) or 0..359, wanted () => bool (the theme off), values () => [speed, rpm, red] 0..1 } */
+    /** opts: { id, socketPath, log, hue () => -1 (off) or 0..359, wanted () => bool (the theme off), values () => [speed, rpm, red, fuel, oil] 0..1 } */
     constructor(opts) {
         this.o = opts;
         this.log = opts.log;
@@ -128,7 +135,8 @@ class OemTint {
         const key = v.join(',');
         if (!force && key === this.last) return;
         this.last = key;
-        this.c.uniform(this.ref, 'u_tval', [v[0], v[1], v[2] || 0.875, 0], { type: 'vec4' });
+        this.c.uniform(this.ref, 'u_tval', [v[0], v[1], v[2] || 0.875, v[3] || 0], { type: 'vec4' });
+        this.c.uniform(this.ref, 'u_tsm', [v[4] || 0, 0, 0, 0], { type: 'vec4' });
     }
     _off() {
         if (this.c) { try { this.c.close(); } catch (e) { /* gone */ } this.log.info('bmw colour: off'); }

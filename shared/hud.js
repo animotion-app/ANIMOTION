@@ -693,7 +693,9 @@ class HudApp {
             values: () => {
                 const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), red = this.setting('redline') || 7000;
                 const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw;
-                return [isNum(kmh) ? (us ? kmh * 0.621371 / 200 : kmh / 300) : 0, isNum(rpm) ? rpm / 8000 : 0, red / 8000];
+                const fuel = this._raw('fuel'), oil = this._raw('oil');
+                return [isNum(kmh) ? (us ? kmh * 0.621371 / 200 : kmh / 300) : 0, isNum(rpm) ? rpm / 8000 : 0, red / 8000,
+                    isNum(fuel) ? fuel / 100 : -1, isNum(oil) ? (oil - 50) / 100 : -1];
             },
         }) : null;
         this.lyrics = new Lyrics({ dataDir: ctx.dataDir, log: this.log, host: process.env.MGU_LYRICS_HOST || undefined, insecure: !!process.env.MGU_LYRICS_HOST });
