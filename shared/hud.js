@@ -685,6 +685,7 @@ class HudApp {
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log, shows: this.shows, fps: SC.CLIP_FPS,
             wanted: () => this.setting('oemPicture') === true && this.activeName === 'off' && !this.vehHeld && !this.guardHit && !this._wazeOnMap(),
             parked: () => this._parkedNow(),
+            overMap: () => this.setting('oemOverMap') === true,
         }) : null;
         this.tint = this.target === 'panel' && OemTint && ctx.settings.item('oemTint') ? new OemTint({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log,

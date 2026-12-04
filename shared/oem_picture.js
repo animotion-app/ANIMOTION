@@ -8,9 +8,10 @@
  * engine is used: BMW draws the whole dash, we draw only the picture, its edges faded into black.
  *
  * The slot is asked for while a layer has content and given back when none has (map linger 0), so turning it off, a
- * theme coming on, or removing the picture gives the middle back to BMW at once. It does not take the slot from BMW's
- * own map (contend 0: it waits while BMW's navigation map shows there), and the cluster's pop-ups still come over it
- * (yield 1, the default). While Waze on Cluster's map is showing on "map", the picture keeps out of its way.
+ * theme coming on, or removing the picture gives the middle back to BMW at once. By default it does not take the slot
+ * from BMW's own map (contend 0: it waits while BMW's navigation map shows there); with "Picture replaces BMW's map"
+ * (oemOverMap) it does (contend 1: cluster-render takes the middle from the stock map, and retries after the stock HMI
+ * takes it back). The cluster's pop-ups still come over it either way (yield 1, the default). While Waze on Cluster's map is showing on "map", the picture keeps out of its way.
  * Plain Node 8 (the car's 8.16.2).
  */
 const { ClusterRender } = require('./cluster_render_client');
@@ -36,7 +37,7 @@ void main() {
 class OemPicture {
     /**
      * opts: { id, socketPath, log, shows (showcase.js MediaStore, the cluster's), wanted () => bool (the setting on and the
-     * theme off), parked () => bool (a clip only in Park), fps }
+     * theme off), parked () => bool (a clip only in Park), overMap () => bool (take the middle from BMW's map), fps }
      */
     constructor(opts) {
         this.o = opts;
@@ -71,7 +72,8 @@ class OemPicture {
         const has = !!s && (s.hasPicture() || s.hasClip());
         const want = has && this.o.wanted();
         const clip = want && s.hasClip() && this.o.parked();
-        const key = want ? (clip ? 'clip' : 'pic') + ':' + s.version : '';
+        const over = want && !!(this.o.overMap && this.o.overMap());
+        const key = want ? (clip ? 'clip' : 'pic') + ':' + s.version + (over ? ':over' : '') : '';
         if (key === this.key) return;
         this.key = key;
         this._drop();
@@ -92,7 +94,7 @@ class OemPicture {
             this.c.connect();
         }
         this.state = 'waiting';
-        const base = { target: 'map', klass: 'content', x: PX, y: 0, w: PWD, h: PH, contend: 0 };
+        const base = { target: 'map', klass: 'content', x: PX, y: 0, w: PWD, h: PH, contend: over ? 1 : 0 };
         if (clip) {
             this.vid = this.c.video(Object.assign({ vw: s.vw, vh: s.vh, fps: this.o.fps || 12, stall_ms: 0, z: 1 }, base));
             if (this.vid) this.layers.push(this.vid);
@@ -108,9 +110,9 @@ class OemPicture {
             const img = this.c.image(Object.assign({ iw: s.pw, ih: s.ph, sampling: 'bilinear', z: 0 }, base));
             if (img) { this.layers.push(img); this.c.pixels(img, null, s.pic); }
         }
-        const edge = this.c.effect({ target: 'map', klass: 'content', z: 2, x: PX, y: 0, w: PWD, h: PH, fs: EDGE_FS });
+        const edge = this.c.effect({ target: 'map', klass: 'content', z: 2, x: PX, y: 0, w: PWD, h: PH, fs: EDGE_FS, contend: over ? 1 : 0 });
         if (edge) { this.layers.push(edge); this.c.uniform(edge, 'u_oemsz', [PWD, PH, 0, 0], { type: 'vec4' }); }
-        this.log.info('oem picture: ' + (clip ? 'the clip' : 'the picture') + ' in the middle of BMW\'s dash (map target ' + PX + ',0 ' + PWD + 'x' + PH + ')');
+        this.log.info('oem picture: ' + (clip ? 'the clip' : 'the picture') + ' in the middle of BMW\'s dash' + (over ? ', in place of BMW\'s map' : '') + ' (map target ' + PX + ',0 ' + PWD + 'x' + PH + ')');
     }
     _drop() {
         clearInterval(this.clipT); this.clipT = null;
