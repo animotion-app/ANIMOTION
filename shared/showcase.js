@@ -22,11 +22,20 @@ const QR = [72, 92, 320];                       // without a picture or clip: th
 const VW = 640, VH = 360;                       // a clip's frames (scaled up 1.5x to the window): 345,600 bytes each
 const FB = VW * VH * 3 / 2;
 const CLIP_FPS = 12, CLIP_MAX_S = 10, CLIP_MAX_FRAMES = CLIP_FPS * CLIP_MAX_S;
+// the picture's (pw x ph) and a clip's frames' (vw x vh) size on each screen; the phone page has the same table
+const TARGETS = {
+    cluster: { pw: PW, ph: PH, vw: VW, vh: VH },
+    hud: { pw: 320, ph: 180, vw: 320, vh: 180 },
+    screen: { pw: 1600, ph: 560, vw: 640, vh: 360 },
+};
 
 class MediaStore {
-    constructor(dataDir, log) {
+    /** dims: { pw, ph, vw, vh } (TARGETS: the cluster's, the HUD's, the centre screen's); the cluster's by default. */
+    constructor(dataDir, log, dims) {
         this.dir = dataDir || '.';
         this.log = log;
+        const d = dims || TARGETS.cluster;
+        this.pw = d.pw; this.ph = d.ph; this.vw = d.vw; this.vh = d.vh; this.fb = d.vw * d.vh * 3 / 2;
         this.picFile = path.join(this.dir, 'showcase_picture.rgba');
         this.clipFile = path.join(this.dir, 'showcase_clip.yuv');
         this.version = 0;          // changes with every new or removed picture or clip
@@ -36,7 +45,7 @@ class MediaStore {
         this._load();
     }
     _load() {
-        try { const b = fs.readFileSync(this.picFile); this.pic = b.length === PW * PH * 4 ? b : null; } catch (e) { this.pic = null; }
+        try { const b = fs.readFileSync(this.picFile); this.pic = b.length === this.pw * this.ph * 4 ? b : null; } catch (e) { this.pic = null; }
         this._openClip();
         this.version++;
     }
@@ -44,7 +53,7 @@ class MediaStore {
         if (this.fd !== null) { try { fs.closeSync(this.fd); } catch (e) { /* closed */ } }
         this.fd = null; this.frames = 0;
         try {
-            const n = Math.floor(fs.statSync(this.clipFile).size / FB);
+            const n = Math.floor(fs.statSync(this.clipFile).size / this.fb);
             if (n > 0) { this.fd = fs.openSync(this.clipFile, 'r'); this.frames = Math.min(n, CLIP_MAX_FRAMES); }
         } catch (e) { /* none */ }
     }
@@ -53,10 +62,10 @@ class MediaStore {
     /** Frame i of the clip (0..frames-1) into buf (FB bytes); false when it can't be read. */
     readFrame(i, buf) {
         if (this.fd === null) return false;
-        try { return fs.readSync(this.fd, buf, 0, FB, (i % this.frames) * FB) === FB; } catch (e) { return false; }
+        try { return fs.readSync(this.fd, buf, 0, this.fb, (i % this.frames) * this.fb) === this.fb; } catch (e) { return false; }
     }
     savePicture(buf) {
-        if (!Buffer.isBuffer(buf) || buf.length !== PW * PH * 4) return false;
+        if (!Buffer.isBuffer(buf) || buf.length !== this.pw * this.ph * 4) return false;
         const out = Buffer.from(buf);
         for (let i = 3; i < out.length; i += 4) out[i] = 255;      // opaque: the frame's edge draws the corners
         try { fs.writeFileSync(this.picFile, out); } catch (e) { this.log.warn('showcase: cannot save the picture: ' + e); return false; }
@@ -66,7 +75,7 @@ class MediaStore {
     /** A clip arrived in tmp (its frames one after another): kept when whole, else thrown away. */
     takeClip(tmp) {
         let n = 0;
-        try { const sz = fs.statSync(tmp).size; n = sz % FB === 0 ? sz / FB : 0; } catch (e) { n = 0; }
+        try { const sz = fs.statSync(tmp).size; n = sz % this.fb === 0 ? sz / this.fb : 0; } catch (e) { n = 0; }
         if (n < 1 || n > CLIP_MAX_FRAMES) { try { fs.unlinkSync(tmp); } catch (e) { /* gone */ } return false; }
         try { fs.renameSync(tmp, this.clipFile); } catch (e) { this.log.warn('showcase: cannot save the clip: ' + e); return false; }
         this._openClip(); this.version++;
@@ -222,4 +231,4 @@ function handle(req, res, u, media, pinOk, isParked, send, log) {
     return true;
 }
 
-module.exports = { WIN, RADIUS, PW, PH, QR, VW, VH, FB, CLIP_FPS, CLIP_MAX_S, ACCENT, MediaStore, scframe: SCFRAME, handle, page };
+module.exports = { TARGETS, WIN, RADIUS, PW, PH, QR, VW, VH, FB, CLIP_FPS, CLIP_MAX_S, ACCENT, MediaStore, scframe: SCFRAME, handle, page };

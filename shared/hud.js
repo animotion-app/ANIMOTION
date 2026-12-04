@@ -679,9 +679,9 @@ class HudApp {
         // Photo Dash: the driver's photo (photo.js) and the page a phone sends it from; panel target only
         this.photo = new Photo.PhotoStore(ctx.dataDir, this.log);
         this.photoServer = this.target === 'panel' && this.config.photoPage !== false ? new Photo.PhotoServer(this.photo, ctx.settings, () => { const v = this._raw('speed'); return this.car.data().demo === true || !isNum(v) || v < Photo.MAX_KMH; }, this.log) : null;
-        this.media = new SC.MediaStore(ctx.dataDir, this.log);
+        this.media = new SC.MediaStore(ctx.dataDir, this.log, SC.TARGETS[this.target === 'hud' ? 'hud' : 'cluster']);
         // the phone link (relay.js): the phone page on GitHub Pages sends through ntfy.sh, the car follows it (needs the internet)
-        this.relay = this.target === 'panel' ? new Relay({ dataDir: ctx.dataDir, log: this.log, take: (kind, buf, h) => this._relayTake(kind, buf, h),
+        this.relay = this.target === 'panel' || this.target === 'hud' ? new Relay({ dataDir: ctx.dataDir, log: this.log, take: (kind, buf, h) => this._relayTake(kind, buf, h), target: this.target === 'hud' ? 'hud' : 'cluster',
             host: process.env.MGU_RELAY_HOST || undefined, insecure: !!process.env.MGU_RELAY_HOST, pageUrl: process.env.MGU_RELAY_PAGE || undefined }) : null;
         if (this.photoServer) this.photoServer.extra = (req, res, u, pinOk, send) => SC.handle(req, res, u, this.media, pinOk, () => this._parkedSlow(), send, this.log);
         // "msgRoom" Auto: the theme opens a real window (cluster-render's cut-out) while the cluster shows one of BMW's pop-ups
@@ -2149,8 +2149,8 @@ class HudApp {
             case 'runState': return this.runs.word();
             case 'runLabel': return us ? '0-60 MPH' : '0-100 KM/H';
             case 'warm': { const o = this._raw('oil'); return isNum(o) ? (o < 80 ? 'WARMING UP' : 'ENGINE WARM') : ''; }
-            case 'scLine1': return !this.media || this.media.hasPicture() ? '' : this.media.hasClip() ? (this._parkedNow() ? '' : 'YOUR VIDEO PLAYS IN PARK') : 'SCAN WITH YOUR PHONE';
-            case 'scLine2': return this.media && (this.media.hasPicture() || this.media.hasClip()) ? '' : 'to send a picture or a video';
+            case 'scLine1': return !this.media || this.media.hasPicture() ? '' : this.media.hasClip() ? (this._parkedNow() ? '' : this.target === 'hud' ? 'VIDEO PLAYS IN PARK' : 'YOUR VIDEO PLAYS IN PARK') : this.target === 'hud' ? 'ADD A PICTURE OR VIDEO' : 'SCAN WITH YOUR PHONE';
+            case 'scLine2': return this.media && (this.media.hasPicture() || this.media.hasClip()) ? '' : this.target === 'hud' ? 'Phone tab, centre screen' : 'to send a picture or a video';
             case 'scLine3': return this.media && (this.media.hasPicture() || this.media.hasClip()) || !this.relay ? '' : this.relay.state === 'on' ? 'The car is online' : this.relay.state === 'offline' ? 'Get the car online: Store, Settings, Wi-Fi' : 'Connecting...';
             case 'photoLine1': return this.photo && this.photo.has() ? '' : 'SCAN TO ADD YOUR PHOTO';
             case 'photoLine2': return this.photo && this.photo.has() || !this.relay ? '' : this.relay.state === 'on' ? 'The car is online' : this.relay.state === 'offline' ? 'Get the car online first' : 'Connecting...';
@@ -2590,7 +2590,7 @@ class HudApp {
             c = this._clientAt(this._connOf(w));
             const base = { target: this.target, klass: w.class || 'content', z: w.z || 0, x: w.x, y: w.y, w: w.w, h: w.h };
             if (IMAGE_TYPES[w.type]) ref = c.image(Object.assign({ iw: w.w, ih: w.h }, w.type === 'nav' ? this._navImage(w) : null, base));
-            else if (w.type === 'scvideo') ref = c.video(Object.assign({ vw: SC.VW, vh: SC.VH, fps: SC.CLIP_FPS, stall_ms: 0, visible: 0 }, base));
+            else if (w.type === 'scvideo') ref = c.video(Object.assign({ vw: this.media.vw, vh: this.media.vh, fps: SC.CLIP_FPS, stall_ms: 0, visible: 0 }, base));
             else {
                 // Beerus Space: the shader at the level the car compiles (_bsRefused steps a refused one down); none: no layer
                 let fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : shaders[w.type];
@@ -3189,13 +3189,13 @@ class HudApp {
     /** Showcase: the picture (SC.PW x SC.PH at the widget's size), or nothing (transparent: the frame's dark window) without one. */
     _scPicPaint(x) {
         x.mediaV = this._scKey();
-        const w = x.w, ok = this.media.hasPicture() && w.w === SC.PW && w.h === SC.PH;
+        const w = x.w, ok = this.media.hasPicture() && w.w === this.media.pw && w.h === this.media.ph;
         if (ok) { this._blit(x, null, this.media.pic); return; }
         // no picture: the window dark and opaque (the cluster's own dials would show through a see-through one), and
         // without a clip either the phone link's QR code on its left
         const buf = Buffer.alloc(w.w * w.h * 4);
         for (let i = 0; i < buf.length; i += 4) { buf[i] = 4; buf[i + 1] = 6; buf[i + 2] = 14; buf[i + 3] = 255; }
-        const code = !this.media.hasClip() ? this._qrRgba(SC.QR[2]) : null;
+        const code = !this.media.hasClip() && this.target === 'panel' ? this._qrRgba(SC.QR[2]) : null;
         if (code) {
             const [qx, qy, qs] = SC.QR;
             for (let y = 0; y < qs; y++) code.copy(buf, ((qy + y) * w.w + qx) * 4, y * qs * 4, (y + 1) * qs * 4);
@@ -3220,10 +3220,17 @@ class HudApp {
      */
     _relayTake(kind, buf, h) {
         const gone = () => { if (typeof buf === 'string') { try { fs.unlinkSync(buf); } catch (e) { /* gone */ } } };
-        if (!this._parkedSlow()) { gone(); return 'Only while the car is parked'; }
+        if (kind !== 'clear' && !this._parkedSlow()) { gone(); return 'Only while the car is parked'; }
         if (kind === 'pic') return this.media.savePicture(buf) ? null : 'The picture is the wrong size: update the phone page';
         if (kind === 'photo') return this.photo.save(buf) ? null : 'The photo is the wrong size: update the phone page';
         if (kind === 'clip') { if (typeof buf !== 'string') return 'Broken clip'; return this.media.takeClip(buf) ? null : 'The clip is the wrong size: update the phone page'; }
+        if (kind === 'clear') {
+            // the phone's Remove buttons: the picture, the clip, or the Photo Dash photo
+            const what = h && h.what;
+            if (what === 'photo') { if (this.photo) this.photo.clear(); return null; }
+            if (what === 'pic' || what === 'clip') { this.media.clear(what === 'pic' ? 'picture' : 'clip'); return null; }
+            return 'Nothing to remove';
+        }
         gone();
         return 'This car does not know "' + kind + '": update Custom Clusters';
     }
@@ -3239,7 +3246,7 @@ class HudApp {
     /** The clip's player: the next frame CLIP_FPS times a second to every shown scvideo layer; stops itself once there is none. */
     _scPlayer() {
         if (this.scTimer) return;
-        this.scBuf = this.scBuf || Buffer.alloc(SC.FB);
+        this.scBuf = this.scBuf || Buffer.alloc(this.media.fb);
         this.scTimer = setInterval(() => this._guard('clip', () => {
             let any = false;
             this.widgets.forEach((x) => {

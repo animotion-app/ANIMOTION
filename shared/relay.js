@@ -6,10 +6,11 @@
  * "mguInternet", through mgu-uplink).
  *
  *   - The car keeps a channel (topic: "cc" and 24 random hex) and a 256-bit key in <data>/relay.json, and shows them as a
- *     QR code: PAGE_URL#1.<topic>.<key, base64url>. The key stays in the URL's fragment, which a browser never sends.
+ *     QR code: PAGE_URL#1.<topic>.<key, base64url>[.<target>] (target: hud or screen, which sizes and choices the page offers;
+ *     none: the cluster). The key stays in the URL's fragment, which a browser never sends.
  *   - The phone page (phone/index.html, on GitHub Pages) sends each upload as one or more ntfy attachments, each
  *     iv (12) | AES-256-GCM(key, plaintext, additional data AAD) with its 16-byte tag at the end, plaintext = u32 LE header
- *     length | header JSON { v: 1, id, kind: 'pic' | 'clip' | 'photo', part, parts, total, z, frames } | bytes. The parts'
+ *     length | header JSON { v: 1, id, kind: 'pic' | 'clip' | 'photo' | 'clear', part, parts, total, z, frames, what } | bytes. The parts'
  *     bytes, in order, are the upload (deflated when z is 1).
  *   - The car follows the channel (a kept-open JSON stream, opened again when it drops, from the last message it read),
  *     downloads each attachment, checks and decrypts it, and once an upload is whole hands it on. It answers on the same
@@ -68,7 +69,7 @@ class Relay {
         try { fs.writeFileSync(this.file, JSON.stringify({ topic: this.topic, key: this.key.toString('base64'), since: this.since || '' })); } catch (e) { /* read-only */ }
     }
     /** The address the QR code carries. */
-    url() { return this.pageUrl + '#1.' + this.topic + '.' + b64u(this.key); }
+    url() { return this.pageUrl + '#1.' + this.topic + '.' + b64u(this.key) + (this.o.target && this.o.target !== 'cluster' ? '.' + this.o.target : ''); }
     /** A new channel and key (the old QR code stops working). */
     renew() { this._new(); this._reconnect(0); }
     start() { if (!this.stopped) return; this.stopped = false; this._connect(); }

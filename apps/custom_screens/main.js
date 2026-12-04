@@ -13,9 +13,13 @@ const G = require('./kit/gauges');
 const Pocket = require('./pocket');
 const GameBoi = require('./gameboi_screen');
 const Beerus = require('./beerus_screen');
+const Showcase = require('./showcase_screen');
+const SC = require('./showcase');
+const { Relay } = require('./relay');
+const fs = require('fs');
 
 // a sideways swipe or the DESIGN pill steps through these
-const DESIGNS = ['beerus', 'gameboi', 'disc', 'pocket'];
+const DESIGNS = ['beerus', 'gameboi', 'disc', 'pocket', 'showcase'];
 
 mgu.run({
     start(ctx) {
@@ -46,6 +50,25 @@ mgu.run({
             },
         };
         const car = new Car(ctx, ['rpm', 'speed', 'temps', 'gear'], extra);
+        // Showcase: the driver's picture or clip, sent from the phone through the relay (shared/relay.js; the QR code shows
+        // on the design while there is neither); a clip plays only in Park
+        const parked = () => { const d = car.data(); if (d && d.demo === true) return true; if (d && d.stage) return d.stage === 'P'; return d && typeof d.speed === 'number' && d.speed < 1; };
+        const slow = () => { const d = car.data(); return !d || d.demo === true || typeof d.speed !== 'number' || d.speed < 5; };
+        const shows = new SC.MediaStore(ctx.dataDir, ctx.log, SC.TARGETS.screen);
+        const relay = new Relay({ dataDir: ctx.dataDir, log: ctx.log, target: 'screen',
+            host: process.env.MGU_RELAY_HOST || undefined, insecure: !!process.env.MGU_RELAY_HOST, pageUrl: process.env.MGU_RELAY_PAGE || undefined,
+            take: (kind, buf, h) => {
+                const gone = () => { if (typeof buf === 'string') { try { fs.unlinkSync(buf); } catch (e) { /* gone */ } } };
+                if (kind === 'clear') { if (h && (h.what === 'pic' || h.what === 'clip')) shows.clear(h.what === 'pic' ? 'picture' : 'clip'); if (loop && loop.kick) loop.kick(); return null; }
+                if (!slow()) { gone(); return 'Only while the car is parked'; }
+                let ok = false;
+                if (kind === 'pic') ok = shows.savePicture(buf);
+                else if (kind === 'clip' && typeof buf === 'string') ok = shows.takeClip(buf);
+                else { gone(); return 'The centre screen takes a picture or a clip'; }
+                if (loop && loop.kick) loop.kick();
+                return ok ? null : 'Wrong size: update the phone page';
+            } });
+        relay.start();
         car.setRedline(ctx.settings.get('redline') || 7000);
         const set = (k, v) => { if (ctx.settings.get(k) !== v) ctx.settings.set(k, v); };
         const next = (list, v) => list[(Math.max(0, list.indexOf(v)) + 1) % list.length];
@@ -61,7 +84,9 @@ mgu.run({
             const design = DESIGNS.indexOf(ctx.settings.get('design')) >= 0 ? ctx.settings.get('design') : 'beerus';
             const opts = { design, media: mi, fuel, palette: ctx.settings.get('palette'), us: ctx.settings.get('units') !== 'metric', tempF: ctx.settings.get('tempUnit') === 'f', redline: ctx.settings.get('redline'), bottom, now: Date.now(),
                 sport: drive.sport, plus: drive.plus, mode: drive.name, place: cv.place };
-            const hit = design === 'beerus' ? Beerus.draw(cv, d, opts) : design === 'gameboi' ? GameBoi.draw(cv, d, opts) : Pocket.draw(cv, d, opts);
+            opts.media2 = shows; opts.relay = relay; opts.parked = parked();
+            const hit = design === 'beerus' ? Beerus.draw(cv, d, opts) : design === 'gameboi' ? GameBoi.draw(cv, d, opts)
+                : design === 'showcase' ? Showcase.draw(cv, d, Object.assign({}, opts, { media: shows })) : Pocket.draw(cv, d, opts);
             const tap = (b, run, key) => cv.target(b[0] - b[2], b[1] - b[2], b[2] * 2, b[2] * 2, run, key, b[2]);
             tap(hit.unitsBtn, () => set('units', ctx.settings.get('units') === 'metric' ? 'us' : 'metric'), 'pocket:units');
             if (design !== 'beerus') tap(hit.styleBtn, () => set('palette', next(Object.keys(design === 'gameboi' ? GameBoi.PALETTES : Pocket.PALETTES), ctx.settings.get('palette'))), 'pocket:style');
@@ -69,7 +94,7 @@ mgu.run({
             cv.target(pill[0], pill[1], pill[2], pill[3], () => set('design', next(DESIGNS, design)), 'pocket:design', 13);
             // which design this is, one dot each, right of the pill (swipe sideways for the next / previous one)
             const di = DESIGNS.indexOf(design), dcy = pill[1] + pill[3] / 2;
-            const dk = design === 'beerus' ? '#ffffff' : '#2a2a35';   // light dots on the space picture, dark ones on the consoles' light bodies
+            const dk = design === 'beerus' || design === 'showcase' ? '#ffffff' : '#2a2a35';   // light dots on the space picture, dark ones on the consoles' light bodies
             DESIGNS.forEach((n, i) => cv.circle(pill[0] + pill[2] + 20 + i * 18, dcy, i === di ? 5.5 : 4, i === di ? dk : dk + '55'));
             return ctx.ui.image('MAIN_GFX', cv);
         };

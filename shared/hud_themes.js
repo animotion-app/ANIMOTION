@@ -312,4 +312,9 @@ function color(theme, c) {
     THEMES.sc = Object.assign({}, THEMES.rs, { name: 'Showcase', fg: [245, 248, 255, 255], dim: [128, 146, 178, 255], accent: [110, 196, 255, 255],
         arc: [110, 196, 255, 255], line: [110, 196, 255, 255], head: [110, 196, 255, 255], gear: [245, 248, 255, 255], track: [30, 42, 66, 255], scRed: [255, 96, 80, 255] });
 })();
+// Showcase HUD (layout sc.json in Custom HUDs): white and a soft blue on the black HUD
+(function () {
+    THEMES.sc_hud = Object.assign({}, THEMES.mario, { name: 'Showcase', fg: [235, 245, 255, 255], dim: [140, 190, 240, 255], gold: [235, 245, 255, 255], arc: [110, 196, 255, 255],
+        line: [110, 196, 255, 255], head: [110, 196, 255, 255], gear: [235, 245, 255, 255], accent: [110, 196, 255, 255], track: [70, 110, 160, 96] });
+})();
 module.exports = { THEMES, M_STRIPE, LIGHTS, VERDICT, color };
