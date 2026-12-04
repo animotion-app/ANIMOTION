@@ -311,6 +311,12 @@ function color(theme, c) {
 (function () {
     THEMES.sc = Object.assign({}, THEMES.rs, { name: 'Showcase', fg: [245, 248, 255, 255], dim: [128, 146, 178, 255], accent: [110, 196, 255, 255],
         arc: [110, 196, 255, 255], line: [110, 196, 255, 255], head: [110, 196, 255, 255], gear: [245, 248, 255, 255], track: [30, 42, 66, 255], scRed: [255, 96, 80, 255] });
+    // one per colour of the scColor setting (showcase.js COLORS): the scale numbers and accents in it, Sport no different
+    const C = require('./showcase').COLORS;
+    Object.keys(C).forEach((k) => {
+        const c = C[k], dim = c.map((v) => Math.round(v * 0.62 + 40));
+        THEMES['sc_' + k] = Object.assign({}, THEMES.sc, { accent: c.concat(255), arc: c.concat(255), line: c.concat(255), head: c.concat(255), dim: dim.concat(255), scRed: c.concat(255) });
+    });
 })();
 // Showcase HUD (layout sc.json in Custom HUDs): white and a soft blue on the black HUD
 (function () {

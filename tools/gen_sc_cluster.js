@@ -1,47 +1,50 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * Generates apps/custom_clusters/hud/layouts/sc.json (the Showcase cluster): the driver's picture or video clip in a big
- * window in the middle (shared/showcase.js), the speed on the left, the gear, drive mode and revs on the right, fuel and
- * revs as bars under them (drawn by the frame's shader).     node tools/gen_sc_cluster.js
+ * Generates apps/custom_clusters/hud/layouts/sc.json (the Showcase cluster): the stock arrangement, a speedometer arc on
+ * the left and a rev counter on the right, drawn as glowing lines in one colour (the scColor setting, or the drive mode's),
+ * with the driver's picture or video clip in a window between them (shared/showcase.js).     node tools/gen_sc_cluster.js
  */
 const fs = require('fs');
 const path = require('path');
-const { WIN, PW, PH } = require('../shared/showcase');
+const { WIN, PW, PH, DIAL } = require('../shared/showcase');
 const HUD = path.join(__dirname, '..', 'apps', 'custom_clusters', 'hud');
 const cell = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'fonts', n + '.json'))).cellHeight;
+const rad = (d) => d * Math.PI / 180;
 const W = [];
-// the picture, then the clip over it (shown only while it plays), then the frame over both (everything but the window)
+// the picture, then the clip over it (shown only while it plays), then the dials and the window's frame over both
 W.push({ id: 'picture', type: 'scpic', class: 'content', z: 0, x: WIN[0], y: WIN[1], w: PW, h: PH, conn: 1 });
 W.push({ id: 'clip', type: 'scvideo', class: 'content', z: 1, x: WIN[0], y: WIN[1], w: WIN[2], h: WIN[3], conn: 1 });
 W.push({ id: 'frame', type: 'scframe', class: 'content', z: 2, x: 0, y: 0, w: 1920, h: 660, conn: 1 });
-const text = (id, cx, cy, w, font, txt, align, extra) => {
+const text = (id, cx, cy, w, font, txt, extra) => {
     const h = cell(font);
-    const x = align === 'left' ? cx : align === 'right' ? cx - w : cx - w / 2;
-    W.push(Object.assign({ id, type: 'text', z: 10, x: Math.round(x), y: Math.round(cy - h / 2), w, h, text: txt, font, align, conn: 0 }, extra));
+    W.push(Object.assign({ id, type: 'text', z: 10, x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h, text: txt, font, align: 'center', conn: 0 }, extra));
 };
-// left: the speed, its unit, fuel over its bar (the bar at y 500..510, the accent line at 452)
-text('speed', 245, 312, 330, 'b_speed', '{{speed}}', 'center', { rate: 100 });
-text('speed_u', 245, 433, 160, 'm_label', '{{u:speed}}', 'center', { color: 'dim' });
-text('fuel_l', 90, 482, 120, 'm_label', 'FUEL', 'left', { color: 'dim' });
-text('fuel_v', 400, 482, 120, 'm_label', '{{fuelPct}} %', 'right');
-// right: the drive mode, the gear, the revs, oil over the rev bar
-text('mode', 1675, 196, 300, 'r_label', '{{mode}}', 'center', { color: 'accent', sportColor: 'scRed' });
-text('gear', 1675, 300, 200, 'm_gear', '{{gearMario}}', 'center');
-text('rpm', 1675, 405, 200, 'm_val', '{{rpm}}', 'center');
-text('rpm_l', 1675, 438, 120, 'm_label', 'RPM', 'center', { color: 'dim' });
-text('oil_l', 1520, 482, 120, 'm_label', 'OIL', 'left', { color: 'dim' });
-text('oil_v', 1830, 482, 140, 'm_label', '{{oil}}{{u:temp}}', 'right');
-// the window without a picture or clip: where to send one from (the photo page's address and PIN)
-// (the QR code on the window's left, shared/showcase.js QR; these three on its right)
-const cx = WIN[0] + 640, cy = WIN[1] + WIN[3] / 2;
-text('add1', cx, cy - 40, 470, 'v_title', '{{scLine1}}', 'center');
-text('add2', cx, cy + 10, 470, 'v_artist', '{{scLine2}}', 'center', { color: 'accent' });
-text('add3', cx, cy + 56, 470, 'v_artist', '{{scLine3}}', 'center', { color: 'dim' });
+// the scale numbers inside each arc: speed 0..200 mph (0..300 km/h) in tens of steps, revs 0..8
+const LR = DIAL.r - 56, [sx, sy] = DIAL.spd, [rx, ry] = DIAL.rev;
+const polar = (cx, cy, deg, r) => [cx + r * Math.sin(rad(deg)), cy - r * Math.cos(rad(deg))];
+for (let i = 0; i <= 10; i++) { const [x, y] = polar(sx, sy, DIAL.a0 + DIAL.span * i / 10, LR); text('s' + i, x, y, 60, 'b_scale', '{{lin:' + i + '}}', { color: 'accent', sportColor: 'scRed' }); }
+for (let i = 0; i <= 8; i++) { const [x, y] = polar(rx, ry, -DIAL.a0 - DIAL.span * i / 8, LR); text('r' + i, x, y, 44, 'scale', String(i), { color: 'accent', sportColor: 'scRed' }); }
+// in the dials: the speed in the left one, the gear and drive mode in the right one; fuel and oil under them
+text('speed', sx + 30, sy + 10, 220, 'c_val', '{{speed}}', { rate: 100 });
+text('speed_u', sx + 30, sy + 74, 140, 'r_label', '{{u:speed}}', { color: 'dim' });
+text('gear', rx - 30, sy - 4, 200, 'm_gear', '{{gearMario}}', { color: 'accent', sportColor: 'scRed' });
+text('mode', rx - 30, sy + 74, 240, 'r_label', '{{mode}}', { color: 'dim' });
+text('fuel', sx + 30, sy + 118, 200, 'm_label', 'FUEL {{fuelPct}} %', { color: 'dim' });
+text('oil', rx - 30, sy + 118, 200, 'm_label', 'OIL {{oil}}{{u:temp}}', { color: 'dim' });
+// under the window: time and outside temperature
+const by = WIN[1] + WIN[3] + 36;
+text('time', 960 - 90, by, 160, 'r_label', '{{time}}');
+text('temp', 960 + 90, by, 160, 'r_label', '{{ambientN}}{{u:temp}}', { color: 'dim' });
+// the window without a picture or clip: the QR code on its left (hud.js), these on its right
+const cx = WIN[0] + 530, cy = WIN[1] + WIN[3] / 2;
+text('add1', cx, cy - 36, 350, 'v_title', '{{scLine1}}');
+text('add2', cx, cy + 10, 350, 'v_artist', '{{scLine2}}', { color: 'accent' });
+text('add3', cx, cy + 52, 350, 'v_artist', '{{scLine3}}', { color: 'dim' });
 
 const out = {
     schemaVersion: 2, name: 'Showcase', theme: 'sc', packWaste: 3,
-    _about: 'Showcase, generated by tools/gen_sc_cluster.js: the driver\'s picture, or a short video clip (it plays only in Park), in a big rounded window in the middle of the cluster, sent from a phone to the head unit\'s page /show (shared/showcase.js). The speed on the left, the drive mode, gear and revs on the right, fuel and revs as bars, in the drive mode\'s colour (blue, green in Eco Pro, red in Sport).',
+    _about: 'Showcase, generated by tools/gen_sc_cluster.js: the stock arrangement (a speedometer arc on the left, a rev counter on the right) drawn as glowing lines in one colour (Settings, Showcase colour: ten colours, or by drive mode), with the driver\'s picture, or a short video clip (only in Park), in the window between them, sent from the phone (shared/showcase.js, relay.js).',
     widgets: W,
 };
 fs.writeFileSync(path.join(HUD, 'layouts', 'sc.json'), JSON.stringify(out, null, 2) + '\n');

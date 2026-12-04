@@ -40,7 +40,7 @@ mgu.run({
             title: ctx.spec.title, what: 'cluster',
             look: { name: 'Themes', style: 'hero', tags: { gt3: 'race dash', mario: 'night sky · ghosts', rs: 'five dials · yellow needles', pd: 'your photo · your colours', dd: 'LCD · spinning record · music', gb: 'handheld · sleepy / charged', bs: 'space · planet dials', sc: 'your picture · video', m: 'M8 style', mview: 'M3 / M5 look', vector: 'music panel', sport: 'Live Cockpit', minimal: 'just the speed', track: 'tyres + temps', drag: '0-60 timer', rally: 'rev arc · G-meter', retro80s: '80s digital', cruise: 'calm · trip', dyno: 'safety tiles', ribbon: 'calm · holidays' } },
             tabs: ['look', 'readouts', 'badge', 'map', 'alerts', 'gmeter', 'phone', 'settings'],
-            settings: ['units', 'tempUnit', 'pressureUnits', 'powerUnits', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'pdSpeedColor', 'pdRevColor', 'pdAccent', 'ddPalette', 'bsClock', 'shiftBefore', 'coldGuard', 'showBoost', 'nightDim', 'cameraNotch', 'keepStrip', 'msgRoom', 'autoStart', 'holiday', 'demo'],
+            settings: ['units', 'tempUnit', 'pressureUnits', 'powerUnits', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'pdSpeedColor', 'pdRevColor', 'pdAccent', 'ddPalette', 'scColor', 'bsClock', 'shiftBefore', 'coldGuard', 'showBoost', 'nightDim', 'cameraNotch', 'keepStrip', 'msgRoom', 'autoStart', 'holiday', 'demo'],
             // the drive mode check's candidates this app's app.json listens to (issue #8; shared/hud.js modeDiagLines)
             modeCheck: ['HMI', 'MDrive', 'Engine', 'Sport2'],
         }).start();

@@ -1759,6 +1759,11 @@ class HudApp {
 /* ---------------- theme, units, values ---------------- */
 
     _themeName() {
+        if (this.layoutTheme === 'sc') {
+            // Showcase: one theme per colour (the scColor setting; 'mode' keeps the drive mode's, the plain sc theme)
+            const k = 'sc_' + (this.ctx.settings.item('scColor') ? this.setting('scColor') : 'mode');
+            return THEMES[k] ? k : 'sc';
+        }
         if (this.layoutTheme === 'dd') {
             // Disc Dash: one theme per LCD colour (the ddPalette setting)
             const k = 'dd_' + (this.ctx.settings.item('ddPalette') ? this.setting('ddPalette') : 'lime');
@@ -2154,7 +2159,7 @@ class HudApp {
             case 'warm': { const o = this._raw('oil'); return isNum(o) ? (o < 80 ? 'WARMING UP' : 'ENGINE WARM') : ''; }
             case 'scLine1': return !this.shows || this.shows.hasPicture() ? '' : this.shows.hasClip() ? (this._parkedNow() ? '' : this.target === 'hud' ? 'VIDEO PLAYS IN PARK' : 'YOUR VIDEO PLAYS IN PARK') : this.target === 'hud' ? 'ADD A PICTURE OR VIDEO' : 'SCAN WITH YOUR PHONE';
             case 'scLine2': return this.shows && (this.shows.hasPicture() || this.shows.hasClip()) ? '' : this.target === 'hud' ? 'Phone tab, centre screen' : 'to send a picture or a video';
-            case 'scLine3': return this.shows && (this.shows.hasPicture() || this.shows.hasClip()) || !this.relay ? '' : this.relay.state === 'on' ? 'The car is online' : this.relay.state === 'offline' ? 'Get the car online: Store, Settings, Wi-Fi' : 'Connecting...';
+            case 'scLine3': return this.shows && (this.shows.hasPicture() || this.shows.hasClip()) || !this.relay ? '' : this.relay.state === 'on' ? 'The car is online' : this.relay.state === 'offline' ? 'Get the car online first' : 'Connecting...';
             case 'photoLine1': return this.photo && this.photo.has() ? '' : 'SCAN TO ADD YOUR PHOTO';
             case 'photoLine2': return this.photo && this.photo.has() || !this.relay ? '' : this.relay.state === 'on' ? 'The car is online' : this.relay.state === 'offline' ? 'Get the car online first' : 'Connecting...';
             case 'photoLine3': return '';
@@ -2276,6 +2281,7 @@ class HudApp {
                 return ((h % 12) || 12) + ':' + pad2(m);
             }
             default:
+                if (tok.indexOf('lin:') === 0) { const i = Number(tok.slice(4)); return isNum(i) ? String(i * (us ? 20 : 30)) : ''; }   // Showcase's even scale: 0..200 mph, 0..300 km/h
                 if (tok.indexOf('spd:') === 0) { const v = SPEED_SCALE[us ? 'us' : 'metric'][Number(tok.slice(4))]; return v === undefined ? '' : String(v); }   // speed scale labels
                 if (tok.indexOf('temp:') === 0) { const c = Number(tok.slice(5)); return isNum(c) ? String(usT ? Math.round((c * 9 / 5 + 32) / 10) * 10 : Math.round(c)) : '--'; }   // gauge labels: °F to the 10
                 if (tok.indexOf('setup:') === 0) { const s = this._setup(); return s ? s[tok.slice(6)] || '' : '--'; }
@@ -3211,6 +3217,12 @@ class HudApp {
         return Math.min(m.total, m.elapsed + run);
     }
 
+    /** Showcase's colour (rgb 0..255): the "scColor" setting's, or the drive mode's with 'mode'. */
+    _scColor() {
+        const c = this.ctx.settings.item('scColor') ? this.setting('scColor') : 'mode';
+        if (SC.COLORS[c]) return SC.COLORS[c];
+        return SC.ACCENT[this.driveMode === 'sport' ? 'sport' : this.driveMode === 'eco' ? 'eco' : 'comfort'];
+    }
     /** Showcase: the picture (SC.PW x SC.PH at the widget's size), or nothing (transparent: the frame's dark window) without one. */
     _scPicPaint(x) {
         x.mediaV = this._scKey();
@@ -3589,11 +3601,11 @@ class HudApp {
         } else if (w.type === 'scpic') {
             if (this._scKey() !== x.mediaV) this._scPicPaint(x);
         } else if (w.type === 'scframe') {
-            const sport = this.driveMode === 'sport', eco = this.driveMode === 'eco';
-            const a = SC.ACCENT[sport ? 'sport' : eco ? 'eco' : 'comfort'];
-            const fuel = this._raw('fuel'), rpm = this._raw('rpm'), red = this.setting('redline') || 7000;
-            const cl = (v) => Math.min(1, Math.max(0, v));
-            const b = [isNum(fuel) ? Math.round(cl(fuel) * 100) / 100 : 0, isNum(rpm) ? Math.round(cl(rpm / (red + 1000)) * 100) / 100 : 0, isNum(rpm) && rpm >= red - 300 ? 1 : 0, 0];
+            const a = this._scColor();
+            const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), red = this.setting('redline') || 7000;
+            const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));
+            const spd = isNum(kmh) ? (us ? kmh * 0.621371 / 200 : kmh / 300) : 0;
+            const b = [Math.round(cl(spd) * 400) / 400, isNum(rpm) ? Math.round(cl(rpm / 8000) * 400) / 400 : 0, cl(red / 8000), this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0];
             const key = a.join(',') + '|' + b.join(',');
             if (!force && key === x.last) return;
             x.last = key;

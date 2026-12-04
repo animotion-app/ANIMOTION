@@ -2,6 +2,11 @@
 
 Newest first.
 
+## Custom Clusters 1.10.0
+- Showcase now looks like the stock BMW dash: a speedometer arc on the left and a rev counter on the right, drawn as glowing line art, with your picture or video in the window between them.
+- New setting, Showcase colour: blue, cyan, green, lime, yellow, orange, red, pink, purple or white, or by drive mode. The dials, numbers and window frame all follow it.
+- The picture window is now 720x404. Pictures sent before this update are refused, so send them again from the phone page.
+
 ## Dec 4 2026
 
 - **Custom HUDs 1.5.0:** the **Lyric HUD**, a new layout: the lyrics of the song playing, in time with it. The song (title, artist, length) comes from the head unit's now playing, its timed lyrics from LRCLIB (lrclib.net, a free community database) through the internet the Store gives the app (`shared/lyrics.js`: an exact lookup by title, artist and length, then a search with the bare title taking the closest length; each song's answer kept in `data/lyrics/`, a song without lyrics for a day, 400 songs at most). The line being sung shows big over two rows across the top of the HUD (a quarter second early, the car's position lags), the next line, the speed and the song on the right below, clear of BMW's own speed and speed-limit sign; without timed lyrics it says why (looking them up, none for this song, instrumental, no internet). A new font for the line (`ly_big`, Barlow Semi Condensed 32). The Showcase HUD's window moved right of BMW's speed too, the speed and gear above it.

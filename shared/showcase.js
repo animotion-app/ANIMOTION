@@ -16,9 +16,9 @@ const fs = require('fs');
 const path = require('path');
 
 // the window, in panel px (the hood line hides the top corners, the camera sits over the top middle, BMW's strip is below 660)
-const WIN = [512, 112, 896, 504], RADIUS = 26;
-const PW = 896, PH = 504;                       // the picture, at the window's size
-const QR = [72, 92, 320];                       // without a picture or clip: the phone link's QR code in the window (x, y, size)
+const WIN = [600, 140, 720, 404], RADIUS = 22;
+const PW = 720, PH = 404;                       // the picture, at the window's size
+const QR = [40, 62, 280];                       // without a picture or clip: the phone link's QR code in the window (x, y, size)
 const VW = 640, VH = 360;                       // a clip's frames (scaled up 1.5x to the window): 345,600 bytes each
 const FB = VW * VH * 3 / 2;
 const CLIP_FPS = 12, CLIP_MAX_S = 10, CLIP_MAX_FRAMES = CLIP_FPS * CLIP_MAX_S;
@@ -89,54 +89,83 @@ class MediaStore {
     }
 }
 
-// The frame round the window, and the theme's background, readouts' bars and glow: everything but the window itself
-const SCFRAME = `precision mediump float;
+// The theme's dials and the frame round the window, in one colour (the "scColor" setting, or the drive mode's): the stock
+// arrangement, a speedometer arc on the left and a rev counter on the right, both open towards the middle (shared/pdash.js's
+// geometry), drawn as glowing lines: the arc's edges, its ticks, the band lit up to the value, the rev counter's red zone in
+// red; transparent inside the window.
+//   u_scwin  the window (x, y, w, h, layer px); u_sccol  the colour (rgb); u_scbar  speed 0..1, rpm 0..1, red zone 0..1, shift flash
+const DIAL = { spd: [350, 392], rev: [1570, 392], r: 270, band: 44, a0: -140, span: 180 };
+const SCFRAME = `precision highp float;
 varying vec2 v_uv;
 uniform vec2 u_scsize;
 uniform vec4 u_scwin;
 uniform vec4 u_sccol;
 uniform vec4 u_scbar;
+const float PI = 3.14159265;
+const float R = ${DIAL.r.toFixed(1)};
+const float B = ${DIAL.band.toFixed(1)};
+float cv(float d) { return clamp(0.5 - d, 0.0, 1.0); }
 float sdbox(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + vec2(r);
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
-float bar(vec2 p, vec4 r, float f) {
-    vec2 c = r.xy + r.zw * 0.5;
-    float d = sdbox(p - c, r.zw * 0.5, r.w * 0.5);
-    float body = smoothstep(1.0, -1.0, d);
-    float lit = step(p.x, r.x + r.z * f);
-    return body * (0.18 + 0.82 * lit);
+vec3 dial(vec3 c, vec2 d, float fp, float val, float red, vec3 col, float n, float m, float flash) {
+    float r = length(d);
+    float inA = step(-0.003, fp) * step(fp, 1.003);
+    vec3 RED = vec3(1.0, 0.16, 0.12);
+    vec3 fc = mix(col, RED, step(red, fp));
+    fc = mix(fc, vec3(1.0), flash * 0.5);
+    // the band lit up to the value: a soft fill that is brightest at its outer edge
+    float inB = step(R - B, r) * step(r, R) * inA;
+    float lit = inB * step(0.0, fp) * step(fp, val);
+    float t = clamp((R - r) / B, 0.0, 1.0);
+    c += fc * lit * (0.10 + 0.30 * (1.0 - t));
+    // the edges: a bright outer line with a glow, a dim inner one
+    float edge = cv(abs(r - R) - 1.3) * inA;
+    c = mix(c, mix(fc, vec3(1.0), 0.25), edge);
+    c += fc * exp(-abs(r - R) / 7.0) * inA * 0.30;
+    c = mix(c, col * 0.45, cv(abs(r - (R - B)) - 0.8) * inA);
+    // ticks: n major intervals of m minor steps
+    float u = fp * n * m, k = floor(u + 0.5);
+    float off = (u - k) / (n * m) * PI * r;
+    float isMaj = step(abs(mod(k, m)), 0.1);
+    float inr = step(-0.2, u) * step(u, n * m + 0.2);
+    float maj = isMaj * cv(abs(off) - 1.6) * cv(max(R - 26.0 - r, r - R + 2.0)) * inr;
+    float mnr = (1.0 - isMaj) * cv(abs(off) - 0.8) * cv(max(R - 14.0 - r, r - R + 2.0)) * inr;
+    vec3 tc = mix(col, RED, step(red, k / (n * m)));
+    c = mix(c, mix(tc, vec3(1.0), 0.35), maj);
+    c = mix(c, tc * 0.8, mnr);
+    // the pointer: a short bright bar across the band
+    float pe = abs(fp - val) * PI * r;
+    c = mix(c, vec3(1.0), cv(pe - 2.0) * inB * step(0.0, val) * step(val, 1.0));
+    c += fc * exp(-max(pe - 2.0, 0.0) / 10.0) * inB * 0.35;
+    return c;
 }
 void main() {
     vec2 p = v_uv * u_scsize;
-    vec2 c = u_scwin.xy + u_scwin.zw * 0.5;
-    float d = sdbox(p - c, u_scwin.zw * 0.5, ${RADIUS.toFixed(1)});
-    vec3 acc = u_sccol.rgb;
-    float y = v_uv.y;
-    vec3 col = mix(vec3(0.030, 0.045, 0.085), vec3(0.004, 0.006, 0.014), y);
-    vec2 q = (v_uv - vec2(0.5, 0.42)) * vec2(1.0, 0.62);
-    col *= 1.0 - 0.55 * clamp(length(q) * 1.4, 0.0, 1.0);
-    float lines = 0.5 + 0.5 * sin(p.y * 0.9);
-    col += acc * 0.012 * lines;
-    float glow = exp(-max(d, 0.0) / 34.0);
-    col += acc * glow * 0.35;
-    float under = smoothstep(2.0, 0.0, abs(p.y - 452.0)) * smoothstep(0.0, 60.0, min(p.x - 70.0, 420.0 - p.x)) * step(p.x, 420.0) * step(70.0, p.x);
-    under += smoothstep(2.0, 0.0, abs(p.y - 452.0)) * smoothstep(0.0, 60.0, min(p.x - 1500.0, 1850.0 - p.x)) * step(p.x, 1850.0) * step(1500.0, p.x);
-    col = mix(col, acc, clamp(under, 0.0, 1.0) * 0.8);
-    float b1 = bar(p, vec4(90.0, 500.0, 310.0, 10.0), u_scbar.x);
-    float b2 = bar(p, vec4(1520.0, 500.0, 310.0, 10.0), u_scbar.y);
-    vec3 warm = mix(acc, vec3(1.0, 0.25, 0.2), u_scbar.z);
-    col = mix(col, acc, b1);
-    col = mix(col, warm, b2);
-    float ring = smoothstep(2.4, 0.4, abs(d - 1.2));
-    col = mix(col, mix(acc, vec3(1.0), 0.35), ring * 0.95);
-    float inside = smoothstep(0.6, -0.6, d);
-    float a = max(1.0 - inside, ring * 0.95);
-    gl_FragColor = vec4(col, a);
+    vec3 col = u_sccol.rgb;
+    vec3 c = vec3(0.0);
+    vec2 d = p - vec2(${DIAL.spd[0].toFixed(1)}, ${DIAL.spd[1].toFixed(1)});
+    float fp = (atan(d.x, -d.y) - ${(DIAL.a0 * Math.PI / 180).toFixed(5)}) / PI;
+    c = dial(c, d, fp, u_scbar.x, 2.0, col, 10.0, 2.0, 0.0);
+    d = p - vec2(${DIAL.rev[0].toFixed(1)}, ${DIAL.rev[1].toFixed(1)});
+    fp = (${(-DIAL.a0 * Math.PI / 180).toFixed(5)} - atan(d.x, -d.y)) / PI;
+    c = dial(c, d, fp, u_scbar.y, u_scbar.z, col, 8.0, 4.0, u_scbar.w);
+    // the window: a thin line in the colour, its glow outside, see-through inside
+    vec2 wc = u_scwin.xy + u_scwin.zw * 0.5;
+    float dw = sdbox(p - wc, u_scwin.zw * 0.5, ${RADIUS.toFixed(1)});
+    c += col * exp(-max(dw, 0.0) / 22.0) * step(0.0, dw) * 0.22;
+    float ring = cv(abs(dw - 1.0) - 1.0);
+    c = mix(c, mix(col, vec3(1.0), 0.2), ring * 0.9);
+    float inside = smoothstep(0.6, -0.6, dw);
+    gl_FragColor = vec4(c, max(1.0 - inside, ring * 0.9));
 }
 `;
 
 const ACCENT = { comfort: [60, 170, 255], eco: [70, 220, 150], sport: [255, 70, 55] };
+// the "scColor" choices (beside 'mode': the drive mode's ACCENT)
+const COLORS = { blue: [60, 150, 255], cyan: [40, 220, 255], green: [60, 235, 110], lime: [170, 240, 60], yellow: [255, 214, 40], orange: [255, 140, 30],
+    red: [255, 55, 45], pink: [255, 80, 170], purple: [170, 90, 255], white: [235, 240, 250] };
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Showcase</title><style>
@@ -231,4 +260,4 @@ function handle(req, res, u, media, pinOk, isParked, send, log) {
     return true;
 }
 
-module.exports = { TARGETS, WIN, RADIUS, PW, PH, QR, VW, VH, FB, CLIP_FPS, CLIP_MAX_S, ACCENT, MediaStore, scframe: SCFRAME, handle, page };
+module.exports = { TARGETS, DIAL, COLORS, WIN, RADIUS, PW, PH, QR, VW, VH, FB, CLIP_FPS, CLIP_MAX_S, ACCENT, MediaStore, scframe: SCFRAME, handle, page };
