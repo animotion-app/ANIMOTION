@@ -17,9 +17,9 @@
  *             Sport past 6000 rpm the planet pulses.
  *
  * The numbers and words are text widgets in the owner's cartoon font (two-tone, hud/fonts/bs_*), placed by
- * tools/gen_bs_cluster.js from the geometry below. Motion follows u_clock (seconds, sent by hud.js about 60 times a
- * second like the Mario ghosts' clock; the renderer's own time does not run on the car), so every movement is a
- * smooth function of time, never a step.
+ * tools/gen_bs_cluster.js from the geometry below. Motion follows u_clock (seconds): a shared value cluster-render itself
+ * animates, so it advances on every frame drawn (hud.js falls back to sending it 60 times a second), and every movement
+ * is a smooth function of time, never a step.
  *
  * One sampler per layer (u_bstex, an R8 atlas: hud/art/bs-sky for the sky and the fire, bs-pl for the planets): the car's
  * cluster-render refused two or three with "effect did not compile" (Dec 3 2026), and every theme that runs there has one.
@@ -191,8 +191,6 @@ const SKY_FS = [
     '    float sh = shoot(p, vec2(560.0, 70.0), vec2(330.0, 160.0), 7.0, 0.6, t) + shoot(p, vec2(1400.0, 75.0), vec2(1235.0, 160.0), 9.5, 3.1, t)',
     '        + shoot(p, vec2(235.0, 330.0), vec2(45.0, 420.0), 12.0, 5.9, t) + shoot(p, vec2(1250.0, 510.0), vec2(1105.0, 575.0), 8.5, 8.2, t);',
     '    col = mix(col, mix(tint, vec3(1.0), 0.5), clamp(sh, 0.0, 1.0));',
-    // a touch of dither so the dark gradients of the 8-bit picture don't band
-    '    col += (hash(p + fract(t)) - 0.5) / 255.0;',
     '    gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);',
     '}',
 ].join('\n');

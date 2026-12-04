@@ -4,6 +4,8 @@ Newest first.
 
 ## Dec 4 2026
 
+- **Custom Clusters 1.6.4:** Beerus Space moves smoothly. Its animations followed a clock the app sent from the head unit 60 times a second; on the car those updates arrive unevenly, so the motion was choppy. The clock is now a shared value that cluster-render itself animates (0 to 3600 s over an hour, looping, linear), so it moves on every frame the cluster draws and nothing has to be sent; if the service refuses that, the app falls back to sending it as before (the status line says "clock on the cluster" or "clock from the head unit"). Leaving the theme drops that clock. The sky also lost its per-frame dither, one less thing to work out on every pixel each frame.
+
 - **Custom Clusters 1.6.3:** Beerus Space's sky and planets should now draw on the car. 1.6.2's status line showed the cause: the fire's simple shader drew while the sky and planets were refused at every level, even the plainest one with no texture. What they had and the fire hadn't were uniforms named u_m, u_v and u_p, like the model / view / projection uniforms a renderer's own vertex shader declares; the car's cluster-render evidently does, so the program could not be built (the bench's vertex shader has none). Every Beerus uniform is now u_bs... (u_bsmode, u_bsplan, u_bsval, ...). The full shaders changed, so the saved levels start again at 0 (full detail); the step-down stays as a safety net.
 
 ## Dec 3 2026

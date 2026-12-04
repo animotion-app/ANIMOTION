@@ -956,6 +956,14 @@ class HudApp {
             const w = this._widgetOf(ci, ref);
             this.log.warn('refused ' + op + ' on ' + ref + tag + (w ? ' (' + w + ')' : '') + ': ' + reason + (line ? ' [' + line + ']' : ''));
             if (op === 'drop' && /no such layer/.test(String(reason))) return;      // a layer the service had refused anyway
+            if ((op === 'animate' || op === 'value') && this.bsClk && this.bsClk.size && this.bsSvcClock !== false) {
+                // the service won't run Beerus Space's clock: hud.js sends it instead (built again)
+                this.bsSvcClock = false;
+                this.log.warn('Beerus Space: the service refused its clock (' + reason + '); sending it from here');
+                this.bsClk.clear();
+                if (!this.bsRebuildT) this.bsRebuildT = setTimeout(() => { this.bsRebuildT = null; this._rebuild(); }, 400);
+                return;
+            }
             if (this._bsRefused(w, op, reason, line, ci)) { this._statusSoon(); return; }
             if (!this.refused) this.refused = (w || op) + ': ' + reason;   // the first one, until the next rebuild
             this._statusSoon();
@@ -1244,6 +1252,7 @@ class HudApp {
             if (!CLOCK_TYPES[x.w.type] || !x.c || !x.ref) return;
             const v = this.marioClk && this.marioClk.get(x.ci);
             if (BS_TYPES[x.w.type] && (this.bsFs.get(x.w.id) || '').indexOf('u_clock') < 0) return;      // a Beerus level without the clock
+            if (BS_TYPES[x.w.type] && this.bsClk && this.bsClk.has(x.ci)) return;                         // the service runs its clock
             if (v) { if (!sent.has(x.ci)) { sent.add(x.ci); x.c.setValue(v, [t]); } } else x.c.uniform(x.ref, 'u_clock', [t]);
         });
     }
@@ -1308,7 +1317,8 @@ class HudApp {
         this._bsLevel('bssky');
         const n = (t) => 'L' + (this.bsLevels[t] || 0);
         const why = Object.keys(this.bsWhy || {}).map((t) => t.replace('bs', '') + ' ' + this.bsWhy[t]).join('; ');
-        return ', Beerus sky ' + n('bssky') + ' fire ' + n('bsaura') + ' planets ' + n('bsplanet') + (why ? ' (' + why + ')' : '');
+        const clock = this.bsClk && this.bsClk.size ? ', clock on the cluster' : this.bsSvcClock === false ? ', clock from the head unit' : '';
+        return ', Beerus sky ' + n('bssky') + ' fire ' + n('bsaura') + ' planets ' + n('bsplanet') + clock + (why ? ' (' + why + ')' : '');
     }
 
     /** A Beerus Space picture or mask (hud/art/<name>.json, R8 or RGBA, tools/bake_bs_art.py) as an asset, kept per connection
@@ -2195,6 +2205,11 @@ class HudApp {
             this.bsTex.forEach((ref, k) => this._guard('drop art', () => this._clientAt(Number(k.split(':')[0])).drop(ref)));
             this.bsTex.clear();
         }
+        // and its service-run clock stops (dropping the value ends its animation and links)
+        if (this.bsClk && this.bsClk.size && !layout.widgets.some((w) => BS_TYPES[w.type])) {
+            this.bsClk.forEach((e, ci) => this._guard('drop clock', () => this._clientAt(Number(ci)).drop(e.v)));
+            this.bsClk.clear();
+        }
         this.themeName = this._themeName();
         this.theme = THEMES[this.themeName] || THEMES.classic;
         this.hudHoliday = this._hudHoliday();      // the HUD's holiday colours (hud_holiday.js), null for none
@@ -2659,17 +2674,31 @@ class HudApp {
                 c.uniform(ref, 'u_bsred', BS.COLORS.red, { type: 'vec4' });
             }
             x.last = null;
-            // the clock, as the Mario ghosts' (a value shared per connection, else a uniform), 60 times a second: the
-            // shooting stars and moons move far enough per frame that 30 would show as judder
+            // the clock: a shared value the SERVICE animates (0 to 3600 s over an hour, looping, linear), so it moves on
+            // every frame the cluster draws, with nothing to send (the head unit's timer reached it unevenly: choppy on the
+            // car, Dec 4 2026). If the service refuses that, the Mario ghosts' clock instead: hud.js sends it 60 times a second.
             c.uniform(ref, 'u_clock', [0]);
-            if (c.values) {
-                if (!this.marioClk) this.marioClk = new Map();
-                let cv = this.marioClk.get(x.ci);
-                if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
-                if (cv) c.link(ref, 'u_clock', cv);
+            let svcClock = false;
+            if (c.values && this.bsSvcClock !== false) {
+                if (!this.bsClk) this.bsClk = new Map();
+                let e = this.bsClk.get(x.ci);
+                if (!e) {
+                    const v = x.c.value({ target: this.target, type: 'float', v: 0 });
+                    const anim = v ? x.c.animate(v, { property: 'value', keys: [[0, 0], [3600000, 3600]], loop: true, interp: 'linear' }) : 0;
+                    if (v && anim) { e = { v, anim }; this.bsClk.set(x.ci, e); }
+                }
+                if (e) { c.link(ref, 'u_clock', e.v); svcClock = true; }
             }
-            if (this.marioClockTimer && this.marioClockMs !== 16) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }
-            if (!this.marioClockTimer) { this.marioClockMs = 16; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 16); }
+            if (!svcClock) {
+                if (c.values) {
+                    if (!this.marioClk) this.marioClk = new Map();
+                    let cv = this.marioClk.get(x.ci);
+                    if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
+                    if (cv) c.link(ref, 'u_clock', cv);
+                }
+                if (this.marioClockTimer && this.marioClockMs !== 16) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }
+                if (!this.marioClockTimer) { this.marioClockMs = 16; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 16); }
+            }
             c = x.c;
         } else if (w.type === 'ddash') {
             const pal = DD.PALETTES[this.ctx.settings.item('ddPalette') ? this.setting('ddPalette') : 'lime'] || DD.PALETTES.lime;
