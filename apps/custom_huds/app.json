@@ -45,7 +45,9 @@
     "hud_holiday.js",
     "garland.js",
     "showcase.js",
-    "popup_watch.js"
+    "popup_watch.js",
+    "relay.js",
+    "qr.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {

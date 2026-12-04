@@ -33,10 +33,11 @@ text('rpm_l', 1675, 438, 120, 'm_label', 'RPM', 'center', { color: 'dim' });
 text('oil_l', 1520, 482, 120, 'm_label', 'OIL', 'left', { color: 'dim' });
 text('oil_v', 1830, 482, 140, 'm_label', '{{oil}}{{u:temp}}', 'right');
 // the window without a picture or clip: where to send one from (the photo page's address and PIN)
-const cx = WIN[0] + WIN[2] / 2, cy = WIN[1] + WIN[3] / 2;
-text('add1', cx, cy - 40, 760, 'v_title', '{{scLine1}}', 'center');
-text('add2', cx, cy + 12, 760, 'v_artist', '{{scLine2}}', 'center', { color: 'accent' });
-text('add3', cx, cy + 56, 400, 'v_artist', '{{scLine3}}', 'center', { color: 'dim' });
+// (the QR code on the window's left, shared/showcase.js QR; these three on its right)
+const cx = WIN[0] + 640, cy = WIN[1] + WIN[3] / 2;
+text('add1', cx, cy - 40, 470, 'v_title', '{{scLine1}}', 'center');
+text('add2', cx, cy + 10, 470, 'v_artist', '{{scLine2}}', 'center', { color: 'accent' });
+text('add3', cx, cy + 56, 470, 'v_artist', '{{scLine3}}', 'center', { color: 'dim' });
 
 const out = {
     schemaVersion: 2, name: 'Showcase', theme: 'sc', packWaste: 3,

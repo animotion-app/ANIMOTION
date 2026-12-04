@@ -18,6 +18,7 @@ const path = require('path');
 // the window, in panel px (the hood line hides the top corners, the camera sits over the top middle, BMW's strip is below 660)
 const WIN = [512, 112, 896, 504], RADIUS = 26;
 const PW = 896, PH = 504;                       // the picture, at the window's size
+const QR = [72, 92, 320];                       // without a picture or clip: the phone link's QR code in the window (x, y, size)
 const VW = 640, VH = 360;                       // a clip's frames (scaled up 1.5x to the window): 345,600 bytes each
 const FB = VW * VH * 3 / 2;
 const CLIP_FPS = 12, CLIP_MAX_S = 10, CLIP_MAX_FRAMES = CLIP_FPS * CLIP_MAX_S;
@@ -221,4 +222,4 @@ function handle(req, res, u, media, pinOk, isParked, send, log) {
     return true;
 }
 
-module.exports = { WIN, RADIUS, PW, PH, VW, VH, FB, CLIP_FPS, CLIP_MAX_S, ACCENT, MediaStore, scframe: SCFRAME, handle, page };
+module.exports = { WIN, RADIUS, PW, PH, QR, VW, VH, FB, CLIP_FPS, CLIP_MAX_S, ACCENT, MediaStore, scframe: SCFRAME, handle, page };

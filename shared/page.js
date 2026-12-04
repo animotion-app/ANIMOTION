@@ -25,6 +25,7 @@ const sensors = require('./sensors');
 const visible = require('./visible');
 const badges = require('./badges');
 const tz = require('./tz');
+const qr = require('./qr');
 
 const W = 1600, H = 520;
 const A = G.withAlpha;
@@ -33,7 +34,8 @@ const C = {
     blue: '#2b7fff', blueHi: '#5aa2ff', blueDeep: '#1c69d4', live: '#7fd3a0', off: '#c3cad6',
 };
 const RAIL = { x: 16, y: 54, w: 252, h: 66, gap: 8 };
-const RAIL7 = { x: 16, y: 54, w: 252, h: 58, gap: 6 };     // seven tabs or more: a little shorter, so they fit
+const RAIL7 = { x: 16, y: 54, w: 252, h: 58, gap: 6 };     // seven tabs: a little shorter, so they fit
+const RAIL8 = { x: 16, y: 54, w: 252, h: 54, gap: 5 };     // eight
 const CX = 300, CR = 1584, CW = CR - CX;
 const MODES = [['inComfort', 'Comfort'], ['inSport', 'Sport'], ['inEco', 'Eco Pro']];
 // a plug-in hybrid's own (Cluster Themes; shown once the car has sent a plug-in hybrid mode, or one is set)
@@ -50,6 +52,7 @@ const TAB = {
     gmeter: { name: 'G-meter', icon: 'gmeter' },
     colours: { name: 'Colours', icon: 'colour' },
     settings: { name: 'Settings', icon: 'cog' },
+    phone: { name: 'Phone', icon: 'phone' },
 };
 
 // the kit's own chrome (header, bar, Settings sheet) in BMW blue, to match the page
@@ -166,7 +169,7 @@ class Page {
         const target = cv.target;
         if (this.picker || this.confirm) cv.target = function () { return this; };
         this.rail(cv, bottom);
-        const body = { look: this.lookTab, readouts: this.readoutsTab, position: this.positionTab, map: this.mapTab, colours: this.coloursTab, badge: this.badgeTab, alerts: this.alertsTab, gmeter: this.gmeterTab, settings: this.settingsTab }[this.tab];
+        const body = { look: this.lookTab, readouts: this.readoutsTab, position: this.positionTab, map: this.mapTab, colours: this.coloursTab, badge: this.badgeTab, alerts: this.alertsTab, gmeter: this.gmeterTab, settings: this.settingsTab, phone: this.phoneTab }[this.tab];
         if (body) body.call(this, cv, bottom);
         this.demoButton(cv);
         cv.target = target;
@@ -202,7 +205,7 @@ class Page {
 
     rail(cv, bottom) {
         cv.fillRect(RAIL.x + RAIL.w + 15, 50, 1, bottom - 56, C.line);
-        const R = this.cfg.tabs.length > 6 ? RAIL7 : RAIL, dy = (66 - R.h) / 2;
+        const R = this.cfg.tabs.length > 7 ? RAIL8 : this.cfg.tabs.length > 6 ? RAIL7 : RAIL, dy = (66 - R.h) / 2;
         this.cfg.tabs.forEach((id, i) => {
             const x = R.x, y = R.y + i * (R.h + R.gap), w = R.w, h = R.h, sel = id === this.tab;
             if (sel) {
@@ -229,6 +232,7 @@ class Page {
         if (id === 'alerts') { const n = WARN_KEYS.filter((k) => this.get(k) > 0).length; return n ? n + ' warning' + (n > 1 ? 's' : '') + ' on' : 'warnings off'; }
         if (id === 'gmeter') return this.optLabel('gRange', this.get('gRange')) + ' · trail ' + this.optLabel('gTrail', this.get('gTrail')).toLowerCase();
         if (id === 'colours') return this.valueText('hudTheme').replace(/ \(.*\)$/, '');
+        if (id === 'phone') return this.hud.relay ? (this.hud.relay.state === 'on' ? 'ready · scan to send' : this.hud.relay.state === 'offline' ? 'car offline' : 'connecting') : 'off';
         if (id === 'settings') return (this.get('units') === 'metric' ? 'km/h' : 'mph') + ' · ' + fmtInt(this.get('redline')) + ' rpm';
         return '';
     }
@@ -454,6 +458,40 @@ class Page {
             'with cluster-render 0.8.2 or newer.',
             'Turning this off gives Waze its usual place back.',
         ]);
+    }
+
+    /* ---------- Phone (cluster) ---------- */
+    /** The phone link's QR code (relay.js): a picture or clip for Showcase, a photo for Photo Dash, from the phone. */
+    phoneTab(cv, bottom) {
+        const relay = this.hud.relay;
+        if (!relay) { note(cv, CX, 100, ['Not in this app.']); return; }
+        const url = relay.url();
+        if (!this.qrM || this.qrM.url !== url) { try { this.qrM = { url, m: qr.encode(url) }; this.qrM.runs = qr.runs(this.qrM.m); } catch (e) { this.qrM = { url, m: null }; } }
+        const m = this.qrM.m, side = Math.min(380, bottom - 90), x0 = CX + 10, y0 = 70;
+        cv.roundRect(x0, y0, side, side, 18, '#ffffff');
+        if (m) {
+            const s = (side - 32) / m.size, ox = x0 + 16, oy = y0 + 16;
+            this.qrM.runs.forEach(([x, y, n]) => cv.fillRect(ox + x * s, oy + y * s, n * s + 0.6, s + 0.6, '#000000'));
+        }
+        const rx = x0 + side + 40, rw = CR - rx;
+        label(cv, rx, 82, 'Send from your phone');
+        cv.text('Scan the code with your phone\'s camera', rx, 124, 24, C.text, { font: 'bold', literal: true });
+        const st = relay.state === 'on' ? ['The car is online: ready', C.live] : relay.state === 'offline' ? ['The car is offline: Store, Settings, Wi-Fi', '#e0a340']
+            : relay.state === 'error' ? ['Not connected: ' + relay.why, '#e0a340'] : ['Connecting...', C.dim];
+        glass(cv, rx, 146, rw, 46, false);
+        cv.circle(rx + 26, 169, 7, st[1]);
+        cv.text(st[0], rx + 46, 176, 18, st[1], { literal: true });
+        note(cv, rx, 232, [
+            'The page it opens sends a picture or a video clip to the Showcase theme,',
+            'or a photo to Photo Dash. It goes through the internet, encrypted with a',
+            'key only this car and the code have, so the phone can be on any network.',
+            'Only while the car is parked. A clip plays only in Park.',
+        ]);
+        const by = 360, bw = 220, bh = 46;
+        glass(cv, rx, by, bw, bh, false);
+        cv.text('New code', rx + bw / 2, by + 30, 18, C.text, { align: 'center', font: 'bold', literal: true });
+        cv.target(rx, by, bw, bh, () => { relay.renew(); this.kick(); }, 'phone:renew', 14);
+        cv.text('A new code stops the old one working.', rx + bw + 20, by + 30, 15, C.dim, { literal: true });
     }
 
     /* ---------- Badge (cluster) ---------- */
@@ -843,6 +881,9 @@ function icon(cv, name, x, y, c) {
         cv.arc(x, y, 11, 13.2, 0, 360, c);
         cv.line(x - 8, y, x + 8, y, 1.4, c); cv.line(x, y - 8, x, y + 8, 1.4, c);
         cv.circle(x + 4.5, y - 4, 3.2, c);
+    } else if (name === 'phone') {
+        cv.strokeRoundRect(x - 8, y - 13, 16, 26, 4, lw, c);
+        cv.line(x - 3, y + 9, x + 3, y + 9, lw, c);
     } else if (name === 'cog') {
         cv.arc(x, y, 6.5, 9, 0, 360, c);
         for (let i = 0; i < 8; i++) {

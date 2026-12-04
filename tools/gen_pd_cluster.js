@@ -41,9 +41,9 @@ text('range_txt', 960, by, 150, 'r_label', '{{range}} {{u:distLc}}', { color: 'd
 text('temp_txt', 960 + 150, by, 140, 'unit', '{{ambientN}}{{u:temp}}');
 
 // the photo's placeholder while there is none: where to send one from
-text('ph1', 960, PHOTO.y + 150, 340, 'r_label', '{{photoLine1}}', { color: 'accent' });
-text('ph2', 960, PHOTO.y + 196, 360, 'r_label', '{{photoLine2}}');
-text('ph3', 960, PHOTO.y + 242, 340, 'unit', '{{photoLine3}}', { color: 'accent' });
+// without a photo the window has the phone link's QR code in its top part (hud.js _photoPaint), these two under it
+text('ph1', 960, PHOTO.y + 310, 340, 'r_label', '{{photoLine1}}', { color: 'accent' });
+text('ph2', 960, PHOTO.y + 346, 360, 'r_label', '{{photoLine2}}');
 
 const out = {
     schemaVersion: 2, name: 'Photo Dash', theme: 'rs', packWaste: 3, mapLive: true,
