@@ -995,8 +995,8 @@ class HudApp {
             // the Button test (finding the BC button on the stalk): the stalks' and the wheel's raw values (the unit's catalog:
             // de.bmw.body.Light IndicatorSteeringColumn.operationColumnStalks, de.bmw.body.Wiper wiperSteeringColumn)
             'de.bmw.body.Light': {
-                IndicatorSteeringColumn: (v) => this._btn('Stalk L', v),
-                IndicatorSteeringColumnComplete: (v) => this._btn('Stalk L+', v),
+                IndicatorSteeringColumn: (v) => { this._btn('Stalk L', v); this._bc('L', v); },
+                IndicatorSteeringColumnComplete: (v) => { this._btn('Stalk L+', v); this._bc('L+', v); },
             },
             'de.bmw.body.Wiper': { wiperSteeringColumn: (v) => this._btn('Stalk R', v, ['aliveWiperSwitch']) },
             'de.bmw.infotainment.controlelements.SteeringWheelPushButton': {
@@ -1829,6 +1829,43 @@ class HudApp {
      * The Button test: a signal's raw value (without its counters: drop), kept for the Settings tab and every change logged
      * (the app log and <data>/buttons.log, 2000 lines at most) while the buttonTest setting is on.
      */
+    /**
+     * The BC button on the left stalk (found with the Button test, Dec 5 2026): IndicatorSteeringColumn(Complete) goes
+     * 0 -> 64 (0x40) while it is held. A press (the bit coming on, either signal; one press counted per 600 ms) steps the
+     * cluster to the next theme in "Theme" (Off, BMW's own cluster, included), in the setting that picks the theme now
+     * (the drive mode's own when "Change with SPORT / COMFORT" is on and that mode has one). Setting "bcThemes".
+     */
+    _bc(sig, v) {
+        let n = v;
+        if (v && typeof v === 'object') n = Object.keys(v).map((k) => v[k]).filter((x) => typeof x === 'number')[0];
+        if (typeof n !== 'number') return;
+        if (!this.bcDown) this.bcDown = {};
+        const down = (n & 0x40) !== 0, was = this.bcDown[sig] === true;
+        this.bcDown[sig] = down;
+        if (!down || was || this.target !== 'panel') return;
+        const now = Date.now();
+        if (this.bcAt && now - this.bcAt < 600) return;
+        this.bcAt = now;
+        if (this.ctx.settings.item('bcThemes') && this.setting('bcThemes') === false) return;
+        try {
+            const key = this._bcKey(), item = this.ctx.settings.item('hudLayout');
+            const opts = ((item && item.options) || []).map((o) => o[0]);
+            if (!opts.length) return;
+            const cur = this._settingName(), i = opts.indexOf(cur);
+            const next = opts[(i + 1) % opts.length];
+            this.log.info('BC button: theme ' + cur + ' -> ' + next + ' (' + key + ')');
+            this.ctx.settings.set(key, next);
+        } catch (e) { this.log.warn('BC button: ' + (e && e.message)); }
+    }
+    /** The setting that picks the theme now (as _settingName reads them). */
+    _bcKey() {
+        if (this.setting('byMode') === true && this.drivePhev) {
+            const v = this.setting(PHEV_KEY[this.drivePhev]);
+            if (v && v !== 'same') return PHEV_KEY[this.drivePhev];
+        }
+        if (this.setting('byMode') === true && this.driveMode && MODE_KEY[this.driveMode] && this.setting(MODE_KEY[this.driveMode])) return MODE_KEY[this.driveMode];
+        return 'hudLayout';
+    }
     _btn(name, v, drop) {
         try {
             let o = v;
