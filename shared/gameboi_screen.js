@@ -121,9 +121,12 @@ function melt(cv, pal, sport, now) {
             [[x - 0.55 * r, 5, L(18, j * 4, 1.0)], [x - 0.15 * r, 6, L(28, j * 4 + 1, 1.2)], [x + 0.25 * r, 5, L(14, j * 4 + 2, 1.4)], [x + 0.6 * r, 5, L(22, j * 4 + 3, 0.9)]],
             BODY.btn, BODY.btnEdge, (cx) => Math.sqrt(Math.max(0, r * r - (cx - x) * (cx - x))) - 2));
     } else {
-        // Comfort: the screen's corner under the window starts to drip
-        const x0 = win[0] + win[2] - 70, x1 = win[0] + win[2] + 10;
-        sag(cv, x0, x1, lb - 6, 0, [[x0 + 30, 5, L(14, 0, 1.2)], [x0 + 58, 6, L(20, 1, 1.0)]], pal[0], pal[3]);
+        // Comfort: the window's right edge glows hot by the heat and the screen's corner under it drips
+        const a = Math.round(90 + 60 * pulse).toString(16).padStart(2, '0'), th = 2 * G.U;
+        cv.fillRect(win[0] + win[2] - th, win[1] + win[3] * 0.25, th, win[3] * 0.75, '#ff5a14' + a);
+        cv.fillRect(win[0] + win[2] * 0.55, win[1] + win[3] - th, win[2] * 0.45, th, '#ff5a14' + a);
+        const x0 = win[0] + win[2] * 0.45, x1 = win[0] + win[2] + 12, w = x1 - x0;
+        sag(cv, x0, x1, lb - 6, 2, [[x0 + w * 0.15, 6, L(18, 0, 1.2)], [x0 + w * 0.42, 8, L(30, 1, 1.0)], [x0 + w * 0.68, 6, L(22, 2, 1.4)], [x0 + w * 0.9, 7, L(26, 3, 1.1)]], pal[0], '#c2410c');
     }
 }
 

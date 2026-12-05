@@ -17,7 +17,7 @@ function build(sport) {
     const W = [];
     const text = (id, x, y, w, font, txt, extra) => W.push(Object.assign({ id, type: 'text', x, y, w, h: cell(font), text: txt, font, color: 'fg', align: 'center', z: 12 }, extra));
     const [bx0, by0, bx1, by1, bt] = HUD.BOX;
-    const melt = sport ? 1 : 0.55;
+    const melt = sport ? 1 : 0.85;
     if (sport) {
         const [x, y, w, h, n] = HUD.BAR;
         W.push({ id: 'bar', type: 'gbchud', part: 'bar', x, y, w, h: h + HUD.DRIP, partH: h, segments: n, gap: 6, melt, z: 10 });

@@ -417,6 +417,8 @@ const TICK_MS = 50;              // 20 Hz: shift bar and gauges
 const TEXT_MS = 200;             // text re-draws at most 5 times a second (what BMW's own readouts do)
 const TARGET_SIZES = { hud: [800, 480], panel: [1920, 720] };
 const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
+// HUD layouts that switch to their Sport version by themselves (picking either one in any mode gives the rev bar in Sport only)
+const SPORT_TWIN = { gbc: 'gbc_sport' };
 // a plug-in hybrid's eDrive mode (issue #31; the idea from FDX100's KurdBimmer Themes): its own theme when the driver
 // picked one ("In Hybrid" / "In Electric", Cluster Themes), else the drive mode's
 const PHEV_KEY = { hybrid: 'inHybrid', electric: 'inElectric' };
@@ -1583,8 +1585,12 @@ class HudApp {
         this.guardHit = null;
         return n;
     }
-    /** The layout the settings pick for now. */
+    /** The layout the settings pick for now; a HUD layout with a Sport twin (SPORT_TWIN) takes it while the car is in Sport. */
     _pickedName() {
+        const n = this._settingName();
+        return this.target === 'hud' && this.driveMode === 'sport' && SPORT_TWIN[n] ? SPORT_TWIN[n] : n;
+    }
+    _settingName() {
         if (this.setting('byMode') === true && this.drivePhev) {
             const v = this.setting(PHEV_KEY[this.drivePhev]);
             if (v && v !== 'same') return v;
