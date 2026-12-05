@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "All-in-One (test)",
   "description": "Test of the cluster and the HUD in one app: Game Boi Charizard on the cluster and its HUD, which follows the cluster theme and swaps Comfort / Sport by itself. The HUD has its own tab on the page. While it draws, Custom Clusters and Custom HUDs step aside.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -38,7 +38,6 @@
     "smart_temps.js",
     "hud_holiday.js",
     "garland.js",
-    "ddash.js",
     "gbdash.js",
     "gbcdash.js",
     "bsdash.js",
@@ -1183,34 +1182,6 @@
         [
           "off",
           "Off"
-        ]
-      ]
-    },
-    {
-      "key": "ddPalette",
-      "label": "Disc Dash: LCD colour",
-      "type": "choice",
-      "default": "lime",
-      "options": [
-        [
-          "lime",
-          "Lime"
-        ],
-        [
-          "green",
-          "Green"
-        ],
-        [
-          "amber",
-          "Amber"
-        ],
-        [
-          "ice",
-          "Ice blue"
-        ],
-        [
-          "mono",
-          "Grey"
         ]
       ]
     },

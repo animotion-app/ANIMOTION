@@ -20,7 +20,7 @@ THEMES = ['gbc']          # cluster themes in the test app (the rest once it wor
 HUDS = ['gbc']            # HUD layouts in it
 HUD_OWN = ['hudLayout', 'byMode', 'inComfort', 'inSport', 'inEco', 'hudTheme', 'dayTheme', 'hudX', 'hudY', 'hudScale',
            'showClock', 'showOil', 'showCoolant', 'showBoost', 'navDirections']
-VERSION = '0.1.0'
+VERSION = '0.2.0'
 
 def load(app):
     return json.load(open(os.path.join(ROOT, 'apps', app, 'app.json'), encoding='utf-8'))
