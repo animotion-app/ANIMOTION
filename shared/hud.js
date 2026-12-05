@@ -396,7 +396,7 @@ function msgPixels(buf, rects, ox, oy, lw, lh) {
     return out || buf;
 }
 const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
@@ -1150,6 +1150,7 @@ class HudApp {
                 if (!this.bsRebuildT) this.bsRebuildT = setTimeout(() => { this.bsRebuildT = null; this._rebuild(); }, 400);
                 return;
             }
+            if (this._gbcRefused(w, op, reason, ci)) { this._statusSoon(); return; }
             if (this._bsRefused(w, op, reason, line, ci)) { this._statusSoon(); return; }
             if (!this.refused) this.refused = (w || op) + ': ' + reason;   // the first one, until the next rebuild
             this._statusSoon();
@@ -1482,6 +1483,35 @@ class HudApp {
 
     /** A Beerus Space layer refused (the car: "effect did not compile"): its type steps down a level and the layout is built
      *  again; the car's reason (and its compiler's line) goes on the status line. True when it was one. */
+    /** Game Boi Charizard's console: true once the car refused the warped one (gbcdash), so the theme shows Game Boi's plain
+     *  console with the heat on a layer over it instead. Kept in <data>/gbc_safe.json until gbcdash's shader changes. */
+    _gbcSafe() {
+        if (this.gbcSafeV === undefined) {
+            this.gbcSafeFile = path.join(this.ctx.dataDir || '.', 'gbc_safe.json');
+            this.gbcSig = String(GBC.gbcdash.length) + ':' + GBC.gbcdash.split('').reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 7);
+            let j = null;
+            try { j = JSON.parse(fs.readFileSync(this.gbcSafeFile, 'utf8')); } catch (e) { /* none yet */ }
+            this.gbcSafeV = !!(j && j.sig === this.gbcSig && j.safe);
+        }
+        return this.gbcSafeV;
+    }
+    /** A refusal of the warped console: switch to the plain one (once), say why, and build again. */
+    _gbcRefused(id, op, reason, ci) {
+        if (op === 'drop' || op === 'uniform' || op === 'bind' || op === 'link' || this._gbcSafe()) return false;
+        let hit = false;
+        this.widgets.forEach((y) => {
+            if (y.w.type !== 'gbcdash') return;
+            const st = this.layerStates.get(y.ci + ':' + y.ref);
+            if (y.w.id === id || (!id && /compile/i.test(String(reason)) && y.ci === ci && !(st && st.state === 'shown'))) hit = true;
+        });
+        if (!hit) return false;
+        this.gbcSafeV = true;
+        try { fs.writeFileSync(this.gbcSafeFile, JSON.stringify({ sig: this.gbcSig, safe: true, why: op + ': ' + reason })); } catch (e) { /* read-only */ }
+        this.log.warn('Game Boi Charizard: the warped console was refused (' + reason + '); using the plain console with the heat over it');
+        if (!this.bsRebuildT) this.bsRebuildT = setTimeout(() => { this.bsRebuildT = null; this._rebuild(); }, 400);
+        return true;
+    }
+
     _bsRefused(id, op, reason, line, ci) {
         if (op === 'drop' || op === 'uniform' || op === 'bind' || op === 'link') return false;
         const x = id && this.widgets.get(id);
@@ -2329,6 +2359,12 @@ class HudApp {
                 const g = isNum(d.gear) && d.gear > 0 ? String(d.gear) : '';
                 return this.driveMode === 'sport' && this.driveVariant === 'plus' && g ? g : (d.stage === 'D' || g ? 'D' : '-');
             }
+            case 'gearSport': {      // P / R / N; the gear number in Sport (and in manual, M), D otherwise
+                const d = this.car.data();
+                if (d.stage === 'P' || d.stage === 'R' || d.stage === 'N') return d.stage;
+                const g = isNum(d.gear) && d.gear > 0 ? String(d.gear) : '';
+                return (this.driveMode === 'sport' || this._program(d) === 'M') && g ? g : (d.stage || g ? 'D' : '-');
+            }
             case 'gearManual': {     // P / R / N, D while the gearbox shifts itself, the gear number in manual (M)
                 const d = this.car.data();
                 if (d.stage === 'P' || d.stage === 'R' || d.stage === 'N') return d.stage;
@@ -2667,6 +2703,7 @@ class HudApp {
     _toggleOn(t) {
         const not = t.charAt(0) === '!';
         const k = not ? t.slice(1) : t, eq = k.indexOf('=');
+        if (k === 'gbcSafe') return not ? !this._gbcSafe() : this._gbcSafe();      // Game Boi Charizard's plain console (below)
         const on = eq > 0 ? String(this.setting(k.slice(0, eq))) === k.slice(eq + 1) : this.setting(k) !== false;
         return not ? !on : on;
     }
@@ -2882,7 +2919,7 @@ class HudApp {
             c.uniform(ref, 'u_e', [0, 0, 0, 0], { type: 'vec4' });
             x.lcd = null;
             x.carX = 0;
-        } else if (w.type === 'gbcheat' || w.type === 'gbcpic' || w.type === 'gbchud') {
+        } else if (w.type === 'gbcdash' || w.type === 'gbcheat' || w.type === 'gbcpic' || w.type === 'gbchud') {
             if (w.type === 'gbchud') {
                 // the Game Boi HUD's part, melting: the layer is the part plus room under it for the drips (partH: the part)
                 const bar = w.part === 'bar', fg = color(t, 'fg'), dim = color(t, 'dim');
@@ -2892,6 +2929,14 @@ class HudApp {
                 c.uniform(ref, 'u_bar', [w.segments || 20, w.gap || 6, w.frame || 4, typeof w.melt === 'number' ? w.melt : 1], { type: 'vec4' });
                 c.uniform(ref, 'u_gbm', [w.partH || w.h, 0, 0, 0], { type: 'vec4' });
                 c.uniform(ref, 'u_d', [0, 7000, 0, bar ? 1 : 0], { type: 'vec4' });
+            } else if (w.type === 'gbcdash') {
+                const lcd = GBC.LCD;      // amber in every drive mode
+                c.uniform(ref, 'u_d', [0, 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_e', [0, 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_gbm', [0, 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_lcd', [lcd[0][0] / 255, lcd[0][1] / 255, lcd[0][2] / 255, 1], { type: 'vec4' });
+                c.uniform(ref, 'u_off', [lcd[1][0] / 255, lcd[1][1] / 255, lcd[1][2] / 255, 1], { type: 'vec4' });
+                x.carX = 0;
             } else if (w.type === 'gbcheat') {
                 const lcd = GBC.LCD;
                 c.uniform(ref, 'u_size', [w.w, w.h, w.x, w.y], { type: 'vec4' });
@@ -3749,6 +3794,29 @@ class HudApp {
             x.last = key;
             x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
             x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
+        } else if (w.type === 'gbcdash') {
+            const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
+            const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));
+            const now = Date.now(), dt = x.t0 ? Math.min(0.5, (now - x.t0) / 1000) : 0;
+            x.t0 = now;
+            // the car sits where the speed puts it (0 mph at the left, 120 mph and up next to the window), easing there
+            const travel = GB.layout.G.CAR.travel, mph = isNum(kmh) ? Math.max(0, kmh) * 0.621371 : 0;
+            x.carX = (x.carX || 0) + (travel * cl(mph / 120) - (x.carX || 0)) * Math.min(1, dt * 3);
+            this.gbCarX = x.carX;
+            const sport = this.driveMode === 'sport' ? 1 : 0;
+            const melt = sport * cl((x.carX / travel - 0.6) / 0.4);       // the car melts over the last 40 % of the road
+            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0, blink = Math.floor(now / 160) % 2;
+            const wo = this.setting('warnOil'), oilHot = isNum(oil) && wo > 0 && oil > wo && blink ? 1 : 0;
+            const fuelLow = isNum(fuel) && fuel < 0.15 && blink ? 1 : 0;
+            const d = [isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(oil) ? Math.round(cl((oil - 50) / 100) * 100) / 100 : 0, isNum(fuel) ? Math.round(cl(fuel) * 100) / 100 : 0, Math.round(x.carX)];
+            const e = [0, flash, oilHot, fuelLow];
+            const m = [sport, Math.round(melt * 50) / 50, 0, 0];
+            const key = d.join('|') + '|' + e.join('|') + '|' + m.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_gbm', m, { type: 'vec4' });
         } else if (w.type === 'gbcheat') {
             // the car's place comes from the console (gbdash, carBySpeed); it melts over the last 40 % of the road in Sport
             const travel = GB.layout.G.CAR.travel, carX = isNum(this.gbCarX) ? this.gbCarX : 0;

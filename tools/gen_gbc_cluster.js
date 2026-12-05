@@ -12,9 +12,11 @@ const HUD = path.join(__dirname, '..', 'apps', 'custom_clusters', 'hud');
 const cell = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'fonts', n + '.json'))).cellHeight;
 const W = [];
 // effects first (one layer each), then text (packed into sheets)
-// the console is Game Boi's own (gbdash: the shader the car draws), amber and with the car placed by the speed; the heat on top
-W.push({ id: 'console', type: 'gbdash', lcd: 'amber', carBySpeed: true, class: 'content', z: 0, x: 0, y: 0, w: 1920, h: 660, conn: 0 });
-W.push({ id: 'heat', type: 'gbcheat', class: 'content', z: 3, x: OVER[0], y: OVER[1], w: OVER[2], h: OVER[3], conn: 0 });
+// the console with the heat bending it (gbcdash, the idv7lol Studio theme's melt); if the car ever refuses it, hud.js turns on
+// "gbcSafe" and Game Boi's own console (gbdash: the shader the car draws) shows instead, amber, with the heat on a layer over it
+W.push({ id: 'console', type: 'gbcdash', toggle: '!gbcSafe', class: 'content', z: 0, x: 0, y: 0, w: 1920, h: 660, conn: 0 });
+W.push({ id: 'console_safe', type: 'gbdash', toggle: 'gbcSafe', lcd: 'amber', carBySpeed: true, class: 'content', z: 0, x: 0, y: 0, w: 1920, h: 660, conn: 0 });
+W.push({ id: 'heat', type: 'gbcheat', toggle: 'gbcSafe', class: 'content', z: 3, x: OVER[0], y: OVER[1], w: OVER[2], h: OVER[3], conn: 0 });
 const [px0, py0, px1, py1] = G.PANEL;
 ['comfort', 'sport'].forEach((mode, i) => {
     const p = PIC[mode];
@@ -30,8 +32,8 @@ text('rpm_v', 976 + DX, 183, 124, 'gb_m', '{{rpm}}', { align: 'right' });
 text('spd_u', 495 + DX, 282, 110, 'gb_m', '{{u:speed}}');
 text('spd_v', 610 + DX, 236, 300, 'gb_xl', '{{speed}}', { align: 'center', spacing: 0 });
 text('gear_l', gx0 + 14, gy0 + 12, 110, 'gb_s', 'GEAR');
-// P / R / N, D while the gearbox shifts itself, the gear number in manual (M)
-text('gear_v', gx0 + 5, gy0 + 50, gx1 - gx0 - 10, 'gb_g', '{{gearManual}}', { align: 'center' });
+// P / R / N, the gear number in Sport and in manual (M), else D
+text('gear_v', gx0 + 5, gy0 + 50, gx1 - gx0 - 10, 'gb_g', '{{gearSport}}', { align: 'center' });
 text('mode', gx0, gy1 + 8, gx1 - gx0, 'gb_xs', '{{mode}}', { align: 'center' });
 text('oil_l', 495 + DX, G.OIL_BAR[1], 100, 'gb_s', 'OIL');
 text('oil_v', 798 + DX, G.OIL_BAR[1], 120, 'gb_s', '{{oil}}{{u:temp}}');

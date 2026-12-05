@@ -102,8 +102,13 @@ const HUD_FS = [
     '        float frac = clamp(u_d.x / 8000.0, 0.0, 1.0);',
     '        float lit = step(i + 0.5, floor(frac * n + 0.5));',
     '        float hz = fract(sin(i * 12.9898) * 43758.5453);',
-    '        float len = melt * lit * (4.0 + 15.0 * hz) * (0.45 + 0.55 * frac) * (0.7 + 0.3 * sin(t * 1.4 + i));',
-    '        float d = len * gs(fx, 0.5 * sw + (hz - 0.5) * 0.4 * sw, 0.22 * sw) * smoothstep(0.3 * H, H, p.y);',
+    '        float hz2 = fract(sin(i * 78.233) * 12543.531);',
+    // two drips a segment, long, growing with the revs; the segment itself sags a little
+    '        float grow = melt * lit * (0.5 + 0.5 * frac);',
+    '        float l1 = grow * (8.0 + 24.0 * hz) * (0.65 + 0.35 * sin(t * 1.4 + i));',
+    '        float l2 = grow * (4.0 + 14.0 * hz2) * (0.65 + 0.35 * sin(t * 1.9 + i * 2.3));',
+    '        float d = 2.0 * grow + l1 * gs(fx, 0.3 * sw + 0.2 * hz * sw, 0.17 * sw) + l2 * gs(fx, 0.72 * sw, 0.13 * sw);',
+    '        d *= smoothstep(0.2 * H, H, p.y);',
     '        float y = p.y - d;',
     '        float m = step(fx, sw) * step(0.0, i) * step(i, n - 1.0) * step(0.0, y) * step(y, H);',
     '        float hot = step(u_d.y / 8000.0, (i + 0.5) / n);',
@@ -115,7 +120,151 @@ const HUD_FS = [
     '    gl_FragColor = o;',
     '}'].join('\n');
 // HUD geometry: the Game Boi HUD's (shared/gbdash.js HUD), with room for drips under the box and the bar
-const HUD = { BOX: GB.layout.HUD.BOX, BAR: GB.layout.HUD.BAR, SPEED: GB.layout.HUD.SPEED, DRIP: 20 };
+const HUD = { BOX: GB.layout.HUD.BOX, BAR: GB.layout.HUD.BAR, SPEED: GB.layout.HUD.SPEED, DRIP: 20, BAR_DRIP: 34 };
+
+// ---- gbcdash: the console with the heat bending it (the idv7lol Studio theme's melt): the Game Boi console as gbdash draws
+// it, its picture pulled about before it is drawn. Sport (Big D): the window, the screen and the bezel under it sag into
+// long drips, the gear box and road next to it droop, the frame and every dark line near him glow red-hot, the air round
+// him shimmers, A and B sag and drip, and the car droops and glows as it nears him. Comfort (Small D): heat haze rising
+// from his tail ripples the window's edge and the screen round it, the edge glows, and its bottom corner drips.
+// Uniforms: as gbdash (u_d, u_e, u_lcd, u_off) plus u_gbm (sport 0/1, the car's melt 0..1, 0, 0) and u_clock. Never name a
+// uniform u_m, u_v or u_p: the car's renderer has its own and refuses the shader (Custom Clusters 1.6.3, 1.16.3).
+const segBar = (b, frac, hot) => {
+    const [x, y, w, h, n] = b, gap = 5, sw = (w - gap * (n - 1)) / n;
+    return [
+        '    {',
+        '        float dx = p.x - ' + f(x) + ';',
+        '        float i = floor(dx / ' + f(sw + gap) + ');',
+        '        float m = step(0.0, dx) * step(dx, ' + f(w) + ') * step(mod(dx, ' + f(sw + gap) + '), ' + f(sw) + ') * step(' + f(y) + ', p.y) * step(p.y, ' + f(y + h) + ');',
+        '        float on = step(i + 0.5, floor(clamp(' + frac + ', 0.0, 1.0) * ' + f(n) + ' + 0.5));',
+        '        vec3 lit = mix(INK, u_off.rgb, ' + hot + ');',
+        '        c = mix(c, mix(u_off.rgb, lit, on), m);',
+        '    }',
+    ];
+};
+// Big D's drips: along the window's bottom and past it, longer than the overlay's (x, half width, length, phase)
+const SDRIPS = [
+    [PX0 - 30, 6, 30, 0.4], [PX0 + 4, 8, 48, 0.0], [PX0 + 34, 11, 70, 1.7], [PX0 + 64, 6, 34, 3.1], [PX0 + 96, 12, 78, 4.4],
+    [PX0 + 128, 7, 44, 2.2], [PX0 + 160, 10, 64, 5.3], [PX0 + 192, 7, 40, 0.9], [PX0 + 222, 11, 58, 3.8], [PX0 + 246, 6, 30, 1.1],
+];
+const FIRE_C = [PX0 + PIC.comfort.fire[0] + PIC.comfort.fire[2] / 2, PY0 + PIC.comfort.fire[1] + PIC.comfort.fire[3] / 2];
+const DASH = [];
+const add = (x) => { (Array.isArray(x) ? x : [x]).forEach((l) => DASH.push(l)); };
+add([
+    'precision highp float;',
+    'uniform vec4 u_d;', 'uniform vec4 u_e;', 'uniform vec4 u_lcd;', 'uniform vec4 u_off;', 'uniform vec4 u_gbm;', 'uniform float u_clock;',
+    'varying vec2 v_uv;',
+    'const vec3 INK = ' + v3(INK) + ';',
+]);
+add(COMMON); add(rowFn('carRow', CAR_ROWS));
+add([
+    'void main() {',
+    '    vec2 p0 = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
+    '    vec2 p = p0;',
+    '    float t = u_clock, sport = u_gbm.x;',
+    '    float hot = 0.0, d = 0.0;',
+    '    vec2 gq = (p0 - vec2(' + f(BIG_D[0]) + ', ' + f(BIG_D[1]) + ')) / vec2(230.0, 260.0);',
+    '    float glow = sport * exp(-dot(gq, gq));',
+    // heat shimmer round Big D: the picture wavers sideways and up and down
+    '    p.x += glow * (3.0 * sin(p0.y / 8.0 + t * 7.0) + 1.5 * sin(p0.y / 3.5 - t * 11.0));',
+    '    p.y += glow * 1.6 * sin(p0.x / 9.0 + t * 5.0);',
+    '    if (p0.x > ' + f(PX0 - 170) + ' && p0.y > ' + f(PY0 - 10) + ') {',
+    '        if (sport > 0.5) {',
+    '            float a = 9.0 * gs(p.x, ' + f((PX0 + PX1) / 2) + ', ' + f((PX1 - PX0) * 0.7) + ');',
+]);
+add(SDRIPS.map(([x, w, l, ph]) => '            a += ' + f(l) + ' * (0.68 + 0.32 * sin(t * 1.3 + ' + f(ph) + ')) * gs(p.x, ' + f(x) + ', ' + f(w) + ');'));
+add([
+    // the window, the screen and the bezel below it sag; the gear box and road to its left droop a little
+    '            float hx = smoothstep(' + f(PX0 - 160) + ', ' + f(PX0 - 20) + ', p.x) * (1.0 - smoothstep(' + f(PX1 + 10) + ', ' + f(PX1 + 40) + ', p.x));',
+    '            float sy = smoothstep(' + f(PY0 + 60) + ', ' + f(PY1) + ', p.y) * (1.0 - smoothstep(' + f(G.BEZEL[3] + 24) + ', ' + f(LH - 2) + ', p.y));',
+    '            d = a * sy * hx;',
+]);
+[G.BTN_A, G.BTN_B].forEach(([bx, by, r], k) => add([
+    '            {',
+    '                float bsy = smoothstep(' + f(by - 0.3 * r) + ', ' + f(by + r) + ', p.y) * (1.0 - smoothstep(' + f(by + r + 80) + ', ' + f(by + r + 120) + ', p.y));',
+    '                float bhx = 1.0 - smoothstep(' + f(r) + ', ' + f(r + 16) + ', abs(p.x - ' + f(bx) + '));',
+    '                float b = 7.0;',
+].concat(BTN_DRIPS.map((s, i) => '                b += ' + f(18 + 10 * ((i + k) % 3)) + ' * (0.68 + 0.32 * sin(t * 1.1 + ' + f(i * 1.9 + k) + ')) * gs(p.x, ' + f(bx + s * r) + ', ' + f(0.14 * r) + ');'), [
+    '                d = max(d, b * bsy * bhx);',
+    '            }',
+])));
+add([
+    '            hot = hx * smoothstep(' + f(PY0 - 30) + ', ' + f(PY1) + ', p0.y) + 0.7 * glow;',
+    '        } else {',
+    // Small D: heat haze rising from his tail ripples the screen round it and the window's right edge
+    '            vec2 hq = (p0 - vec2(' + f(FIRE_C[0]) + ', ' + f(FIRE_C[1] - 60) + ')) / vec2(70.0, 120.0);',
+    '            float haze = exp(-dot(hq, hq));',
+    '            vec2 nq = (p0 - vec2(' + f(PX1) + ', ' + f(PY0 + 170) + ')) / vec2(26.0, 130.0);',
+    '            float near = exp(-dot(nq, nq));',
+    '            p.x += 2.6 * sin(p0.y / 7.0 + t * 6.0) * haze + 3.2 * sin(p0.y / 15.0 + t * 2.2) * near;',
+    '            p.y += 1.4 * sin(p0.x / 6.0 + t * 5.0) * haze;',
+    '            float cd = gs(p.x, ' + f(PX1 - 70) + ', 3.0) * (8.0 + 4.0 * sin(t * 1.2 + 1.0)) + gs(p.x, ' + f(PX1 - 50) + ', 4.0) * (14.0 + 5.0 * sin(t * 1.4))'
+        + ' + gs(p.x, ' + f(PX1 - 30) + ', 3.0) * (10.0 + 4.0 * sin(t * 1.7 + 2.0)) + gs(p.x, ' + f(PX1 - 12) + ', 3.0) * (12.0 + 4.0 * sin(t * 1.2 + 4.0));',
+    '            d = (cd + 3.0 * gs(p.x, ' + f(PX1 - 40) + ', 34.0)) * smoothstep(' + f(PY1 - 40) + ', ' + f(PY1) + ', p.y) * (1.0 - smoothstep(' + f(G.LCD[3] + 10) + ', ' + f(G.BEZEL[3] + 6) + ', p.y));',
+    '            hot = 1.2 * near + 0.5 * haze + 0.9 * gs(p.x, ' + f(PX1 - 40) + ', 50.0) * gs(p0.y, ' + f(PY1) + ', 26.0);',
+    '        }',
+    '        p.y -= d;',
+    '    }',
+    '    vec3 c = vec3(0.847, 0.847, 0.831);',
+    '    for (int k = 0; k < 2; k++) {',
+    '        vec2 o = k == 0 ? vec2(6.0) : vec2(0.0);',
+    '        vec2 dc = vec2(' + f(G.DPAD.cx) + ', ' + f(G.DPAD.cy) + ') + o;',
+    '        float dd = min(sdBox(p, dc, vec2(' + f(G.DPAD.thick / 2) + ', ' + f(G.DPAD.len / 2) + '), ' + f(G.DPAD.r) + '), sdBox(p, dc, vec2(' + f(G.DPAD.len / 2) + ', ' + f(G.DPAD.thick / 2) + '), ' + f(G.DPAD.r) + '));',
+    '        c = mix(c, k == 0 ? vec3(0.612, 0.612, 0.596) : vec3(0.184, 0.184, 0.208), cv(dd));',
+    '    }',
+    '    float pink = 0.0;',
+    '    for (int k = 0; k < 2; k++) {',
+    '        vec3 bb = k == 0 ? vec3(' + G.BTN_A.map(f).join(', ') + ') : vec3(' + G.BTN_B.map(f).join(', ') + ');',
+    '        c = mix(c, vec3(0.612, 0.612, 0.596), cv(length(p - bb.xy - vec2(4.0, 6.0)) - bb.z));',
+    '        float bd = length(p - bb.xy) - bb.z;',
+    '        c = mix(c, vec3(0.659, 0.196, 0.369), cv(bd));',
+    '        c = mix(c, vec3(0.431, 0.122, 0.239), cv(abs(bd + 2.0) - 2.0));',
+    '        pink = max(pink, cv(bd));',
+    '    }',
+    '    c = mix(c, vec3(0.706, 0.706, 0.722), cv(' + rbox(G.PILLS[0].concat([8])) + '));',
+    '    c = mix(c, vec3(0.706, 0.706, 0.722), cv(' + rbox(G.PILLS[1].concat([8])) + '));',
+    '    for (int k = 0; k < ' + G.GRILL.n + '; k++) {',
+    '        vec2 q = p - vec2(' + f(G.GRILL.x) + ' + float(k) * ' + f(G.GRILL.step) + ', ' + f(G.GRILL.y) + ');',
+    '        q = vec2(0.8660 * q.x + 0.5 * q.y, -0.5 * q.x + 0.8660 * q.y);',
+    '        c = mix(c, vec3(0.184, 0.184, 0.208), cv(sdBox(q, vec2(0.0), vec2(' + f(G.GRILL.w / 2) + ', ' + f(G.GRILL.h / 2) + '), 4.0)));',
+    '    }',
+    '    float sb = ' + rbox(G.BEZEL) + ';',
+    '    c = mix(c, vec3(0.294, 0.294, 0.341), cv(sb));',
+    '    c = mix(c, vec3(0.165, 0.165, 0.188), cv(abs(sb + 2.0) - 2.0));',
+    '    float led = length(p - vec2(' + f(G.LED[0]) + ', ' + f(G.LED[1]) + ')) - ' + f(G.LED[2]) + ';',
+    '    c = mix(c, mix(vec3(0.910, 0.200, 0.169), vec3(0.478, 0.165, 0.149), u_e.y), cv(led));',
+    '    float sl = ' + rbox(G.LCD) + ';',
+    '    c = mix(c, u_lcd.rgb, cv(sl));',
+    '    c = mix(c, INK, cv(abs(sl + 3.0) - 3.0));',
+]);
+add(segBar(G.RPM_BAR, 'u_d.x / 8000.0', 'u_e.y')); add(segBar(G.OIL_BAR, 'u_d.y', 'u_e.z')); add(segBar(G.FUEL_BAR, 'u_d.z', 'u_e.w'));
+add([
+    '    float gbx = ' + rbox(G.GEAR_BOX.slice(0, 4).concat([0])) + ';',
+    '    c = mix(c, INK, cv(abs(gbx + ' + f(G.GEAR_BOX[4] / 2) + ') - ' + f(G.GEAR_BOX[4] / 2) + '));',
+    '    float pf = ' + rbox(G.PANEL) + ';',
+    '    c = mix(c, INK, cv(abs(pf + 3.0) - 3.0));',
+    '    float rd = step(' + f(G.ROAD.x0) + ', p.x) * step(p.x, ' + f(G.ROAD.x1) + ');',
+    '    c = mix(c, INK, rd * step(' + f(G.ROAD.line) + ', p.y) * step(p.y, ' + f(G.ROAD.line + 5) + '));',
+    '    c = mix(c, INK, rd * step(mod(p.x - ' + f(G.ROAD.x0) + ', ' + f(G.ROAD.dashStep) + '), ' + f(G.ROAD.dashW) + ') * step(' + f(G.ROAD.dash) + ', p.y) * step(p.y, ' + f(G.ROAD.dash + 5) + '));',
+    '    float cx = floor((p.x - ' + f(G.ROAD.x0) + ' - u_d.w) / ' + f(G.CAR.px) + ');',
+    '    float melt = u_gbm.y;',
+    '    float droop = melt * (6.0 + 22.0 * fract(sin(cx * 12.9898) * 43758.5453) * (0.8 + 0.2 * sin(t * 1.5 + cx))) * clamp((p.y - ' + f(G.CAR.y) + ') / 50.0, 0.0, 1.0);',
+    '    float cy = floor((p.y - droop - ' + f(G.CAR.y) + ') / ' + f(G.CAR.px) + ');',
+    '    float car = bitAt(carRow(cy), cx, 22.0) * step(0.0, cx) * step(cx, 21.0) * step(0.0, cy) * step(cy, 9.0);',
+    '    c = mix(c, mix(INK, mix(vec3(0.62, 0.08, 0.02), vec3(0.95, 0.32, 0.05), clamp((p.y - ' + f(G.CAR.y) + ') / 60.0, 0.0, 1.0)), melt), car);',
+    // the heat's colours: dark lines glow, molten drips glow at their tips, the buttons warm, the air round Big D glows
+    '    float lum = dot(c, vec3(0.299, 0.587, 0.114));',
+    '    float dark = 1.0 - smoothstep(0.12, 0.30, lum);',
+    '    float pulse = 0.5 + 0.5 * sin(t * 3.0);',
+    '    vec3 red = mix(vec3(0.75, 0.2, 0.05), vec3(1.0, 0.38, 0.06), sport);',
+    '    c = mix(c, red, clamp(dark * hot * (0.55 + 0.3 * pulse), 0.0, 1.0));',
+    '    c = mix(c, vec3(1.0, 0.45, 0.08), clamp(d / 40.0, 0.0, 1.0) * step(' + f(PY1 + 6) + ', p0.y) * step(p0.x, ' + f(PX1 + 40) + ') * 0.55);',
+    '    c = mix(c, vec3(1.0, 0.43, 0.12), sport * pink * (0.2 + 0.15 * pulse) * clamp(1.0 - (p0.x - ' + f(G.BTN_B[0] - 60) + ') / 220.0, 0.2, 1.0));',
+    '    c = 1.0 - (1.0 - c) * (1.0 - glow * (0.24 + 0.12 * pulse) * vec3(1.0, 0.47, 0.16));',
+    '    gl_FragColor = vec4(c, 1.0);',
+    '}',
+]);
+const DASH_FS = DASH.join('\n');
 
 // The heat, drawn over the Game Boi console (gbdash, which runs unchanged: its shader is the one the car is known to draw)
 // on a layer of its own, OVER = [x, y, w, h] in panel px. Only shapes, nothing bent, so it stays small and plain:
@@ -253,4 +402,4 @@ const PIC_FS = [
     '}',
 ]).join('\n');
 
-module.exports = { gbcheat: HEAT_FS, gbcpic: PIC_FS, gbchud: HUD_FS, LCD, layout: { LW, LH, G, PIC, HUD, OVER, DX: GB.layout.DX, BX: GB.layout.BX } };
+module.exports = { gbcdash: DASH_FS, gbcheat: HEAT_FS, gbcpic: PIC_FS, gbchud: HUD_FS, LCD, layout: { LW, LH, G, PIC, HUD, OVER, DX: GB.layout.DX, BX: GB.layout.BX } };
