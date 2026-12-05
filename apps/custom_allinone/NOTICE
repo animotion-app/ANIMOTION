@@ -1,5 +1,5 @@
-Cluster Themes - third-party notices
-=====================================
+All-in-One - third-party notices
+===============================
 
 The app's own code is MIT, Copyright (c) 2026 bimmer-lab (LICENSE in the repository).
 Besides its own code, the app ships with:
@@ -8,6 +8,9 @@ Besides its own code, the app ships with:
    Copyright (c) 2026 cauliflowermossgrape. https://github.com/cauliflowermossgrape/idrive7-apps
    The shift point, cold-engine guard and shift scoring (shift_score.js) and the shift lights
    (shaders.js) are ported from that repository's Redline app (apps/redline), same licence.
+   The HUD's turn-by-turn directions (nav.js: the guidance decoder, route state and safety rules, with the
+   subscriptions of navlog.js; hud_nav.js: the directions picture, with the thick-path stroke of its
+   kit/runtime/canvas.js) are ported from the same Redline app, directions by its authors, same licence.
    The count-in shift lights (shift_cue.js) and the switch-off guard (vehicle_state.js) are ported from
    the same Redline app, same licence.
    Its licence is reproduced at the end of this file.
@@ -16,7 +19,7 @@ Besides its own code, the app ships with:
    Unmodified copy from https://github.com/robertnisipeanu/idrive-apps (native/cluster-render).
    The MPL text: https://mozilla.org/MPL/2.0/
 
-3. The Barlow typeface (hud.pack, fonts/*): pre-rendered glyphs of Barlow, Barlow Semi Condensed and
+3. The Barlow typeface (hud.pack and hudw.pack, fonts/*): pre-rendered glyphs of Barlow, Barlow Semi Condensed and
    Barlow Condensed, Copyright 2017 The Barlow Project Authors, under the SIL Open Font License 1.1, reproduced below.
 
 4. The Michroma typeface (hud.pack, fonts/m_*): pre-rendered glyphs, thickened, of Michroma,

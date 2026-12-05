@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bake the Game Boi cluster's two pictures (the window on the right) into apps/custom_clusters/hud/art:
+"""Bake the Game Boi cluster's two pictures (the window on the right) into apps/custom_allinone/hud/art:
 gb-comfort.json (Comfort and Eco Pro: it bobs and pixel Zs float up from it) and gb-sport.json (Sport: it shakes, lightning
 round it). Each picture's see-through margins are trimmed, then it is scaled to fit its box (shared/gbdash.js PIC), aspect
 kept. Use pictures with a see-through background (PNG); a solid background shows as a box.
@@ -13,7 +13,7 @@ import argparse, base64, json, os, zlib
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, '..', 'apps', 'custom_clusters', 'hud', 'art')
+OUT = os.path.join(HERE, '..', 'apps', 'custom_allinone', 'hud', 'art')
 BOX = {'comfort': (236, 151), 'sport': (220, 310)}      # shared/gbdash.js PIC (w, h)
 
 

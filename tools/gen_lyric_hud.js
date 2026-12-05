@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * Generates apps/custom_huds/hud/layouts/lyrics.json (the Lyric HUD): the line of the song being sung, big, over two rows,
+ * Generates apps/custom_allinone/hudw/layouts/lyrics.json (the Lyric HUD): the line of the song being sung, big, over two rows,
  * the next line dimmer under it on the right (BMW's own speed is on the left), the speed and the song under that (shared/lyrics.js).
  *     node tools/gen_lyric_hud.js
  */
 const fs = require('fs');
 const path = require('path');
-const HUD = path.join(__dirname, '..', 'apps', 'custom_huds', 'hud');
+const HUD = path.join(__dirname, '..', 'apps', 'custom_allinone', 'hudw');
 const cell = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'fonts', n + '.json'))).cellHeight;
 const W = [];
 // the part of the HUD the driver can see (about 560 x 280): the full width above BMW's own speed and speed-limit sign

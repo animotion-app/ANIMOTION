@@ -18,13 +18,13 @@ SHEET_ROWS = {1: 'ABCDEFGHIJK', 3: 'LMNOPQRSTU', 5: 'VWXYZ', 13: '0123456789'}
 DIGITS = '0123456789'
 # app, name, digit/capital height in px, characters
 FONTS = [
-    ('custom_clusters', 'mario_speed', 105, DIGITS),
-    ('custom_clusters', 'mario_speed_s', 64, DIGITS),
-    ('custom_clusters', 'mario_gear', 30, DIGITS + 'PRNDSM-'),
-    ('custom_clusters', 'mario_label', 20, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
-    ('custom_huds', 'mario_gear', 70, DIGITS + 'PRND-'),
-    ('custom_huds', 'mario_val', 26, DIGITS + ' -.'),
-    ('custom_huds', 'mario_label', 16, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
+    ('hud', 'mario_speed', 105, DIGITS),
+    ('hud', 'mario_speed_s', 64, DIGITS),
+    ('hud', 'mario_gear', 30, DIGITS + 'PRNDSM-'),
+    ('hud', 'mario_label', 20, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
+    ('hudw', 'mario_gear', 70, DIGITS + 'PRND-'),
+    ('hudw', 'mario_val', 26, DIGITS + ' -.'),
+    ('hudw', 'mario_label', 16, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
 ]
 
 def sheet_bank():
@@ -92,7 +92,7 @@ def bake(bank, cap, chars):
 
 bank = sheet_bank()
 for app, name, cap, chars in FONTS:
-    d = os.path.join(APPS, app, 'hud', 'fonts')
+    d = os.path.join(APPS, 'custom_allinone', app, 'fonts')      # hud/ the cluster's, hudw/ the HUD's
     with open(os.path.join(d, name + '.json'), 'w') as f:
         json.dump(bake(bank, cap, chars), f, separators=(',', ':'))
     print(app, name, cap)

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * Generates apps/custom_clusters/hud/layouts/bs.json (the Beerus Space cluster) from shared/bsdash.js's geometry and the
+ * Generates apps/custom_allinone/hud/layouts/bs.json (the Beerus Space cluster) from shared/bsdash.js's geometry and the
  * cartoon fonts' cell heights (tools/bake_bs_art.py, bs_* fonts).     node tools/gen_bs_cluster.js
  */
 const fs = require('fs');
 const path = require('path');
 const { PLANET, PW, PH, BAR, AURA } = require('../shared/bsdash').layout;
-const HUD = path.join(__dirname, '..', 'apps', 'custom_clusters', 'hud');
+const HUD = path.join(__dirname, '..', 'apps', 'custom_allinone', 'hud');
 const cell = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'fonts', n + '.json'))).cellHeight;
 const W = [];
 // effects first (one layer each), then text (packed into sheets). The effects are on a connection of their own (1): their

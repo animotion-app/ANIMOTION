@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Bake the Beerus Space cluster's art and fonts (shared/bsdash.js draws them):
 
-  apps/custom_clusters/hud/art/bs-sky.json  R8 1440 x 1760: the two backgrounds' brightness (1440 x 990, Comfort on top),
+  apps/custom_allinone/hud/art/bs-sky.json  R8 1440 x 1760: the two backgrounds' brightness (1440 x 990, Comfort on top),
                                             their colour (1440 x 496: Cb | Cr, Comfort on top) and Sport's fire round Beerus
                                             (three 225 x 274 masks side by side: inner fire, outer flare, "not Beerus")
-  apps/custom_clusters/hud/art/bs-pl.json   R8 832 x 1248: the four dial planets' brightness (832 x 832, speed / rpm x
+  apps/custom_allinone/hud/art/bs-pl.json   R8 832 x 1248: the four dial planets' brightness (832 x 832, speed / rpm x
                                             Comfort / Sport) and their colour (832 x 416, Cb row, Cr row)
   One atlas per layer: the car's cluster-render compiles an effect only with a single sampler (Dec 3 2026: two and three
   samplers were refused with "effect did not compile"; every theme that runs has one).
-  apps/custom_clusters/hud/fonts/bs_*.json  the owner's cartoon font (art-src/beerus/font-chart.png) as two-tone fonts:
+  apps/custom_allinone/hud/fonts/bs_*.json  the owner's cartoon font (art-src/beerus/font-chart.png) as two-tone fonts:
                                             "alpha" the outline (the glyph's whole shape), "alpha2" its fill
 
 Pictures as brightness + half-size colour (as a JPEG keeps them) so both backgrounds fit cluster-render's pixel memory:
@@ -29,7 +29,7 @@ from scipy import ndimage as nd
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, 'bs_art'))
 SRC = os.path.join(HERE, '..', 'art-src', 'beerus')
-HUD = os.path.join(HERE, '..', 'apps', 'custom_clusters', 'hud')
+HUD = os.path.join(HERE, '..', 'apps', 'custom_allinone', 'hud')
 PREVIEW = os.environ.get('BS_PREVIEW')          # a folder: also save the full-size pictures there, to look at
 
 W, H = 1920, 660                 # the layer (BMW keeps the bottom strip under y 660)
@@ -260,7 +260,7 @@ FONTS = [('bs_speed', 132, DIG + '-', -0.09), ('bs_gear', 132, DIG + 'PRND-', -0
          ('bs_mode', 30, ' ' + AZ + '-+', -0.03), ('bs_label', 28, ' ' + AZ + '/', -0.03), ('bs_val', 26, DIG + '-%°CF ', -0.04)]
 
 # the HUD app's sizes (Custom HUDs, layouts bs / bs_sport) and the centre screen's (Custom Screens, Beerus design)
-HUD_APP = os.path.join(HERE, '..', 'apps', 'custom_huds', 'hud', 'fonts')
+HUD_APP = os.path.join(HERE, '..', 'apps', 'custom_allinone', 'hudw', 'fonts')
 SCREEN_ART = os.path.join(HERE, '..', 'apps', 'custom_screens', 'art')
 HUD_FONTS = [('bs_h_speed', 84, DIG + '-', -0.08), ('bs_h_gear', 84, DIG + 'PRND-', -0.03), ('bs_h_rpm', 30, DIG + '-', -0.06),
              ('bs_h_label', 20, ' ' + AZ + '/', -0.03), ('bs_h_mode', 18, ' ' + AZ + '-+', -0.03)]

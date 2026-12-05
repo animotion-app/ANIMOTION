@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bake the Game Boi Charizard cluster's two pictures into apps/custom_clusters/hud/art: gbc-comfort.json (Small D,
+"""Bake the Game Boi Charizard cluster's two pictures into apps/custom_allinone/hud/art: gbc-comfort.json (Small D,
 Comfort and Eco Pro) and gbc-sport.json (Big D, Sport). The owner's pixel pictures (art-src/gbc) have a flame on the
 tail; it is taken out here (its flame colours inside a box round the tail tip) because shared/gbcdash.js draws a live
 pixel fire in its place. Each picture is scaled to fit its box (shared/gbcdash.js PIC), aspect kept, and the fire's box
@@ -15,7 +15,7 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, '..', 'art-src', 'gbc')
-OUT = os.path.join(HERE, '..', 'apps', 'custom_clusters', 'hud', 'art')
+OUT = os.path.join(HERE, '..', 'apps', 'custom_allinone', 'hud', 'art')
 # picture, box in the panel layer (shared/gbcdash.js PIC), the flame's box in the source picture (x0, y0, x1, y1),
 # and how far the live fire reaches past the drawn flame (above and to the sides, as a share of its size)
 JOBS = {

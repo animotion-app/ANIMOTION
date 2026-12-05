@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * Generates the Beerus Space HUD layouts in apps/custom_huds/hud/layouts: bs.json (Comfort: the gear with the drive mode under
+ * Generates the Beerus Space HUD layouts in apps/custom_allinone/hudw/layouts: bs.json (Comfort: the gear with the drive mode under
  * it and the speed, white to ice blue in a blue outline) and bs_sport.json (the same in purple and pink plus the rpm bar and
  * counter), in the Beerus Space cluster's two-tone cartoon font (tools/bake_bs_art.py, bs_h_*).
  * Everything sits right of BMW's own speed and speed-limit sign (x 120..350, y 235..380) and inside the part of the HUD seen
@@ -9,7 +9,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const DIR = path.join(__dirname, '..', 'apps', 'custom_huds', 'hud');
+const DIR = path.join(__dirname, '..', 'apps', 'custom_allinone', 'hudw');
 const font = (n) => JSON.parse(fs.readFileSync(path.join(DIR, 'fonts', n + '.json')));
 const cell = (n) => font(n).cellHeight;
 // the HUD's geometry: the gear's column, the speed's column, the rpm bar (Sport)

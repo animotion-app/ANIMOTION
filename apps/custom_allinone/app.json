@@ -1,8 +1,8 @@
 {
   "id": "custom_allinone",
-  "title": "All-in-One (test)",
-  "description": "Test of the cluster and the HUD in one app: Game Boi Charizard on the cluster and its HUD, which follows the cluster theme and swaps Comfort / Sport by itself. The HUD has its own tab on the page. While it draws, Custom Clusters and Custom HUDs step aside.",
-  "version": "0.2.0",
+  "title": "All-in-One",
+  "description": "My own cluster themes and HUD layouts in one app. Cluster: Mario (night sky, ghosts, Waze window), Game Boi and Game Boi Charizard (the console widens for the Waze window; Charizard melts in Sport), Beerus Space (space, planet dials, a Waze portal), and your picture on BMW's own dash. HUD: Mario, Game Boi, Game Boi Charizard and Beerus Space (each matches the cluster theme and adds its rev bar in Sport), Showcase (your picture) and the Lyric HUD. The BC button opens the Waze window; held, it changes theme.",
+  "version": "1.0.0",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -53,10 +53,6 @@
     "hud_nav.js",
     "settings_view.js"
   ],
-  "packs": {
-    "hud": "apps/custom_clusters/hud",
-    "hudw": "apps/custom_huds/hud"
-  },
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {
       "statusEngineSpeed2": "rs",
@@ -182,15 +178,27 @@
       "key": "hudLayout",
       "label": "Theme (when not by drive mode)",
       "type": "choice",
-      "default": "gbc",
+      "default": "mario",
       "options": [
         [
           "off",
           "Off (BMW's own cluster)"
         ],
         [
+          "mario",
+          "Mario"
+        ],
+        [
+          "gb",
+          "Game Boi"
+        ],
+        [
           "gbc",
           "Game Boi Charizard"
+        ],
+        [
+          "bs",
+          "Beerus Space"
         ]
       ]
     },
@@ -216,15 +224,27 @@
       "key": "inComfort",
       "label": "In Comfort",
       "type": "choice",
-      "default": "gbc",
+      "default": "mario",
       "options": [
         [
           "off",
           "Off (BMW's own cluster)"
         ],
         [
+          "mario",
+          "Mario"
+        ],
+        [
+          "gb",
+          "Game Boi"
+        ],
+        [
           "gbc",
           "Game Boi Charizard"
+        ],
+        [
+          "bs",
+          "Beerus Space"
         ]
       ]
     },
@@ -232,15 +252,27 @@
       "key": "inSport",
       "label": "In Sport",
       "type": "choice",
-      "default": "gbc",
+      "default": "mario",
       "options": [
         [
           "off",
           "Off (BMW's own cluster)"
         ],
         [
+          "mario",
+          "Mario"
+        ],
+        [
+          "gb",
+          "Game Boi"
+        ],
+        [
           "gbc",
           "Game Boi Charizard"
+        ],
+        [
+          "bs",
+          "Beerus Space"
         ]
       ]
     },
@@ -255,8 +287,20 @@
           "Off (BMW's own cluster)"
         ],
         [
+          "mario",
+          "Mario"
+        ],
+        [
+          "gb",
+          "Game Boi"
+        ],
+        [
           "gbc",
           "Game Boi Charizard"
+        ],
+        [
+          "bs",
+          "Beerus Space"
         ]
       ]
     },
@@ -275,8 +319,20 @@
           "Off (BMW's own cluster)"
         ],
         [
+          "mario",
+          "Mario"
+        ],
+        [
+          "gb",
+          "Game Boi"
+        ],
+        [
           "gbc",
           "Game Boi Charizard"
+        ],
+        [
+          "bs",
+          "Beerus Space"
         ]
       ]
     },
@@ -295,8 +351,20 @@
           "Off (BMW's own cluster)"
         ],
         [
+          "mario",
+          "Mario"
+        ],
+        [
+          "gb",
+          "Game Boi"
+        ],
+        [
           "gbc",
           "Game Boi Charizard"
+        ],
+        [
+          "bs",
+          "Beerus Space"
         ]
       ]
     },
@@ -1341,15 +1409,35 @@
       "key": "hud_hudLayout",
       "label": "HUD: Layout (when not by drive mode)",
       "type": "choice",
-      "default": "gbc",
+      "default": "mario",
       "options": [
         [
           "off",
           "Off (BMW's own HUD)"
         ],
         [
+          "mario",
+          "Mario"
+        ],
+        [
+          "gb",
+          "Game Boi"
+        ],
+        [
           "gbc",
           "Game Boi Charizard"
+        ],
+        [
+          "bs",
+          "Beerus Space"
+        ],
+        [
+          "sc",
+          "Showcase"
+        ],
+        [
+          "lyrics",
+          "Lyric HUD"
         ]
       ]
     },
@@ -1363,15 +1451,35 @@
       "key": "hud_inComfort",
       "label": "HUD: In Comfort (Daily by default; BMW keeps its speed bottom-left)",
       "type": "choice",
-      "default": "gbc",
+      "default": "mario",
       "options": [
         [
           "off",
           "Off (BMW's own HUD)"
         ],
         [
+          "mario",
+          "Mario"
+        ],
+        [
+          "gb",
+          "Game Boi"
+        ],
+        [
           "gbc",
           "Game Boi Charizard"
+        ],
+        [
+          "bs",
+          "Beerus Space"
+        ],
+        [
+          "sc",
+          "Showcase"
+        ],
+        [
+          "lyrics",
+          "Lyric HUD"
         ]
       ]
     },
@@ -1379,15 +1487,35 @@
       "key": "hud_inSport",
       "label": "HUD: In Sport (off by default: BMW's Sport HUD takes the middle)",
       "type": "choice",
-      "default": "gbc",
+      "default": "mario",
       "options": [
         [
           "off",
           "Off (BMW's own HUD)"
         ],
         [
+          "mario",
+          "Mario"
+        ],
+        [
+          "gb",
+          "Game Boi"
+        ],
+        [
           "gbc",
           "Game Boi Charizard"
+        ],
+        [
+          "bs",
+          "Beerus Space"
+        ],
+        [
+          "sc",
+          "Showcase"
+        ],
+        [
+          "lyrics",
+          "Lyric HUD"
         ]
       ]
     },
@@ -1402,8 +1530,28 @@
           "Off (BMW's own HUD)"
         ],
         [
+          "mario",
+          "Mario"
+        ],
+        [
+          "gb",
+          "Game Boi"
+        ],
+        [
           "gbc",
           "Game Boi Charizard"
+        ],
+        [
+          "bs",
+          "Beerus Space"
+        ],
+        [
+          "sc",
+          "Showcase"
+        ],
+        [
+          "lyrics",
+          "Lyric HUD"
         ]
       ]
     },

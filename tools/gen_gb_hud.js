@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * Generates the Game Boi HUD layouts in apps/custom_huds/hud/layouts: gb.json (Comfort: the speed, the gear in a box and
+ * Generates the Game Boi HUD layouts in apps/custom_allinone/hudw/layouts: gb.json (Comfort: the speed, the gear in a box and
  * the drive mode, lime) and gb_sport.json (the same in amber plus the rpm bar and counter), in the Game Boi cluster's
  * pixel font (tools/bake_lcd_font.py, gb_h_*). Geometry in shared/gbdash.js (HUD).     node tools/gen_gb_hud.js
  */
 const fs = require('fs');
 const path = require('path');
 const { HUD } = require('../shared/gbdash').layout;
-const DIR = path.join(__dirname, '..', 'apps', 'custom_huds', 'hud');
+const DIR = path.join(__dirname, '..', 'apps', 'custom_allinone', 'hudw');
 const cell = (n) => JSON.parse(fs.readFileSync(path.join(DIR, 'fonts', n + '.json'))).cellHeight;
 
 function build(sport) {
