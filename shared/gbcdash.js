@@ -15,7 +15,7 @@
  *            taken out by tools/bake_gbc_pictures.py), with a pixel fire on the tail drawn here that flickers, faster with
  *            the revs; Small D also gives off rising heat lines.
  *
- * gbcheat uniforms: u_size (w, h, the layer's x, y on the panel), u_m (sport 0/1, the car's melt 0..1, the car's x on the
+ * gbcheat uniforms (never u_m, u_v or u_p: the car's renderer has its own, Custom Clusters 1.6.3): u_size (w, h, the layer's x, y on the panel), u_gbm (sport 0/1, the car's melt 0..1, the car's x on the
  *   road, 0), u_lcd (the LCD colour), u_clock (s).
  * gbcpic uniforms: u_tex, u_art (w, h), u_clock, u_s (sport 0/1, revs 0..1), u_pic (the picture's box in the layer),
  *   u_size, u_fire (the fire's box in the layer: x, y, w, h), u_fx (its cell px, heat lines 0/1, 0, 0).
@@ -66,16 +66,16 @@ const PIC = {
 //   gbchud  part 0: the gear box, its frame sagging with drips hanging from its bottom edge and its sides rippling;
 //           part 1: the rpm bar, each lit segment dripping (longer the higher the revs), red near the redline.
 //   u_size (w, h of the layer: the part's box plus room under it for the drips), u_d (rpm, red zone from, flash 0/1, part),
-//   u_c / u_dim (lit and faint colour), u_bar (segments, gap, frame thickness, melt 0..1), u_m (the part's own height, 0, 0, 0),
+//   u_c / u_dim (lit and faint colour), u_bar (segments, gap, frame thickness, melt 0..1), u_gbm (the part's own height, 0, 0, 0),
 //   u_clock (s)
 const HUD_FS = [
     'precision mediump float;',
-    'uniform vec2 u_size;', 'uniform vec4 u_d;', 'uniform vec4 u_c;', 'uniform vec4 u_dim;', 'uniform vec4 u_bar;', 'uniform vec4 u_m;', 'uniform float u_clock;',
+    'uniform vec2 u_size;', 'uniform vec4 u_d;', 'uniform vec4 u_c;', 'uniform vec4 u_dim;', 'uniform vec4 u_bar;', 'uniform vec4 u_gbm;', 'uniform float u_clock;',
     'varying vec2 v_uv;',
     'float gs(float x, float c, float w) { float d = (x - c) / w; return exp(-d * d); }',
     'void main() {',
     '    vec2 p = v_uv * u_size;',
-    '    float t = u_clock, melt = u_bar.w, H = u_m.x, W = u_size.x;',
+    '    float t = u_clock, melt = u_bar.w, H = u_gbm.x, W = u_size.x;',
     '    vec4 o = vec4(0.0);',
     '    if (u_d.w < 0.5) {',
     // the box: drips along the bottom, the sides ripple, the bottom sags a little in the middle
@@ -133,7 +133,7 @@ const HEAT = [];
 const put = (x) => { (Array.isArray(x) ? x : [x]).forEach((l) => HEAT.push(l)); };
 put([
     'precision highp float;',
-    'uniform vec4 u_size;', 'uniform vec4 u_m;', 'uniform vec4 u_lcd;', 'uniform float u_clock;',
+    'uniform vec4 u_size;', 'uniform vec4 u_gbm;', 'uniform vec4 u_lcd;', 'uniform float u_clock;',
     'varying vec2 v_uv;',
     'float cv(float d) { return clamp(0.5 - d, 0.0, 1.0); }',
     'float sdBox(vec2 p, vec2 c, vec2 h, float r) { vec2 d = abs(p - c) - (h - vec2(r)); return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }',
@@ -157,7 +157,7 @@ put([
     '    vec3 rim = vec3(0.62, 0.16, 0.04);',
     '    vec3 tip = mix(u_lcd.rgb, vec3(1.0, 0.42, 0.08), clamp((p.y - ' + f(PY1) + ') / 50.0, 0.0, 1.0));',
     '    float g = 0.0;',
-    '    if (u_m.x > 0.5) {',
+    '    if (u_gbm.x > 0.5) {',
     '        vec2 gq = (p - vec2(' + f(BIG_D[0]) + ', ' + f(BIG_D[1]) + ')) / vec2(170.0, 210.0);',
     '        g = 0.22 * exp(-dot(gq, gq)) * (0.7 + 0.3 * pulse) * smoothstep(' + f(OVER[1]) + ', ' + f(OVER[1] + 90) + ', p.y);',
     '        o = mix(o, vec4(1.0, 0.38, 0.06, 1.0), cv(abs(pf + 3.0) - 3.5) * (0.55 + 0.3 * pulse));',
@@ -167,16 +167,16 @@ DRIPS.filter((_, i) => i !== 2).forEach(([x, w, l, ph], i) => put(tongue(x, PY1 
     tongue(bx + k * r, by + r * Math.sqrt(1 - k * k) - 5, 0.26 * r, swayL(14 + 8 * ((i + j) % 3), i + 4 * j, 1.1), 'vec3(0.659, 0.196, 0.369)', 'vec3(0.431, 0.122, 0.239)').map((s) => '    ' + s))));
 put([
     // the car melting as it nears him: its own square cleared to the LCD, then drawn drooping and red-hot
-    '        if (u_m.y > 0.01) {',
-    '            float x0 = ' + f(G.ROAD.x0) + ' + u_m.z;',
+    '        if (u_gbm.y > 0.01) {',
+    '            float x0 = ' + f(G.ROAD.x0) + ' + u_gbm.z;',
     '            float cx = floor((p.x - x0) / ' + f(G.CAR.px) + ');',
     '            float cy0 = floor((p.y - ' + f(G.CAR.y) + ') / ' + f(G.CAR.px) + ');',
     '            o = mix(o, vec4(u_lcd.rgb, 1.0), bitAt(carRow(cy0), cx, 22.0) * step(0.0, cx) * step(cx, 21.0) * step(0.0, cy0) * step(cy0, 9.0));',
-    '            float droop = u_m.y * (4.0 + 14.0 * fract(sin(cx * 12.9898) * 43758.5453) * (0.8 + 0.2 * sin(t * 1.5 + cx))) * clamp((p.y - ' + f(G.CAR.y) + ') / 50.0, 0.0, 1.0);',
+    '            float droop = u_gbm.y * (4.0 + 14.0 * fract(sin(cx * 12.9898) * 43758.5453) * (0.8 + 0.2 * sin(t * 1.5 + cx))) * clamp((p.y - ' + f(G.CAR.y) + ') / 50.0, 0.0, 1.0);',
     '            float cy = floor((p.y - droop - ' + f(G.CAR.y) + ') / ' + f(G.CAR.px) + ');',
     '            float car = bitAt(carRow(cy), cx, 22.0) * step(0.0, cx) * step(cx, 21.0) * step(0.0, cy) * step(cy, 9.0);',
     '            vec3 hotc = mix(vec3(0.62, 0.08, 0.02), vec3(0.95, 0.32, 0.05), clamp((p.y - ' + f(G.CAR.y) + ') / 60.0, 0.0, 1.0));',
-    '            o = mix(o, vec4(mix(' + v3(INK) + ', hotc, u_m.y), 1.0), car);',
+    '            o = mix(o, vec4(mix(' + v3(INK) + ', hotc, u_gbm.y), 1.0), car);',
     '        }',
     '    } else {',
     // Small D: a warm glow round his tail, the window's right edge glowing hot by it, drips at the bottom corner

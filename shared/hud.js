@@ -2890,12 +2890,12 @@ class HudApp {
                 c.uniform(ref, 'u_c', [fg[0] / 255, fg[1] / 255, fg[2] / 255, 1], { type: 'vec4' });
                 c.uniform(ref, 'u_dim', [dim[0] / 255, dim[1] / 255, dim[2] / 255, 0.35], { type: 'vec4' });
                 c.uniform(ref, 'u_bar', [w.segments || 20, w.gap || 6, w.frame || 4, typeof w.melt === 'number' ? w.melt : 1], { type: 'vec4' });
-                c.uniform(ref, 'u_m', [w.partH || w.h, 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_gbm', [w.partH || w.h, 0, 0, 0], { type: 'vec4' });
                 c.uniform(ref, 'u_d', [0, 7000, 0, bar ? 1 : 0], { type: 'vec4' });
             } else if (w.type === 'gbcheat') {
                 const lcd = GBC.LCD;
                 c.uniform(ref, 'u_size', [w.w, w.h, w.x, w.y], { type: 'vec4' });
-                c.uniform(ref, 'u_m', [0, 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_gbm', [0, 0, 0, 0], { type: 'vec4' });
                 c.uniform(ref, 'u_lcd', [lcd[0][0] / 255, lcd[0][1] / 255, lcd[0][2] / 255, 1], { type: 'vec4' });
             } else {
                 // the dragon is an RGBA asset, kept across rebuilds (one per connection and art), as gbpic's picture
@@ -3757,7 +3757,7 @@ class HudApp {
             const key = m.join('|');
             if (!force && key === x.last) return;
             x.last = key;
-            x.c.uniform(x.ref, 'u_m', m, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_gbm', m, { type: 'vec4' });
         } else if (w.type === 'gbchud') {
             if (w.part !== 'bar') return;
             const rpmRaw = this._raw('rpm'), rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, red = this.setting('redline') || 7000;
