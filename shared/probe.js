@@ -1,6 +1,6 @@
 'use strict';
 /**
- * probe.js - which of the car's signals actually carry data on this car (Live View, Track).
+ * probe.js - which of the car's signals actually carry data on this car (Track).
  *
  * A signal in the car's catalog may still never send anything: it depends on the car's sensors and options, and some only
  * send while BMW's own display that uses them is up. The probe subscribes to a list of fields and events, read-only, and

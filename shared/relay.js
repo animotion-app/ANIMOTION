@@ -239,7 +239,7 @@ class Relay {
             return;
         }
         this.devTries = [];
-        // which file: the signal list (default), or one the app offers by name (opts.files: { probe: path }, Live View, Track)
+        // which file: the signal list (default), or one the app offers by name (opts.files: { probe: path }, Track)
         const files = this.o.files || {};
         const file = which && which !== 'catalog' ? files[which] : (process.env.MGU_SOMEIP_CATALOG || CATALOG);
         if (!file) { no('This app has no "' + String(which).slice(0, 20) + '" to send'); return; }
