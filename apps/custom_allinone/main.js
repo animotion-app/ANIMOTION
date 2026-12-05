@@ -1,6 +1,6 @@
 'use strict';
 /**
- * All-in-One (Dec 5 2026): the cluster and the HUD in one app (it took over from Custom Clusters and Custom HUDs).
+ * ANIMOTION (Dec 5 2026; first called All-in-One): the cluster and the HUD in one app (it took over from Custom Clusters and Custom HUDs).
  *
  * Two engines (shared/hud.js) run side by side: the cluster's (the 1920x720 panel, config as Custom Clusters', data in
  * hud.pack, the cluster's layouts) and the HUD's (800x480, config.hud as Custom HUDs', data in hudw.pack, the HUD's
