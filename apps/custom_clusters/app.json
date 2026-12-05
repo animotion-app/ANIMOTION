@@ -2,7 +2,7 @@
   "id": "custom_clusters",
   "title": "Custom Clusters",
   "description": "My own instrument cluster themes: the Mario night-sky cluster (ghosts, Waze window, now playing), Disc Dash (LCD and a spinning record), the Game Boi handheld console (a sleepy picture with floating Zs in Comfort, a charged one with lightning in Sport), Game Boi Charizard (the console in amber with two pixel dragons whose tails burn; in Sport the big one melts the window, the buttons and the car), Beerus Space (a living space background with planet dials) and Showcase (BMW's own M dash in your colour, with your picture or video in the middle, sent from your phone), with shift lights, a music line and a Waze map window.",
-  "version": "1.16.0",
+  "version": "1.16.1",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",

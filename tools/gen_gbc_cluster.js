@@ -7,12 +7,14 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { G, PIC, DX, BX } = require('../shared/gbcdash').layout;
+const { G, PIC, OVER, DX, BX } = require('../shared/gbcdash').layout;
 const HUD = path.join(__dirname, '..', 'apps', 'custom_clusters', 'hud');
 const cell = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'fonts', n + '.json'))).cellHeight;
 const W = [];
 // effects first (one layer each), then text (packed into sheets)
-W.push({ id: 'console', type: 'gbcdash', class: 'content', z: 0, x: 0, y: 0, w: 1920, h: 660, conn: 0 });
+// the console is Game Boi's own (gbdash: the shader the car draws), amber and with the car placed by the speed; the heat on top
+W.push({ id: 'console', type: 'gbdash', lcd: 'amber', carBySpeed: true, class: 'content', z: 0, x: 0, y: 0, w: 1920, h: 660, conn: 0 });
+W.push({ id: 'heat', type: 'gbcheat', class: 'content', z: 3, x: OVER[0], y: OVER[1], w: OVER[2], h: OVER[3], conn: 0 });
 const [px0, py0, px1, py1] = G.PANEL;
 ['comfort', 'sport'].forEach((mode, i) => {
     const p = PIC[mode];

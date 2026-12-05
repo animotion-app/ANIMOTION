@@ -166,11 +166,11 @@
  *             free corner puts the directions over something less needed then).
  *   gbchud    the Game Boi Charizard HUD's parts (shared/gbcdash.js, layouts from tools/gen_gbc_hud.js): gbhud's box or rpm
  *             bar, melting ("melt" 0..1, "partH": the part's height; the layer's extra height is room for the drips).
- *   gbcdash / gbcpic  effect layers, the Game Boi Charizard theme (shared/gbcdash.js, layout from tools/gen_gbc_cluster.js):
- *             the Game Boi console with an amber LCD and the heat (Sport: the window, screen and buttons melt, the car melts
- *             near the dragon; Comfort: the tail's heat ripples the window's edge), the car placed on the road by the speed;
- *             and a picture window per drive mode (an RGBA art, like gbpic) with a pixel tail fire ("fire": its box,
- *             "cell": px, "lines": 1 for heat lines). Both on the clock below.
+ *   gbcheat / gbcpic  effect layers, the Game Boi Charizard theme (shared/gbcdash.js, layout from tools/gen_gbc_cluster.js),
+ *             over a gbdash console ("lcd": "amber" keeps its LCD amber, "carBySpeed": true places the car by the speed):
+ *             the heat (Sport: glow, red-hot frame, the screen and buttons drip, the car melts near the dragon; Comfort: the
+ *             window's edge glows, small drips), and a picture window per drive mode (an RGBA art, like gbpic) with a pixel
+ *             tail fire ("fire": its box, "cell": px, "lines": 1 for heat lines). Both on the clock below.
  *   bssky / bsaura / bsplanet  effect layers, the Beerus Space theme (shared/bsdash.js, layout from tools/gen_bs_cluster.js):
  *             the living space background (the drive mode's picture, R8 assets from tools/bake_bs_art.py, kept per
  *             connection and dropped when another theme shows), Sport's fire round Beerus (bsaura, shown in Sport only),
@@ -396,7 +396,7 @@ function msgPixels(buf, rects, ox, oy, lw, lh) {
     return out || buf;
 }
 const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
@@ -2876,7 +2876,7 @@ class HudApp {
             c.uniform(ref, 'u_e', [0, 0, 0, 0], { type: 'vec4' });
             x.lcd = null;
             x.carX = 0;
-        } else if (w.type === 'gbcdash' || w.type === 'gbcpic' || w.type === 'gbchud') {
+        } else if (w.type === 'gbcheat' || w.type === 'gbcpic' || w.type === 'gbchud') {
             if (w.type === 'gbchud') {
                 // the Game Boi HUD's part, melting: the layer is the part plus room under it for the drips (partH: the part)
                 const bar = w.part === 'bar', fg = color(t, 'fg'), dim = color(t, 'dim');
@@ -2886,15 +2886,11 @@ class HudApp {
                 c.uniform(ref, 'u_bar', [w.segments || 20, w.gap || 6, w.frame || 4, typeof w.melt === 'number' ? w.melt : 1], { type: 'vec4' });
                 c.uniform(ref, 'u_m', [w.partH || w.h, 0, 0, 0], { type: 'vec4' });
                 c.uniform(ref, 'u_d', [0, 7000, 0, bar ? 1 : 0], { type: 'vec4' });
-            } else if (w.type === 'gbcdash') {
-                const lcd = GBC.LCD;      // amber in every drive mode
-                c.uniform(ref, 'u_d', [0, 0, 0, 0], { type: 'vec4' });
-                c.uniform(ref, 'u_e', [0, 0, 0, 0], { type: 'vec4' });
+            } else if (w.type === 'gbcheat') {
+                const lcd = GBC.LCD;
+                c.uniform(ref, 'u_size', [w.w, w.h, w.x, w.y], { type: 'vec4' });
                 c.uniform(ref, 'u_m', [0, 0, 0, 0], { type: 'vec4' });
                 c.uniform(ref, 'u_lcd', [lcd[0][0] / 255, lcd[0][1] / 255, lcd[0][2] / 255, 1], { type: 'vec4' });
-                c.uniform(ref, 'u_off', [lcd[1][0] / 255, lcd[1][1] / 255, lcd[1][2] / 255, 1], { type: 'vec4' });
-                x.carX = 0;
-                x.dash = 0;
             } else {
                 // the dragon is an RGBA asset, kept across rebuilds (one per connection and art), as gbpic's picture
                 if (!this.gbTex) this.gbTex = new Map();
@@ -3724,9 +3720,14 @@ class HudApp {
             x.t0 = now;
             // the car drives along the road, faster the faster we go (1.6 px per km/h per second), and stops where it is
             const travel = GB.layout.G.CAR.travel;
-            x.carX = ((x.carX || 0) + (isNum(kmh) ? Math.max(0, Math.min(kmh, 250)) * 1.6 : 0) * dt) % travel;
-            // the LCD: lime, amber in Sport
-            const lcd = GB.LCDS[this.driveMode === 'sport' ? 'amber' : 'lime'];
+            if (w.carBySpeed) {
+                // Game Boi Charizard: the car sits where the speed puts it (0 mph left, 120 mph and up by the window), easing there
+                const goal = travel * Math.min(1, Math.max(0, (isNum(kmh) ? Math.max(0, kmh) * 0.621371 : 0) / 120));
+                x.carX = (x.carX || 0) + (goal - (x.carX || 0)) * Math.min(1, dt * 3);
+                this.gbCarX = x.carX;
+            } else x.carX = ((x.carX || 0) + (isNum(kmh) ? Math.max(0, Math.min(kmh, 250)) * 1.6 : 0) * dt) % travel;
+            // the LCD: lime, amber in Sport ("lcd": a fixed one)
+            const lcd = GB.LCDS[w.lcd && GB.LCDS[w.lcd] ? w.lcd : this.driveMode === 'sport' ? 'amber' : 'lime'];
             if (x.lcd !== lcd || force) {
                 x.lcd = lcd;
                 x.c.uniform(x.ref, 'u_lcd', [lcd[0][0] / 255, lcd[0][1] / 255, lcd[0][2] / 255, 1], { type: 'vec4' });
@@ -3742,30 +3743,14 @@ class HudApp {
             x.last = key;
             x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
             x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
-        } else if (w.type === 'gbcdash') {
-            const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
-            const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));
-            const now = Date.now(), dt = x.t0 ? Math.min(0.5, (now - x.t0) / 1000) : 0;
-            x.t0 = now;
-            // the car sits where the speed puts it (0 mph at the left, 120 mph and up next to the window), easing there;
-            // the dashes run past at 1.6 px per km/h per second
-            const G = GBC.layout.G, travel = G.CAR.travel, mph = isNum(kmh) ? Math.max(0, kmh) * 0.621371 : 0;
-            const goal = travel * cl(mph / 120);
-            x.carX = (x.carX || 0) + (goal - (x.carX || 0)) * Math.min(1, dt * 3);
-            x.dash = ((x.dash || 0) + (isNum(kmh) ? Math.min(kmh, 250) * 1.6 : 0) * dt) % G.ROAD.dashStep;
-            const sport = this.driveMode === 'sport' ? 1 : 0;
-            const melt = sport * cl((x.carX / travel - 0.6) / 0.4);       // the car melts over the last 40 % of the road
-            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0, blink = Math.floor(now / 160) % 2;
-            const wo = this.setting('warnOil'), oilHot = isNum(oil) && wo > 0 && oil > wo && blink ? 1 : 0;
-            const fuelLow = isNum(fuel) && fuel < 0.15 && blink ? 1 : 0;
-            const d = [isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(oil) ? Math.round(cl((oil - 50) / 100) * 100) / 100 : 0, isNum(fuel) ? Math.round(cl(fuel) * 100) / 100 : 0, Math.round(x.carX)];
-            const e = [0, flash, oilHot, fuelLow];
-            const m = [sport, Math.round(melt * 50) / 50, Math.round(x.dash), 0];
-            const key = d.join('|') + '|' + e.join('|') + '|' + m.join('|');
+        } else if (w.type === 'gbcheat') {
+            // the car's place comes from the console (gbdash, carBySpeed); it melts over the last 40 % of the road in Sport
+            const travel = GB.layout.G.CAR.travel, carX = isNum(this.gbCarX) ? this.gbCarX : 0;
+            const sport = this.driveMode === 'sport' ? 1 : 0, cl = (v) => Math.min(1, Math.max(0, v));
+            const m = [sport, Math.round(sport * cl((carX / travel - 0.6) / 0.4) * 50) / 50, Math.round(carX), 0];
+            const key = m.join('|');
             if (!force && key === x.last) return;
             x.last = key;
-            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
-            x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
             x.c.uniform(x.ref, 'u_m', m, { type: 'vec4' });
         } else if (w.type === 'gbchud') {
             if (w.part !== 'bar') return;

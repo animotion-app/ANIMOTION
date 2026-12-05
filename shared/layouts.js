@@ -30,7 +30,7 @@ const TYPES = {
     gbdash: [],
     gbpic: ['art'],
     gbhud: [],
-    gbcdash: [],
+    gbcheat: [],
     gbcpic: ['art', 'fire'],
     gbchud: ['part'],
     bssky: [],
