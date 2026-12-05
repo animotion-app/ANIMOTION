@@ -1,6 +1,6 @@
 'use strict';
 /**
- * All-in-One (test, Dec 5 2026): the cluster and the HUD in one app.
+ * All-in-One (Dec 5 2026): the cluster and the HUD in one app (it took over from Custom Clusters and Custom HUDs).
  *
  * Two engines (shared/hud.js) run side by side: the cluster's (the 1920x720 panel, config as Custom Clusters', data in
  * hud.pack, the cluster's layouts) and the HUD's (800x480, config.hud as Custom HUDs', data in hudw.pack, the HUD's
@@ -84,17 +84,17 @@ mgu.run({
         if (!e || !e.cluster) return;
         const page = new Page(ctx, e.cluster, {
             title: ctx.spec.title, what: 'cluster',
-            look: { name: 'Themes', style: 'hero', tags: { gbc: 'handheld · fire · melting' } },
+            look: { name: 'Themes', style: 'hero', tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', bs: 'space · planet dials' } },
             tabs: ['look', 'hud', 'bmw', 'map', 'phone', 'settings'],
-            settings: ['units', 'tempUnit', 'pressureUnits', 'powerUnits', 'clock', 'timeZone', 'tankLitres', 'redline', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'showBoost', 'nightDim', 'cameraNotch', 'keepStrip', 'msgRoom', 'bcThemes', 'buttonTest', 'autoStart', 'holiday', 'demo'],
+            settings: ['units', 'tempUnit', 'pressureUnits', 'powerUnits', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'bsClock', 'shiftBefore', 'coldGuard', 'showBoost', 'nightDim', 'cameraNotch', 'keepStrip', 'msgRoom', 'bcThemes', 'buttonTest', 'autoStart', 'holiday', 'demo'],
             modeCheck: ['HMI', 'MDrive', 'Engine', 'Sport2'],
             pair: { go: () => { page.guestOn = true; }, value: () => (hudPage ? hudPage.layoutName(hudPage.shownName()) : 'not running') + (e.hud && e.hctx.settings.get('follow') ? ' · follows' : '') },
         });
         // the HUD's page: drawn by the cluster page's loop while open; its Cluster tab goes back
         const hudPage = e.hud ? new H.Page(Object.assign(Object.create(ctx), { settings: e.hctx.settings }), e.hud, {
             title: ctx.spec.title, what: 'HUD', host: page,
-            look: { name: 'HUD layouts', style: 'cards', tags: { gbc: 'melting · rpm bar in Sport', off: "BMW's own HUD" } },
-            tabs: ['cluster', 'look', 'position', 'colours', 'settings'],
+            look: { name: 'HUD layouts', style: 'cards', tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', bs: 'space · rpm bar in Sport', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
+            tabs: ['cluster', 'look', 'position', 'colours', 'phone', 'settings'],
             settings: ['on', 'follow', 'showClock', 'showOil', 'showCoolant', 'showBoost', 'navDirections'],
             modeCheck: ['HMI', 'MDrive', 'Sport2'],
             pair: { go: () => { page.guestOn = false; }, value: () => page.layoutName(page.shownName()) },

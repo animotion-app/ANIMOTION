@@ -214,8 +214,9 @@ if (require.main === module) {
     let worst = 'ok';
     const compiled = {}, used = {};
     let compiler = true;
-    fs.readdirSync(root).forEach((app) => {
-        const dir = path.join(root, app, 'hud', 'layouts');
+    // All-in-One's two data folders: hud/ the cluster's layouts, hudw/ the HUD's (as "custom_huds" below: the HUD's limits)
+    [['custom_clusters', 'hud'], ['custom_huds', 'hudw']].forEach(([app, folder]) => {
+        const dir = path.join(root, 'custom_allinone', folder, 'layouts');
         if (!fs.existsSync(dir)) return;
         fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort().forEach((f) => {
             let lay;

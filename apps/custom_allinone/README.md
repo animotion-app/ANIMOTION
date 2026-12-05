@@ -1,9 +1,10 @@
-# All-in-One (test)
+# All-in-One
 
-The cluster and the HUD in one app, tried with **Game Boi Charizard** first.
+The cluster and the HUD in one app (it took over from Custom Clusters and Custom HUDs, Dec 5 2026).
 
-- **The HUD follows the cluster.** With "HUD: Match the cluster theme" on (the default), the HUD shows the layout that goes with the cluster theme, and its Sport version in Sport. Picking a HUD layout yourself turns the matching off.
-- **One page.** The HUD tab on the cluster's page opens the HUD's own page (layouts, position, colours, settings); its Cluster tab goes back.
-- **No clash.** While this app draws the cluster or the HUD, Custom Clusters and Custom HUDs step aside on that one, and come back when it stops.
+- **Cluster themes:** Mario, Game Boi, Game Boi Charizard, Beerus Space, or BMW's own dash (with your picture, or in a colour of your choice). Each theme can change with the drive mode.
+- **HUD layouts:** Mario, Game Boi, Game Boi Charizard and Beerus Space (each with a rev bar in Sport), Showcase (your picture or clip) and the Lyric HUD. With "HUD: Match the cluster theme" on (the default), the HUD shows the layout that goes with the cluster theme, and its Sport version in Sport. Picking a HUD layout yourself turns the matching off.
+- **BC button:** a short press opens or closes the Waze window in the cluster theme (Game Boi and Game Boi Charizard widen to make room); held, the next theme.
+- **The page:** the cluster's tabs (themes, HUD, BMW colour, map, phone, settings); the HUD tab opens the HUD's own (layouts, position, colours, phone, settings), and its Cluster tab goes back.
 
-`apps/custom_allinone/app.json` is written by `tools/gen_allinone.py` from Custom Clusters' and Custom HUDs' app.json: add themes to `THEMES` / `HUDS` there and run it again. The data folders come from those two apps at build time ("packs").
+Data: `hud/` the cluster's layouts, fonts, art and previews, `hudw/` the HUD's (each packed by the build). The two engines run side by side (`main.js`); the HUD's own settings are `hud_` + key in the one settings file (`shared/settings_view.js`).

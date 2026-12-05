@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * Generates apps/custom_clusters/hud/layouts/mario.json (the Mario night-sky cluster) from shared/mario.js's geometry
+ * Generates apps/custom_allinone/hud/layouts/mario.json (the Mario night-sky cluster) from shared/mario.js's geometry
  * and the baked fonts' cell heights. Run after tools/bake_mario_font.py and tools/bake_mario_art.py.
  *     node tools/gen_mario_cluster.js
  */
 const fs = require('fs');
 const path = require('path');
 const M = require('../shared/mario').layout;
-const HUD = path.join(__dirname, '..', 'apps', 'custom_clusters', 'hud');
+const HUD = path.join(__dirname, '..', 'apps', 'custom_allinone', 'hud');
 const cell = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'fonts', n + '.json'))).cellHeight;
 const art = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'art', n + '.json')));
 

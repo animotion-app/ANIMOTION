@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * Generates apps/custom_clusters/hud/layouts/gbc.json (the Game Boi Charizard cluster) from shared/gbcdash.js's geometry
+ * Generates apps/custom_allinone/hud/layouts/gbc.json (the Game Boi Charizard cluster) from shared/gbcdash.js's geometry
  * (the Game Boi console's, shared/gbdash.js) and the pixel fonts' cell heights (tools/bake_lcd_font.py, gb_* sizes).
  *     node tools/gen_gbc_cluster.js
  */
 const fs = require('fs');
 const path = require('path');
 const { G, PIC, OVER, DX, BX } = require('../shared/gbcdash').layout;
-const HUD = path.join(__dirname, '..', 'apps', 'custom_clusters', 'hud');
+const HUD = path.join(__dirname, '..', 'apps', 'custom_allinone', 'hud');
 const cell = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'fonts', n + '.json'))).cellHeight;
 const W = [];
 // effects first (one layer each), then text (packed into sheets)

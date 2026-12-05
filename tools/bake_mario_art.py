@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Bake the Mario cluster art (art-src/mario/*.png, the owner's own Nintendo-themed art) into
-apps/custom_clusters/hud/art/<name>.json: {w, h, z} where z is base64 of the zlib-deflated straight-alpha RGBA, already
+apps/custom_allinone/hud/art/<name>.json: {w, h, z} where z is base64 of the zlib-deflated straight-alpha RGBA, already
 scaled to the size it is drawn at (shared/mario.js artRgba reads it; node's zlib is on the car, no PNG decoder needed).
 
     python3 tools/bake_mario_art.py        # needs Pillow
@@ -9,7 +9,7 @@ import base64, json, os, zlib
 from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, '..', 'art-src', 'mario')
-OUT = os.path.join(HERE, '..', 'apps', 'custom_clusters', 'hud', 'art')
+OUT = os.path.join(HERE, '..', 'apps', 'custom_allinone', 'hud', 'art')
 # name: drawn size (w, h) in the 1920x720 panel
 SIZES = {
     'moon': (260, 260), 'trees-left': (480, 150), 'trees-mid': (960, 70), 'trees-right': (480, 150),

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * Generates apps/custom_huds/hud/layouts/sc.json (the Showcase HUD): the driver's picture, or a short clip (only in Park),
+ * Generates apps/custom_allinone/hudw/layouts/sc.json (the Showcase HUD): the driver's picture, or a short clip (only in Park),
  * in a window on the right of the HUD, the speed and gear on its left, above BMW's own speed (shared/showcase.js TARGETS.hud).
  *     node tools/gen_sc_hud.js
  */
 const fs = require('fs');
 const path = require('path');
 const { TARGETS } = require('../shared/showcase');
-const HUD = path.join(__dirname, '..', 'apps', 'custom_huds', 'hud');
+const HUD = path.join(__dirname, '..', 'apps', 'custom_allinone', 'hudw');
 const cell = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'fonts', n + '.json'))).cellHeight;
 const T = TARGETS.hud, X = 356, Y = 104;   // right of BMW's own speed and sign (x 120..350 from y 235 down)
 const W = [];
