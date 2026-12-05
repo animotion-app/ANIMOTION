@@ -742,7 +742,16 @@ class Page {
         const colW = (CW - 24) / 2, half = Math.ceil(keys.length / 2);
         // issue #8: the drive mode check (raw signal values, only the signals this app listens to: cfg.modeCheck)
         // under the right column while "Change with the drive mode" is on
-        const diag = this.hud.modeDiagLines ? this.hud.modeDiagLines(this.cfg.modeCheck || []) : [];
+        // the Button test's lines go at the top (under the right column they ran off the screen once the list grew)
+        const btn = this.hud.btnLines_ ? this.hud.btnLines_() : [];
+        const all = this.hud.modeDiagLines ? this.hud.modeDiagLines(this.cfg.modeCheck || []) : [];
+        const diag = all.slice(0, all.length - btn.length);
+        if (btn.length) {
+            const bx = CX + 120, bw = CR - 580 - bx;      // clear of Play demo and its note
+            cv.roundRect(bx - 10, 46, bw + 20, 36, 10, C.cell2);
+            cv.text(fit(cv, 'BUTTON TEST  ' + btn[1] + '   ' + btn[2], 14, 'bold', bw), bx, 61, 14, C.live, { font: 'bold', literal: true });
+            cv.text(fit(cv, btn[3], 13, null, bw), bx, 77, 13, C.text, { literal: true });
+        }
         // the page's room depends on the screen (bottom 512 without extra room below it): compact rows (46 high,
         // 52 apart) when the full ones, the drive mode check and the status line don't all fit, tight ones (40, 46)
         // when even those don't, and last one more row on the left with the rows 44 apart, so the check has room
@@ -792,7 +801,8 @@ class Page {
     pickRow(cv, x, y, w, name, key, fmt, h) {
         h = h || 56;
         const base = this.rowBox(cv, x, y, w, name, h);
-        const v = this.get(key), text = fmt ? fmt(v) : this.valueText(key);
+        const v = this.get(key), lw = cv.textWidth ? cv.textWidth(name, 19, { literal: true }) : 0;
+        const text = fit(cv, fmt ? fmt(v) : this.valueText(key), 19, 'bold', w - 76 - lw);      // never over the row's name
         cv.text(text, x + w - 40, base, 19, C.blueHi, { align: 'right', font: 'bold', literal: true });
         chevron(cv, x + w - 24, y + h / 2, C.dim);
         cv.target(x, y, w, h, () => { this.picker = { key, title: name, fmt }; this.kick(); }, 'set:' + key, 14);
