@@ -26,7 +26,7 @@ The page draws whichever target the app's `app.json` `config.target` names. One 
 
 **Directions:** the car's guidance service doesn't exist on the bench, so `fake-nav.js` stands in for it: `POST /nav {"scenario": "turn"}` (or `roundabout`, `lanes`, `then`, `uturn`, `off`) answers the event list the HUD's `nav` widget asks for, in the car's own format, says CarPlay is guiding and feeds the lanes. The distance counts down 10 m a second. Only the car shows whether its guidance really sends them (Redline proved CarPlay with Apple Maps; Waze over CarPlay sends no turns).
 
-**BC button:** `POST /bc {"ms": 200}` presses the BC button on the left stalk (IndicatorSteeringColumn 0x40 for that long, as the car sends it): a short press opens or closes the cluster's Waze view, `{"ms": 1200}` is a hold (the next theme).
+**BC button:** `POST /bc {"ms": 200}` presses the BC button on the left stalk (IndicatorSteeringColumn 0x40 for that long, as the car sends it): a short press opens or closes the theme's Waze window, `{"ms": 1200}` is a hold (the next theme).
 
 **Play demo:** `POST /demo` with `{"play": true}` starts the page's "Play demo" show (shared/demo_script.js) and `{"play": false}` stops it; `"at": ms` starts it that far in, for screenshots of a given moment. It only starts while the manual speed is under 3 km/h and stops itself once the manual speed goes over 5 km/h, as on the car. Going back from Manual to the demo drive feeds a speed of 0 first, so car.js doesn't take the last manual speed for a moving car ("Demo data: On" gives way to a car driving over 5 km/h).
 

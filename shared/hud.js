@@ -368,6 +368,26 @@ function msgShader(fs, lx, ly, w, h) {
         '    gl_FragColor *= mix(' + glf(msgFloor) + ', 1.0, smoothstep(0.0, ' + glf(MSG_FEATHER) + ', msgd));\n}\n';
 }
 /**
+ * A theme's Waze window (layout "mapWin", Dec 5 2026): the effect fs of a widget with "mapWin": true at (lx, ly), w x h,
+ * made see-through inside a rounded window that hud.js animates (uniform u_wzw: x, y, w, h in panel px, w 0 = none;
+ * its corner radius in u_wzc.w) with a ring round it (u_wzc: rgb 0..1, the ring's width in px from u_wzr.x). The map is
+ * hosted under the connection's lowest layer (that widget's), so it shows through. Null when fs can't take it.
+ */
+function winShader(fs, lx, ly, w, h) {
+    const re = /void\s+main\s*\(\s*(?:void)?\s*\)/;
+    if (!re.test(fs) || !/varying\s+(?:highp\s+|mediump\s+)?vec2\s+v_uv\s*;/.test(fs) || /wz_main/.test(fs)) return null;
+    return fs.replace(re, 'void wz_main()') + '\nuniform vec4 u_wzw;\nuniform vec4 u_wzc;\nvoid main() {\n    wz_main();\n' +
+        '    if (u_wzw.z > 0.5) {\n' +
+        '        vec2 wzp = v_uv * vec2(' + glf(w) + ', ' + glf(h) + ') + vec2(' + glf(lx) + ', ' + glf(ly) + ');\n' +
+        '        float wzr = min(u_wzc.w, 0.5 * min(u_wzw.z, u_wzw.w));\n' +
+        '        vec2 wzq = abs(wzp - (u_wzw.xy + 0.5 * u_wzw.zw)) - (0.5 * u_wzw.zw - vec2(wzr));\n' +
+        '        float wzd = length(max(wzq, 0.0)) + min(max(wzq.x, wzq.y), 0.0) - wzr;\n' +
+        '        gl_FragColor *= clamp(wzd + 0.5, 0.0, 1.0);\n' +
+        '        float wzk = clamp(wzd + 0.5, 0.0, 1.0) * clamp(5.5 - wzd, 0.0, 1.0);\n' +
+        '        gl_FragColor = mix(gl_FragColor, vec4(u_wzc.rgb, 1.0), wzk);\n' +
+        '    }\n}\n';
+}
+/**
  * Image pixels on their way to a layer at (ox, oy) (cluster px), faded over the message area: rects in the layer's px with
  * their rows packed one after another in buf (null: the whole w x h layer). A copy when anything changes, so the caller's
  * buffer (kept to find what changed next time) stays as painted.
@@ -396,6 +416,8 @@ function msgPixels(buf, rects, ox, oy, lw, lh) {
     return out || buf;
 }
 const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
+// the Game Boi consoles that widen for the Waze window (u_e.x / u_gbm.z: px each way, hud.js mapShift)
+const GB_CONSOLES = { gbdash: true, gbcdash: true, gbcheat: true };
 const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
@@ -417,9 +439,7 @@ const TICK_MS = 50;              // 20 Hz: shift bar and gauges
 const TEXT_MS = 200;             // text re-draws at most 5 times a second (what BMW's own readouts do)
 const TARGET_SIZES = { hud: [800, 480], panel: [1920, 720] };
 const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
-// the cluster's Waze view (layout waze.json): opened and closed by a short press of the BC button, over any theme
-const WAZE_VIEW = 'waze';
-const BC_HOLD_MS = 800;          // BC held this long: the next theme instead
+const BC_HOLD_MS = 800;          // BC held this long: the next theme instead (a short press opens the theme's Waze window)
 // HUD layouts that swap with their Sport version by themselves (picking either one for any mode: the rev bar in Sport only)
 const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbc: 'gbc_sport', bs: 'bs_sport' };
 // a plug-in hybrid's eDrive mode (issue #31; the idea from FDX100's KurdBimmer Themes): its own theme when the driver
@@ -1220,12 +1240,89 @@ class HudApp {
     }
 
     /** The Waze map is wanted: "Show Waze map inside the theme" on, or the Waze view up (a BC press). */
-    _mapWanted() { return this.ctx.settings.get('mapInTheme') === true || (this.wazeView === true && this.activeName === WAZE_VIEW); }
+    _mapWanted() { return this.ctx.settings.get('mapInTheme') === true || this.wazeView === true; }
+
+    /** A "mapWin" theme opens its window (Game Boi: the console widens first): the BC button opened it, or "Show Waze map
+     *  inside the theme" is on and Maps on cluster has a map to show. */
+    _mapGoal() {
+        if (this.wazeView === true) return true;
+        const st = this.waze && this.waze.st;
+        return this.ctx.settings.get('mapInTheme') === true && !!st && /^(showing|starting|frozen)$/.test(st.state);
+    }
+
+    /**
+     * Every clock tick and tick: a "mapWin" layout's Waze window. Opening, the console widens first (Game Boi: "shift" px
+     * each way over extMs, the layers marked "mapSide" sliding with it, those marked "mapHide" gone), then the window grows
+     * from its middle over winMs once the map is there; closing, the window shuts first, then the console narrows. The
+     * map stays hosted until the window has shut (so it doesn't vanish mid-animation).
+     */
+    _mapStep(force) {
+        const cfg = this.mapWinCfg;
+        if (!cfg) return;
+        const now = Date.now(), dt = Math.min(120, Math.max(0, now - (this.mapStepAt || now)));
+        this.mapStepAt = now;
+        const want = this._mapGoal(), up = this.setting('mapUp') === true, shift = cfg.shift || 0;
+        if (this.mapExt === undefined) { this.mapExt = 0; this.mapWinF = 0; }
+        const extGoal = !shift ? 1 : want || this.mapWinF > 0 ? 1 : 0;
+        const winGoal = want && up && this.mapExt >= 1 ? 1 : 0;
+        const toward = (v, g, ms) => g > v ? Math.min(g, v + dt / ms) : Math.max(g, v - dt / ms);
+        const wasWin = this.mapWinF;
+        this.mapWinF = toward(this.mapWinF, winGoal, cfg.winMs || 450);
+        if (!shift) this.mapExt = 1;            // nothing to widen: the window opens straight away
+        else if (!(extGoal === 0 && this.mapWinF > 0)) this.mapExt = toward(this.mapExt, extGoal, cfg.extMs || 700);
+        if (wasWin > 0 && this.mapWinF === 0 && !this._mapWanted()) this._wazeWant();      // shut: the map can go home now
+        const ease = (v) => v * v * (3 - 2 * v);
+        const sh = shift ? Math.round(shift * ease(this.mapExt)) : 0;
+        if (sh !== this.mapShift || force) {
+            this.mapShift = sh;
+            this._mapMovers().forEach((m) => {
+                const vis = !m.hide || sh < shift * 0.15;
+                const o = { x: m.x + m.side * sh };
+                if (m.hide) o.visible = vis ? 1 : 0;
+                m.c.set(m.ref, o);
+            });
+            this.widgets.forEach((x) => { if (x.c && x.ref && GB_CONSOLES[x.w.type]) this._guard('widget ' + x.w.id, () => this._update(x, now, false)); });
+        }
+        const f = ease(this.mapWinF), R = cfg.rect;
+        const ww = Math.round(R[2] * f), wh = Math.round(R[3] * f);
+        const win = ww > 1 && wh > 1 ? [R[0] + Math.round((R[2] - ww) / 2), R[1] + Math.round((R[3] - wh) / 2), ww, wh] : [0, 0, 0, 0];
+        const role = this.driveMode === 'sport' && cfg.ringSport ? cfg.ringSport : cfg.ring;
+        const rc = Array.isArray(role) ? role : color(this.theme, role || 'fg');
+        const ring = [rc[0] / 255, rc[1] / 255, rc[2] / 255, cfg.radius || 18];
+        const key = win.join(',') + '|' + ring.join(',');
+        if (key === this.mapWinSent && !force) return;
+        this.mapWinSent = key;
+        this.widgets.forEach((x) => {
+            if (!x.c || !x.ref || x.sheet || !x.w.mapWin || !x.wz) return;
+            x.c.uniform(x.ref, 'u_wzw', win, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_wzc', ring, { type: 'vec4' });
+        });
+    }
+
+    /** The layers that slide as the console widens: { c, ref, x, side, hide }, own layers and sheets whose members agree. */
+    _mapMovers() {
+        if (this.mapMoversList) return this.mapMoversList;
+        const out = [];
+        this.widgets.forEach((x) => {
+            if (x.sheet || !x.c || !x.ref || !x.w.mapSide) return;
+            out.push({ c: x.c, ref: x.ref, x: x.w.x, side: x.w.mapSide, hide: x.w.mapHide === true });
+        });
+        (this.sheets || []).forEach((sh) => {
+            if (!sh.ref || !sh.members.length) return;
+            // the members that say agree (one added by the app itself, the demo tag, says nothing and goes along)
+            const said = sh.members.filter((w) => w.mapSide), side = said.length ? said[0].mapSide : 0;
+            if (!side || !said.every((w) => w.mapSide === side)) return;
+            out.push({ c: sh.c, ref: sh.ref, x: sh.x, side, hide: said.every((w) => w.mapHide === true) });
+        });
+        this.mapMoversList = out;
+        this.log.info('waze window: ' + out.length + ' layers slide (' + out.map((m) => m.x + (m.side > 0 ? '+' : '-') + (m.hide ? 'h' : '')).join(' ') + ')');
+        return out;
+    }
 
     /** Waze's map on the panel only while the setting is on (or the Waze view is up) and the theme shown has a map window. */
     _wazeWant() {
         if (!this.waze) return;
-        const on = !!(this.started && this._mapWanted() && this.mapLayout);
+        const on = !!(this.started && (this._mapWanted() || (this.mapWinCfg && this.mapWinF > 0)) && this.mapLayout);
         this.waze.want(on);
         this._mapHost(on ? this.mapRect : null);
     }
@@ -1236,11 +1333,12 @@ class HudApp {
      * window, 1:1, or scaled down to fit the map where the window is bigger, centred where it was. Null under 64x32.
      */
     _mapHostRect(layout) {
-        const w = layout.widgets.find((x) => x.holeWhen === 'mapUp' && Array.isArray(x.hole) && x.hole.length === 4 && x.hole.every(isNum));
-        if (!w) return null;
-        const inset = isNum(w.holeInset) ? w.holeInset : 6;
-        const r = { conn: this._connOf(w), x: Math.round(w.hole[0] + inset), y: Math.round(w.hole[1] + inset),
-            w: Math.round(w.hole[2] - 2 * inset), h: Math.round(w.hole[3] - 2 * inset) };
+        const mw = layout.mapWin && Array.isArray(layout.mapWin.rect) && layout.mapWin.rect.length === 4 && layout.mapWin.rect.every(isNum) ? layout.mapWin : null;
+        const w = mw ? null : layout.widgets.find((x) => x.holeWhen === 'mapUp' && Array.isArray(x.hole) && x.hole.length === 4 && x.hole.every(isNum));
+        if (!w && !mw) return null;
+        const inset = mw ? 0 : isNum(w.holeInset) ? w.holeInset : 6, hole = mw ? mw.rect : w.hole;
+        const r = { conn: mw ? (mw.conn || 0) : this._connOf(w), x: Math.round(hole[0] + inset), y: Math.round(hole[1] + inset),
+            w: Math.round(hole[2] - 2 * inset), h: Math.round(hole[3] - 2 * inset) };
         if (r.w < 64 || r.h < 32) return null;
         const k = Math.max(1, r.w / MAP_SLOT[2], r.h / MAP_SLOT[3]);
         r.src_w = Math.min(MAP_SLOT[2], Math.round(r.w / k));
@@ -1447,6 +1545,7 @@ class HudApp {
      * follow (a service whose hello has values), else each ghost's own uniform.
      */
     _marioClock() {
+        this._mapStep();
         if (!this.marioT0) this.marioT0 = Date.now();
         // ms steps (not 10 ms: at Beerus Space's 60 Hz that would step unevenly and judder). When the head unit was busy and
         // a tick came late, the clock doesn't jump to the real time (everything would skip forward): it runs at most 1.5x
@@ -1624,7 +1723,6 @@ class HudApp {
     /** The layout the settings pick for now; a HUD layout with a Sport twin (SPORT_TWIN) swaps by itself: the Sport one
      *  while the car is in Sport, the plain one otherwise, whichever of the two is picked for the mode. */
     _pickedName() {
-        if (this.target === 'panel' && this.wazeView === true && this.waze) return WAZE_VIEW;   // the BC button's Waze view
         const n = this._settingName();
         if (this.target !== 'hud' || !this.driveMode) return n;
         if (this.driveMode === 'sport') return SPORT_TWIN[n] || n;
@@ -1839,9 +1937,9 @@ class HudApp {
     /**
      * The BC button on the left stalk (found with the Button test, Dec 5 2026): IndicatorSteeringColumn(Complete) goes
      * 0 -> 64 (0x40) while it is held (either signal counts; the press is down while either says so). A short press
-     * opens or closes the Waze view (WAZE_VIEW, not saved); held BC_HOLD_MS the cluster steps to the next theme in
+     * opens or closes the theme's Waze window (wazeView, not saved); held BC_HOLD_MS the cluster steps to the next theme in
      * "Theme" (Off, BMW's own cluster, included), in the setting that picks the theme now (the drive mode's own when
-     * "Change with SPORT / COMFORT" is on and that mode has one), and the Waze view closes. Setting "bcThemes".
+     * "Change with SPORT / COMFORT" is on and that mode has one); the window stays open or shut. Setting "bcThemes".
      */
     _bc(sig, v) {
         let n = v;
@@ -1865,16 +1963,18 @@ class HudApp {
         if (!this.bcHeld && this.bcDownAt && now - this.bcDownAt < BC_HOLD_MS) this._guard('BC press', () => this._bcWaze());
         this.bcDownAt = 0;
     }
-    /** A short BC press: the Waze view opens or closes. */
+    /** A short BC press: the theme's Waze window opens or closes (Mario: its own window; every theme of ours has one). */
     _bcWaze() {
         if (this.ctx.settings.item('bcThemes') && this.setting('bcThemes') === false) return;
         if (!this.waze) { this.log.info('BC button: no Waze here'); return; }
         this.wazeView = this.wazeView !== true;
-        this.log.info('BC button: Waze view ' + (this.wazeView ? 'open' : 'closed'));
+        this.log.info('BC button: Waze window ' + (this.wazeView ? 'open' : 'closed') + (this.mapLayout ? '' : ' (this theme has no window)'));
         if (this.screen && this.screen.yielded) this.screen.release();
-        this._rebuild();
+        this._wazeWant();
+        this._mapStep();
+        this._status();
     }
-    /** BC held: the next theme (the Waze view closes). */
+    /** BC held: the next theme (the Waze window stays open or shut). */
     _bcTheme() {
         if (this.ctx.settings.item('bcThemes') && this.setting('bcThemes') === false) return;
         const key = this._bcKey(), item = this.ctx.settings.item('hudLayout');
@@ -1882,10 +1982,7 @@ class HudApp {
         if (!opts.length) return;
         const cur = this._settingName(), next = opts[(opts.indexOf(cur) + 1) % opts.length];
         this.log.info('BC button held: theme ' + cur + ' -> ' + next + ' (' + key + ')');
-        const rebuild = this.wazeView === true;
-        this.wazeView = false;
         this.ctx.settings.set(key, next);       // rebuilds (settings.onChange)
-        if (rebuild && this.ctx.settings.get(key) === next && cur === next) this._rebuild();
     }
     /** The setting that picks the theme now (as _settingName reads them). */
     _bcKey() {
@@ -2551,6 +2648,7 @@ class HudApp {
         this.holidayAt = this._holidayNow();     // the light string's holiday (garland.js); the minute timer rebuilds when it changes
         this.mapLayout = false;
         this.mapRect = null;
+        this.mapWinCfg = null;
         this.mapShown = this.setting('mapUp');
         if (name === 'off') {
             this._wazeWant();
@@ -2566,10 +2664,13 @@ class HudApp {
             return;
         }
         this.problem = null;
-        this.mapLayout = layout.widgets.some((w) => w.holeWhen === 'mapUp');
+        this.mapWinCfg = this.target === 'panel' && layout.mapWin && Array.isArray(layout.mapWin.rect) ? layout.mapWin : null;
+        this.mapMoversList = null; this.mapWinSent = null; this.mapShift = undefined;
+        this.mapLayout = !!this.mapWinCfg || layout.widgets.some((w) => w.holeWhen === 'mapUp');
         this.mapRect = this.mapLayout ? this._mapHostRect(layout) : null;
-        // "mapLive" holds only while nothing else changes with the map (a widget toggled on mapUp needs the rebuild)
-        this.mapLive = layout.mapLive === true && !layout.widgets.some((w) => typeof w.toggle === 'string' && w.toggle.indexOf('mapUp') >= 0);
+        // "mapLive" holds only while nothing else changes with the map (a widget toggled on mapUp needs the rebuild); a
+        // "mapWin" layout's window is always opened and closed live (_mapStep)
+        this.mapLive = (layout.mapLive === true || !!this.mapWinCfg) && !layout.widgets.some((w) => typeof w.toggle === 'string' && w.toggle.indexOf('mapUp') >= 0);
         this._wazeWant();
         this.layoutSlots = layout.slots || [];
         this.layoutTheme = layout.theme && THEMES[layout.theme] ? layout.theme : null;
@@ -2796,6 +2897,12 @@ class HudApp {
                 // Beerus Space: the shader at the level the car compiles (_bsRefused steps a refused one down); none: no layer
                 let fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : shaders[w.type];
                 if (!fs) { this.log.info('widget "' + w.id + '": left out at Beerus level ' + this._bsLevel(w.type)); return; }
+                let wz = false;
+                if (w.mapWin && this.mapWinCfg) {
+                    const cut = winShader(fs, w.x, w.y, w.w, w.h);
+                    if (cut) { fs = cut; wz = true; } else this.log.warn('widget "' + w.id + '": its shader could not take the Waze window');
+                }
+                w.wzOn = wz;
                 if (this._msgOn() && msgTouches(w.x, w.y, w.w, w.h)) {
                     const cut = msgShader(fs, w.x, w.y, w.w, w.h);
                     if (cut) fs = cut; else this.log.warn('widget "' + w.id + '": its shader could not leave room for the car\'s messages');
@@ -2806,7 +2913,8 @@ class HudApp {
             if (!ref) { this.log.warn('widget "' + w.id + '": layer refused'); return; }
             this.placed.push({ c, ref, x: w.x, y: w.y, w: w.w, h: w.h });
         }
-        const x = { w, ref, c, ci: sheet ? sheet.ci : this._connOf(w), sheet: sheet || null, last: null, lastPaint: 0, px: null };
+        const x = { w, ref, c, ci: sheet ? sheet.ci : this._connOf(w), sheet: sheet || null, last: null, lastPaint: 0, px: null, wz: !sheet && w.wzOn === true };
+        if (x.wz) { c.uniform(ref, 'u_wzw', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_wzc', [0, 0, 0, 18], { type: 'vec4' }); }
         this.widgets.set(w.id, x);
         const t = this.theme;
         if (w.type === 'atext') {
@@ -3542,6 +3650,8 @@ class HudApp {
         if (sw === '!media') return !this._mediaOn();
         if (sw === 'mapUp') return this.setting('mapUp') === true;
         if (sw === '!mapUp') return this.setting('mapUp') !== true;
+        // a "mapWin" theme opened by BC whose map isn't there yet (Game Boi: the widened console says what Waze is doing)
+        if (sw === 'wazeWait') return this.wazeView === true && this.setting('mapUp') !== true && this.mapExt >= 1;
         return true;
     }
 
@@ -3557,6 +3667,7 @@ class HudApp {
 
     _tick() {
         const now = Date.now();
+        this._mapStep();
         this._marioTick();
         this._smoothRpm(now);
         this._cueTick(now);
@@ -3863,7 +3974,7 @@ class HudApp {
             const wo = this.setting('warnOil'), oilHot = isNum(oil) && wo > 0 && oil > wo && blink ? 1 : 0;      // the Oil temperature warning setting (0: off)
             const fuelLow = isNum(fuel) && fuel < 0.15 && blink ? 1 : 0;
             const d = [isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(oil) ? Math.round(cl((oil - 50) / 100) * 100) / 100 : 0, isNum(fuel) ? Math.round(cl(fuel) * 100) / 100 : 0, Math.round(x.carX)];
-            const e = [0, flash, oilHot, fuelLow];
+            const e = [this.mapShift || 0, flash, oilHot, fuelLow];      // x: the console widened for Waze (px each way)
             const key = d.join('|') + '|' + e.join('|');
             if (!force && key === x.last) return;
             x.last = key;
@@ -3885,7 +3996,7 @@ class HudApp {
             const fuelLow = isNum(fuel) && fuel < 0.15 && blink ? 1 : 0;
             const d = [isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(oil) ? Math.round(cl((oil - 50) / 100) * 100) / 100 : 0, isNum(fuel) ? Math.round(cl(fuel) * 100) / 100 : 0, Math.round(x.carX)];
             const e = [0, flash, oilHot, fuelLow];
-            const m = [sport, Math.round(melt * 50) / 50, 0, 0];
+            const m = [sport, Math.round(melt * 50) / 50, this.mapShift || 0, 0];      // z: the console widened for Waze
             const key = d.join('|') + '|' + e.join('|') + '|' + m.join('|');
             if (!force && key === x.last) return;
             x.last = key;
@@ -3896,7 +4007,7 @@ class HudApp {
             // the car's place comes from the console (gbdash, carBySpeed); it melts over the last 40 % of the road in Sport
             const travel = GB.layout.G.CAR.travel, carX = isNum(this.gbCarX) ? this.gbCarX : 0;
             const sport = this.driveMode === 'sport' ? 1 : 0, cl = (v) => Math.min(1, Math.max(0, v));
-            const m = [sport, Math.round(sport * cl((carX / travel - 0.6) / 0.4) * 50) / 50, Math.round(carX), 0];
+            const m = [sport, Math.round(sport * cl((carX / travel - 0.6) / 0.4) * 50) / 50, Math.round(carX), this.mapShift || 0];
             const key = m.join('|');
             if (!force && key === x.last) return;
             x.last = key;

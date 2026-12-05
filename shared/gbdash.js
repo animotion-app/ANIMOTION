@@ -43,6 +43,12 @@ const G = {
     CAR: { y: 470, px: 5, travel: 510 },            // the car is 22 x 10 cells of 5 px; it drives x0 .. x0 + 510
     PANEL: sh([1120, 180, 1370, 530, 12], DX),
 };
+// the Waze window (Custom Clusters 1.21.0): the console widens, split at x SPLIT between the gear box and the picture
+// window: everything left of it slides left SHIFT px and everything right of it slides right (the d-pad and A / B off the
+// panel), the middle filled by the console as it is at SPLIT (bezel, LCD), and the map shows in RECT, in the widened LCD
+const MAP = { SPLIT: 1207, SHIFT: 380, RECT: [846, 184, 722, 348] };
+// the console's x widened by s px each way (GLSL: the point to draw from, for x on the panel)
+const widen = (x, s) => x + ' = ' + x + ' < ' + f(MAP.SPLIT) + ' - ' + s + ' ? ' + x + ' + ' + s + ' : (' + x + ' > ' + f(MAP.SPLIT) + ' + ' + s + ' ? ' + x + ' - ' + s + ' : ' + f(MAP.SPLIT) + ');';
 // the picture boxes inside the panel layer (x, y, w, h, relative to the panel's top-left)
 const PIC = { comfort: [7, 172, 236, 151], sport: [15, 20, 220, 310] };
 // two LCD colours: [light, unlit segment]
@@ -115,6 +121,7 @@ const DASH_FS = [
 ].concat(COMMON, rowFn('carRow', CAR_ROWS), [
     'void main() {',
     '    vec2 p = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
+    '    ' + widen('p.x', 'u_e.x'),                                                 // widened for the Waze window
     '    vec3 c = vec3(0.847, 0.847, 0.831);',                                     // the body
     // the d-pad: a shadow, then the cross
     '    for (int k = 0; k < 2; k++) {',
@@ -281,4 +288,4 @@ const HUD_FS = [
 // HUD geometry (800 x 480 target; only x 120..680, y 100..380 shows, and BMW draws its speed at x 120..350, y 235..380)
 const HUD = { BOX: [360, 236, 500, 360, 4], BAR: [140, 150, 520, 36, 20], SPEED: [510, 680] };
 
-module.exports = { gbdash: DASH_FS, gbpic: PIC_FS, gbhud: HUD_FS, LCDS, layout: { LW, LH, G, PIC, HUD, DX, BX } };
+module.exports = { gbdash: DASH_FS, gbpic: PIC_FS, gbhud: HUD_FS, LCDS, widen, layout: { LW, LH, G, PIC, HUD, DX, BX, MAP } };

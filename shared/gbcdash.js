@@ -160,6 +160,7 @@ add(COMMON); add(rowFn('carRow', CAR_ROWS));
 add([
     'void main() {',
     '    vec2 p0 = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
+    '    ' + GB.widen('p0.x', 'u_gbm.z'),                     // widened for the Waze window (u_gbm.z px each way)
     '    vec2 p = p0;',
     '    float t = u_clock, sport = u_gbm.x;',
     '    float hot = 0.0, d = 0.0;',
@@ -299,6 +300,7 @@ put(rowFn('carRow', CAR_ROWS));
 put([
     'void main() {',
     '    vec2 p = u_size.zw + v_uv * u_size.xy;',
+    '    ' + GB.widen('p.x', 'u_gbm.w'),
     '    float t = u_clock, pulse = 0.5 + 0.5 * sin(t * 3.0);',
     '    vec4 o = vec4(0.0);',
     '    vec2 dr = vec2(0.0);',

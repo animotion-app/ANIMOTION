@@ -128,16 +128,6 @@ const THEMES = {
         ink: [12, 12, 14, 255], accent: [41, 163, 255, 255], well: [0, 0, 0, 255], gear: [255, 255, 255, 255],
         gold: [255, 209, 64, 255], sky: [41, 163, 255, 255],
     },
-    // the cluster's Waze view (layout waze.json, the BC button): white on a deep navy, Waze's blue for the labels
-    waze: {
-        name: 'Waze',
-        fg: [255, 255, 255, 255], dim: [120, 140, 170, 255], track: [255, 255, 255, 40], arc: [51, 204, 255, 255],
-        glow: 0, stripe: false,
-        bar: { low: [51, 204, 255], mid: [255, 204, 0], high: [255, 42, 42], midAt: 'shift' },
-        rev: { from: [51, 204, 255], to: [255, 204, 0] },
-        bg: [6, 10, 22, 255], panel: [6, 10, 22, 255], line: [51, 204, 255, 255], head: [51, 204, 255, 255],
-        ink: [12, 12, 14, 255], accent: [51, 204, 255, 255], well: [0, 0, 0, 255], gear: [255, 255, 255, 255],
-    },
     // the base the Game Boi, Beerus Space and Showcase themes build on (once the 992 GT3 RS theme's, removed Dec 2026)
     rs: {
         name: '992 GT3 RS',
