@@ -633,6 +633,14 @@ const web = http.createServer(async (req, res) => {
         }
         res.writeHead(204); return res.end();
     }
+    if (req.method === 'POST' && url === '/bc') {
+        // a BC button press on the left stalk (run-app.js feeds IndicatorSteeringColumn 0x40 for "ms")
+        const b = await body(req);
+        if (!child) { res.writeHead(409); return res.end('app not running'); }
+        child.send({ t: 'bc', ms: b.ms || 200 });
+        log('info', 'bench: BC ' + (b.ms || 200) + ' ms');
+        res.writeHead(204); return res.end();
+    }
     if (req.method === 'POST' && url === '/setting') {
         // Pressed on the stub's RHMI components, as the car's settings page sends it (run-app.js).
         const b = await body(req);

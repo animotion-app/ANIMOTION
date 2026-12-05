@@ -417,6 +417,9 @@ const TICK_MS = 50;              // 20 Hz: shift bar and gauges
 const TEXT_MS = 200;             // text re-draws at most 5 times a second (what BMW's own readouts do)
 const TARGET_SIZES = { hud: [800, 480], panel: [1920, 720] };
 const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
+// the cluster's Waze view (layout waze.json): opened and closed by a short press of the BC button, over any theme
+const WAZE_VIEW = 'waze';
+const BC_HOLD_MS = 800;          // BC held this long: the next theme instead
 // HUD layouts that swap with their Sport version by themselves (picking either one for any mode: the rev bar in Sport only)
 const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbc: 'gbc_sport', bs: 'bs_sport' };
 // a plug-in hybrid's eDrive mode (issue #31; the idea from FDX100's KurdBimmer Themes): its own theme when the driver
@@ -932,7 +935,7 @@ class HudApp {
     /** A setting's value, or its default when the saved value isn't one the schema allows. */
     setting(key) {
         // "mapUp": not saved, the Waze map is showing inside the theme now (the setting on, waze.js says so)
-        if (key === 'mapUp') return !!(this.waze && this.waze.up && this.ctx.settings.get('mapInTheme') === true);
+        if (key === 'mapUp') return !!(this.waze && this.waze.up && this._mapWanted());
         // "ribScale": not saved, the Ribbon's scale numbers to show: thousands on the bar, "c" while the camera dip is on
         if (key === 'ribScale') return String(this._barMax() / 1000) + (this._cameraOn() ? 'c' : '');
         const s = this.ctx.settings.item(key);
@@ -1216,10 +1219,13 @@ class HudApp {
         this.screen.start();
     }
 
-    /** Waze's map on the panel only while the setting is on and the theme shown has a map window. */
+    /** The Waze map is wanted: "Show Waze map inside the theme" on, or the Waze view up (a BC press). */
+    _mapWanted() { return this.ctx.settings.get('mapInTheme') === true || (this.wazeView === true && this.activeName === WAZE_VIEW); }
+
+    /** Waze's map on the panel only while the setting is on (or the Waze view is up) and the theme shown has a map window. */
     _wazeWant() {
         if (!this.waze) return;
-        const on = !!(this.started && this.setting('mapInTheme') === true && this.mapLayout);
+        const on = !!(this.started && this._mapWanted() && this.mapLayout);
         this.waze.want(on);
         this._mapHost(on ? this.mapRect : null);
     }
@@ -1618,6 +1624,7 @@ class HudApp {
     /** The layout the settings pick for now; a HUD layout with a Sport twin (SPORT_TWIN) swaps by itself: the Sport one
      *  while the car is in Sport, the plain one otherwise, whichever of the two is picked for the mode. */
     _pickedName() {
+        if (this.target === 'panel' && this.wazeView === true && this.waze) return WAZE_VIEW;   // the BC button's Waze view
         const n = this._settingName();
         if (this.target !== 'hud' || !this.driveMode) return n;
         if (this.driveMode === 'sport') return SPORT_TWIN[n] || n;
@@ -1777,7 +1784,7 @@ class HudApp {
 
     _status() {
         // the Waze map's state rides along while that setting is on (and redraws the page's Map tab when it changes)
-        const s = this.statusText() + (this.waze && this.setting('mapInTheme') === true ? '; Waze: ' + this.waze.info().text : '');
+        const s = this.statusText() + (this.waze && this._mapWanted() ? '; Waze: ' + this.waze.info().text : '');
         const d = this.modeDiagLines().join('\n');
         if (s === this.lastStatus && d === this.lastDiag) return;
         this.lastStatus = s; this.lastDiag = d;
@@ -1831,31 +1838,54 @@ class HudApp {
      */
     /**
      * The BC button on the left stalk (found with the Button test, Dec 5 2026): IndicatorSteeringColumn(Complete) goes
-     * 0 -> 64 (0x40) while it is held. A press (the bit coming on, either signal; one press counted per 600 ms) steps the
-     * cluster to the next theme in "Theme" (Off, BMW's own cluster, included), in the setting that picks the theme now
-     * (the drive mode's own when "Change with SPORT / COMFORT" is on and that mode has one). Setting "bcThemes".
+     * 0 -> 64 (0x40) while it is held (either signal counts; the press is down while either says so). A short press
+     * opens or closes the Waze view (WAZE_VIEW, not saved); held BC_HOLD_MS the cluster steps to the next theme in
+     * "Theme" (Off, BMW's own cluster, included), in the setting that picks the theme now (the drive mode's own when
+     * "Change with SPORT / COMFORT" is on and that mode has one), and the Waze view closes. Setting "bcThemes".
      */
     _bc(sig, v) {
         let n = v;
         if (v && typeof v === 'object') n = Object.keys(v).map((k) => v[k]).filter((x) => typeof x === 'number')[0];
-        if (typeof n !== 'number') return;
-        if (!this.bcDown) this.bcDown = {};
-        const down = (n & 0x40) !== 0, was = this.bcDown[sig] === true;
-        this.bcDown[sig] = down;
-        if (!down || was || this.target !== 'panel') return;
+        if (typeof n !== 'number' || this.target !== 'panel') return;
+        if (!this.bcSig) this.bcSig = {};
+        const was = Object.keys(this.bcSig).some((k) => this.bcSig[k]);
+        this.bcSig[sig] = (n & 0x40) !== 0;
+        const down = Object.keys(this.bcSig).some((k) => this.bcSig[k]);
+        if (down === was) return;
         const now = Date.now();
-        if (this.bcAt && now - this.bcAt < 600) return;
-        this.bcAt = now;
+        if (down) {
+            if (this.bcUpAt && now - this.bcUpAt < 150) { this.bcDownAt = this.bcDownAt || now; return; }   // a bounce
+            this.bcDownAt = now; this.bcHeld = false;
+            clearTimeout(this.bcTimer);
+            this.bcTimer = setTimeout(() => this._guard('BC hold', () => { this.bcHeld = true; this._bcTheme(); }), BC_HOLD_MS);
+            return;
+        }
+        this.bcUpAt = now;
+        clearTimeout(this.bcTimer);
+        if (!this.bcHeld && this.bcDownAt && now - this.bcDownAt < BC_HOLD_MS) this._guard('BC press', () => this._bcWaze());
+        this.bcDownAt = 0;
+    }
+    /** A short BC press: the Waze view opens or closes. */
+    _bcWaze() {
         if (this.ctx.settings.item('bcThemes') && this.setting('bcThemes') === false) return;
-        try {
-            const key = this._bcKey(), item = this.ctx.settings.item('hudLayout');
-            const opts = ((item && item.options) || []).map((o) => o[0]);
-            if (!opts.length) return;
-            const cur = this._settingName(), i = opts.indexOf(cur);
-            const next = opts[(i + 1) % opts.length];
-            this.log.info('BC button: theme ' + cur + ' -> ' + next + ' (' + key + ')');
-            this.ctx.settings.set(key, next);
-        } catch (e) { this.log.warn('BC button: ' + (e && e.message)); }
+        if (!this.waze) { this.log.info('BC button: no Waze here'); return; }
+        this.wazeView = this.wazeView !== true;
+        this.log.info('BC button: Waze view ' + (this.wazeView ? 'open' : 'closed'));
+        if (this.screen && this.screen.yielded) this.screen.release();
+        this._rebuild();
+    }
+    /** BC held: the next theme (the Waze view closes). */
+    _bcTheme() {
+        if (this.ctx.settings.item('bcThemes') && this.setting('bcThemes') === false) return;
+        const key = this._bcKey(), item = this.ctx.settings.item('hudLayout');
+        const opts = ((item && item.options) || []).map((o) => o[0]);
+        if (!opts.length) return;
+        const cur = this._settingName(), next = opts[(opts.indexOf(cur) + 1) % opts.length];
+        this.log.info('BC button held: theme ' + cur + ' -> ' + next + ' (' + key + ')');
+        const rebuild = this.wazeView === true;
+        this.wazeView = false;
+        this.ctx.settings.set(key, next);       // rebuilds (settings.onChange)
+        if (rebuild && this.ctx.settings.get(key) === next && cur === next) this._rebuild();
     }
     /** The setting that picks the theme now (as _settingName reads them). */
     _bcKey() {
@@ -2405,6 +2435,10 @@ class HudApp {
                 if (d.stage === 'P' || d.stage === 'R' || d.stage === 'N') return d.stage;
                 const g = isNum(d.gear) && d.gear > 0 ? String(d.gear) : '';
                 return (this.driveMode === 'sport' || this._program(d) === 'M') && g ? g : (d.stage || g ? 'D' : '-');
+            }
+            case 'wazeInfo': {       // the Waze view's line while the map isn't in its window: what Maps on cluster says
+                const t = this.waze ? this.waze.info().text : 'Maps on cluster isn\'t running';
+                return String(t).toUpperCase().replace(/[^ -~°]/g, '');
             }
             case 'gearManual': {     // P / R / N, D while the gearbox shifts itself, the gear number in manual (M)
                 const d = this.car.data();
