@@ -164,6 +164,11 @@
  *             Proven by Redline with CarPlay / Apple Maps only; Waze over CarPlay sends the car no turns.
  *             Any text or badge with "navHide": true is drawn empty while the nav widget shows a turn (a layout with no
  *             free corner puts the directions over something less needed then).
+ *   gbcdash / gbcpic  effect layers, the Game Boi Charizard theme (shared/gbcdash.js, layout from tools/gen_gbc_cluster.js):
+ *             the Game Boi console with an amber LCD and the heat (Sport: the window, screen and buttons melt, the car melts
+ *             near the dragon; Comfort: the tail's heat ripples the window's edge), the car placed on the road by the speed;
+ *             and a picture window per drive mode (an RGBA art, like gbpic) with a pixel tail fire ("fire": its box,
+ *             "cell": px, "lines": 1 for heat lines). Both on the clock below.
  *   bssky / bsaura / bsplanet  effect layers, the Beerus Space theme (shared/bsdash.js, layout from tools/gen_bs_cluster.js):
  *             the living space background (the drive mode's picture, R8 assets from tools/bake_bs_art.py, kept per
  *             connection and dropped when another theme shows), Sport's fire round Beerus (bsaura, shown in Sport only),
@@ -293,6 +298,7 @@ const DemoShow = require('./demo_script');
 const hudData = require('./hud_data');
 const DD = require('./ddash');                      // the Disc Dash theme's LCD layer (ddash)
 const GB = require('./gbdash');                     // the Game Boi theme's console (gbdash) and picture windows (gbpic)
+const GBC = require('./gbcdash');                   // Game Boi Charizard: the console with the heat (gbcdash), the dragons (gbcpic)
 const BS = require('./bsdash');                     // the Beerus Space theme's sky (bssky) and dial planets (bsplanet)
 const SC = require('./showcase');                    // the Showcase theme: the driver's picture or clip in the cluster
 // the cluster app's own (the HUD app's package may not hold them: loaded only if there, never at the cost of the app)
@@ -388,7 +394,7 @@ function msgPixels(buf, rects, ox, oy, lw, lh) {
     return out || buf;
 }
 const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
-const CLOCK_TYPES = { marioghost: true, gbpic: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcpic: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
@@ -2315,6 +2321,12 @@ class HudApp {
                 const g = isNum(d.gear) && d.gear > 0 ? String(d.gear) : '';
                 return this.driveMode === 'sport' && this.driveVariant === 'plus' && g ? g : (d.stage === 'D' || g ? 'D' : '-');
             }
+            case 'gearManual': {     // P / R / N, D while the gearbox shifts itself, the gear number in manual (M)
+                const d = this.car.data();
+                if (d.stage === 'P' || d.stage === 'R' || d.stage === 'N') return d.stage;
+                const g = isNum(d.gear) && d.gear > 0 ? String(d.gear) : '';
+                return this._program(d) === 'M' && g ? g : (d.stage || g ? 'D' : '-');
+            }
             case 'gearInD': {        // the gear number while driving, else nothing (the M "2D")
                 const d = this.car.data();
                 return (d.stage === 'D' || (!d.stage && isNum(d.gear))) && isNum(d.gear) && d.gear > 0 ? String(d.gear) : '';
@@ -2862,6 +2874,44 @@ class HudApp {
             c.uniform(ref, 'u_e', [0, 0, 0, 0], { type: 'vec4' });
             x.lcd = null;
             x.carX = 0;
+        } else if (w.type === 'gbcdash' || w.type === 'gbcpic') {
+            if (w.type === 'gbcdash') {
+                const lcd = GBC.LCD;      // amber in every drive mode
+                c.uniform(ref, 'u_d', [0, 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_e', [0, 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_m', [0, 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_lcd', [lcd[0][0] / 255, lcd[0][1] / 255, lcd[0][2] / 255, 1], { type: 'vec4' });
+                c.uniform(ref, 'u_off', [lcd[1][0] / 255, lcd[1][1] / 255, lcd[1][2] / 255, 1], { type: 'vec4' });
+                x.carX = 0;
+                x.dash = 0;
+            } else {
+                // the dragon is an RGBA asset, kept across rebuilds (one per connection and art), as gbpic's picture
+                if (!this.gbTex) this.gbTex = new Map();
+                const tk = x.ci + ':' + w.art;
+                let tex = this.gbTex.get(tk), art = Mario.artRgba(hudData, w.art);
+                if (!tex && art) {
+                    tex = c.asset({ target: this.target, w: art.w, h: art.h, sampling: 'bilinear' });
+                    if (tex) { c.pixels(tex, null, art.rgba); this.gbTex.set(tk, tex); }
+                }
+                if (!tex || !art) this.log.warn('widget "' + w.id + '": art "' + w.art + '" missing; no picture');
+                else { c.bind(ref, 'u_tex', tex); c.uniform(ref, 'u_art', [art.w, art.h]); }
+                c.uniform(ref, 'u_size', [w.w, w.h, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_pic', w.pic || [0, 0, w.w, w.h], { type: 'vec4' });
+                c.uniform(ref, 'u_fire', w.fire || [0, 0, 1, 1], { type: 'vec4' });
+                c.uniform(ref, 'u_fx', [w.cell || 4, w.lines ? 1 : 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_s', [w.mode === 'sport' ? 1 : 0, 0]);
+                x.shown = null;
+                x.revs = null;
+            }
+            // the clock: the Mario ghosts' (a value shared per connection, else a uniform), about 30 times a second
+            c.uniform(ref, 'u_clock', [0]);
+            if (c.values) {
+                if (!this.marioClk) this.marioClk = new Map();
+                let cv = this.marioClk.get(x.ci);
+                if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
+                if (cv) c.link(ref, 'u_clock', cv);
+            }
+            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33); }
         } else if (w.type === 'gbhud') {
             const bar = w.part === 'bar', fg = color(t, 'fg'), dim = color(t, 'dim');
             c.uniform(ref, 'u_size', [w.w, w.h]);
@@ -3681,6 +3731,37 @@ class HudApp {
             x.last = key;
             x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
             x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
+        } else if (w.type === 'gbcdash') {
+            const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
+            const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));
+            const now = Date.now(), dt = x.t0 ? Math.min(0.5, (now - x.t0) / 1000) : 0;
+            x.t0 = now;
+            // the car sits where the speed puts it (0 mph at the left, 120 mph and up next to the window), easing there;
+            // the dashes run past at 1.6 px per km/h per second
+            const G = GBC.layout.G, travel = G.CAR.travel, mph = isNum(kmh) ? Math.max(0, kmh) * 0.621371 : 0;
+            const goal = travel * cl(mph / 120);
+            x.carX = (x.carX || 0) + (goal - (x.carX || 0)) * Math.min(1, dt * 3);
+            x.dash = ((x.dash || 0) + (isNum(kmh) ? Math.min(kmh, 250) * 1.6 : 0) * dt) % G.ROAD.dashStep;
+            const sport = this.driveMode === 'sport' ? 1 : 0;
+            const melt = sport * cl((x.carX / travel - 0.6) / 0.4);       // the car melts over the last 40 % of the road
+            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0, blink = Math.floor(now / 160) % 2;
+            const wo = this.setting('warnOil'), oilHot = isNum(oil) && wo > 0 && oil > wo && blink ? 1 : 0;
+            const fuelLow = isNum(fuel) && fuel < 0.15 && blink ? 1 : 0;
+            const d = [isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(oil) ? Math.round(cl((oil - 50) / 100) * 100) / 100 : 0, isNum(fuel) ? Math.round(cl(fuel) * 100) / 100 : 0, Math.round(x.carX)];
+            const e = [0, flash, oilHot, fuelLow];
+            const m = [sport, Math.round(melt * 50) / 50, Math.round(x.dash), 0];
+            const key = d.join('|') + '|' + e.join('|') + '|' + m.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_m', m, { type: 'vec4' });
+        } else if (w.type === 'gbcpic') {
+            // Small D in Comfort and Eco Pro (and before the car says), Big D in Sport; the fire flickers faster with the revs
+            const on = (w.mode === 'sport') === (this.driveMode === 'sport');
+            if (x.shown !== on) { x.shown = on; x.c.set(x.ref, { visible: on }); }
+            const rpm = this._raw('rpm'), revs = isNum(rpm) ? Math.round(Math.min(1, Math.max(0, (rpm - 1000) / 5500)) * 10) / 10 : 0;
+            if (revs !== x.revs || force) { x.revs = revs; x.c.uniform(x.ref, 'u_s', [w.mode === 'sport' ? 1 : 0, revs]); }
         } else if (w.type === 'gbhud') {
             if (w.part !== 'bar') return;
             const rpmRaw = this._raw('rpm'), rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, red = this.setting('redline') || 7000;
