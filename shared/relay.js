@@ -226,7 +226,7 @@ class Relay {
      * The phone page's "signal list" button: the head unit's catalog, deflated and sealed with the key, put on the channel as
      * an attachment (catalog.bin) for the phone to download, then the answer. Works in any gear.
      */
-    _catalog(id, code) {
+    _catalog(id, code, which) {
         const no = (msg) => { this.log.warn('relay: catalog: ' + msg); this._answer({ t: 'done', id, ok: false, msg }); };
         // the developer code (shown only on the car's centre screen): 5 wrong ones in 15 minutes lock it for an hour
         const now = Date.now();
@@ -239,9 +239,12 @@ class Relay {
             return;
         }
         this.devTries = [];
-        const file = process.env.MGU_SOMEIP_CATALOG || CATALOG;
+        // which file: the signal list (default), or one the app offers by name (opts.files: { probe: path }, Live View, Track)
+        const files = this.o.files || {};
+        const file = which && which !== 'catalog' ? files[which] : (process.env.MGU_SOMEIP_CATALOG || CATALOG);
+        if (!file) { no('This app has no "' + String(which).slice(0, 20) + '" to send'); return; }
         fs.readFile(file, (err, raw) => {
-            if (err) { no('The car would not let the app read its signal list (' + (err.code || err.message) + ')'); return; }
+            if (err) { no(which && which !== 'catalog' ? 'Nothing recorded yet (' + (err.code || err.message) + ')' : 'The car would not let the app read its signal list (' + (err.code || err.message) + ')'); return; }
             zlib.deflate(raw, { level: 9 }, (e2, z) => {
                 if (e2) { no('Could not pack the signal list'); return; }
                 const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', this.key, iv);
@@ -272,7 +275,7 @@ class Relay {
         if (u.have < h.parts) return;
         this.uploads.delete(h.id);
         let data = Buffer.concat(u.parts);
-        if (h.kind === 'catalog') { this._catalog(h.id, h.code); return; }
+        if (h.kind === 'catalog') { this._catalog(h.id, h.code, h.file); return; }
         const finish = (buf) => {
             Promise.resolve().then(() => this.o.take(h.kind, buf, h)).then((why) => {
                 this.log.info('relay: ' + h.kind + (Buffer.isBuffer(buf) ? ' of ' + buf.length + ' bytes ' : ' ') + (why ? 'refused: ' + why : 'kept'));

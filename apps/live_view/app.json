@@ -1,0 +1,196 @@
+{
+  "id": "live_view",
+  "title": "Live View",
+  "description": "What your car sees, from its own driver-assistance sensors: a live sensor check of the camera's objects, lanes, traffic lights and signs and the car ahead (which ones your car sends, how often), and an alert on the HUD when the traffic light changes while you wait. First of a live traffic view drawn from the car's own data.",
+  "version": "0.1.0",
+  "internet": true,
+  "maxDiskUsage": 20971520,
+  "vendor": "custom",
+  "loggingId": "LVW1",
+  "autostart": true,
+  "iconGlyph": "LV",
+  "shared": [
+    "probe.js",
+    "hud_alert.js",
+    "cluster_render_client.js",
+    "relay.js",
+    "qr.js"
+  ],
+  "signals": {
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "statusGearboxDrive": "s",
+      "DataPowerTrain2": "s"
+    },
+    "de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy": {
+      "_optional": "Live View's sensor check",
+      "_broadcasts": [
+        "RecognitionTrafficLightCamera"
+      ]
+    },
+    "de.bmw.environmentalmodel.ObjectRecognitionFrontCamera2": {
+      "_optional": "Live View's sensor check",
+      "_broadcasts": [
+        "ObjectPosition",
+        "ObjectMovement",
+        "ObjectRecognition",
+        "ObjectProbability",
+        "ObjectPolarCoordinates"
+      ]
+    },
+    "de.bmw.environmentalmodel.ObjectRecognitionFrontCamera": {
+      "_optional": "Live View's sensor check",
+      "_broadcasts": [
+        "ObjectPosition",
+        "ObjectRecognition"
+      ]
+    },
+    "de.bmw.environmentalmodel.LaneBoundaries": {
+      "_optional": "Live View's sensor check",
+      "_broadcasts": [
+        "LaneBoundaries",
+        "LaneChange"
+      ]
+    },
+    "de.bmw.environmentalmodel.LaneBoundariesLegacy2": {
+      "_optional": "Live View's sensor check",
+      "_broadcasts": [
+        "laneMarkingEgoLeftHandGeometry",
+        "laneMarkingEgoRightHandGeometry",
+        "laneMarkingList"
+      ]
+    },
+    "de.bmw.environmentalmodel.Lanes": {
+      "_optional": "Live View's sensor check",
+      "_broadcasts": [
+        "LanesDetection",
+        "LaneChange"
+      ]
+    },
+    "de.bmw.environmentalmodel.FusedSensorDetectionData": {
+      "_optional": "Live View's sensor check",
+      "_broadcasts": [
+        "objects"
+      ]
+    },
+    "de.bmw.environmentalmodel.DAADataServer": {
+      "_optional": "Live View's sensor check",
+      "_broadcasts": [
+        "ObjectListMerged",
+        "LaneInformation",
+        "RoadModel",
+        "FASView"
+      ]
+    },
+    "de.bmw.dass.driverassistanceapplications.KeepDistanceObjectsLegacy": {
+      "_optional": "Live View's sensor check",
+      "_broadcasts": [
+        "keepDistanceObjects1",
+        "keepDistanceObjects2",
+        "keepDistanceParameters"
+      ]
+    },
+    "de.bmw.environmentalmodel.SignRecognitionFrontCamera": {
+      "_optional": "Live View's sensor check",
+      "_broadcasts": [
+        "TrafficSignRecognitionFrontCamera"
+      ]
+    },
+    "de.bmw.dass.TrafficSignRecognition": {
+      "_optional": "Live View's sensor check",
+      "_broadcasts": [
+        "TrafficSignRecognition"
+      ]
+    },
+    "de.bmw.sensors.objects.RecogFrontCameraObjectlist": {
+      "_optional": "Live View's sensor check",
+      "_broadcasts": [
+        "objectlistTCP"
+      ]
+    },
+    "de.bmw.environmentalmodel.environmentalconditions.Weather": {
+      "_optional": "Live View's sensor check",
+      "RecognitionWeather": "s"
+    },
+    "de.bmw.dass.driverassistanceapplications.DisplayDriverAssistanceLateralCoordinated": {
+      "_optional": "Live View's sensor check",
+      "displayLaneMarkings": "s",
+      "displayArrows": "s",
+      "displaySteeringWheel": "s"
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "Live View",
+      "buttons": [
+        [
+          "BTN_SETTINGS",
+          "All settings"
+        ]
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "lightAlert",
+      "label": "Light changed alert on the HUD",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "lightWait",
+      "label": "Alert after waiting at least",
+      "type": "number",
+      "unit": "s",
+      "default": 2,
+      "steps": [
+        1,
+        2,
+        3,
+        5,
+        8
+      ]
+    },
+    {
+      "key": "units",
+      "label": "Units",
+      "type": "choice",
+      "default": "us",
+      "options": [
+        [
+          "us",
+          "mph"
+        ],
+        [
+          "metric",
+          "km/h"
+        ]
+      ]
+    },
+    {
+      "key": "demo",
+      "label": "Demo data",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Until the car answers"
+        ],
+        [
+          "on",
+          "On"
+        ],
+        [
+          "off",
+          "Off"
+        ]
+      ]
+    }
+  ],
+  "config": {}
+}
