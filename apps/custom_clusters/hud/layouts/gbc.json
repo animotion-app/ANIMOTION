@@ -7,7 +7,20 @@
   "widgets": [
     {
       "id": "console",
+      "type": "gbcdash",
+      "toggle": "!gbcSafe",
+      "class": "content",
+      "z": 0,
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 660,
+      "conn": 0
+    },
+    {
+      "id": "console_safe",
       "type": "gbdash",
+      "toggle": "gbcSafe",
       "lcd": "amber",
       "carBySpeed": true,
       "class": "content",
@@ -21,6 +34,7 @@
     {
       "id": "heat",
       "type": "gbcheat",
+      "toggle": "gbcSafe",
       "class": "content",
       "z": 3,
       "x": 960,
@@ -162,7 +176,7 @@
       "y": 286,
       "w": 170,
       "h": 84,
-      "text": "{{gearManual}}",
+      "text": "{{gearSport}}",
       "font": "gb_g",
       "color": "fg",
       "align": "center",
