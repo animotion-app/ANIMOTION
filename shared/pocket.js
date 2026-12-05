@@ -155,29 +155,6 @@ class Media {
     }
 }
 
-/** The pixel-art record: a ring-grooved disc with a light sheen and a label with a spot, both turning with `rot` (radians). */
-function drawDisc(p, cx, cy, R, rot, pal) {
-    for (let y = Math.floor(cy - R); y <= Math.ceil(cy + R); y++) {
-        for (let x = Math.floor(cx - R); x <= Math.ceil(cx + R); x++) {
-            const dx = x + 0.5 - cx, dy = y + 0.5 - cy, r = Math.sqrt(dx * dx + dy * dy);
-            if (r > R) continue;
-            let sh;
-            if (r > R - 1.1) sh = 3;                                        // the edge
-            else if (r > 4.6) {
-                const a = Math.atan2(dy, dx) - rot, m = ((a % Math.PI) + Math.PI) % Math.PI;   // two light bands opposite each other
-                const band = m < 0.55;
-                sh = band ? (Math.floor(r) % 3 === 0 ? 2 : 1) : (Math.floor(r) % 4 === 0 ? 2 : 3);
-            } else if (r > 4.0) sh = 3;                                     // the label's rim
-            else {
-                sh = 1;                                                     // the label
-                const sx = Math.cos(rot + 0.8) * 2.5, sy = Math.sin(rot + 0.8) * 2.5;
-                if ((dx - sx) * (dx - sx) + (dy - sy) * (dy - sy) < 1.0) sh = 3;   // a spot on it: shows the turning
-                if (r < 1.0) sh = 0;                                        // the spindle hole
-            }
-            p.px(x, y, 1, 1, pal[sh]);
-        }
-    }
-}
 /** Text in a window: only the part inside [x0, x0 + w) is drawn; longer than the window it scrolls (the gap lets it wrap), shorter it is centred. */
 function windowText(p, s, x0, w, y, now, pal, shade) {
     const wid = p.width(s, 1);
@@ -242,20 +219,8 @@ function draw(cv, d, o) {
     const blink = now % 3200 < 160, bob = Math.floor(now / 400) % 2;
     const crit = CRITTER.slice();
     if (blink) { crit[4] = 'XXXXXXXXXXXX'; crit[5] = 'XXXXXXXXXXXX'; }
-    const disc = o.design === 'disc';
-    const mr = disc ? null : mascotRunsFor(pal);
-    if (disc) {
-        const mi = o.media || null;
-        const rot = mi && mi.playing ? (now / 1000) * 2.4 : 0.6;
-        drawDisc(p, 171.5, 29, 12.4, rot, pal);
-        if (mi) {
-            windowText(p, mi.title, 158, 27, 44, now, pal, 3);
-            windowText(p, mi.artist || '', 158, 27, 52, now, pal, 2);
-            if (mi.frac !== null) { p.px(158, 60, 27, 1, pal[1]); p.px(158, 60, Math.max(1, Math.round(27 * mi.frac)), 1, pal[3]); }
-        } else {
-            windowText(p, 'NO MUSIC', 158, 27, 46, now, pal, 2);
-        }
-    } else if (mr) {
+    const mr = mascotRunsFor(pal);
+    if (mr) {
         // the driver's picture, 2 screen px per picture pixel, centred in the window (a pixel of an LCD pixel is U screen px)
         const m = loadMascot(), wx = ox + 158 * U, wy = oy + 16 * U, ww = 27 * U, wh = 46 * U, s2 = 2;
         const x0 = wx + Math.round((ww - m.w * s2) / 2), y0 = wy + Math.round((wh - m.h * s2) / 2) + bob * 2;
@@ -269,25 +234,16 @@ function draw(cv, d, o) {
     p.text('OIL', 3, 50, 1, pal[3]);
     segBar(p, 24, 50, 86, oil === null ? 0 : (oil - 60) / 80, pal, 0.85);
     p.text(temp(oil) + '*' + (tF ? 'F' : 'C'), 113, 50, 1, pal[3]);
-    if (disc) {
-        const fu = isNum(o.fuel) ? Math.max(0, Math.min(1, o.fuel)) : null;
-        p.text('FUEL', 3, 59, 1, pal[3]);
-        // fuel: a bar that runs out on the left, the last quarter in the dark shade
-        const n = Math.floor(72 / 3), lit = fu === null ? 0 : Math.round(fu * n);
-        for (let i = 0; i < n; i++) p.px(29 + i * 3, 59, 2, 5, i < lit ? (i < n * 0.2 ? pal[3] : pal[2]) : pal[1]);
-        p.text(fu === null ? '--' : Math.round(fu * 100) + '%', 113, 59, 1, pal[3]);
-    } else {
-        p.text('H2O', 3, 59, 1, pal[3]);
-        segBar(p, 24, 59, 86, cool === null ? 0 : (cool - 60) / 80, pal, 0.85);
-        p.text(temp(cool) + '*' + (tF ? 'F' : 'C'), 113, 59, 1, pal[3]);
-    }
+    p.text('H2O', 3, 59, 1, pal[3]);
+    segBar(p, 24, 59, 86, cool === null ? 0 : (cool - 60) / 80, pal, 0.85);
+    p.text(temp(cool) + '*' + (tF ? 'F' : 'C'), 113, 59, 1, pal[3]);
 
     // the road: a dashed line scrolling with the speed, the car bobbing with the engine
     const off = Math.floor((now / 1000) * Math.min(kmh, 200) * 0.45) % 12;
     p.px(3, 84, 150, 1, pal[3]);
     for (let x = -12; x < 150; x += 12) { const dx = x - off + 12; if (dx >= 3 && dx + 6 <= 153) p.px(dx, 87, 6, 1, pal[2]); }
     p.bitmap(CAR, 12, 77 + (rpm > 1200 && Math.floor(now / 90) % 2 ? 1 : 0), 1, pal[3]);
-    p.text(disc ? 'DISC DASH' : 'POCKET DASH', 3, 69, 1, pal[2]);
+    p.text('POCKET DASH', 3, 69, 1, pal[2]);
 
     // the body: a d-pad and two round buttons (the buttons work)
     const mid = LCD.y + LCD.h / 2;

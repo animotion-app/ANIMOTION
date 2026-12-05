@@ -3,8 +3,8 @@
  * Custom Screens: designs for the iDrive 7 centre screen, drawn live from the car's data. Beerus Space (shared/beerus_screen.js) is the
  * Beerus Space cluster's look with the car's vitals and a music player, blue in Comfort and purple in Sport. Game Boi (shared/gameboi_screen.js) is
  * the Game Boi cluster's console with the car's vitals and a music player; Game Boi Charizard is the same in amber, melting (more in
- * Sport). Pocket Dash and Disc Dash
- * are retro handheld-style dashboards (shared/pocket.js); Disc Dash adds a spinning record with the song playing, and fuel. A canvas screen: it draws only while the app is open on the
+ * Sport). Mario (shared/mario_screen.js) is the Mario cluster's night sky with ghosts, the speed and gear in the Super Mario
+ * font, the car's vitals and a music player. Pocket Dash is a retro handheld-style dashboard (shared/pocket.js). A canvas screen: it draws only while the app is open on the
  * centre screen. Settings (palette, units, redline, demo data) are the kit's own list behind "All settings", and the
  * two round buttons on the screen change the units and the style.
  */
@@ -14,13 +14,14 @@ const G = require('./kit/gauges');
 const Pocket = require('./pocket');
 const GameBoi = require('./gameboi_screen');
 const Beerus = require('./beerus_screen');
+const Mario = require('./mario_screen');
 const Showcase = require('./showcase_screen');
 const SC = require('./showcase');
 const { Relay } = require('./relay');
 const fs = require('fs');
 
 // a sideways swipe or the DESIGN pill steps through these
-const DESIGNS = ['beerus', 'gameboi', 'gbc', 'disc', 'pocket', 'showcase'];
+const DESIGNS = ['beerus', 'mario', 'gameboi', 'gbc', 'pocket', 'showcase'];
 
 mgu.run({
     start(ctx) {
@@ -86,17 +87,17 @@ mgu.run({
             const opts = { design, media: mi, fuel, palette: ctx.settings.get('palette'), us: ctx.settings.get('units') !== 'metric', tempF: ctx.settings.get('tempUnit') === 'f', redline: ctx.settings.get('redline'), bottom, now: Date.now(),
                 sport: drive.sport, plus: drive.plus, mode: drive.name, place: cv.place };
             opts.media2 = shows; opts.relay = relay; opts.parked = parked();
-            const hit = design === 'beerus' ? Beerus.draw(cv, d, opts) : design === 'gameboi' ? GameBoi.draw(cv, d, opts)
+            const hit = design === 'beerus' ? Beerus.draw(cv, d, opts) : design === 'mario' ? Mario.draw(cv, d, opts) : design === 'gameboi' ? GameBoi.draw(cv, d, opts)
                 : design === 'gbc' ? GameBoi.draw(cv, d, Object.assign({}, opts, { palette: 'amber', charizard: true }))
                 : design === 'showcase' ? Showcase.draw(cv, d, Object.assign({}, opts, { media: shows })) : Pocket.draw(cv, d, opts);
             const tap = (b, run, key) => cv.target(b[0] - b[2], b[1] - b[2], b[2] * 2, b[2] * 2, run, key, b[2]);
             tap(hit.unitsBtn, () => set('units', ctx.settings.get('units') === 'metric' ? 'us' : 'metric'), 'pocket:units');
-            if (design !== 'beerus' && design !== 'gbc') tap(hit.styleBtn, () => set('palette', next(Object.keys(design === 'gameboi' ? GameBoi.PALETTES : Pocket.PALETTES), ctx.settings.get('palette'))), 'pocket:style');
+            if (design !== 'beerus' && design !== 'gbc' && design !== 'mario') tap(hit.styleBtn, () => set('palette', next(Object.keys(design === 'gameboi' ? GameBoi.PALETTES : Pocket.PALETTES), ctx.settings.get('palette'))), 'pocket:style');
             const pill = hit.designBtn;
             cv.target(pill[0], pill[1], pill[2], pill[3], () => set('design', next(DESIGNS, design)), 'pocket:design', 13);
             // which design this is, one dot each, right of the pill (swipe sideways for the next / previous one)
             const di = DESIGNS.indexOf(design), dcy = pill[1] + pill[3] / 2;
-            const dk = design === 'beerus' || design === 'showcase' ? '#ffffff' : '#2a2a35';   // light dots on the space picture, dark ones on the consoles' light bodies
+            const dk = design === 'beerus' || design === 'mario' || design === 'showcase' ? '#ffffff' : '#2a2a35';   // light dots on the space picture, dark ones on the consoles' light bodies
             DESIGNS.forEach((n, i) => cv.circle(pill[0] + pill[2] + 20 + i * 18, dcy, i === di ? 5.5 : 4, i === di ? dk : dk + '55'));
             return ctx.ui.image('MAIN_GFX', cv);
         };
