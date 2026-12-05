@@ -8,7 +8,11 @@
  * and artist (scrolling when long), a progress bar with the time, and play / pause.
  * Drawn from the same 5x7 letters as Pocket Dash (shared/pocket.js). Original artwork.
  *
- * draw(cv, d, o): d = car.data(); o = { palette, us, tempF, redline, media, fuel, now }. Returns the tap areas.
+ * Game Boi Charizard (o.charizard): the same console in amber, melting from the heat (melt below): in Sport the music
+ * window's frame glows red-hot and drips over the screen's edge, the screen drips onto the bezel, the bezel onto the body,
+ * and the A and B buttons drip; in Comfort and Eco Pro only a few small drips at the window's corner.
+ *
+ * draw(cv, d, o): d = car.data(); o = { palette, us, tempF, redline, media, fuel, now, charizard, sport }. Returns the tap areas.
  */
 const Pocket = require('./pocket');
 const GLYPH = Pocket.GLYPH;
@@ -73,6 +77,55 @@ function bar(p, x, y, w, frac, pal, hot, h) {
 }
 
 const mmss = (s) => (isNum(s) && s >= 0 ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '-:--');
+
+
+/**
+ * An edge sagging into drips, in 4 px columns (the LCD's pixels): from x0 to x1 below y0, each column hangs base px plus its
+ * drips' share (drips: [x, half width, length]), the fill inside a rim. depth(x): how far a column's top sits below y0.
+ */
+function sag(cv, x0, x1, y0, base, drips, fill, rim, depth) {
+    const cols = [];
+    for (let x = x0; x < x1; x += 4) {
+        let h = base;
+        drips.forEach(([dx, w, l]) => { const q = (x + 2 - dx) / w; h += l * Math.exp(-q * q); });
+        const top = y0 + (depth ? depth(x + 2) : 0);
+        cols.push([x, top, Math.round(h / 4) * 4]);
+    }
+    cols.forEach(([x, top, h]) => { if (h > 0) cv.fillRect(x - 2, top, 8, h + 3, rim); });
+    cols.forEach(([x, top, h]) => { if (h > 0) cv.fillRect(x, top, 4, h, fill); });
+}
+
+/** Game Boi Charizard's heat over the console (screen px; the window, LCD, bezel and buttons as draw() places them). */
+function melt(cv, pal, sport, now) {
+    const t = now / 1000;
+    const L = (l, i, sp) => l * (0.72 + 0.28 * Math.sin(t * sp + i * 1.9));
+    const [lx, ly, lw, lh] = G.LCD, [bx, by, bw, bh] = G.BEZEL;
+    const win = [lx + 14 + 135 * G.U, ly + 10, 71 * G.U, 80 * G.U];      // the music window's frame (x, y, w, h)
+    const lb = ly + lh + 5, bb = by + bh + 3;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 3);
+    if (sport) {
+        // a warm glow round the window and its frame glowing red-hot
+        [230, 170, 110].forEach((r) => cv.circle(win[0] + win[2] / 2, win[1] + win[3] / 2, r, '#ff6a1a' + Math.round(10 + 8 * pulse).toString(16).padStart(2, '0')));
+        const a = Math.round(130 + 70 * pulse).toString(16).padStart(2, '0'), th = 2 * G.U, hot = '#ff5a14' + a;
+        cv.fillRect(win[0], win[1], win[2], th, hot); cv.fillRect(win[0], win[1] + win[3] - th, win[2], th, hot);
+        cv.fillRect(win[0], win[1], th, win[3], hot); cv.fillRect(win[0] + win[2] - th, win[1], th, win[3], hot);
+        // the screen under the window sags over the bezel, dripping
+        const x0 = win[0] - 20, x1 = win[0] + win[2] + 12, w = x1 - x0;
+        sag(cv, x0, x1, lb - 6, 4, [[x0 + w * 0.08, 7, L(26, 0, 1.3)], [x0 + w * 0.26, 9, L(40, 1, 1.1)], [x0 + w * 0.43, 6, L(20, 2, 1.6)],
+            [x0 + w * 0.6, 10, L(46, 3, 1.0)], [x0 + w * 0.77, 7, L(30, 4, 1.4)], [x0 + w * 0.93, 8, L(36, 5, 1.2)]], pal[0], '#c2410c');
+        // the bezel's bottom edge sags onto the body
+        const b0 = bx + bw * 0.62, b1 = bx + bw - 30;
+        sag(cv, b0, b1, bb - 6, 2, [[b0 + 30, 6, L(18, 6, 1.2)], [b0 + 120, 8, L(26, 7, 1.0)], [b0 + 210, 6, L(16, 8, 1.5)], [b0 + 300, 7, L(22, 9, 1.1)]], BODY.bezel, BODY.edge);
+        // A and B sag and drip from their lower edge
+        [G.A, G.B].forEach(([x, y, r], j) => sag(cv, x - r + 8, x + r - 8, y - 4, 4,
+            [[x - 0.55 * r, 5, L(18, j * 4, 1.0)], [x - 0.15 * r, 6, L(28, j * 4 + 1, 1.2)], [x + 0.25 * r, 5, L(14, j * 4 + 2, 1.4)], [x + 0.6 * r, 5, L(22, j * 4 + 3, 0.9)]],
+            BODY.btn, BODY.btnEdge, (cx) => Math.sqrt(Math.max(0, r * r - (cx - x) * (cx - x))) - 2));
+    } else {
+        // Comfort: the screen's corner under the window starts to drip
+        const x0 = win[0] + win[2] - 70, x1 = win[0] + win[2] + 10;
+        sag(cv, x0, x1, lb - 6, 0, [[x0 + 30, 5, L(14, 0, 1.2)], [x0 + 58, 6, L(20, 1, 1.0)]], pal[0], pal[3]);
+    }
+}
 
 let carX = 0, lastT = 0;
 function draw(cv, d, o) {
@@ -177,6 +230,7 @@ function draw(cv, d, o) {
         p.bitmap(NOTE, inX + Math.floor(inW / 2) - 8, 20 + (Math.floor(now / 600) % 2), 2, pal[2]);
         windowText(p, 'NO MUSIC', inX, inW, 44, now, ink);
     }
+    if (o.charizard) melt(cv, pal, !!o.sport, now);
     return { styleBtn: G.A, unitsBtn: G.B, designBtn: G.PILLS[0], startBtn: G.PILLS[1] };
 }
 
