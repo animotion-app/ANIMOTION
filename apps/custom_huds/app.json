@@ -2,7 +2,7 @@
   "id": "custom_huds",
   "title": "Custom HUDs",
   "description": "My own HUD layouts: Mario, Game Boi, Game Boi Charizard (amber, melting) and Beerus Space, each one layout for every drive mode that adds its rev bar by itself in Sport, Showcase (your picture or video) and the Lyric HUD (live lyrics of the song playing), with the gear, speed or rpm and the drive mode.",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "internet": true,
   "maxDiskUsage": 62914560,
   "vendor": "custom",
@@ -138,7 +138,7 @@
     {
       "name": "MAIN",
       "kind": "canvas",
-      "title": "HUD Widgets",
+      "title": "Custom HUDs",
       "buttons": [
         [
           "BTN_SETTINGS",
@@ -160,19 +160,19 @@
         ],
         [
           "mario",
-          "Mario (rev bar in Sport)"
+          "Mario"
         ],
         [
           "gb",
-          "Game Boi (rpm bar in Sport)"
+          "Game Boi"
         ],
         [
           "gbc",
-          "Game Boi Charizard (melting rpm bar in Sport)"
+          "Game Boi Charizard"
         ],
         [
           "bs",
-          "Beerus Space (rpm bar in Sport)"
+          "Beerus Space"
         ],
         [
           "sc",
@@ -202,19 +202,19 @@
         ],
         [
           "mario",
-          "Mario (rev bar in Sport)"
+          "Mario"
         ],
         [
           "gb",
-          "Game Boi (rpm bar in Sport)"
+          "Game Boi"
         ],
         [
           "gbc",
-          "Game Boi Charizard (melting rpm bar in Sport)"
+          "Game Boi Charizard"
         ],
         [
           "bs",
-          "Beerus Space (rpm bar in Sport)"
+          "Beerus Space"
         ],
         [
           "sc",
@@ -238,19 +238,19 @@
         ],
         [
           "mario",
-          "Mario (rev bar in Sport)"
+          "Mario"
         ],
         [
           "gb",
-          "Game Boi (rpm bar in Sport)"
+          "Game Boi"
         ],
         [
           "gbc",
-          "Game Boi Charizard (melting rpm bar in Sport)"
+          "Game Boi Charizard"
         ],
         [
           "bs",
-          "Beerus Space (rpm bar in Sport)"
+          "Beerus Space"
         ],
         [
           "sc",
@@ -274,19 +274,19 @@
         ],
         [
           "mario",
-          "Mario (rev bar in Sport)"
+          "Mario"
         ],
         [
           "gb",
-          "Game Boi (rpm bar in Sport)"
+          "Game Boi"
         ],
         [
           "gbc",
-          "Game Boi Charizard (melting rpm bar in Sport)"
+          "Game Boi Charizard"
         ],
         [
           "bs",
-          "Beerus Space (rpm bar in Sport)"
+          "Beerus Space"
         ],
         [
           "sc",
