@@ -7,13 +7,26 @@
   "widgets": [
     {
       "id": "console",
-      "type": "gbcdash",
+      "type": "gbdash",
+      "lcd": "amber",
+      "carBySpeed": true,
       "class": "content",
       "z": 0,
       "x": 0,
       "y": 0,
       "w": 1920,
       "h": 660,
+      "conn": 0
+    },
+    {
+      "id": "heat",
+      "type": "gbcheat",
+      "class": "content",
+      "z": 3,
+      "x": 960,
+      "y": 160,
+      "w": 940,
+      "h": 500,
       "conn": 0
     },
     {

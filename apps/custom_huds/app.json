@@ -1,8 +1,8 @@
 {
   "id": "custom_huds",
   "title": "Custom HUDs",
-  "description": "My own HUD layouts: Mario and Mario Sport (rev bar), Game Boi and Game Boi Sport (rpm bar), Beerus Space and Beerus Space Sport (rpm bar), Showcase (your picture or video) and the Lyric HUD (live lyrics of the song playing), with the gear, speed or rpm and the drive mode.",
-  "version": "1.6.3",
+  "description": "My own HUD layouts: Mario and Mario Sport (rev bar), Game Boi and Game Boi Sport (rpm bar), Game Boi Charizard and Game Boi Charizard Sport (amber, melting; rpm bar), Beerus Space and Beerus Space Sport (rpm bar), Showcase (your picture or video) and the Lyric HUD (live lyrics of the song playing), with the gear, speed or rpm and the drive mode.",
+  "version": "1.7.0",
   "internet": true,
   "maxDiskUsage": 62914560,
   "vendor": "custom",
@@ -19,6 +19,7 @@
     "mario.js",
     "ddash.js",
     "gbdash.js",
+    "gbcdash.js",
     "bsdash.js",
     "icons.js",
     "shift_score.js",
@@ -174,6 +175,14 @@
           "Game Boi Sport"
         ],
         [
+          "gbc",
+          "Game Boi Charizard"
+        ],
+        [
+          "gbc_sport",
+          "Game Boi Charizard Sport"
+        ],
+        [
           "bs",
           "Beerus Space"
         ],
@@ -224,6 +233,14 @@
           "Game Boi Sport"
         ],
         [
+          "gbc",
+          "Game Boi Charizard"
+        ],
+        [
+          "gbc_sport",
+          "Game Boi Charizard Sport"
+        ],
+        [
           "bs",
           "Beerus Space"
         ],
@@ -268,6 +285,14 @@
           "Game Boi Sport"
         ],
         [
+          "gbc",
+          "Game Boi Charizard"
+        ],
+        [
+          "gbc_sport",
+          "Game Boi Charizard Sport"
+        ],
+        [
           "bs",
           "Beerus Space"
         ],
@@ -310,6 +335,14 @@
         [
           "gb_sport",
           "Game Boi Sport"
+        ],
+        [
+          "gbc",
+          "Game Boi Charizard"
+        ],
+        [
+          "gbc_sport",
+          "Game Boi Charizard Sport"
         ],
         [
           "bs",

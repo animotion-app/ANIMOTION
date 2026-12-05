@@ -1,8 +1,8 @@
 {
   "id": "custom_screens",
   "title": "Custom Screens",
-  "description": "Designs for the centre screen drawn live from the car: Beerus Space (the Beerus Space cluster's planets and Beerus with the car's vitals and a music player, blue in Comfort and purple in Sport), Game Boi (the Game Boi cluster's console with the car's vitals and a music player), Pocket Dash and Disc Dash, retro handheld-style dashboards with rpm, speed, gear, oil and fuel, a road, and a mascot or a spinning record with the song playing.",
-  "version": "1.6.0",
+  "description": "Designs for the centre screen drawn live from the car: Beerus Space (the Beerus Space cluster's planets and Beerus with the car's vitals and a music player, blue in Comfort and purple in Sport), Game Boi (the Game Boi cluster's console with the car's vitals and a music player), Game Boi Charizard (the same in amber, melting from the heat, more in Sport), Pocket Dash and Disc Dash, retro handheld-style dashboards with rpm, speed, gear, oil and fuel, a road, and a mascot or a spinning record with the song playing.",
+  "version": "1.7.0",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -81,6 +81,10 @@
         [
           "gameboi",
           "Game Boi (vitals, music player)"
+        ],
+        [
+          "gbc",
+          "Game Boi Charizard (amber, melting)"
         ],
         [
           "disc",
