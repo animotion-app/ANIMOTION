@@ -298,7 +298,6 @@ const smartTemps = require('./smart_temps');        // "showWhen": "abnormal", t
 const hudHoliday = require('./hud_holiday');
 const DemoShow = require('./demo_script');
 const hudData = require('./hud_data');
-const DD = require('./ddash');                      // the Disc Dash theme's LCD layer (ddash)
 const GB = require('./gbdash');                     // the Game Boi theme's console (gbdash) and picture windows (gbpic)
 const GBC = require('./gbcdash');                   // Game Boi Charizard: the console with the heat (gbcdash), the dragons (gbcpic)
 const BS = require('./bsdash');                     // the Beerus Space theme's sky (bssky) and dial planets (bsplanet)
@@ -443,8 +442,8 @@ const BC_HOLD_MS = 800;          // BC held this long: the next theme instead (a
 // HUD layouts that swap with their Sport version by themselves (picking either one for any mode: the rev bar in Sport only)
 const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbc: 'gbc_sport', bs: 'bs_sport' };
 // Custom Clusters' own HUD (config.mergedHud, Dec 5 2026): with "HUD matches the cluster" on, the HUD layout that goes
-// with the cluster theme picked now (its Sport twin swaps in by itself); Disc Dash, the music one, gets the Lyric HUD
-const FOLLOW = { off: 'off', mario: 'mario', gb: 'gb', gbc: 'gbc', bs: 'bs', dd: 'lyrics' };
+// with the cluster theme picked now (its Sport twin swaps in by itself)
+const FOLLOW = { off: 'off', mario: 'mario', gb: 'gb', gbc: 'gbc', bs: 'bs' };
 // the all-in-one app (config.merged: the cluster and the HUD in one app) says what it draws here about every second,
 // one file per target; Custom Clusters and Custom HUDs (config.yieldToMerged) step aside on that target while it is
 // fresh and on, so two apps never draw on the cluster or the HUD at once
@@ -495,8 +494,6 @@ function mediaText(v) {
     return t.replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"')
         .replace(/[\u2013\u2014]/g, '-').replace(/\u2026/g, '...').replace(/[^\x20-\x7e]/g, '').replace(/\s+/g, ' ').trim();
 }
-/** A song's text for the Disc Dash pixel font (tools/bake_lcd_font.py): capitals, digits and - . : % ' / & , ! ? ( ) +. */
-function lcdText(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9 \-.:%'\/&,!?()+]/g, '').replace(/\s+/g, ' ').trim(); }
 /** Seconds as m:ss. */
 function clockOf(sec) { const t = Math.max(0, Math.floor(sec)); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }   // its speed scale: 0..200 mph by 20, 0..330 km/h by 30 (linear)
 const ROAD_DASH_M = 12;            // the Sport road: metres per dash and gap (shaders.js sdash u_road)
@@ -2067,8 +2064,23 @@ class HudApp {
      */
     modeDiagLines(names) {
         const btn = this.btnLines_ ? this.btnLines_() : [];
-        if (this.setting('byMode') !== true) return btn;
-        return (names || ['HMI', 'MDrive', 'Engine', 'Sport2']).map((n, i) => (i ? '' : 'Drive mode check: ') + n + '  ' + (this.modeDiag[n] || '--')).concat(btn);
+        const media = this._mediaDiag();
+        if (this.setting('byMode') !== true) return media.concat(btn);
+        return (names || ['HMI', 'MDrive', 'Engine', 'Sport2']).map((n, i) => (i ? '' : 'Drive mode check: ') + n + '  ' + (this.modeDiag[n] || '--')).concat(media, btn);
+    }
+    /** The Lyric HUD's check (on the page while it is picked): the song as the car sends it, its length and place, the lookup. */
+    _mediaDiag() {
+        if (this.target !== 'hud' || this._chosenName() !== 'lyrics') return [];
+        const m = this.media, r = (m && m.raw) || [];
+        const mmss = (t) => (t > 0 ? Math.floor(t / 60) + ':' + ('0' + Math.floor(t % 60)).slice(-2) : '--');
+        const ly = this.lyrics || {};
+        return [
+            'Song check: 1 "' + (r[0] || '') + '" (type ' + r[1] + ')',
+            '2 "' + (r[2] || '') + '" (type ' + r[3] + ')' + (r[4] ? '  rows "' + r[4] + '"' : ''),
+            'Read as "' + ((m && m.title) || '') + '" by ' + ((m && m.artist) || '?') + ' · ' + mmss(m && m.total) + ' at ' + mmss(this._mediaElapsed()),
+            'Lyrics: ' + (ly.state || 'none'),
+            ly.note || '',
+        ];
     }
 
 /* ---------------- theme, units, values ---------------- */
@@ -2078,11 +2090,6 @@ class HudApp {
             // Showcase: one theme per colour (the scColor setting; 'mode' keeps the drive mode's, the plain sc theme)
             const k = 'sc_' + this._scColorName();
             return THEMES[k] ? k : 'sc';
-        }
-        if (this.layoutTheme === 'dd') {
-            // Disc Dash: one theme per LCD colour (the ddPalette setting)
-            const k = 'dd_' + (this.ctx.settings.item('ddPalette') ? this.setting('ddPalette') : 'lime');
-            return THEMES[k] ? k : 'dd';
         }
         if (this.layoutTheme) {
             // a theme with holiday editions (Ribbon): "<theme>_<holiday>" while the "holiday" setting picks one
@@ -2483,8 +2490,6 @@ class HudApp {
             case 'mediaTitle': return this._mediaOn() ? this.media.title : '';
             // the Lyric HUD: the line being sung (wrapped over two rows), the next one, and what is going on without one
             case 'lyric1': case 'lyric2': case 'lyricNext': case 'lyricInfo': case 'lyricSong': return this._lyricText(tok);
-            case 'mediaTitleLcd': return this._mediaOn() ? lcdText(this.media.title) : '';       // Disc Dash's pixel font: capitals, digits and a little punctuation
-            case 'mediaArtistLcd': return this._mediaOn() ? lcdText(this.media.artist) : '';
             case 'mediaTitleCaps': return this._mediaOn() ? String(this.media.title).toUpperCase().replace(/[^A-Z0-9-]+/g, ' ').replace(/ +/g, ' ').trim() : '';
             case 'mediaLeftCaps': { const e = this._mediaElapsed(); if (e === null) return ''; const t = Math.max(0, Math.floor(this.media.total - e)); return '-' + Math.floor(t / 60) + ' ' + ('0' + (t % 60)).slice(-2); }   // the Mario font has no colon
             case 'mediaLineCaps': { if (!this._mediaOn()) return ''; const m = this.media; return [m.artist, m.title].filter(Boolean).join(' - ').toUpperCase().replace(/[^A-Z0-9-]+/g, ' ').replace(/ +/g, ' ').trim(); }   // ARTIST - SONG
@@ -3286,12 +3291,6 @@ class HudApp {
                 if (!this.marioClockTimer) { this.marioClockMs = 16; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 16); }
             }
             c = x.c;
-        } else if (w.type === 'ddash') {
-            const pal = DD.PALETTES[this.ctx.settings.item('ddPalette') ? this.setting('ddPalette') : 'lime'] || DD.PALETTES.lime;
-            c.uniform(ref, 'u_d', [0, 0, 0, 0], { type: 'vec4' });
-            c.uniform(ref, 'u_e', [0.85, 0, -1, 0], { type: 'vec4' });
-            c.uniform(ref, 'u_f', [0, 0, 0, 0], { type: 'vec4' });
-            pal.forEach((v, i) => c.uniform(ref, 'u_p' + i, [v[0] / 255, v[1] / 255, v[2] / 255, 1], { type: 'vec4' }));
         } else if (w.type === 'mariogl' || w.type === 'mariogr') {
             c.uniform(ref, 'u_d', [0, 0, 50, -1], { type: 'vec4' });
             c.uniform(ref, 'u_f', [0, 0, 0, 0], { type: 'vec4' });
@@ -3550,7 +3549,10 @@ class HudApp {
                 const rows = String(v.threeRowText).split(/[\r\n]+/).map(mediaText).filter(Boolean);
                 title = rows[0] || ''; artist = rows[1] || '';
             }
+            // what the car sent, for the Lyric HUD's check on the page (_mediaDiag)
+            m.raw = [mediaText(v.firstLineText), v.firstLineType, mediaText(v.secondLineText), v.secondLineType, v.threeRowText ? mediaText(String(v.threeRowText).replace(/[\r\n]+/g, ' / ')) : ''];
             if (title !== m.title || artist !== m.artist) {
+                if (title) this.log.info('media: now "' + title + '" by ' + (artist || '?') + ' (lines: ' + JSON.stringify(m.raw.slice(0, 4)) + (m.raw[4] ? ', rows ' + m.raw[4] : '') + ', track ' + v.trackId + ')');
                 // a new song: its progress may already have come (the head unit sends either first); kept when it is this track's
                 const same = m.progTrack !== undefined && v.trackId !== undefined && String(m.progTrack) === String(v.trackId);
                 if (!same) { m.elapsed = 0; m.total = 0; m.moved = 0; }
@@ -4123,28 +4125,6 @@ class HudApp {
             x.last = key;
             U('u_bsval', v);
             U('u_bsplan', p);
-        } else if (w.type === 'ddash') {
-            const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
-            const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));
-            const now = Date.now(), dt = x.t0 ? Math.min(0.5, (now - x.t0) / 1000) : 0;
-            x.t0 = now;
-            // the record turns only while a song plays (its progress moving; a source without progress counts as playing)
-            const m = this.media, on = this._mediaOn(), playing = on && (!m.total || now - m.moved < 2500);
-            if (playing) x.rot = ((x.rot || 0) + 2.4 * dt) % (Math.PI * 2);
-            const rot = Math.round((x.rot || 0.6) / 0.15) * 0.15;
-            const el = on ? this._mediaElapsed() : null, prog = el === null || !m.total ? -1 : Math.round(cl(el / m.total) * 200) / 200;
-            // the road scrolls with the speed: 0.55 LCD pixels per km/h per second
-            x.road = ((x.road || 0) + (isNum(kmh) ? Math.max(0, Math.min(kmh, 200)) * 0.55 : 0) * dt) % 16;
-            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0;
-            const bob = isNum(rpm) && rpm > 1200 && Math.floor(now / 90) % 2 ? 1 : 0;
-            const d = [0, isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(fuel) ? Math.round(cl(fuel) * 100) / 100 : 0, isNum(oil) ? Math.round(cl((oil - 60) / 80) * 100) / 100 : 0];
-            const e = [(red - 500) / 8000, rot, prog, Math.floor(x.road)], fv = [bob, flash, 0, 0];
-            const key = d.join('|') + '|' + e.join('|') + '|' + fv.join('|');
-            if (!force && key === x.last) return;
-            x.last = key;
-            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
-            x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
-            x.c.uniform(x.ref, 'u_f', fv, { type: 'vec4' });
         } else if (w.type === 'mariogl' || w.type === 'mariogr') {
             const sp = this._raw('speed'), rpm = this._raw('rpm'), cool = this._raw('coolant'), fuel = this._raw('fuel');
             const panic = this._marioPanic() ? 1 : 0, sport = this.driveMode === 'sport' ? 1 : 0;

@@ -255,13 +255,6 @@ const THEMES = {
     },
 };
 // every theme: the shift-point red, used by "hot" (the gear and SHIFT at the shift point, the rev bar past it)
-// Disc Dash (layout dd.json): text in the LCD's darkest shade (fg) and its third (dim); one theme per LCD colour, picked by the ddPalette setting (hud.js _themeName)
-(function () {
-    const P = require('./ddash').PALETTES;
-    const mk = (pal, name) => Object.assign({}, THEMES.rs, { name, fg: pal[3].concat(255), dim: pal[2].concat(255), accent: pal[3].concat(255), arc: pal[3].concat(255), line: pal[3].concat(255), head: pal[3].concat(255), gear: pal[3].concat(255), track: pal[1].concat(255) });
-    THEMES.dd = mk(P.lime, 'Disc Dash');
-    Object.keys(P).forEach((k) => { THEMES['dd_' + k] = mk(P[k], 'Disc Dash'); });
-})();
 // Game Boi (layout gb.json): ink on the LCD (fg, dim), white on the bezel (light), grey for POWER (soft), dark on the body (label)
 (function () {
     const ink = [16, 24, 10, 255];
