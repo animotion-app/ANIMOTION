@@ -4,6 +4,7 @@ Newest first.
 
 ## Dec 5 2026
 
+- **Custom Clusters 1.19.0: the BC button on the left stalk changes the theme.** Found with the Button test: while BC is held the stalk's signal (IndicatorSteeringColumn and its Complete twin) goes 0 -> 64 (0x40). Each press now steps the cluster to the next theme in the Theme list (Off / BMW's own cluster, Mario, Disc Dash, Game Boi, Game Boi Charizard, Beerus Space, round again), in the setting that picks the theme right now: the drive mode's own (In Sport, In Comfort ...) when "Change with SPORT / COMFORT / ECO PRO" is on, else Theme. One press counts once (both signals, 600 ms). New switch on the Settings tab: "BC button changes theme" (on). Next: a Waze map view and a music view with cover art in the same cycle.
 - **Custom Clusters 1.18.4:** the Button test's values show again: they were drawn under the right column of the Settings tab, which now reaches the bottom of the screen, so they were cut off; they sit in a strip at the top of the tab now (the stalks and wheel buttons on one line, the last change under it). The Showcase colour row is gone with the Showcase theme. A setting's value is cut to fit beside its name (Custom HUDs 1.10.2 too).
 - **Custom Clusters 1.18.3:** the Showcase theme really is out of the choices now (1.18.2 left it in).
 - **Custom Clusters 1.18.2:** the Showcase theme is no longer in the theme choices (the owner uses BMW's own dash with the picture on it now: "Picture on BMW's own dash", the Phone tab and the picture sent from the phone stay). A setting still on it falls back to the default.
