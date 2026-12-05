@@ -2,7 +2,7 @@
 
 My own instrument cluster themes and HUD layouts for a BMW with iDrive 7 (MGU), installed through the community MGU Store:
 
-- **All-in-One** (`apps/custom_allinone`): the whole 1920x720 instrument cluster and the windshield HUD (800x480) in one app, with one page on the centre screen (the HUD has its own tab). The cluster themes:
+- **ANIMOTION** (`apps/custom_allinone`, first called All-in-One): the whole 1920x720 instrument cluster and the windshield HUD (800x480) in one app, with one page on the centre screen (the HUD has its own tab). The cluster themes:
   - **Mario**: night sky, moon, tree lines, ghosts that drift (and go wild and flash red in the redline panic), Super Mario font speed, angled mph and rev bars, shift lights, now playing under the big ghost (ARTIST - SONG scrolling, a progress line, time left, rainbow pulsing ghosts while music plays), and a Waze map window where the left ghost puffs into the speed.
   - **Game Boi**: a retro handheld console whose LCD shows rpm, speed, gear, oil and fuel and a car driving along the road with the speed. A picture window on the right: a sleepy picture with floating Zs in Comfort, a charged one that shakes with lightning in Sport (the LCD turns amber). Change the pictures with `tools/bake_gb_pictures.py`.
   - **Game Boi Charizard**: the Game Boi console with an amber LCD in every mode and the owner's two pixel dragons in the window, each with a live tail fire that burns faster with the revs. **Comfort / Eco Pro: Small D**, heat lines rising from his tail and the window's edge rippling and dripping a little. **Sport / Sport Plus: Big D**, whose heat melts the window and the screen under it into drips, makes the frame glow red-hot and the air shimmer, and melts the A and B buttons. The car sits on the road where the speed puts it (120 mph and up: right next to Big D, and it melts). The gear reads P, R, N, D, or the gear number in manual (M), with the drive mode under it. Pictures: `tools/bake_gbc_pictures.py` (from `art-src/gbc/`), layout: `tools/gen_gbc_cluster.js`.
@@ -20,10 +20,10 @@ Built on the MGU app kit and the open-source cluster / HUD engine of `bimmer-lab
 ## Install
 
 1. Install **cluster-render** first (Store source `robertnisipeanu/idrive-apps`, version 0.5.1 or newer). The app draws through it.
-2. In the Store, **Settings, Add source**, enter this repository as `owner/repo`, and install **All-in-One**.
+2. In the Store, **Settings, Add source**, enter this repository as `owner/repo`, and install **ANIMOTION**.
 3. Pick the theme on the Themes tab; the HUD follows it (or pick a layout on the HUD tab).
 
-All-in-One replaces Custom Clusters and Custom HUDs (and the older Cluster Themes and HUD Widgets): uninstall those, because they draw to the same screens.
+ANIMOTION replaces Custom Clusters and Custom HUDs (and the older Cluster Themes and HUD Widgets): uninstall those, because they draw to the same screens.
 
 ## Safety
 
@@ -31,4 +31,4 @@ The Store builds each app on the car from this repo. Nothing here changes how th
 
 ## Develop
 
-`node bench/server.js` runs All-in-One in a browser (the cluster; `custom_screens` or `track` for the others). `tools/gen_*.{js,py}` generate the layouts; `tools/bake_mario_*.py` bake the Mario art and fonts. The pre-rename history, with every upstream theme, is on the `main` branch.
+`node bench/server.js` runs ANIMOTION in a browser (the cluster; `custom_screens` or `track` for the others). `tools/gen_*.{js,py}` generate the layouts; `tools/bake_mario_*.py` bake the Mario art and fonts. The pre-rename history, with every upstream theme, is on the `main` branch.

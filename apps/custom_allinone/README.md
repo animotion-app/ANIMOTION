@@ -1,6 +1,8 @@
-# All-in-One
+# ANIMOTION
 
-The cluster and the HUD in one app (it took over from Custom Clusters and Custom HUDs, Dec 5 2026).
+<img src="icon.png" width="72" align="left" alt="ANIMOTION icon">
+
+The cluster and the HUD in one app (first called All-in-One; it took over from Custom Clusters and Custom HUDs, Dec 5 2026).
 
 - **Cluster themes:** Mario, Game Boi, Game Boi Charizard, Beerus Space, or BMW's own dash (with your picture, or in a colour of your choice). Each theme can change with the drive mode.
 - **HUD layouts:** Mario, Game Boi, Game Boi Charizard and Beerus Space (each with a rev bar in Sport), Showcase (your picture or clip) and the Lyric HUD. With "HUD: Match the cluster theme" on (the default), the HUD shows the layout that goes with the cluster theme, and its Sport version in Sport. Picking a HUD layout yourself turns the matching off.

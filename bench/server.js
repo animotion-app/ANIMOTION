@@ -4,7 +4,7 @@
  *
  *   node bench/server.js [app_id]   then open http://localhost:8078
  *
- * app_id: custom_allinone (the default: the cluster and the HUD; the page draws the 1920x720 cluster) or another app's id.
+ * app_id: custom_allinone (the default, ANIMOTION: the cluster and the HUD; the page draws the 1920x720 cluster) or another app's id.
  * The page draws the target the app's app.json config.target names.
  * The service's limits are modelled: 8 layers per connection (BENCH_LAYER_CAP=8; off by default), 32 across every
  * connection and 16 MiB of pixel memory with each image counted twice (both always on; see bench/README.md).
