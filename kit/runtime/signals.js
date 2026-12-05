@@ -50,7 +50,55 @@ function loadConfig(iface) {
  * opts.pollMs: also re-read those fields that often while the provider is available - for
  * fields a car may not notify (BMW's x_call only ever reads TPMS, it never subscribes).
  */
+/*
+ * One proxy per interface instance for the whole app (bimmer-lab addition, Dec 5 2026): an app that runs two engines
+ * (Custom Clusters with its HUD) watches the same interfaces twice; the second watch() joins the first one's proxy
+ * instead of building another (the native binding is not known to like two proxies of one service in one process).
+ * Its handlers are added to the same fields (and get each field's last value at once), new fields are subscribed on
+ * the same proxy, and both get the same result.
+ */
+const SHARED = new Map();        // "iface|instance" -> { res: Promise of the first watch's result, fan, last, cfg }
 async function watch(iface, instance, handlers, log, opts) {
+    const key = iface + '|' + instance;
+    const e = SHARED.get(key);
+    if (!e) {
+        const n = { fan: {}, last: {}, cfg: null };
+        SHARED.set(key, n);
+        const own = {};
+        Object.keys(handlers || {}).forEach((f) => { n.fan[f] = [handlers[f]]; own[f] = fanOut(n, f, iface, log); });
+        n.res = watchOne(iface, instance, own, log, opts);
+        return n.res;
+    }
+    const res = await e.res;
+    const extra = [];
+    Object.keys(handlers || {}).forEach((f) => {
+        if (e.fan[f]) {
+            e.fan[f].push(handlers[f]);
+            if (Object.prototype.hasOwnProperty.call(e.last, f)) { const v = e.last[f]; setImmediate(() => { try { handlers[f](v); } catch (err) { if (log) log.warn(iface + '.' + f + ': ' + err); } }); }
+        } else { e.fan[f] = [handlers[f]]; extra.push(f); }
+    });
+    if (extra.length && res.proxy) {
+        const p = res.proxy;
+        let cfg = null;
+        try { cfg = loadConfig(iface); } catch (err) { /* no getters then */ }
+        const fetch = () => extra.forEach((f) => { if (cfg && cfg.fields && cfg.fields[f] && cfg.fields[f].getter) p.getValue(f, 3000).then(fanOut(e, f, iface, log)).catch(() => {}); });
+        for (const f of extra) {
+            try { await on(p, f, fanOut(e, f, iface, log), log); } catch (err) { if (log) log.warn('subscribe ' + iface + '.' + f + ': ' + err); }
+        }
+        if (res.available) setImmediate(fetch);
+        if (opts && opts.pollMs) setInterval(() => { if (res.available) setImmediate(fetch); }, opts.pollMs);
+    }
+    return res;
+}
+/** A field's value to every handler watching it (and kept, for a handler added later). */
+function fanOut(e, f, iface, log) {
+    return (v) => {
+        e.last[f] = v;
+        (e.fan[f] || []).forEach((fn) => { try { fn(v); } catch (err) { if (log) log.warn(iface + '.' + f + ': ' + err); } });
+    };
+}
+
+async function watchOne(iface, instance, handlers, log, opts) {
     const res = { iface, available: false, proxy: null, error: null, shutdown: () => Promise.resolve() };
     if (!someip) { res.error = 'someip native module not available'; return res; }
     try {
