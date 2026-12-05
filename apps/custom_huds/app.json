@@ -2,7 +2,7 @@
   "id": "custom_huds",
   "title": "Custom HUDs",
   "description": "My own HUD layouts: Mario and Mario Sport (rev bar), Game Boi and Game Boi Sport (rpm bar), Beerus Space and Beerus Space Sport (rpm bar), Showcase (your picture or video) and the Lyric HUD (live lyrics of the song playing), with the gear, speed or rpm and the drive mode.",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "internet": true,
   "maxDiskUsage": 62914560,
   "vendor": "custom",
@@ -49,7 +49,8 @@
     "qr.js",
     "lyrics.js",
     "oem_picture.js",
-    "oem_tint.js"
+    "oem_tint.js",
+    "oem_tint_mask.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {

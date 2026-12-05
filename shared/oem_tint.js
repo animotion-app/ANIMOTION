@@ -4,70 +4,66 @@
  *
  * With the cluster theme Off (BMW's own cluster), BMW's own dash in a colour: one effect layer over the whole panel, blended
  * with "min" (cluster-render render state, hello render_state 1): each channel becomes the smaller of ours and BMW's. Ours is
- * the colour over the speed and rev scales (their outlines, ticks, numbers, the big speed and gear) and the small fuel and
- * oil scales, so BMW's white turns that colour, grey a darker shade of it, and black stays black; everywhere else ours is
- * white, which changes nothing. Kept white too (so they keep their colour): around each needle (where it is now, from the
- * speed and revs), the rev counter's red zone, the low ends of the small scales (reserve, cold), the window in the middle
- * (the map, or the picture of oem_picture.js), and the bottom strip and the warning lights at the edges.
- * The shapes are Showcase's (showcase.js GEO), traced from the G-series Live Cockpit's M view; the masks are wide, so BMW's
- * own lines need not match them to the pixel.
+ * the colour exactly over BMW's own white line art (its outlines, ticks, numbers, small fuel and oil scales, bottom lines and
+ * their glow), white everywhere else (which changes nothing), so BMW's white turns that colour and nothing else changes.
+ * Where the line art is comes from a photo of the car's own cluster flattened to the panel (oem_tint_mask.js, made by
+ * tools/gen_tint_mask.py: fitted to the display's edges to 2 px, a second photo agreeing to 1 px), sampled as an R8 asset.
+ * Coloured things stay out of it by their colour (needles, red zone, warning lights, the cold zone), and the middle, the
+ * bottom strip, the big speed and gear letter and the speed limit sign are cut out; the moving needles are kept clear
+ * where they are now (along the numbers' path, from the speed and revs).
  *
  * While this layer is up the panel target is shown, so the cluster takes BMW's media widget (slot 0x200) off screen, as
  * with any theme. Connection <app id>_tint. Plain Node 8 (the car's 8.16.2).
  */
 const { ClusterRender } = require('./cluster_render_client');
-const SC = require('./showcase');
 
 const W = 1920, H = 720;
-// BMW's own M view, measured from a straight photo of the car's cluster (Dec 2026, the whole 1920 x 720 panel): its scales
-// reach lower than Showcase's (the bottom at 604, the corner round from y 328), its small scales sit on a wider arc (369 px
-// round the bottom corner's centre), and its middle window is taller (140 to 592)
-const TG = SC.makeGeo({ L: 110, T: 42, B: 604, rTL: 262, rBL: 276, x0: 452, x1: 716, small: 369 });
-const TWIN = [600, 140, 720, 452], TLEAN = 156;
 const SYNC_MS = 1000;
+const MK = require('./oem_tint_mask');
+// BMW's own line art from a photo of the car's cluster (tools/gen_tint_mask.py): where the colour goes, an R8 asset sampled
+// over the panel; the moving needles kept clear (their place from the speed and revs along the numbers' path)
 const TINT_FS = `precision highp float;
 varying vec2 v_uv;
+uniform sampler2D u_tmask;
 uniform vec4 u_tcol;
-uniform vec4 u_tval;
-uniform vec4 u_tsm;
-${SC.geoGlsl(TG, TWIN, TLEAN)}
-// 1 where BMW's lines, ticks and numbers are to take the colour (one side's geometry: the right side mirrored onto it)
-float side(vec2 p, float val, float red, float isRev, float small) {
-    float sd = sdo(p), s = spar(p), f = s / S;
-    // the scale's band: from outside its outline in to just past its numbers (not BMW's grey panels inside them), soft at
-    // both edges; at its top end it stops by the camera, at its bottom end it runs on along BMW's line under the dial
-    float m = smoothstep(46.0, 22.0, sd) * smoothstep(-128.0, -98.0, sd) * smoothstep(S + 60.0, S + 20.0, s);
-    float bottom = step(s, 0.0) * smoothstep(26.0, 12.0, abs(p.y - ${(TG.B - 4).toFixed(1)})) * smoothstep(880.0, 840.0, p.x);
-    m = max(m * smoothstep(-24.0, 0.0, s), bottom);
-    // the needle where it is now: BMW's red bar, kept narrow so the numbers next to it still take the colour
-    float nd = abs(s - val * S);
-    m *= smoothstep(14.0, 26.0, nd) + step(sd, -75.0);
-    // the red zone: theirs
-    m *= 1.0 - isRev * smoothstep(red - 0.17, red - 0.12, f) * smoothstep(-70.0, -40.0, sd);
-    // the small scale in the corner (fuel left, oil right): its outline, ticks and numbers, not its low end or its needle
-    vec2 d = p - vec2(${TG.cBL[0].toFixed(1)}, ${TG.cBL[1].toFixed(1)});
-    float r = length(d), a = atan(d.y, -d.x) * 180.0 / PI, fs = (50.0 - a) / 34.0;
-    float sm = smoothstep(${(TG.small + 50).toFixed(1)}, ${(TG.small + 28).toFixed(1)}, r) * smoothstep(${(TG.small - 84).toFixed(1)}, ${(TG.small - 62).toFixed(1)}, r);
-    sm *= smoothstep(0.02, 0.12, fs) * smoothstep(1.35, 1.15, fs);
-    sm *= smoothstep(0.035, 0.075, abs(fs - small)) + step(r, ${(TG.small - 40).toFixed(1)});
-    return max(m, sm);
+uniform vec4 u_nd1;
+uniform vec4 u_nd2;
+float seg(vec2 p, vec4 s) {
+    vec2 pa = p - s.xy, ba = s.zw - s.xy;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1.0), 0.0, 1.0);
+    return length(pa - ba * h);
 }
 void main() {
     vec2 p = v_uv * vec2(${W.toFixed(1)}, ${H.toFixed(1)});
-    vec2 q = vec2(${W.toFixed(1)} - p.x, p.y);
-    float m = p.x < ${(W / 2).toFixed(1)} ? side(p, u_tval.x, 2.0, 0.0, u_tval.w) : side(q, u_tval.y, u_tval.z, 1.0, u_tsm.x);
-    // not the window in the middle (the map, or the picture), the bottom strip, or the warning lights by the top corners
-    float wl = winL(p.y);
-    float inWin = smoothstep(wl - 30.0, wl + 10.0, p.x) * smoothstep(${W.toFixed(1)} - wl + 30.0, ${W.toFixed(1)} - wl - 10.0, p.x)
-        * smoothstep(${(TWIN[1] - 40).toFixed(1)}, ${TWIN[1].toFixed(1)}, p.y) * smoothstep(${(TWIN[1] + TWIN[3] + 26).toFixed(1)}, ${(TWIN[1] + TWIN[3] + 6).toFixed(1)}, p.y);
-    m *= 1.0 - inWin;
-    m *= smoothstep(634.0, 620.0, p.y);
-    m *= smoothstep(44.0, 66.0, length(vec2(min(p.x, q.x), p.y) - vec2(40.0, 242.0)));
-    // BMW's speed limit sign (bottom left, on the line under the speed): its red ring stays red
-    m *= smoothstep(46.0, 64.0, length(p - vec2(524.0, 589.0)));
+    float m = texture2D(u_tmask, v_uv).r;
+    m *= smoothstep(13.0, 24.0, seg(p, u_nd1)) * smoothstep(13.0, 24.0, seg(p, u_nd2));
     gl_FragColor = vec4(mix(vec3(1.0), u_tcol.rgb, m * u_tcol.a), 1.0);
 }
 `;
+
+/**
+ * Where a needle is at `f` (0..1 of its scale) along the numbers' path `pts` ([f, x, y]): BMW's needle is a short bar that
+ * points away from a pivot inside the dial, from just outside the number out across the outline (measured on the photo:
+ * at 0 mph it runs from the 0 down and left), so the bar from there outwards is kept clear and the number keeps the colour.
+ */
+function needleAt(pts, f, pivot) {
+    f = Math.max(0, Math.min(1, f));
+    let i = 1;
+    while (i < pts.length - 1 && pts[i][0] < f) i++;
+    const a = pts[i - 1], b = pts[i], t = Math.max(0, Math.min(1, (f - a[0]) / ((b[0] - a[0]) || 1)));
+    const x = a[1] + (b[1] - a[1]) * t, y = a[2] + (b[2] - a[2]) * t;
+    let nx = x - pivot[0], ny = y - pivot[1];
+    const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+    return [x + nx * 20, y + ny * 20, x + nx * 120, y + ny * 120];
+}
+const SPEED_MID = [600, 470], REV_MID = [1320, 470];
+
+/** The mask's pixels, unpacked once. */
+let maskPx = null;
+function maskPixels() {
+    if (!maskPx) maskPx = require('zlib').inflateSync(Buffer.from(MK.MASK, 'base64'));
+    return maskPx;
+}
 
 /**
  * A hue (0..359) as rgb 0..1: BMW's white becomes exactly this. 15 % white in it, so BMW's dark navy and greys keep
@@ -117,15 +113,20 @@ class OemTint {
                 this.hue = -1; this.ref = 0; this.sync();
             });
             this.c.on('target', (target, st) => { if (target === 'panel' && this.state !== 'old') this.state = st === 'shown' || st === 'lingering' ? 'showing' : 'waiting'; });
-            this.c.on('disconnected', () => { this.ref = 0; this.hue = -1; });
+            this.c.on('disconnected', () => { this.ref = 0; this.mask = 0; this.hue = -1; });
             this.c.connect();
             this.state = 'waiting';
             return;
         }
         if (!this.c.ready || this.state === 'old') return;
         if (!this.ref) {
+            const px = maskPixels();
+            this.mask = this.c.asset({ target: 'panel', format: 'r8', w: MK.W, h: MK.H, sampling: 'bilinear' });
+            if (!this.mask) { this.log.warn('bmw colour: mask refused'); return; }
+            this.c.pixels(this.mask, null, px);
             this.ref = this.c.effect({ target: 'panel', klass: 'overlay', z: 50, x: 0, y: 0, w: W, h: H, fs: TINT_FS, blend: 'min' });
             if (!this.ref) { this.log.warn('bmw colour: layer refused'); return; }
+            this.c.bind(this.ref, 'u_tmask', this.mask);
             this.last = '';
             this.log.info('bmw colour: on, over BMW\'s own dash (blend min)');
         }
@@ -138,17 +139,18 @@ class OemTint {
     }
     _values(force) {
         if (!this.ref || !this.c || !this.c.ready) return;
-        const v = this.o.values().map((x) => Math.round(Math.max(0, Math.min(1, x || 0)) * 200) / 200);
-        const key = v.join(',');
+        const v = this.o.values();
+        const n1 = needleAt(MK.SPEED, v[0] || 0, SPEED_MID).map(Math.round), n2 = needleAt(MK.REV, v[1] || 0, REV_MID).map(Math.round);
+        const key = n1.join(',') + '|' + n2.join(',');
         if (!force && key === this.last) return;
         this.last = key;
-        this.c.uniform(this.ref, 'u_tval', [v[0], v[1], v[2] || 0.875, v[3] || 0], { type: 'vec4' });
-        this.c.uniform(this.ref, 'u_tsm', [v[4] || 0, 0, 0, 0], { type: 'vec4' });
+        this.c.uniform(this.ref, 'u_nd1', n1, { type: 'vec4' });
+        this.c.uniform(this.ref, 'u_nd2', n2, { type: 'vec4' });
     }
     _off() {
         if (this.c) { try { this.c.close(); } catch (e) { /* gone */ } this.log.info('bmw colour: off'); }
-        this.c = null; this.ref = 0; this.hue = -1; this.state = 'off';
+        this.c = null; this.ref = 0; this.mask = 0; this.hue = -1; this.state = 'off';
     }
 }
 
-module.exports = { OemTint, hueRgb, TINT_FS };
+module.exports = { OemTint, hueRgb, TINT_FS, needleAt, maskPixels };
