@@ -4,6 +4,7 @@ Newest first.
 
 ## Dec 5 2026
 
+- **Custom Clusters 1.18.4:** the Button test's values show again: they were drawn under the right column of the Settings tab, which now reaches the bottom of the screen, so they were cut off; they sit in a strip at the top of the tab now (the stalks and wheel buttons on one line, the last change under it). The Showcase colour row is gone with the Showcase theme. A setting's value is cut to fit beside its name (Custom HUDs 1.10.2 too).
 - **Custom Clusters 1.18.3:** the Showcase theme really is out of the choices now (1.18.2 left it in).
 - **Custom Clusters 1.18.2:** the Showcase theme is no longer in the theme choices (the owner uses BMW's own dash with the picture on it now: "Picture on BMW's own dash", the Phone tab and the picture sent from the phone stay). A setting still on it falls back to the default.
 - **Custom Clusters 1.18.1, Custom HUDs 1.10.1:** fewer tabs on the centre-screen page. Custom Clusters: Themes, BMW colour, Map, Phone, Settings (Readouts, Badge, Alerts and G-meter gone). Custom HUDs: Layouts, Position, Colours, Phone, Settings (Readouts, Alerts and G-meter gone). Their settings keep the values they had.
