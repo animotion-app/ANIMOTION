@@ -76,6 +76,9 @@ mgu.run({
         const car = new Car(ctx, ['speed', 'gear'], {});
         const hud = new HudAlert({ id: ctx.spec.id, socketPath: process.env.HUD_CLUSTER_SOCKET || undefined, log: ctx.log });
         const lights = new LightWatch(ctx.log);
+        let lightSeenAt = 0;
+        // the camera stops sending: the HUD light goes out after a moment
+        setInterval(() => { if (lightSeenAt && Date.now() - lightSeenAt > 1500) { lightSeenAt = 0; hud.light(null); } }, 500);
         let stoppedSince = null, lastAlert = 0, flashUntil = 0, realAt = 0, page = 'view', speedKmh = 0;
         const scene = new LiveScene();
         // the demo: only until the car's camera answers (or always, or never: the demo setting)
@@ -91,6 +94,9 @@ mgu.run({
                 if (key.indexOf('ObjectRecognitionFrontCamera2.') === 0 || key === 'LaneBoundaries.LaneBoundaries') realAt = Date.now();
                 if (key !== 'TrafficLightRecognitionFrontCameraLegacy.RecognitionTrafficLightCamera') return;
                 const now = Date.now(), changed = lights.feed(v, now);
+                // the small traffic light on the HUD, live: lit at the camera's colour while it follows a light
+                const L = lights.light, seen = L && L.id !== null && L.id !== 63 && LIGHT[L.col];
+                if (ctx.settings.get('hudLight') !== false) { hud.light(seen ? L.col : null); lightSeenAt = seen ? now : lightSeenAt; } else hud.light(null);
                 const waited = stoppedSince !== null && now - stoppedSince >= (Number(ctx.settings.get('lightWait')) || 2) * 1000;
                 // green: the colour it changed to (2), after red or red and amber
                 const toGreen = changed && lights.lastChange && lights.lastChange.to === 2 && (lights.lastChange.from === 0 || lights.lastChange.from === 3);

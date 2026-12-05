@@ -1,8 +1,8 @@
 {
   "id": "live_view",
   "title": "Live View",
-  "description": "What your car sees, live: a 3D view of the road ahead drawn from the car's own front camera (BMW's environment model): the lane lines with their real curves, every car, van, truck, bike and person it follows in its lane, the car ahead with its distance and time gap, traffic signs where they stand. Plus a sensor check (which signals your car sends) and an alert on the HUD when the traffic light changes while you wait.",
-  "version": "0.3.0",
+  "description": "What your car sees, live: a 3D view of the road ahead drawn from the car's own front camera (BMW's environment model): the lane lines with their real curves, every car, van, truck, bike and person it follows in its lane, the car ahead with its distance and time gap, traffic signs where they stand. A small live traffic light on the HUD (red, amber, green as the camera sees it). Plus a sensor check (which signals your car sends) and an alert on the HUD when the traffic light changes while you wait.",
+  "version": "0.4.0",
   "internet": true,
   "maxDiskUsage": 20971520,
   "vendor": "custom",
@@ -173,6 +173,13 @@
           "White"
         ]
       ]
+    },
+    {
+      "key": "hudLight",
+      "type": "bool",
+      "label": "Traffic light on the HUD",
+      "default": true,
+      "help": "A small traffic light at the top right of the HUD, lit red, amber or green as the car's camera sees the light ahead. Shows only while the camera follows a light."
     },
     {
       "key": "lightAlert",
