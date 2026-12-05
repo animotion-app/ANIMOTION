@@ -23,6 +23,9 @@ const HudApp = require('./hud');
 const Page = require('./page');
 const { settingsView } = require('./settings_view');
 
+// the theme categories: chips on the Themes and HUD layouts tabs (page.js catChips); BMW's own shows in every one
+const CATS = [{ id: 'all', name: 'All' }, { id: 'anime', name: 'Anime', themes: ['bs'] }, { id: 'gameboi', name: 'Game Boi', themes: ['gb', 'gbc'] }];
+
 /** The HUD's copy of the engine and page modules, reading hudw.pack. */
 function hudModules() {
     const mine = (k) => path.dirname(k) === __dirname && k !== __filename;
@@ -84,7 +87,7 @@ mgu.run({
         if (!e || !e.cluster) return;
         const page = new Page(ctx, e.cluster, {
             title: ctx.spec.title, what: 'cluster',
-            look: { name: 'Themes', style: 'hero', tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', bs: 'space · planet dials' } },
+            look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', bs: 'space · planet dials' } },
             tabs: ['look', 'hud', 'bmw', 'map', 'phone', 'settings'],
             settings: ['units', 'tempUnit', 'pressureUnits', 'powerUnits', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'bsClock', 'shiftBefore', 'coldGuard', 'showBoost', 'nightDim', 'cameraNotch', 'keepStrip', 'msgRoom', 'bcThemes', 'buttonTest', 'autoStart', 'holiday', 'demo'],
             modeCheck: ['HMI', 'MDrive', 'Engine', 'Sport2'],
@@ -93,7 +96,7 @@ mgu.run({
         // the HUD's page: drawn by the cluster page's loop while open; its Cluster tab goes back
         const hudPage = e.hud ? new H.Page(Object.assign(Object.create(ctx), { settings: e.hctx.settings }), e.hud, {
             title: ctx.spec.title, what: 'HUD', host: page,
-            look: { name: 'HUD layouts', style: 'cards', tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', bs: 'space · rpm bar in Sport', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
+            look: { name: 'HUD layouts', style: 'cards', cats: CATS, tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', bs: 'space · rpm bar in Sport', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
             tabs: ['cluster', 'look', 'position', 'colours', 'phone', 'settings'],
             settings: ['on', 'follow', 'showClock', 'showOil', 'showCoolant', 'showBoost', 'navDirections'],
             modeCheck: ['HMI', 'MDrive', 'Sport2'],
