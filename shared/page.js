@@ -52,7 +52,7 @@ const PHEV_KEY = { hybrid: 'inHybrid', electric: 'inElectric' };
 const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
 // each tab's icon sits in a rounded square of its own colour, like the iPhone's Settings
 const TILE = { look: '#ff9f0a', readouts: '#7b5cff', position: '#00c2d1', map: '#2bd96b', badge: '#ff3fa4', alerts: '#ff4545',
-    gmeter: '#b44dff', colours: '#b44dff', bmw: '#2f8cff', settings: '#6c5f99', phone: '#2bd96b' };
+    gmeter: '#b44dff', colours: '#b44dff', bmw: '#2f8cff', settings: '#6c5f99', phone: '#2bd96b', hud: '#ff7a1a', cluster: '#ff7a1a' };
 const TAB = {
     look: { icon: 'screen' },
     readouts: { name: 'Readouts', icon: 'lines' },
@@ -65,6 +65,9 @@ const TAB = {
     bmw: { name: 'BMW colour', icon: 'colour' },
     settings: { name: 'Settings', icon: 'cog' },
     phone: { name: 'Phone', icon: 'phone' },
+    // the all-in-one app (Dec 5 2026): the cluster's page and the HUD's page, each with a tab that opens the other
+    hud: { name: 'HUD', icon: 'screen' },
+    cluster: { name: 'Cluster', icon: 'screen' },
 };
 
 // the kit's own chrome (header, bar, Settings sheet) in BMW blue, to match the page
@@ -73,7 +76,7 @@ Object.assign(themes.THEMES.m_tricolour, { sel: C.blue, selText: '#ffffff', acce
 class Page {
     constructor(ctx, hud, cfg) {
         this.ctx = ctx; this.hud = hud; this.cfg = cfg;
-        this.tab = cfg.tabs[0];
+        this.tab = cfg.tabs.filter((t) => t !== 'hud' && t !== 'cluster')[0] || cfg.tabs[0];     // not the other page's tab
         this.picker = null;              // { key, title } while a list of choices is open over the page
         this.loop = null;
         this.slotLayout = null;          // Readouts: the layout whose slots are edited (null: the one showing)
@@ -85,6 +88,13 @@ class Page {
 
     start() {
         const ctx = this.ctx;
+        // the all-in-one app's second page (cfg.host: the first): drawn by the first one's loop while it is open
+        if (this.cfg.host) {
+            this.loop = { kick: () => this.cfg.host.kick() };
+            ctx.settings.onChange(() => this.kick());
+            this.hud.onStatus(() => this.kick());
+            return;
+        }
         this.loop = ctx.loop('MAIN', 10, () => this.render());
         ctx.settings.onChange(() => this.kick());
         ctx.onLayout(() => this.kick());
@@ -136,6 +146,8 @@ class Page {
     chooseLayout(key, v, all) {
         const scr = this.hud.screen;
         // all: a gallery tap while it changes with the drive mode sets Comfort, Sport and Eco together (flick between themes in one tap)
+        // the all-in-one HUD: a layout picked here wins over "HUD matches the cluster" (turned off)
+        if (this.item('follow') && this.get('follow') === true) this.set('follow', false);
         const put = () => { this.set(key, v); if (all && key !== 'hudLayout') ['inComfort', 'inSport', 'inEco'].forEach((k) => { if (k !== key) this.set(k, v); }); };
         if (v === 'off' || !scr || !scr.otherOn()) {
             if (scr) scr.release();
@@ -167,6 +179,7 @@ class Page {
 
     /* ---------- drawing ---------- */
     render() {
+        if (this.guest && this.guestOn) return this.guest.render();         // the all-in-one app's other page is open
         const cv = this.ctx.canvas(W, H);
         const bottom = G.pageBottom(cv);
         const h = bottom + 8;
@@ -231,11 +244,15 @@ class Page {
             icon(cv, (TAB[id] || {}).icon, x + 12 + ts / 2, y + h / 2, '#ffffff', ts / 44);
             cv.text(fit(cv, this.tabName(id), 20, 'bold', w - ts - 36), x + ts + 24, y + 30 - dy, 20, '#ffffff', { font: 'bold', literal: true });
             cv.text(fit(cv, this.tabValue(id), 14, null, w - ts - 36), x + ts + 24, y + 52 - dy * 1.5, 14, sel ? '#ffffffdd' : C.dim, { literal: true });
-            cv.target(x, y, w, h, () => { this.tab = id; this.picker = null; this.kick(); }, 'tab:' + id, 12);
+            cv.target(x, y, w, h, () => {
+                if ((id === 'hud' || id === 'cluster') && this.cfg.pair) { this.picker = null; this.cfg.pair.go(); this.kick(); return; }
+                this.tab = id; this.picker = null; this.kick();
+            }, 'tab:' + id, 12);
         });
     }
     tabName(id) { return id === 'look' ? this.cfg.look.name : TAB[id].name; }
     tabValue(id) {
+        if ((id === 'hud' || id === 'cluster') && this.cfg.pair) return this.cfg.pair.value();
         if (id === 'look') return this.layoutName(this.shownName());
         if (id === 'readouts') { const l = this.editLayout(); return l ? this.layoutName(l) + ' · ' + this.hud.slotsOf(l).length + ' slots' : 'none here'; }
         if (id === 'position') {

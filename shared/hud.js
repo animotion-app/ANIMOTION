@@ -442,6 +442,14 @@ const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
 const BC_HOLD_MS = 800;          // BC held this long: the next theme instead (a short press opens the theme's Waze window)
 // HUD layouts that swap with their Sport version by themselves (picking either one for any mode: the rev bar in Sport only)
 const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbc: 'gbc_sport', bs: 'bs_sport' };
+// Custom Clusters' own HUD (config.mergedHud, Dec 5 2026): with "HUD matches the cluster" on, the HUD layout that goes
+// with the cluster theme picked now (its Sport twin swaps in by itself); Disc Dash, the music one, gets the Lyric HUD
+const FOLLOW = { off: 'off', mario: 'mario', gb: 'gb', gbc: 'gbc', bs: 'bs', dd: 'lyrics' };
+// the all-in-one app (config.merged: the cluster and the HUD in one app) says what it draws here about every second,
+// one file per target; Custom Clusters and Custom HUDs (config.yieldToMerged) step aside on that target while it is
+// fresh and on, so two apps never draw on the cluster or the HUD at once
+const MERGED_DIR = process.env.SCREEN_DIR || '/dev/shm/bimmer-lab';
+const MERGED_FRESH_MS = 5000;
 // a plug-in hybrid's eDrive mode (issue #31; the idea from FDX100's KurdBimmer Themes): its own theme when the driver
 // picked one ("In Hybrid" / "In Electric", Cluster Themes), else the drive mode's
 const PHEV_KEY = { hybrid: 'inHybrid', electric: 'inElectric' };
@@ -1233,6 +1241,7 @@ class HudApp {
         if (this.popupWatch) this.popupWatch.start();
         if (this.relay) this._guard('relay', () => this.relay.start());
         if (this.target === 'hud') this.claimTimer = setInterval(() => this._guard('hud claim', () => this._hudClaim()), CLAIM_MS);
+        if (this.config.merged || this.config.yieldToMerged) { this._mergedBeat(); this.mergedTimer = setInterval(() => this._guard('all-in-one', () => this._mergedBeat()), CLAIM_MS); }
         this._status();
         this._startDme();
         if (this.waze) { this.waze.start(); this._wazeWant(); }
@@ -1434,7 +1443,7 @@ class HudApp {
         clearInterval(this.themeTimer);
         clearInterval(this.statusTimer);
         clearInterval(this.dmeTimer);
-        clearInterval(this.claimTimer);
+        clearInterval(this.claimTimer); clearInterval(this.mergedTimer);
         clearTimeout(this.statusAskT);
         clearTimeout(this.modeT);
         clearInterval(this.scTimer); this.scTimer = null;
@@ -1710,6 +1719,7 @@ class HudApp {
     _layoutName() {
         if (this.screen && this.screen.yielded) return 'off';
         if (this.claimBy) return 'off';
+        if (this.mergedYield) return 'off';             // the all-in-one app draws this target (config.yieldToMerged)
         if (this.vstate.hold()) return 'off';           // the switch-off guard (_vehKeep keeps what is up at 8)
         return this._chosenName();
     }
@@ -1730,6 +1740,11 @@ class HudApp {
         return back || n;
     }
     _settingName() {
+        if (this.config.merged && this.target === 'hud' && this.setting('on') === false) return 'off';   // "HUD from this app" off
+        if (this.follow && this.setting('follow') === true) {                             // "HUD matches the cluster"
+            const m = FOLLOW[this.follow()];
+            if (m !== undefined) return m;
+        }
         if (this.setting('byMode') === true && this.drivePhev) {
             const v = this.setting(PHEV_KEY[this.drivePhev]);
             if (v && v !== 'same') return v;
@@ -1755,6 +1770,33 @@ class HudApp {
         }
         const want = this._chosenName();
         HudClaim.standing(CLAIM_ID, !!(want && want !== 'off'));
+    }
+
+    /**
+     * Every second, with config.merged or config.yieldToMerged: the all-in-one app writes whether it draws this target
+     * (MERGED_DIR/allinone-<target>.json); Custom Clusters / Custom HUDs read it and step aside while it does.
+     */
+    _mergedBeat() {
+        const file = path.join(MERGED_DIR, 'allinone-' + this.target + '.json');
+        if (this.config.merged) {
+            const n = this._pickedName(), on = !!(n && n !== 'off');
+            if (on || this.mergedSaid) {
+                this.mergedSaid = on;
+                try { fs.mkdirSync(MERGED_DIR); } catch (e) { /* there */ }
+                try { fs.writeFileSync(file, JSON.stringify({ on, at: Date.now() })); } catch (e) { /* no /dev/shm: nothing to tell */ }
+            }
+            return;
+        }
+        let yieldNow = false;
+        try {
+            const b = JSON.parse(fs.readFileSync(file, 'utf8')), now = Date.now();
+            yieldNow = b.on === true && now - b.at < MERGED_FRESH_MS && now >= b.at - 1000;
+        } catch (e) { /* no all-in-one app */ }
+        if (yieldNow !== !!this.mergedYield) {
+            this.mergedYield = yieldNow;
+            this.log.info(yieldNow ? 'the all-in-one app draws the ' + this.label + ': stepping aside' : 'the all-in-one app let go: drawing again');
+            this._rebuild();
+        }
     }
 
     /**
@@ -2645,6 +2687,7 @@ class HudApp {
         this.car.setRedline(this.setting('redline'));
         const name = this._layoutName();
         this.activeName = name;
+        if (this.onShown) this._guard('shown', () => this.onShown(name));        // Custom Clusters: its HUD follows
         this.holidayAt = this._holidayNow();     // the light string's holiday (garland.js); the minute timer rebuilds when it changes
         this.mapLayout = false;
         this.mapRect = null;
