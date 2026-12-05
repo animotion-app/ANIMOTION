@@ -1,8 +1,8 @@
 {
   "id": "custom_huds",
   "title": "Custom HUDs",
-  "description": "My own HUD layouts: Mario and Mario Sport (rev bar), Game Boi and Game Boi Sport (rpm bar), Game Boi Charizard and Game Boi Charizard Sport (amber, melting; rpm bar), Beerus Space and Beerus Space Sport (rpm bar), Showcase (your picture or video) and the Lyric HUD (live lyrics of the song playing), with the gear, speed or rpm and the drive mode.",
-  "version": "1.8.0",
+  "description": "My own HUD layouts: Mario, Game Boi, Game Boi Charizard (amber, melting) and Beerus Space, each one layout for every drive mode that adds its rev bar by itself in Sport, Showcase (your picture or video) and the Lyric HUD (live lyrics of the song playing), with the gear, speed or rpm and the drive mode.",
+  "version": "1.9.0",
   "internet": true,
   "maxDiskUsage": 62914560,
   "vendor": "custom",
@@ -160,35 +160,19 @@
         ],
         [
           "mario",
-          "Mario (speed, gear, mode)"
-        ],
-        [
-          "mario_sport",
-          "Mario Sport (with the rev bar)"
+          "Mario (rev bar in Sport)"
         ],
         [
           "gb",
-          "Game Boi"
-        ],
-        [
-          "gb_sport",
-          "Game Boi Sport"
+          "Game Boi (rpm bar in Sport)"
         ],
         [
           "gbc",
-          "Game Boi Charizard"
-        ],
-        [
-          "gbc_sport",
-          "Game Boi Charizard Sport"
+          "Game Boi Charizard (melting rpm bar in Sport)"
         ],
         [
           "bs",
-          "Beerus Space"
-        ],
-        [
-          "bs_sport",
-          "Beerus Space Sport"
+          "Beerus Space (rpm bar in Sport)"
         ],
         [
           "sc",
@@ -218,35 +202,19 @@
         ],
         [
           "mario",
-          "Mario (speed, gear, mode)"
-        ],
-        [
-          "mario_sport",
-          "Mario Sport (with the rev bar)"
+          "Mario (rev bar in Sport)"
         ],
         [
           "gb",
-          "Game Boi"
-        ],
-        [
-          "gb_sport",
-          "Game Boi Sport"
+          "Game Boi (rpm bar in Sport)"
         ],
         [
           "gbc",
-          "Game Boi Charizard"
-        ],
-        [
-          "gbc_sport",
-          "Game Boi Charizard Sport"
+          "Game Boi Charizard (melting rpm bar in Sport)"
         ],
         [
           "bs",
-          "Beerus Space"
-        ],
-        [
-          "bs_sport",
-          "Beerus Space Sport"
+          "Beerus Space (rpm bar in Sport)"
         ],
         [
           "sc",
@@ -270,35 +238,19 @@
         ],
         [
           "mario",
-          "Mario (speed, gear, mode)"
-        ],
-        [
-          "mario_sport",
-          "Mario Sport (with the rev bar)"
+          "Mario (rev bar in Sport)"
         ],
         [
           "gb",
-          "Game Boi"
-        ],
-        [
-          "gb_sport",
-          "Game Boi Sport"
+          "Game Boi (rpm bar in Sport)"
         ],
         [
           "gbc",
-          "Game Boi Charizard"
-        ],
-        [
-          "gbc_sport",
-          "Game Boi Charizard Sport"
+          "Game Boi Charizard (melting rpm bar in Sport)"
         ],
         [
           "bs",
-          "Beerus Space"
-        ],
-        [
-          "bs_sport",
-          "Beerus Space Sport"
+          "Beerus Space (rpm bar in Sport)"
         ],
         [
           "sc",
@@ -322,35 +274,19 @@
         ],
         [
           "mario",
-          "Mario (speed, gear, mode)"
-        ],
-        [
-          "mario_sport",
-          "Mario Sport (with the rev bar)"
+          "Mario (rev bar in Sport)"
         ],
         [
           "gb",
-          "Game Boi"
-        ],
-        [
-          "gb_sport",
-          "Game Boi Sport"
+          "Game Boi (rpm bar in Sport)"
         ],
         [
           "gbc",
-          "Game Boi Charizard"
-        ],
-        [
-          "gbc_sport",
-          "Game Boi Charizard Sport"
+          "Game Boi Charizard (melting rpm bar in Sport)"
         ],
         [
           "bs",
-          "Beerus Space"
-        ],
-        [
-          "bs_sport",
-          "Beerus Space Sport"
+          "Beerus Space (rpm bar in Sport)"
         ],
         [
           "sc",
