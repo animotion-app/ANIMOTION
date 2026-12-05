@@ -164,6 +164,8 @@
  *             Proven by Redline with CarPlay / Apple Maps only; Waze over CarPlay sends the car no turns.
  *             Any text or badge with "navHide": true is drawn empty while the nav widget shows a turn (a layout with no
  *             free corner puts the directions over something less needed then).
+ *   gbchud    the Game Boi Charizard HUD's parts (shared/gbcdash.js, layouts from tools/gen_gbc_hud.js): gbhud's box or rpm
+ *             bar, melting ("melt" 0..1, "partH": the part's height; the layer's extra height is room for the drips).
  *   gbcdash / gbcpic  effect layers, the Game Boi Charizard theme (shared/gbcdash.js, layout from tools/gen_gbc_cluster.js):
  *             the Game Boi console with an amber LCD and the heat (Sport: the window, screen and buttons melt, the car melts
  *             near the dragon; Comfort: the tail's heat ripples the window's edge), the car placed on the road by the speed;
@@ -394,7 +396,7 @@ function msgPixels(buf, rects, ox, oy, lw, lh) {
     return out || buf;
 }
 const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcpic: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
@@ -2874,8 +2876,17 @@ class HudApp {
             c.uniform(ref, 'u_e', [0, 0, 0, 0], { type: 'vec4' });
             x.lcd = null;
             x.carX = 0;
-        } else if (w.type === 'gbcdash' || w.type === 'gbcpic') {
-            if (w.type === 'gbcdash') {
+        } else if (w.type === 'gbcdash' || w.type === 'gbcpic' || w.type === 'gbchud') {
+            if (w.type === 'gbchud') {
+                // the Game Boi HUD's part, melting: the layer is the part plus room under it for the drips (partH: the part)
+                const bar = w.part === 'bar', fg = color(t, 'fg'), dim = color(t, 'dim');
+                c.uniform(ref, 'u_size', [w.w, w.h]);
+                c.uniform(ref, 'u_c', [fg[0] / 255, fg[1] / 255, fg[2] / 255, 1], { type: 'vec4' });
+                c.uniform(ref, 'u_dim', [dim[0] / 255, dim[1] / 255, dim[2] / 255, 0.35], { type: 'vec4' });
+                c.uniform(ref, 'u_bar', [w.segments || 20, w.gap || 6, w.frame || 4, typeof w.melt === 'number' ? w.melt : 1], { type: 'vec4' });
+                c.uniform(ref, 'u_m', [w.partH || w.h, 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_d', [0, 7000, 0, bar ? 1 : 0], { type: 'vec4' });
+            } else if (w.type === 'gbcdash') {
                 const lcd = GBC.LCD;      // amber in every drive mode
                 c.uniform(ref, 'u_d', [0, 0, 0, 0], { type: 'vec4' });
                 c.uniform(ref, 'u_e', [0, 0, 0, 0], { type: 'vec4' });
@@ -3756,6 +3767,15 @@ class HudApp {
             x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
             x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
             x.c.uniform(x.ref, 'u_m', m, { type: 'vec4' });
+        } else if (w.type === 'gbchud') {
+            if (w.part !== 'bar') return;
+            const rpmRaw = this._raw('rpm'), rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, red = this.setting('redline') || 7000;
+            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0;
+            const d = [isNum(rpm) ? Math.round(rpm / 20) * 20 : 0, red - 500, flash, 1];
+            const key = d.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
         } else if (w.type === 'gbcpic') {
             // Small D in Comfort and Eco Pro (and before the car says), Big D in Sport; the fire flickers faster with the revs
             const on = (w.mode === 'sport') === (this.driveMode === 'sport');

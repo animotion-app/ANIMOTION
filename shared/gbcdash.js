@@ -244,4 +244,60 @@ const PIC = {
     sport: { pic: [10, 56, 230, 259], fire: [78, 40, 64, 84], cell: 3, lines: 0 },
 };
 
-module.exports = { gbcdash: DASH_FS, gbcpic: PIC_FS, LCD, layout: { LW, LH, G, PIC, DX: GB.layout.DX, BX: GB.layout.BX } };
+
+// The Game Boi Charizard HUD (Custom HUDs, layouts gbc / gbc_sport): the Game Boi HUD's parts in amber, melting.
+//   gbchud  part 0: the gear box, its frame sagging with drips hanging from its bottom edge and its sides rippling;
+//           part 1: the rpm bar, each lit segment dripping (longer the higher the revs), red near the redline.
+//   u_size (w, h of the layer: the part's box plus room under it for the drips), u_d (rpm, red zone from, flash 0/1, part),
+//   u_c / u_dim (lit and faint colour), u_bar (segments, gap, frame thickness, melt 0..1), u_m (the part's own height, 0, 0, 0),
+//   u_clock (s)
+const HUD_FS = [
+    'precision mediump float;',
+    'uniform vec2 u_size;', 'uniform vec4 u_d;', 'uniform vec4 u_c;', 'uniform vec4 u_dim;', 'uniform vec4 u_bar;', 'uniform vec4 u_m;', 'uniform float u_clock;',
+    'varying vec2 v_uv;',
+    'float gs(float x, float c, float w) { float d = (x - c) / w; return exp(-d * d); }',
+    'void main() {',
+    '    vec2 p = v_uv * u_size;',
+    '    float t = u_clock, melt = u_bar.w, H = u_m.x, W = u_size.x;',
+    '    vec4 o = vec4(0.0);',
+    '    if (u_d.w < 0.5) {',
+    // the box: drips along the bottom, the sides ripple, the bottom sags a little in the middle
+    '        float d = 2.0 * gs(p.x, 0.5 * W, 0.35 * W);',
+    '        d += 14.0 * (0.7 + 0.3 * sin(t * 1.3)) * gs(p.x, 0.16 * W, 4.0);',
+    '        d += 9.0 * (0.7 + 0.3 * sin(t * 1.7 + 2.0)) * gs(p.x, 0.38 * W, 3.0);',
+    '        d += 17.0 * (0.7 + 0.3 * sin(t * 1.1 + 4.0)) * gs(p.x, 0.61 * W, 4.5);',
+    '        d += 11.0 * (0.7 + 0.3 * sin(t * 1.5 + 1.0)) * gs(p.x, 0.84 * W, 3.5);',
+    '        float sy = smoothstep(0.35 * H, H, p.y);',
+    '        vec2 q = vec2(p.x + melt * 1.5 * sin(p.y / 7.0 + t * 2.0) * (gs(p.x, 0.0, 10.0) + gs(p.x, W, 10.0)), p.y - melt * d * sy);',
+    '        float th = u_bar.z;',
+    '        float inBox = step(0.0, q.x) * step(q.x, W) * step(0.0, q.y) * step(q.y, H);',
+    '        float inside = step(th, q.x) * step(q.x, W - th) * step(th, q.y) * step(q.y, H - th);',
+    '        float a = inBox * (1.0 - inside);',
+    '        vec3 col = mix(u_c.rgb, vec3(1.0, 0.33, 0.12), clamp((p.y - H) / 18.0, 0.0, 1.0) * melt);',      // the drips' tips glow red
+    '        o = vec4(col, u_c.a * a);',
+    '    } else {',
+    // the bar: each lit segment drips; the drips grow with the revs
+    '        float n = u_bar.x, gap = u_bar.y;',
+    '        float slot = (W + gap) / n;',
+    '        float i = floor(p.x / slot);',
+    '        float fx = p.x - i * slot;',
+    '        float sw = slot - gap;',
+    '        float frac = clamp(u_d.x / 8000.0, 0.0, 1.0);',
+    '        float lit = step(i + 0.5, floor(frac * n + 0.5));',
+    '        float hz = fract(sin(i * 12.9898) * 43758.5453);',
+    '        float len = melt * lit * (4.0 + 15.0 * hz) * (0.45 + 0.55 * frac) * (0.7 + 0.3 * sin(t * 1.4 + i));',
+    '        float d = len * gs(fx, 0.5 * sw + (hz - 0.5) * 0.4 * sw, 0.22 * sw) * smoothstep(0.3 * H, H, p.y);',
+    '        float y = p.y - d;',
+    '        float m = step(fx, sw) * step(0.0, i) * step(i, n - 1.0) * step(0.0, y) * step(y, H);',
+    '        float hot = step(u_d.y / 8000.0, (i + 0.5) / n);',
+    '        vec3 red = vec3(1.0, 0.165, 0.165);',
+    '        vec3 col = mix(u_c.rgb, red, max(hot, u_d.z));',
+    '        col = mix(col, vec3(1.0, 0.33, 0.12), clamp((p.y - H) / 14.0, 0.0, 1.0) * melt);',
+    '        o = mix(vec4(u_dim.rgb, u_dim.a), vec4(col, 1.0), lit) * m;',
+    '    }',
+    '    gl_FragColor = o;',
+    '}'].join('\n');
+// HUD geometry: the Game Boi HUD's (shared/gbdash.js HUD), with room for drips under the box and the bar
+const HUD = { BOX: GB.layout.HUD.BOX, BAR: GB.layout.HUD.BAR, SPEED: GB.layout.HUD.SPEED, DRIP: 20 };
+
+module.exports = { gbcdash: DASH_FS, gbcpic: PIC_FS, gbchud: HUD_FS, LCD, layout: { LW, LH, G, PIC, HUD, DX: GB.layout.DX, BX: GB.layout.BX } };
