@@ -70,7 +70,10 @@ class LiveScene {
             const a = clothoid(p.x || 0, p.y || 0, base.angle || 0, base.curvature || 0, s1.curvatureChange || 0, Math.min(150, s1.validLength), 2);
             let pts = a.pts;
             if (ok(s2.commonClothoidParametersInvalidFlags) && s2.validLength > 0) pts = clothoid(a.x, a.y, a.th, a.c, s2.curvatureChange || 0, Math.min(150, s2.validLength), 2, pts).pts;
-            out.push({ id: b.id, p: typeof b.existenceProbability === 'number' ? b.existenceProbability : 1, pts, side: (p.y || 0) >= 0 ? 'left' : 'right' });
+            // a lane line runs along the road; the camera also reports stop lines and junction edges across it (seen on the
+            // car: -1.24 rad, about 71 degrees, at full confidence): those are kept apart, not drawn as lanes
+            const ang = base.angle || 0;
+            out.push({ id: b.id, p: typeof b.existenceProbability === 'number' ? b.existenceProbability : 1, pts, side: (p.y || 0) >= 0 ? 'left' : 'right', angle: ang, along: Math.abs(ang) <= 0.4 });
         });
         return out;
     }

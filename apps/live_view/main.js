@@ -45,7 +45,10 @@ const LIST = [
     ['de.bmw.dass.driverassistanceapplications.DisplayDriverAssistanceLateralCoordinated', ['displayLaneMarkings', 'displayArrows', 'displaySteeringWheel'], 'Lane assist display'],
 ];
 
-/** The traffic light the camera follows, and "it changed while we waited". */
+// the light's colour as the camera sends it, named from the car (Dec 2026 drive: at three lights 0 -> 3 -> 2, the UK's
+// red, red and amber, green; 1 not seen yet, amber by the sequence; 15 none)
+const LIGHT = { 0: { name: 'red', col: [255, 60, 50] }, 1: { name: 'amber', col: [255, 180, 40] }, 2: { name: 'green', col: [60, 230, 110] }, 3: { name: 'red + amber', col: [255, 120, 40] } };
+/** The traffic light the camera follows, and "it turned green while we waited". */
 class LightWatch {
     constructor(log) { this.log = log; this.light = null; this.held = null; this.stoppedAt = null; this.changes = []; this.alertAt = 0; this.tally = { color: {}, status: {}, id: {} }; }
     /** The camera's message: { trafficLightID, trafficLightColor, trafficLightStatus, qualityRecognitionTrafficLight, ... } */
@@ -63,7 +66,8 @@ class LightWatch {
         this.held = { id, col, since: now };
         this.changes.unshift({ at: now, id, from, to: col, q }); if (this.changes.length > 6) this.changes.pop();
         this.log.info('light ' + id + ' changed colour ' + from + ' -> ' + col + ' (held ' + Math.round(heldMs / 100) / 10 + ' s, status ' + st + ', quality ' + q + ')');
-        return heldMs >= 1200;
+        this.lastChange = { from, to: col };
+        return heldMs >= 1200 || from === 3;      // red and amber is short: its change to green counts at once
     }
 }
 
@@ -88,7 +92,9 @@ mgu.run({
                 if (key !== 'TrafficLightRecognitionFrontCameraLegacy.RecognitionTrafficLightCamera') return;
                 const now = Date.now(), changed = lights.feed(v, now);
                 const waited = stoppedSince !== null && now - stoppedSince >= (Number(ctx.settings.get('lightWait')) || 2) * 1000;
-                if (changed && waited && now - lastAlert > 5000) {
+                // green: the colour it changed to (2), after red or red and amber
+                const toGreen = changed && lights.lastChange && lights.lastChange.to === 2 && (lights.lastChange.from === 0 || lights.lastChange.from === 3);
+                if (toGreen && waited && now - lastAlert > 5000) {
                     lastAlert = now; flashUntil = now + 3000;
                     if (ctx.settings.get('lightAlert') !== false) hud.show(3000);
                     if (loop && loop.kick) loop.kick();
@@ -125,7 +131,17 @@ mgu.run({
             cv.roundRect(20, 18, 420, 40, 12, [8, 14, 24, 200]);
             cv.circle(42, 38, 7, isDemo ? C.seen : realAt && now - realAt < 2000 ? C.live : C.none);
             cv.text(isDemo ? 'DEMO · the car\'s camera has not answered yet' : objs.length + ' seen · camera' + (w && w.statusWeatherCamera ? ' · ' + String(w.statusWeatherCamera).toLowerCase().replace(/_/g, ' ') : ''), 58, 44, 16, C.text, { literal: true });
-            if (now < flashUntil) { cv.roundRect(W / 2 - 160, 18, 320, 44, 14, [20, 120, 60, 235]); cv.text('Light changed: GO', W / 2, 47, 20, C.text, { align: 'center', font: 'bold', literal: true }); }
+            // the light the camera follows: a small signal head, lit at its colour
+            const L = lights.light, Lc = L && now - L.at < 2000 && LIGHT[L.col];
+            if (Lc && now >= flashUntil) {
+                const lx = W / 2 - 24, ly = 14;
+                cv.roundRect(lx, ly, 48, 112, 12, [14, 18, 26, 235]);
+                [[0, [255, 60, 50]], [1, [255, 180, 40]], [2, [60, 230, 110]]].forEach(([i, c]) => {
+                    const on = (L.col === 0 && i === 0) || (L.col === 3 && i < 2) || (L.col === 1 && i === 1) || (L.col === 2 && i === 2);
+                    cv.circle(lx + 24, ly + 22 + i * 34, 13, on ? c : [40, 46, 58]);
+                });
+            }
+            if (now < flashUntil) { cv.roundRect(W / 2 - 160, 18, 320, 44, 14, [20, 120, 60, 235]); cv.text('Green: GO', W / 2, 47, 20, C.text, { align: 'center', font: 'bold', literal: true }); }
             pageBtn(cv, 'Sensor check', 'check');
             return ctx.ui.image('MAIN_GFX', cv);
         };
@@ -157,7 +173,7 @@ mgu.run({
             const L = lights.light, fresh = L && now - L.at < 3000;
             cv.circle(kx + 70, 140, 44, fresh && L.col !== 15 && L.col !== null ? '#2a3546' : '#151b24');
             cv.text(fresh && L.col !== null && L.col !== 15 ? String(L.col) : '--', kx + 70, 152, 34, C.text, { align: 'center', font: 'bold', literal: true });
-            cv.text(fresh ? 'light ' + L.id + ' · colour ' + L.col : 'no light seen', kx + 130, 112, 16, C.dim, { literal: true });
+            cv.text(fresh ? 'light ' + L.id + ' · ' + (LIGHT[L.col] ? LIGHT[L.col].name : 'colour ' + L.col) : 'no light seen', kx + 130, 112, 16, C.dim, { literal: true });
             cv.text(fresh ? 'status ' + L.st + ' · quality ' + L.q : '', kx + 130, 136, 16, C.dim, { literal: true });
             cv.text(stoppedSince !== null ? 'waiting ' + Math.round((now - stoppedSince) / 1000) + ' s' : 'moving', kx + 130, 160, 16, stoppedSince !== null ? C.seen : C.dim, { literal: true });
             const tl = Object.keys(lights.tally.color).map((k) => k + ':' + lights.tally.color[k]).join(' ');

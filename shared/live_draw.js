@@ -40,11 +40,13 @@ function draw(cv, scene, o) {
     }
     // the lane boundaries: real curves, a wide soft glow and a bright core, fading with distance
     scene.lanesNow(now).forEach((l) => {
-        // back under the camera along the line's first direction (the camera's data starts a little ahead of the car)
-        let pts = l.pts.filter((p) => p[0] < FAR);
-        if (pts.length > 1 && pts[0][0] > -CAM.back) {
+        if (!l.along || l.p < 0.4) return;                 // stop lines and junction edges across the road: not lanes
+        // back under the camera along the line's first direction (the camera's data starts a little ahead of the car),
+        // only for a line running straight along the road, and not past the sides of the view
+        let pts = l.pts.filter((p) => p[0] < FAR && Math.abs(p[1]) < 30);
+        if (pts.length > 1 && pts[0][0] > -CAM.back && Math.abs(l.angle || 0) < 0.12) {
             const a = pts[0], b = pts[1], dx = b[0] - a[0] || 1, k = (b[1] - a[1]) / dx, back = [];
-            for (let x = Math.floor(a[0]) - 2; x > -CAM.back + 1; x -= 3) back.unshift([x, a[1] + (x - a[0]) * k]);
+            for (let x = Math.floor(a[0]) - 2; x > -CAM.back + 1; x -= 3) { const y = a[1] + (x - a[0]) * k; if (Math.abs(y) > 12) break; back.unshift([x, y]); }
             pts = back.concat(pts);
         }
         for (let i = 1; i < pts.length; i++) {
@@ -70,23 +72,26 @@ function draw(cv, scene, o) {
     const objs = scene.objects(now).filter((b) => b.x > -3 && b.x < FAR).sort((a, b) => b.x - a.x);
     const lead = scene.lead(now);
     // one box: from fx0 to fx1 along its heading, wy wide, from z0 to z1 high; the faces the camera sees, shaded
-    const box = (bx, by, yaw, fx0, fx1, wy, z0, z1, col, k) => {
-        const c = Math.cos(yaw), s = Math.sin(yaw);
+    const box = (bx, by, yaw, fx0, fx1, wy, z0, z1, col, k, alpha) => {
+        const c = Math.cos(yaw), s = Math.sin(yaw), al = alpha === undefined ? 255 : alpha;
         const corner = (fx, fy) => [bx + fx * c - fy * s, by + fx * s + fy * c];
         const g = [corner(fx0, wy / 2), corner(fx0, -wy / 2), corner(fx1, -wy / 2), corner(fx1, wy / 2)];
         const P = g.map((q) => proj(q[0], q[1], z0)), T = g.map((q) => proj(q[0], q[1], z1));
         if (P.some((p) => !p) || T.some((p) => !p)) return null;
-        const facing = Math.abs(yaw) < Math.PI / 2;                       // its rear towards us
-        const near = facing ? [P[0], P[1], T[1], T[0]] : [P[3], P[2], T[2], T[3]];
-        const side = by > 0 ? [P[1], P[2], T[2], T[1]] : [P[0], P[3], T[3], T[0]];
-        fill(cv, side, shade(col, 0.4 * k));
-        fill(cv, near, shade(col, 0.6 * k));
-        fill(cv, [T[0], T[1], T[2], T[3]], shade(col, 0.85 * k));
-        cv.polyline([T[0], T[1], T[2], T[3], T[0]], 1.1, shade(col, 1.2, 200));
-        return { P, T, facing };
+        // the four sides, the farthest first (any heading: crossing traffic too); lit by which way each faces
+        const sides = [0, 1, 2, 3].map((i) => {
+            const j = (i + 1) % 4, mx = (g[i][0] + g[j][0]) / 2 + CAM.back, my = (g[i][1] + g[j][1]) / 2;
+            const nx = (g[j][1] - g[i][1]), ny = -(g[j][0] - g[i][0]);                // outward normal (corners go round clockwise)
+            const toCam = -(mx * nx + my * ny);                                          // > 0: the side faces the camera
+            return { i, j, d: mx * mx + my * my, light: Math.abs(nx) > Math.abs(ny) ? 0.6 : 0.42, faces: toCam > 0 };
+        }).filter((f) => f.faces).sort((a, b) => b.d - a.d);
+        sides.forEach((f) => fill(cv, [P[f.i], P[f.j], T[f.j], T[f.i]], shade(col, f.light * k, al)));
+        fill(cv, [T[0], T[1], T[2], T[3]], shade(col, 0.85 * k, al));
+        cv.polyline([T[0], T[1], T[2], T[3], T[0]], 1.1, shade(col, 1.2, Math.min(200, al)));
+        return { P, T, facing: Math.abs(yaw) < Math.PI / 2 };
     };
     /** A vehicle (or a person) of a kind: a car a body and a cabin, a truck a cab and its box, a bike thin and tall. */
-    const vehicle = (b, col, glow, lights) => {
+    const vehicle = (b, col, glow, lights, alpha) => {
         const len = b.size[0], wid = b.size[1], hgt = b.size[2], yaw = b.yaw || 0;
         if (glow) {
             const c = Math.cos(yaw), s = Math.sin(yaw), q = [[0, wid * 0.7], [0, -wid * 0.7], [len, -wid * 0.7], [len, wid * 0.7]].map((v) => proj(b.x + v[0] * c - v[1] * s, b.y + v[0] * s + v[1] * c, 0));
@@ -94,13 +99,13 @@ function draw(cv, scene, o) {
         }
         let r = null;
         if (b.kind === 'truck') {
-            r = box(b.x, b.y, yaw, 0, len * 0.78, wid, 0.5, hgt, col, 1);
-            box(b.x, b.y, yaw, len * 0.8, len, wid * 0.95, 0.4, hgt * 0.8, col, 0.85);
+            r = box(b.x, b.y, yaw, 0, len * 0.78, wid, 0.5, hgt, col, 1, alpha);
+            box(b.x, b.y, yaw, len * 0.8, len, wid * 0.95, 0.4, hgt * 0.8, col, 0.85, alpha);
         } else if (b.kind === 'person' || b.kind === 'bike') {
-            r = box(b.x, b.y, yaw, 0, len, wid, 0.1, hgt, col, 1);
+            r = box(b.x, b.y, yaw, 0, len, wid, 0.1, hgt, col, 1, alpha);
         } else {
-            r = box(b.x, b.y, yaw, 0, len, wid, 0.18, hgt * 0.56, col, 1);
-            box(b.x, b.y, yaw, len * 0.22, len * 0.72, wid * 0.82, hgt * 0.56, hgt, col, 0.75);
+            r = box(b.x, b.y, yaw, 0, len, wid, 0.18, hgt * 0.56, col, 1, alpha);
+            box(b.x, b.y, yaw, len * 0.22, len * 0.72, wid * 0.82, hgt * 0.56, hgt, col, 0.75, alpha);
         }
         // rear lights on a vehicle going away from us
         if (lights && r && r.facing && b.kind !== 'person') {
@@ -116,7 +121,7 @@ function draw(cv, scene, o) {
         vehicle(b, col, isLead, true);
     });
     // our car, at the front of the view, in the colour
-    vehicle({ x: -4.7, y: 0, kind: 'car', size: [4.75, 1.95, 1.62], yaw: 0 }, acc, true, true);
+    vehicle({ x: -4.7, y: 0, kind: 'car', size: [4.75, 1.95, 1.62], yaw: 0 }, acc, true, true, 205);
     // the car ahead: its distance (and the time gap at our speed)
     if (lead) {
         const p = proj(lead.x, lead.y, lead.size[2] + 0.5);
