@@ -136,8 +136,23 @@ class Page {
     }
     /** the layout showing now, else the one meant to (before cluster-render answers) */
     shownName() { return this.hud.activeName || this.hud._layoutName() || 'off'; }
-    /** the layouts a theme card can show (not the calibration ones) */
-    looks() { return ((this.item('inSport') || {}).options || []).map((o) => o[0]); }
+    /** the layouts a theme card can show (not the calibration ones), only the picked category's (BMW's own in all) */
+    looks() {
+        const all = ((this.item('inSport') || {}).options || []).map((o) => o[0]);
+        const cat = (this.cfg.look.cats || []).find((c) => c.id === this.lookCat);
+        return cat && cat.themes ? all.filter((v) => v === 'off' || cat.themes.indexOf(v) >= 0) : all;
+    }
+    /**
+     * The categories (cfg.look.cats: [{ id, name, themes }], the first without themes = all of them) as chips after the
+     * heading at (x, y's baseline); a tap shows only that category's cards. Returns where they end.
+     */
+    catChips(cv, x, y) {
+        const cats = this.cfg.look.cats || [];
+        if (!cats.length) return x;
+        if (!cats.some((c) => c.id === this.lookCat)) this.lookCat = cats[0].id;
+        cats.forEach((c) => { x += miniChip(cv, x, y - 19, c.name, c.id === this.lookCat, () => { this.lookCat = c.id; this.kick(); }, 'cat:' + c.id) + 8; });
+        return x;
+    }
     /**
      * A theme or layout picked on this page (key: hudLayout or a drive mode's). The cluster panel and the HUD
      * share one screen (screen.js): when the other app is drawing, ask first whether to turn it off; yes takes
@@ -280,6 +295,7 @@ class Page {
     lookHero(cv, bottom) {
         const shown = this.shownName();
         label(cv, CX, 70, 'Now showing');
+        this.catChips(cv, CX + 140, 70);
         const pw = 523, ph = 196, px = CX, py = 82;
         this.picture(cv, shown, 'big', px, py, pw, ph);
         // right: name, tag line, the drive modes side by side
@@ -322,7 +338,9 @@ class Page {
     /** HUD: a card per layout with its picture and the drive modes that show it, in two rows. */
     lookCards(cv, bottom) {
         const shown = this.shownName();
-        label(cv, CX, 70, this.yieldNote() || this.cfg.look.name + ' · tap a drive mode to give it that layout');
+        const yn = this.yieldNote();
+        label(cv, CX, 70, yn || this.cfg.look.name);
+        if (!yn) this.catChips(cv, CX + cv.textWidth(this.cfg.look.name.toUpperCase(), 14, { literal: true }) + 30, 70);
         const looks = this.looks(), cols = Math.max(5, Math.ceil(looks.length / 2)), gap = 12, y0 = 84;
         const cw = (CW - gap * (cols - 1)) / cols, ch = (bottom - y0 - 56 - 12 - gap) / 2;
         looks.forEach((v, i) => {
