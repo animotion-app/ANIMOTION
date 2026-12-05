@@ -1,8 +1,8 @@
 {
   "id": "live_view",
   "title": "Live View",
-  "description": "What your car sees, from its own driver-assistance sensors: a live sensor check of the camera's objects, lanes, traffic lights and signs and the car ahead (which ones your car sends, how often), and an alert on the HUD when the traffic light changes while you wait. First of a live traffic view drawn from the car's own data.",
-  "version": "0.1.0",
+  "description": "What your car sees, live: a 3D view of the road ahead drawn from the car's own front camera (BMW's environment model): the lane lines with their real curves, every car, van, truck, bike and person it follows in its lane, the car ahead with its distance and time gap, traffic signs where they stand. Plus a sensor check (which signals your car sends) and an alert on the HUD when the traffic light changes while you wait.",
+  "version": "0.2.0",
   "internet": true,
   "maxDiskUsage": 20971520,
   "vendor": "custom",
@@ -14,7 +14,10 @@
     "hud_alert.js",
     "cluster_render_client.js",
     "relay.js",
-    "qr.js"
+    "qr.js",
+    "live_scene.js",
+    "live_draw.js",
+    "live_demo.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.Vehicle2": {
@@ -135,6 +138,42 @@
     }
   ],
   "settings": [
+    {
+      "key": "viewColor",
+      "label": "Live view colour",
+      "type": "choice",
+      "default": "cyan",
+      "options": [
+        [
+          "cyan",
+          "Cyan"
+        ],
+        [
+          "blue",
+          "Blue"
+        ],
+        [
+          "green",
+          "Green"
+        ],
+        [
+          "purple",
+          "Purple"
+        ],
+        [
+          "pink",
+          "Pink"
+        ],
+        [
+          "orange",
+          "Orange"
+        ],
+        [
+          "white",
+          "White"
+        ]
+      ]
+    },
     {
       "key": "lightAlert",
       "label": "Light changed alert on the HUD",

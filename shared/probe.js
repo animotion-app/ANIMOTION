@@ -86,7 +86,7 @@ class Probe {
     save() {
         this.rows.forEach((r) => this._snap(r));
         try {
-            const out = { app: this.o.app || '', started: new Date(this.started).toISOString(), saved: new Date().toISOString(),
+            const out = { app: this.o.app || '', started: new Date(this.started).toISOString(), saved: new Date().toISOString(), extra: this.o.extra ? this.o.extra() : undefined,
                 rows: this.rows.map((r) => ({ key: r.key, iface: r.iface, name: r.name, n: r.n, first: r.first, last: r.last, error: r.error, first3: r.firstVals, last3: r.lastVals })) };
             fs.writeFileSync(this.file + '.tmp', JSON.stringify(out));
             fs.renameSync(this.file + '.tmp', this.file);
