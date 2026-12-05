@@ -55,6 +55,68 @@ const CAR_ROWS = [
     '.k..................k.', '.kkkkkkkkkkkkkkkkkkkk.', '...kkkk.......kkkk....', '..kk..kk.....kk..kk...', '...kkkk.......kkkk....',
 ].map((r) => parseInt(r.replace(/k/g, '1').replace(/\./g, '0'), 2));
 
+// the pictures' boxes inside the panel layer (x, y, w, h) and their fires' boxes, from tools/bake_gbc_pictures.py
+const PIC = {
+    comfort: { pic: [40, 90, 170, 213], fire: [166, 130, 45, 78], cell: 4, lines: 1 },
+    sport: { pic: [10, 56, 230, 259], fire: [78, 40, 64, 84], cell: 3, lines: 0 },
+};
+
+
+// The Game Boi Charizard HUD (Custom HUDs, layouts gbc / gbc_sport): the Game Boi HUD's parts in amber, melting.
+//   gbchud  part 0: the gear box, its frame sagging with drips hanging from its bottom edge and its sides rippling;
+//           part 1: the rpm bar, each lit segment dripping (longer the higher the revs), red near the redline.
+//   u_size (w, h of the layer: the part's box plus room under it for the drips), u_d (rpm, red zone from, flash 0/1, part),
+//   u_c / u_dim (lit and faint colour), u_bar (segments, gap, frame thickness, melt 0..1), u_m (the part's own height, 0, 0, 0),
+//   u_clock (s)
+const HUD_FS = [
+    'precision mediump float;',
+    'uniform vec2 u_size;', 'uniform vec4 u_d;', 'uniform vec4 u_c;', 'uniform vec4 u_dim;', 'uniform vec4 u_bar;', 'uniform vec4 u_m;', 'uniform float u_clock;',
+    'varying vec2 v_uv;',
+    'float gs(float x, float c, float w) { float d = (x - c) / w; return exp(-d * d); }',
+    'void main() {',
+    '    vec2 p = v_uv * u_size;',
+    '    float t = u_clock, melt = u_bar.w, H = u_m.x, W = u_size.x;',
+    '    vec4 o = vec4(0.0);',
+    '    if (u_d.w < 0.5) {',
+    // the box: drips along the bottom, the sides ripple, the bottom sags a little in the middle
+    '        float d = 2.0 * gs(p.x, 0.5 * W, 0.35 * W);',
+    '        d += 17.0 * (0.7 + 0.3 * sin(t * 1.3)) * gs(p.x, 0.16 * W, 6.0);',
+    '        d += 13.0 * (0.7 + 0.3 * sin(t * 1.7 + 2.0)) * gs(p.x, 0.38 * W, 5.0);',
+    '        d += 19.0 * (0.7 + 0.3 * sin(t * 1.1 + 4.0)) * gs(p.x, 0.61 * W, 7.0);',
+    '        d += 15.0 * (0.7 + 0.3 * sin(t * 1.5 + 1.0)) * gs(p.x, 0.84 * W, 5.5);',
+    '        float sy = smoothstep(0.35 * H, H, p.y);',
+    '        vec2 q = vec2(p.x + melt * 1.5 * sin(p.y / 7.0 + t * 2.0) * (gs(p.x, 0.0, 10.0) + gs(p.x, W, 10.0)), p.y - melt * d * sy);',
+    '        float th = u_bar.z;',
+    '        float inBox = step(0.0, q.x) * step(q.x, W) * step(0.0, q.y) * step(q.y, H);',
+    '        float inside = step(th, q.x) * step(q.x, W - th) * step(th, q.y) * step(q.y, H - th);',
+    '        float a = inBox * (1.0 - inside);',
+    '        vec3 col = mix(u_c.rgb, vec3(1.0, 0.33, 0.12), clamp((p.y - H) / 18.0, 0.0, 1.0) * melt);',      // the drips' tips glow red
+    '        o = vec4(col, u_c.a * a);',
+    '    } else {',
+    // the bar: each lit segment drips; the drips grow with the revs
+    '        float n = u_bar.x, gap = u_bar.y;',
+    '        float slot = (W + gap) / n;',
+    '        float i = floor(p.x / slot);',
+    '        float fx = p.x - i * slot;',
+    '        float sw = slot - gap;',
+    '        float frac = clamp(u_d.x / 8000.0, 0.0, 1.0);',
+    '        float lit = step(i + 0.5, floor(frac * n + 0.5));',
+    '        float hz = fract(sin(i * 12.9898) * 43758.5453);',
+    '        float len = melt * lit * (4.0 + 15.0 * hz) * (0.45 + 0.55 * frac) * (0.7 + 0.3 * sin(t * 1.4 + i));',
+    '        float d = len * gs(fx, 0.5 * sw + (hz - 0.5) * 0.4 * sw, 0.22 * sw) * smoothstep(0.3 * H, H, p.y);',
+    '        float y = p.y - d;',
+    '        float m = step(fx, sw) * step(0.0, i) * step(i, n - 1.0) * step(0.0, y) * step(y, H);',
+    '        float hot = step(u_d.y / 8000.0, (i + 0.5) / n);',
+    '        vec3 red = vec3(1.0, 0.165, 0.165);',
+    '        vec3 col = mix(u_c.rgb, red, max(hot, u_d.z));',
+    '        col = mix(col, vec3(1.0, 0.33, 0.12), clamp((p.y - H) / 14.0, 0.0, 1.0) * melt);',
+    '        o = mix(vec4(u_dim.rgb, u_dim.a), vec4(col, 1.0), lit) * m;',
+    '    }',
+    '    gl_FragColor = o;',
+    '}'].join('\n');
+// HUD geometry: the Game Boi HUD's (shared/gbdash.js HUD), with room for drips under the box and the bar
+const HUD = { BOX: GB.layout.HUD.BOX, BAR: GB.layout.HUD.BAR, SPEED: GB.layout.HUD.SPEED, DRIP: 20 };
+
 // The heat, drawn over the Game Boi console (gbdash, which runs unchanged: its shader is the one the car is known to draw)
 // on a layer of its own, OVER = [x, y, w, h] in panel px. Only shapes, nothing bent, so it stays small and plain:
 //   Sport (Big D): a warm glow round him, the window's frame glowing red-hot, the screen dripping out under the window over
@@ -117,11 +179,13 @@ put([
     '            o = mix(o, vec4(mix(' + v3(INK) + ', hotc, u_m.y), 1.0), car);',
     '        }',
     '    } else {',
-    // Small D: the right edge glows dull red by his tail, small drips at the bottom corner
-    '        vec2 nq = (p - vec2(' + f(PX1) + ', ' + f(PY0 + 160) + ')) / vec2(24.0, 110.0);',
-    '        o = vec4(0.62, 0.16, 0.04, cv(abs(pf + 3.0) - 3.5) * exp(-dot(nq, nq)) * (0.45 + 0.25 * pulse));',
+    // Small D: a warm glow round his tail, the window's right edge glowing hot by it, drips at the bottom corner
+    '        vec2 tq = (p - vec2(' + f(PX0 + PIC.comfort.fire[0] + PIC.comfort.fire[2] / 2) + ', ' + f(PY0 + PIC.comfort.fire[1] + PIC.comfort.fire[3] / 2) + ')) / vec2(85.0, 115.0);',
+    '        g = 0.2 * exp(-dot(tq, tq)) * (0.7 + 0.3 * pulse);',
+    '        vec2 nq = (p - vec2(' + f(PX1) + ', ' + f(PY0 + 170) + ')) / vec2(40.0, 150.0);',
+    '        o = vec4(1.0, 0.38, 0.06, cv(abs(pf + 3.0) - 3.5) * min(1.0, 1.6 * exp(-dot(nq, nq))) * (0.6 + 0.3 * pulse));',
 ]);
-[[PX1 - 52, 5, 6, 0], [PX1 - 34, 6, 11, 1], [PX1 - 20, 5, 8, 2]].forEach(([x, w, l, i]) => put(tongue(x, PY1 - 3, w, swayL(l, i, 1.3), 'u_lcd.rgb', v3(INK)).map((s) => '    ' + s)));
+[[PX1 - 78, 7, 14, 0], [PX1 - 54, 9, 26, 1], [PX1 - 32, 8, 20, 2], [PX1 - 12, 7, 16, 3]].forEach(([x, w, l, i]) => put(tongue(x, PY1 - 3, w, swayL(l, i, 1.3), 'tip', 'rim').map((s) => '    ' + s)));
 put([
     '    }',
     // the glow over everything drawn here (premultiplied out)
@@ -175,80 +239,18 @@ const PIC_FS = [
     '    }',
     // Small D: heat lines rising from the fire and fading
     '    if (u_fx.y > 0.5) {',
-    '        for (int i = 0; i < 3; i++) {',
+    '        for (int i = 0; i < 4; i++) {',
     '            float fi = float(i);',
-    '            float ph = fract(t / 2.4 + fi / 3.0);',
-    '            float ly = u_fire.y - 8.0 - ph * 90.0;',
-    '            float lx = u_fire.x + 0.5 * u_fire.z + (fi - 1.0) * 12.0;',
-    '            float wave = ly + 3.0 * sin((p.x - lx) / 4.0 + t * 4.0 + fi);',
-    '            float a = clamp(1.8 - abs(p.y - wave), 0.0, 1.0) * step(abs(p.x - lx), 9.0) * (1.0 - ph) * min(1.0, ph * 5.0);',
-    '            o = mix(o, vec4(0.886, 0.361, 0.078, 1.0), 0.8 * a);',
+    '            float ph = fract(t / 2.2 + fi / 4.0);',
+    '            float ly = u_fire.y - 4.0 - ph * 125.0;',
+    '            float lx = u_fire.x + 0.5 * u_fire.z + (mod(fi, 2.0) - 0.5) * 22.0 + 6.0 * sin(t + fi);',
+    '            float wave = ly + 4.5 * sin((p.x - lx) / 4.5 + t * 4.0 + fi);',
+    '            float a = clamp(2.8 - abs(p.y - wave), 0.0, 1.0) * step(abs(p.x - lx), 13.0) * (1.0 - ph) * min(1.0, ph * 6.0);',
+    '            o = mix(o, vec4(0.95, 0.30, 0.05, 1.0), a);',
     '        }',
     '    }',
     '    gl_FragColor = o;',
     '}',
 ]).join('\n');
-
-// the pictures' boxes inside the panel layer (x, y, w, h) and their fires' boxes, from tools/bake_gbc_pictures.py
-const PIC = {
-    comfort: { pic: [40, 90, 170, 213], fire: [166, 130, 45, 78], cell: 4, lines: 1 },
-    sport: { pic: [10, 56, 230, 259], fire: [78, 40, 64, 84], cell: 3, lines: 0 },
-};
-
-
-// The Game Boi Charizard HUD (Custom HUDs, layouts gbc / gbc_sport): the Game Boi HUD's parts in amber, melting.
-//   gbchud  part 0: the gear box, its frame sagging with drips hanging from its bottom edge and its sides rippling;
-//           part 1: the rpm bar, each lit segment dripping (longer the higher the revs), red near the redline.
-//   u_size (w, h of the layer: the part's box plus room under it for the drips), u_d (rpm, red zone from, flash 0/1, part),
-//   u_c / u_dim (lit and faint colour), u_bar (segments, gap, frame thickness, melt 0..1), u_m (the part's own height, 0, 0, 0),
-//   u_clock (s)
-const HUD_FS = [
-    'precision mediump float;',
-    'uniform vec2 u_size;', 'uniform vec4 u_d;', 'uniform vec4 u_c;', 'uniform vec4 u_dim;', 'uniform vec4 u_bar;', 'uniform vec4 u_m;', 'uniform float u_clock;',
-    'varying vec2 v_uv;',
-    'float gs(float x, float c, float w) { float d = (x - c) / w; return exp(-d * d); }',
-    'void main() {',
-    '    vec2 p = v_uv * u_size;',
-    '    float t = u_clock, melt = u_bar.w, H = u_m.x, W = u_size.x;',
-    '    vec4 o = vec4(0.0);',
-    '    if (u_d.w < 0.5) {',
-    // the box: drips along the bottom, the sides ripple, the bottom sags a little in the middle
-    '        float d = 2.0 * gs(p.x, 0.5 * W, 0.35 * W);',
-    '        d += 14.0 * (0.7 + 0.3 * sin(t * 1.3)) * gs(p.x, 0.16 * W, 4.0);',
-    '        d += 9.0 * (0.7 + 0.3 * sin(t * 1.7 + 2.0)) * gs(p.x, 0.38 * W, 3.0);',
-    '        d += 17.0 * (0.7 + 0.3 * sin(t * 1.1 + 4.0)) * gs(p.x, 0.61 * W, 4.5);',
-    '        d += 11.0 * (0.7 + 0.3 * sin(t * 1.5 + 1.0)) * gs(p.x, 0.84 * W, 3.5);',
-    '        float sy = smoothstep(0.35 * H, H, p.y);',
-    '        vec2 q = vec2(p.x + melt * 1.5 * sin(p.y / 7.0 + t * 2.0) * (gs(p.x, 0.0, 10.0) + gs(p.x, W, 10.0)), p.y - melt * d * sy);',
-    '        float th = u_bar.z;',
-    '        float inBox = step(0.0, q.x) * step(q.x, W) * step(0.0, q.y) * step(q.y, H);',
-    '        float inside = step(th, q.x) * step(q.x, W - th) * step(th, q.y) * step(q.y, H - th);',
-    '        float a = inBox * (1.0 - inside);',
-    '        vec3 col = mix(u_c.rgb, vec3(1.0, 0.33, 0.12), clamp((p.y - H) / 18.0, 0.0, 1.0) * melt);',      // the drips' tips glow red
-    '        o = vec4(col, u_c.a * a);',
-    '    } else {',
-    // the bar: each lit segment drips; the drips grow with the revs
-    '        float n = u_bar.x, gap = u_bar.y;',
-    '        float slot = (W + gap) / n;',
-    '        float i = floor(p.x / slot);',
-    '        float fx = p.x - i * slot;',
-    '        float sw = slot - gap;',
-    '        float frac = clamp(u_d.x / 8000.0, 0.0, 1.0);',
-    '        float lit = step(i + 0.5, floor(frac * n + 0.5));',
-    '        float hz = fract(sin(i * 12.9898) * 43758.5453);',
-    '        float len = melt * lit * (4.0 + 15.0 * hz) * (0.45 + 0.55 * frac) * (0.7 + 0.3 * sin(t * 1.4 + i));',
-    '        float d = len * gs(fx, 0.5 * sw + (hz - 0.5) * 0.4 * sw, 0.22 * sw) * smoothstep(0.3 * H, H, p.y);',
-    '        float y = p.y - d;',
-    '        float m = step(fx, sw) * step(0.0, i) * step(i, n - 1.0) * step(0.0, y) * step(y, H);',
-    '        float hot = step(u_d.y / 8000.0, (i + 0.5) / n);',
-    '        vec3 red = vec3(1.0, 0.165, 0.165);',
-    '        vec3 col = mix(u_c.rgb, red, max(hot, u_d.z));',
-    '        col = mix(col, vec3(1.0, 0.33, 0.12), clamp((p.y - H) / 14.0, 0.0, 1.0) * melt);',
-    '        o = mix(vec4(u_dim.rgb, u_dim.a), vec4(col, 1.0), lit) * m;',
-    '    }',
-    '    gl_FragColor = o;',
-    '}'].join('\n');
-// HUD geometry: the Game Boi HUD's (shared/gbdash.js HUD), with room for drips under the box and the bar
-const HUD = { BOX: GB.layout.HUD.BOX, BAR: GB.layout.HUD.BAR, SPEED: GB.layout.HUD.SPEED, DRIP: 20 };
 
 module.exports = { gbcheat: HEAT_FS, gbcpic: PIC_FS, gbchud: HUD_FS, LCD, layout: { LW, LH, G, PIC, HUD, OVER, DX: GB.layout.DX, BX: GB.layout.BX } };
