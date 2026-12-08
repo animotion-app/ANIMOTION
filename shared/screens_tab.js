@@ -31,7 +31,7 @@ const { Relay } = require('./relay');
 const DESIGNS = [
     { id: 'beerus', name: 'Beerus Space', tag: 'planets · vitals · music', colors: ['#120a3a', '#5a2bb8', '#2aa3ff'] },
     { id: 'mario', name: 'Mario', tag: 'night sky · ghosts · music', colors: ['#07102e', '#12275a', '#ffd23f'] },
-    { id: 'city', name: 'City', tag: 'skyscraper gauges · music', colors: ['#05070e', '#1b2c5c', '#ffd36a'] },
+    { id: 'city', name: 'Batman', tag: 'skyscraper gauges · music', colors: ['#05070e', '#1b2c5c', '#ffd36a'] },
     { id: 'gameboi', name: 'Game Boi', tag: 'console · vitals · music', colors: ['#b9b6c9', '#8bac0f', '#306230'] },
     { id: 'gbc', name: 'Game Boi Charizard', tag: 'amber · melting', colors: ['#b9b6c9', '#ffb020', '#d1401a'] },
     { id: 'goku', name: 'Game Boi Goku', tag: 'silver · blue in Sport', colors: ['#b9b6c9', '#66baff', '#1f4f86'] },

@@ -282,15 +282,15 @@ const THEMES = {
 })();
 // City (layout city): window yellow for the lit windows and numbers, the signs' brass for the labels; cityAmber / hot the
 // rev windows near the limit, cityOff an unlit window
-THEMES.city = Object.assign({}, THEMES.rs, { name: 'City', fg: [255, 211, 106, 255], dim: [150, 126, 70, 255], label: [200, 168, 90, 255],
+THEMES.city = Object.assign({}, THEMES.rs, { name: 'Batman', fg: [255, 211, 106, 255], dim: [150, 126, 70, 255], label: [200, 168, 90, 255],
     accent: [255, 211, 106, 255], arc: [255, 211, 106, 255], line: [255, 211, 106, 255], head: [255, 211, 106, 255], gear: [255, 211, 106, 255],
     track: [24, 31, 50, 255], cityAmber: [255, 154, 31, 255], cityOff: [24, 31, 50, 255], glow: 0.35 });
 // City HUD (layouts city / city_sport): the emblem's warm light, the numbers window yellow, the unit in brass
 (function () {
     const mk = (name, fg, glow) => Object.assign({}, THEMES.mario, { name, fg, dim: [150, 126, 70, 255], label: [210, 178, 100, 255], gold: fg, arc: fg,
         line: fg, head: fg, gear: fg, accent: fg, track: [150, 126, 70, 96], glow });
-    THEMES.city_hud = mk('City', [255, 211, 106, 255], 0.35);
-    THEMES.city_hud_sport = mk('City', [255, 226, 140, 255], 0.55);
+    THEMES.city_hud = mk('Batman', [255, 211, 106, 255], 0.35);
+    THEMES.city_hud_sport = mk('Batman', [255, 226, 140, 255], 0.55);
 })();
 // Beerus Space HUD (layouts bs / bs_sport in Custom HUDs): the cluster's two-tone font lit on the HUD (white to ice blue in a blue
 // outline; Sport: to pink in purple); fg / dim colour the Sport rpm bar

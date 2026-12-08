@@ -1304,6 +1304,13 @@ class HudApp {
             this.widgets.forEach((x) => { if (x.c && x.ref && GB_CONSOLES[x.w.type]) this._guard('widget ' + x.w.id, () => this._update(x, now, false)); });
         }
         const f = ease(this.mapWinF), R = cfg.rect;
+        // Batman (citysky): its searchlight plays the widening part ("shift": 1 gives the layout that phase), then the window
+        const cb = [Math.round(ease(this.mapExt) * 100) / 100, Math.round(f * 100) / 100, 0, 0], cbk = cb.join(',');
+        this.widgets.forEach((x) => {
+            if (x.w.type !== 'citysky' || !x.c || !x.ref || x.cb === cbk) return;
+            x.cb = cbk;
+            x.c.uniform(x.ref, 'u_cb', cb, { type: 'vec4' });
+        });
         const ww = Math.round(R[2] * f), wh = Math.round(R[3] * f);
         const win = ww > 1 && wh > 1 ? [R[0] + Math.round((R[2] - ww) / 2), R[1] + Math.round((R[3] - wh) / 2), ww, wh] : [0, 0, 0, 0];
         const role = this.driveMode === 'sport' && cfg.ringSport ? cfg.ringSport : cfg.ring;
@@ -3308,7 +3315,8 @@ class HudApp {
             const a = this._bsAsset(x, 'city-sky');
             if (a) c.bind(ref, 'u_ctex', a);
             c.uniform(ref, 'u_cm', [0, 0, 0, 0], { type: 'vec4' });
-            x.last = null;
+            c.uniform(ref, 'u_cb', [0, 0, 0, 0], { type: 'vec4' });
+            x.last = null; x.cb = null;
             // the clock: the Mario ghosts' (a value shared per connection, else a uniform), about 30 times a second
             c.uniform(ref, 'u_clock', [0]);
             if (c.values) {
