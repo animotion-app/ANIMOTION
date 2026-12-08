@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "name": "Game Boi Blue",
+  "name": "Game Boi Goku",
   "theme": "gb",
   "packWaste": 3,
   "mapWin": {
@@ -17,7 +17,7 @@
     "radius": 12,
     "ring": "fg"
   },
-  "_about": "Game Boi Blue (Dec 8 2026): the Game Boi console (gb.json, tools/gen_gb_cluster.js) with the owner's pixel pictures in the window: the black-hair one in Comfort and Eco Pro (it bobs, Zs float up), the blue-hair one in Sport (it shakes, lightning round it); the LCD grey in Comfort, blue in Sport. Pictures: hud/art/gbb-comfort.json, gbb-sport.json.",
+  "_about": "Game Boi Goku (Dec 8 2026): the Game Boi console (gb.json, tools/gen_gb_cluster.js) with the owner's pixel pictures in the window: black hair in Comfort and Eco Pro (it bops, its hair sways with the speed), blue hair in Sport (it bops faster, its hair flickers up like flames, blue flames rise round it, sparks drift up, harder with the revs: gbdash u_fx saiyan); the LCD grey in Comfort, blue in Sport. Pictures: hud/art/gbb-comfort.json, gbb-sport.json.",
   "widgets": [
     {
       "id": "console",
@@ -51,7 +51,12 @@
       "w": 250,
       "h": 350,
       "conn": 0,
-      "mapSide": 1
+      "mapSide": 1,
+      "fx": "saiyan",
+      "hair": [
+        0.24,
+        0.4
+      ]
     },
     {
       "id": "pic_sport",
@@ -71,7 +76,12 @@
       "w": 250,
       "h": 350,
       "conn": 0,
-      "mapSide": 1
+      "mapSide": 1,
+      "fx": "saiyan",
+      "hair": [
+        0.24,
+        0.4
+      ]
     },
     {
       "id": "rpm_l",

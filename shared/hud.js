@@ -445,10 +445,10 @@ const TARGET_SIZES = { hud: [800, 480], panel: [1920, 720] };
 const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
 const BC_HOLD_MS = 800;          // BC held this long: the next theme instead (a short press opens the theme's Waze window)
 // HUD layouts that swap with their Sport version by themselves (picking either one for any mode: the rev bar in Sport only)
-const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbc: 'gbc_sport', bs: 'bs_sport' };
+const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbb: 'gbb_sport', gbc: 'gbc_sport', bs: 'bs_sport' };
 // Custom Clusters' own HUD (config.mergedHud, Dec 5 2026): with "HUD matches the cluster" on, the HUD layout that goes
 // with the cluster theme picked now (its Sport twin swaps in by itself)
-const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbb: 'gb', gbc: 'gbc', bs: 'bs' };
+const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbb: 'gbb', gbc: 'gbc', bs: 'bs' };
 // the all-in-one app (config.merged: the cluster and the HUD in one app) says what it draws here about every second,
 // one file per target; Custom Clusters and Custom HUDs (config.yieldToMerged) step aside on that target while it is
 // fresh and on, so two apps never draw on the cluster or the HUD at once
@@ -3230,6 +3230,8 @@ class HudApp {
             else { c.bind(ref, 'u_tex', tex); c.uniform(ref, 'u_art', [art.w, art.h]); }
             c.uniform(ref, 'u_size', [w.w, w.h, 0, 0], { type: 'vec4' });
             c.uniform(ref, 'u_pic', w.pic || [0, 0, w.w, w.h], { type: 'vec4' });
+            c.uniform(ref, 'u_fx', [w.fx === 'saiyan' ? 1 : 0]);
+            c.uniform(ref, 'u_hair', w.hair || [0.22, 0.38]);
             c.uniform(ref, 'u_s', [w.mode === 'sport' ? 1 : 0, 0]);
             x.shown = null;
             x.hard = 0;
@@ -4053,7 +4055,7 @@ class HudApp {
                 x.carX = (x.carX || 0) + (goal - (x.carX || 0)) * Math.min(1, dt * 3);
                 this.gbCarX = x.carX;
             } else { x.carX = ((x.carX || 0) + (isNum(kmh) ? Math.max(0, Math.min(kmh, 250)) * 1.6 : 0) * dt) % travel; this.gbCarX = x.carX; }
-            // the LCD: lime, amber in Sport ("lcd": a fixed one; "lcdComfort" / "lcdSport": the layout's own pair, Game Boi Blue's)
+            // the LCD: lime, amber in Sport ("lcd": a fixed one; "lcdComfort" / "lcdSport": the layout's own pair, Game Boi Goku's)
             const lcd = GB.LCDS[w.lcd && GB.LCDS[w.lcd] ? w.lcd : this.driveMode === 'sport' ? (GB.LCDS[w.lcdSport] ? w.lcdSport : 'amber') : (GB.LCDS[w.lcdComfort] ? w.lcdComfort : 'lime')];
             if (x.lcd !== lcd || force) {
                 x.lcd = lcd;
@@ -4132,7 +4134,13 @@ class HudApp {
             // Comfort's picture in Comfort and Eco Pro (and before the car says), Sport's in Sport
             const on = (w.mode === 'sport') === (this.driveMode === 'sport');
             if (x.shown !== on) { x.shown = on; x.c.set(x.ref, { visible: on }); }
-            const rpm = this._raw('rpm'), hard = isNum(rpm) && rpm > 6000 ? 1 : this.driveVariant === 'plus' ? 0.6 : 0;      // shake: Sport, harder in Sport Plus, hardest past 6000 rpm
+            const rpm = this._raw('rpm');
+            let hard = isNum(rpm) && rpm > 6000 ? 1 : this.driveVariant === 'plus' ? 0.6 : 0;      // shake: Sport, harder in Sport Plus, hardest past 6000 rpm
+            if (w.fx === 'saiyan') {
+                // Game Boi Goku: the energy that drives the hair and flames: the speed in Comfort (0..80 mph), the revs in Sport
+                const kmh = this._raw('speed'), cl = (v) => Math.min(1, Math.max(0, v));
+                hard = Math.round((w.mode === 'sport' ? cl(((isNum(rpm) ? rpm : 0) - 1500) / 5500) : cl((isNum(kmh) ? kmh * 0.621371 : 0) / 80)) * 20) / 20;
+            }
             if (hard !== x.hard || force) { x.hard = hard; x.c.uniform(x.ref, 'u_s', [w.mode === 'sport' ? 1 : 0, hard]); }
         } else if (w.type === 'bssky') {
             const m = [this.driveMode === 'sport' ? 1 : 0, this.driveVariant === 'plus' ? 1 : 0, 0, 0];
