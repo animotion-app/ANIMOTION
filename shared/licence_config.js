@@ -6,7 +6,8 @@
  */
 module.exports = {
     APP: 'animotion',
-    HOST: '',              // e.g. 'animotion-activate.yourname.workers.dev'
+    HOST: 'animotion-activate.abbas-03-aa.workers.dev',
     SHOP_URL: '',          // where to get a code (the car shows it as a QR code); the server's own page when empty
-    PUBLIC_KEY: '',        // the PEM from https://<HOST>/v1/public-key, as one string with \n line breaks
+    // from https://<HOST>/v1/public-key (made by the server Dec 8 2026)
+    PUBLIC_KEY: '-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJI3UX4Tk7xWMo6EPjEgE2lTNCyuF\nuha7VFoxMGIolmBDYcs2AN0SX9vowt71ufvBPGWysCt1RYJksdgcPl43ug==\n-----END PUBLIC KEY-----\n',
 };
