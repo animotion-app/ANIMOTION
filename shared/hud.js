@@ -752,7 +752,11 @@ class HudApp {
                     isNum(fuel) ? fuel / 100 : -1, isNum(oil) ? (oil - 50) / 100 : -1];
             },
         }) : null;
-        this.lyrics = new Lyrics({ dataDir: ctx.dataDir, log: this.log, host: process.env.MGU_LYRICS_HOST || undefined, insecure: !!process.env.MGU_LYRICS_HOST });
+        // Musixmatch through the activation server (its host from licence_config.js; none while activation is off)
+        let mxmHost = '';
+        try { mxmHost = require('./licence_config').HOST || ''; } catch (e) { /* not in this package */ }
+        this.lyrics = new Lyrics({ dataDir: ctx.dataDir, log: this.log, host: process.env.MGU_LYRICS_HOST || undefined, insecure: !!process.env.MGU_LYRICS_HOST,
+            mxmHost: process.env.MGU_LYRICS_MXM_HOST || mxmHost });
         // the phone link (relay.js): the phone page on GitHub Pages sends through ntfy.sh, the car follows it (needs the internet)
         this.relay = this.target === 'panel' || this.target === 'hud' ? new Relay({ dataDir: ctx.dataDir, log: this.log, take: (kind, buf, h) => this._relayTake(kind, buf, h), target: this.target === 'hud' ? 'hud' : 'cluster',
             host: process.env.MGU_RELAY_HOST || undefined, insecure: !!process.env.MGU_RELAY_HOST, pageUrl: process.env.MGU_RELAY_PAGE || undefined }) : null;
@@ -1094,6 +1098,8 @@ class HudApp {
         // one-at-a-time SOME/IP setup (signals.js) reaches every vehicle signal before it, whatever this one does
         extra[MEDIA_IF] = {
             $instance: 'HMI_CID',        // the front screen (the unit names its instances; there is no "1")
+            // read the song's position every second too: the head unit notifies it seldom (the Lyric HUD stood still between)
+            $pollMs: 1000,
             playerMetadata: (v) => this._mediaFeed('meta', v),
             trackProgress: (v) => this._mediaFeed('progress', v),
         };
@@ -3664,7 +3670,7 @@ class HudApp {
                 if (title) this.log.info('media: now "' + title + '" by ' + (artist || '?') + ' (lines: ' + JSON.stringify(m.raw.slice(0, 4)) + (m.raw[4] ? ', rows ' + m.raw[4] : '') + ', track ' + v.trackId + ')');
                 // a new song: its progress may already have come (the head unit sends either first); kept when it is this track's
                 const same = m.progTrack !== undefined && v.trackId !== undefined && String(m.progTrack) === String(v.trackId);
-                if (!same) { m.elapsed = 0; m.total = 0; m.moved = 0; }
+                if (!same) { m.elapsed = 0; m.total = 0; m.moved = 0; m.base = 0; m.baseAt = Date.now(); m.playing = true; m.fine = false; }
                 m.since = Date.now();
             }
             m.title = title; m.artist = artist; m.track = v.trackId;
@@ -3672,9 +3678,11 @@ class HudApp {
             const e = Number(v.elapsed), t = Number(v.total);
             if (!isFinite(e) || !isFinite(t) || v.hasProgress === false) { m.total = 0; return; }
             // milliseconds or seconds: a track over ~3 hours in seconds is unlikely, so a big total is ms
-            const k = t > 10800 ? 1000 : 1;
-            if (e / k !== m.elapsed) m.moved = Date.now();
-            m.elapsed = e / k; m.total = t / k; m.at = Date.now(); m.progTrack = v.trackId;
+            const k = t > 10800 ? 1000 : 1, now = Date.now(), pos = e / k;
+            const newTrack = m.progTrack === undefined || String(m.progTrack) !== String(v.trackId) || !m.total;
+            this._mediaClock(m, pos, now, newTrack, k === 1000);
+            if (pos !== m.elapsed) m.moved = now;
+            m.elapsed = pos; m.total = t / k; m.at = now; m.progTrack = v.trackId;
         }
     }
 
@@ -3684,8 +3692,13 @@ class HudApp {
         if (!on) { this.lyrics.song('', '', 0); return tok === 'lyricInfo' ? 'NOTHING PLAYING' : ''; }
         // the song's length picks the right version of it: wait for it (5 s at most: some sources never send one)
         if (m.total > 0 || Date.now() - (m.since || 0) > 5000) this.lyrics.song(m.title, m.artist, m.total || 0);
-        if (tok === 'lyricSong') { const t = (m.title + (m.artist ? '  -  ' + m.artist : '')).replace(/[^\x20-\x7e]/g, ''); return t.length > 44 ? t.slice(0, 41) + '...' : t; }
-        const a = this.lyrics.at(this._mediaElapsed());
+        if (tok === 'lyricSong') {
+            // Musixmatch's lyrics are credited (its terms): the song and "LYRICS BY MUSIXMATCH" take turns, 6 s each
+            if (this.lyrics.source === 'musixmatch' && this.lyrics.state === 'synced' && Math.floor(Date.now() / 6000) % 2 === 1) return 'LYRICS BY MUSIXMATCH';
+            const t = (m.title + (m.artist ? '  -  ' + m.artist : '')).replace(/[^\x20-\x7e]/g, ''); return t.length > 44 ? t.slice(0, 41) + '...' : t;
+        }
+        const e = this._mediaElapsed(), shift = (Number(this.setting('lyricShift')) || 0) / 1000;   // the timing setting, ms (+: earlier)
+        const a = this.lyrics.at(e === null ? null : e + shift);
         if (tok === 'lyricInfo') {
             return { synced: '', looking: 'LOOKING UP THE LYRICS', missing: 'NO TIMED LYRICS FOR THIS SONG', instrumental: 'INSTRUMENTAL',
                 offline: 'NO INTERNET FOR LYRICS', none: '' }[a.state] || '';
@@ -3702,12 +3715,36 @@ class HudApp {
     /** Something is playing that has a title (the music panel shows it; "showWhen": "media"). */
     _mediaOn() { return !!(this.media && this.media.title); }
 
-    /** The track's elapsed seconds now: carried on from the last value while it was still moving (playing). */
+    /**
+     * The song's clock (Dec 8 2026, the owner's video: the Lyric HUD stood on one line for 14 s). It used to count on from
+     * the last position only for 2.5 s after the position last changed, and the head unit sends it seldom, so the clock
+     * stopped between. Now it runs from the last position for as long as the song plays, and a position decides only:
+     *   - playing or paused: it moved on since the last one (playing), or it stayed the same for over 1.2 s (paused);
+     *   - where the clock is: a jump of more than 1.5 s (a seek, a new song) puts it there; otherwise a position the head
+     *     unit counts in whole seconds (it floors them) keeps the clock within the second it names: moved up when the clock
+     *     is behind it, pulled back when a second or more ahead, left alone inside it (so it doesn't step back a second at
+     *     every report); a position in ms ("fine") is taken as it comes.
+     */
+    _mediaClock(m, pos, now, newTrack, fine) {
+        const est = this._mediaElapsed();
+        if (newTrack || est === null || m.base === undefined) { m.base = pos; m.baseAt = now; m.playing = true; m.fine = fine; return; }
+        const de = pos - m.elapsed, dt = (now - m.at) / 1000;
+        if (de > 0.2 || de < -0.5) m.playing = true;                  // moved on (or back: a seek)
+        else if (de === 0 && dt >= 1.2 && now - m.moved >= 1200) m.playing = false;
+        m.fine = fine;
+        const set = (p) => { m.base = p; m.baseAt = now; };
+        if (!m.playing) { set(pos); return; }
+        if (fine || Math.abs(pos - est) > 1.5) { set(pos); return; }
+        if (est < pos) set(pos);                                      // behind the second it names
+        else if (est >= pos + 1) set(pos + 0.95);                     // a second or more ahead of it
+    }
+
+    /** The track's elapsed seconds now: the song's clock (_mediaClock), running while it plays. */
     _mediaElapsed() {
         const m = this.media;
-        if (!m || !m.total) return null;
-        const run = Date.now() - m.moved < 2500 ? (Date.now() - m.at) / 1000 : 0;
-        return Math.min(m.total, m.elapsed + run);
+        if (!m || !m.total || m.base === undefined) return null;
+        const run = m.playing ? (Date.now() - m.baseAt) / 1000 : 0;
+        return Math.max(0, Math.min(m.total, m.base + run));
     }
 
     /** Showcase's colour (rgb 0..255): the "scColor" setting's, or the drive mode's with 'mode'. */

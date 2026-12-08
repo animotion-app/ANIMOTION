@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; connect-src https://ntfy.sh">
+<meta name="referrer" content="no-referrer">
+<title>ANIMOTION · send to the car</title>
+<style>
+:root{--bg:#07090d;--card:#10141c;--line:#1f2633;--text:#eef2f8;--dim:#8a96a8;--blue:#3aa0ff;--ok:#5fd39a;--bad:#ff7b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,sans-serif;padding:18px 16px 40px;max-width:560px;margin:auto}
+h1{font-size:22px;margin:4px 0 2px}h2{font-size:17px;margin:0 0 10px}.sub{color:var(--dim);font-size:14px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:14px 0}
+.tabs{display:flex;gap:6px;margin:14px 0}.tabs button{flex:1;background:#151a24;color:var(--dim);border:1px solid var(--line);padding:10px 4px;border-radius:12px;font:inherit;font-weight:600}
+.tabs button.on{background:var(--blue);color:#06101c;border-color:var(--blue)}
+.seg{display:flex;gap:6px}.seg button{flex:1;background:#151a24;color:var(--dim);border:1px solid var(--line);padding:9px 4px;border-radius:10px;font:inherit;font-size:14px;font-weight:600}.seg button.on{background:#1d3550;color:var(--text);border-color:var(--blue)}
+input[type=file]{width:100%;color:var(--dim)}input[type=range]{width:100%}label{display:block;color:var(--dim);font-size:14px;margin:12px 0 2px}
+canvas{width:100%;border-radius:12px;background:#000;margin-top:10px;display:block}
+.go{width:100%;margin-top:14px;padding:13px;border:0;border-radius:12px;background:var(--blue);color:#06101c;font:inherit;font-weight:700}
+.go:disabled{opacity:.45}.rm{background:#2a1416;color:#ff9d90;border:1px solid #4a2226}.row{display:flex;gap:10px}.row>div{flex:1}
+progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min-height:1.4em;margin-top:8px;font-size:15px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.hide{display:none}.dim{color:var(--dim);font-size:13px}
+</style></head><body>
+<h1>Send to your cluster</h1>
+<div class="sub" id="who">ANIMOTION</div>
+<div class="tabs hide" id="targets"></div>
+<div id="nolink" class="card hide"><h2>Scan the code in the car first</h2><div class="dim">Open ANIMOTION on the car's centre screen, Phone tab, and scan its QR code with your phone's camera. (Or add the Showcase or Photo Dash theme: the code shows on the cluster.)</div></div>
+<div id="app" class="hide">
+<div class="tabs"><button data-t="pic" class="on">Picture</button><button data-t="clip">Video</button></div>
+
+<div class="card" id="t-pic"><h2 id="pt">A picture for Showcase</h2>
+<input id="pf" type="file" accept="image/*"><canvas id="pc"></canvas>
+<label>Fit</label><div class="seg" id="pfit"><button data-fit="whole" class="on">Whole picture</button><button data-fit="fill">Fill (crop)</button></div>
+<label>Zoom</label><input id="pz" type="range" min="1" max="4" step="0.01" value="1">
+<div class="row"><div><label>Left / right</label><input id="px" type="range" min="-1" max="1" step="0.01" value="0"></div><div><label>Up / down</label><input id="py" type="range" min="-1" max="1" step="0.01" value="0"></div></div>
+<button class="go" id="psend">Send the picture</button><button class="go rm" data-rm="pic">Remove the picture from the car</button></div>
+
+<div class="card hide" id="t-clip"><h2 id="vt">A video clip for Showcase</h2><div class="dim">Up to 10 seconds. It plays on the cluster only while the car is in Park.</div>
+<input id="vf" type="file" accept="video/*"><canvas id="vc"></canvas>
+<label>Start at <span id="vst">0.0</span> s</label><input id="vs" type="range" min="0" max="0" step="0.1" value="0">
+<label>Length <span id="vlt">10</span> s</label><input id="vl" type="range" min="1" max="10" step="0.5" value="10">
+<button class="go" id="vsend">Make the clip and send it</button><button class="go rm" data-rm="clip">Remove the clip from the car</button></div>
+
+<div class="card hide" id="devcard"><h2>For the developer</h2><p class="dim" id="devtext">Downloads what the car has: its signal list, or what an app recorded. The car must be on and online. It needs the developer code, on the car's screen (tap "Developer code").</p>
+<input id="devcode" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="Developer code (6 digits)" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0d1118;color:inherit;font:inherit;font-size:20px;letter-spacing:4px;margin:8px 0">
+<div id="devbtns"></div></div>
+
+<div class="card"><progress id="prog" max="1" value="0" class="hide"></progress><div id="msg" class="msg dim">The car must be online and parked.</div></div>
+<div class="dim">Sent end to end encrypted through the public relay ntfy.sh, with a key only your car and its QR code have. Nothing is kept on this page's server.</div>
+</div>
+<script>
+'use strict';
+// keep in step with the car: shared/relay.js and shared/showcase.js in ANIMOTION (this repo)
+var RELAY = 'https://ntfy.sh', AAD = new TextEncoder().encode('cc-relay/1');
+var SIZES = { cluster: { pic: [720, 404], vid: [640, 360], name: 'cluster', files: [['catalog', 'Download the car\'s signal list', 'someip-interfaces.json']] },
+  hud: { pic: [320, 180], vid: [320, 180], name: 'HUD' }, screen: { pic: [1600, 560], vid: [640, 360], name: 'centre screen' },
+  // apps that take no pictures: only their developer card (what the car recorded, with the developer code)
+  track: { name: 'Track', data: true, files: [['probe', 'Download the sensor check', 'track-sensor-check.json'], ['laps', 'Download your laps', 'track-laps.json']] } };
+var FPS = 12, MAXS = 10, PART = 12 * 1024 * 1024, PIC, VID, TARGET;
+var $ = function (i) { return document.getElementById(i); };
+var link = null;
+function b64u(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+// the links this phone has scanned, one per screen (cluster, HUD, centre screen): '1.<topic>.<key>[.<target>]'
+function links() { try { return JSON.parse(localStorage.getItem('cclinks') || '{}'); } catch (e) { return {}; } }
+function parse(h) {
+  var p = (h || '').split('.');
+  if (p.length < 3 || p.length > 4 || p[0] !== '1' || !/^cc[0-9a-f]{24}$/.test(p[1])) return null;
+  var t = p[3] || 'cluster'; if (!SIZES[t]) return null;
+  var k = b64u(p[2]); if (k.length !== 32) return null;
+  return { topic: p[1], raw: k, target: t };
+}
+function readLink() {
+  var all = links(), h = location.hash.replace(/^#/, ''), l = parse(h), cur = null;
+  try { var old = localStorage.getItem('cclink'); if (old && parse(old)) { all[parse(old).target] = old; localStorage.removeItem('cclink'); } } catch (e) {}
+  if (l) { all[l.target] = h; cur = l.target; history.replaceState(null, '', location.pathname); }
+  else { try { cur = localStorage.getItem('cctarget'); } catch (e) {} }
+  if (!cur || !all[cur]) cur = Object.keys(all)[0];
+  try { localStorage.setItem('cclinks', JSON.stringify(all)); if (cur) localStorage.setItem('cctarget', cur); } catch (e) {}
+  // a chip for each screen this phone is linked to
+  var names = Object.keys(all);
+  if (names.length > 1) {
+    var box = $('targets'); box.classList.remove('hide');
+    ['cluster', 'hud', 'screen'].forEach(function (t) { if (!all[t]) return; var b = document.createElement('button'); b.textContent = t === 'cluster' ? 'Cluster' : t === 'hud' ? 'HUD' : 'Centre screen';
+      if (t === cur) b.className = 'on'; b.onclick = function () { try { localStorage.setItem('cctarget', t); } catch (e) {} location.reload(); }; box.appendChild(b); });
+  }
+  return cur ? parse(all[cur]) : null;
+}
+link = readLink();
+TARGET = link ? link.target : 'cluster'; PIC = SIZES[TARGET].pic || [16, 16]; VID = SIZES[TARGET].vid || [16, 16];
+function say(t, cls) { var m = $('msg'); m.className = 'msg ' + (cls || ''); m.textContent = t; }
+function prog(v) { var p = $('prog'); if (v === null) { p.classList.add('hide'); return; } p.classList.remove('hide'); p.value = v; }
+function busy(on) { ['psend', 'vsend'].forEach(function (i) { $(i).disabled = on; }); Array.prototype.forEach.call(document.querySelectorAll('.rm'), function (b) { b.disabled = on; }); }
+// the whole picture, uncropped (zoom 1), its empty sides a soft blur of the picture itself, darkened (no ctx.filter: the
+// picture drawn tiny, then stretched back up, is blur enough and works in every phone browser)
+var blurC = document.createElement('canvas');
+function whole(cx, src, sw, sh, W, H, z, ox, oy) {
+  var s = Math.min(W / sw, H / sh) * z, w = sw * s, h = sh * s;
+  blurC.width = 24; blurC.height = Math.max(1, Math.round(24 * H / W));
+  var bx = blurC.getContext('2d'), cs = Math.max(blurC.width / sw, blurC.height / sh);
+  bx.drawImage(src, (blurC.width - sw * cs) / 2, (blurC.height - sh * cs) / 2, sw * cs, sh * cs);
+  cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+  cx.drawImage(blurC, 0, 0, W, H); cx.fillStyle = 'rgba(0,0,0,0.55)'; cx.fillRect(0, 0, W, H);
+  var x = (W - w) / 2 - ox * Math.max(0, w - W) / 2, y = (H - h) / 2 - oy * Math.max(0, h - H) / 2;
+  cx.drawImage(src, 0, 0, sw, sh, x, y, w, h);
+}
+function cover(cx, src, sw, sh, W, H, z, ox, oy) { var s = Math.max(W / sw, H / sh) * z, w = W / s, h = H / s, x = (sw - w) / 2 * (1 + ox), y = (sh - h) / 2 * (1 + oy); cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H); cx.drawImage(src, x, y, w, h, 0, 0, W, H); }
+
+// tabs
+Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (b) { b.onclick = function () {
+  Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (o) { o.classList.toggle('on', o === b); $('t-' + o.dataset.t).classList.toggle('hide', o !== b); });
+}; });
+
+// a still picture (Showcase's)
+function still(fileId, cvId, zId, xId, yId, W, H) {
+  var c = $(cvId); c.width = W; c.height = H; var cx = c.getContext('2d', { willReadFrequently: true }), img = null;
+  function draw() { if (img) (FIT === 'fill' ? cover : whole)(cx, img, img.naturalWidth || img.width, img.naturalHeight || img.height, W, H, +$(zId).value, +$(xId).value, +$(yId).value); }
+  still.redraw = draw;
+  $(fileId).onchange = function (e) { var f = e.target.files[0]; if (!f) return; var i = new Image(); i.onload = function () { img = i; draw(); }; i.src = URL.createObjectURL(f); };
+  [zId, xId, yId].forEach(function (i) { $(i).oninput = draw; });
+  return function () { if (!img) return null; draw(); return new Uint8Array(cx.getImageData(0, 0, W, H).data.buffer); };
+}
+var FIT = 'whole';
+try { FIT = localStorage.getItem('ccfit') === 'fill' ? 'fill' : 'whole'; } catch (e) { /* private mode */ }
+var picPixels = still('pf', 'pc', 'pz', 'px', 'py', PIC[0], PIC[1]);
+Array.prototype.forEach.call(document.querySelectorAll('#pfit button'), function (b) {
+  b.classList.toggle('on', b.getAttribute('data-fit') === FIT);
+  b.onclick = function () { FIT = b.getAttribute('data-fit'); try { localStorage.setItem('ccfit', FIT); } catch (e) { /* private mode */ }
+    Array.prototype.forEach.call(document.querySelectorAll('#pfit button'), function (o) { o.classList.toggle('on', o === b); }); if (still.redraw) still.redraw(); };
+});
+
+// a clip: the frames as the cluster's 4:2:0 atlas (Y, then U and V side by side in half the rows; full-range BT.601)
+var vid = document.createElement('video'); vid.muted = true; vid.playsInline = true; vid.setAttribute('playsinline', ''); vid.preload = 'auto';
+var vc = $('vc'); vc.width = VID[0]; vc.height = VID[1]; var vx = vc.getContext('2d', { willReadFrequently: true });
+function seek(t) { return new Promise(function (ok) { var done = function () { vid.removeEventListener('seeked', done); ok(); }; vid.addEventListener('seeked', done); vid.currentTime = t; }); }
+function vlabels() { $('vst').textContent = (+$('vs').value).toFixed(1); $('vlt').textContent = $('vl').value; }
+function vshow() { cover(vx, vid, vid.videoWidth, vid.videoHeight, VID[0], VID[1], 1, 0, 0); }
+$('vf').onchange = function (e) { var f = e.target.files[0]; if (!f) return; vid.src = URL.createObjectURL(f); vid.onloadedmetadata = function () {
+  $('vs').max = Math.max(0, vid.duration - 1).toFixed(1); $('vs').value = 0; vlabels(); seek(0).then(vshow); }; };
+$('vs').oninput = function () { vlabels(); if (vid.src) seek(+$('vs').value).then(vshow); }; $('vl').oninput = vlabels;
+function yuv(d, out, o) {
+  var W = VID[0], H = VID[1], cw = W / 2, C = o + W * H, i, x, y, r, g, b, k, j;
+  for (i = 0, y = 0; y < H; y++) for (x = 0; x < W; x++, i += 4) out[o + y * W + x] = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+  for (y = 0; y < H / 2; y++) for (x = 0; x < cw; x++) {
+    r = g = b = 0; for (k = 0; k < 2; k++) for (j = 0; j < 2; j++) { i = ((y * 2 + k) * W + x * 2 + j) * 4; r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+    r /= 4; g /= 4; b /= 4;
+    out[C + y * W + x] = Math.max(0, Math.min(255, Math.round(-0.168736 * r - 0.331264 * g + 0.5 * b + 128)));
+    out[C + y * W + cw + x] = Math.max(0, Math.min(255, Math.round(0.5 * r - 0.418688 * g - 0.081312 * b + 128)));
+  }
+}
+function makeClip() {
+  var st = +$('vs').value, len = Math.min(+$('vl').value, vid.duration - st), n = Math.max(1, Math.min(MAXS * FPS, Math.floor(len * FPS)));
+  var FB = VID[0] * VID[1] * 3 / 2, out = new Uint8Array(FB * n), i = 0;
+  return new Promise(function (ok) { (function next() {
+    if (i >= n) { ok({ bytes: out, frames: n }); return; }
+    seek(st + i / FPS).then(function () { vshow(); yuv(vx.getImageData(0, 0, VID[0], VID[1]).data, out, i * FB); i++; prog(0.4 * i / n); say('Making the clip: frame ' + i + ' of ' + n, 'dim'); next(); });
+  })(); });
+}
+
+// sending: deflated where the browser can, cut into parts, each part sealed (AES-256-GCM) and posted to the channel
+function deflate(u8) {
+  if (typeof CompressionStream === 'undefined') return Promise.resolve(null);
+  var cs = new CompressionStream('deflate');
+  var w = cs.writable.getWriter(); w.write(u8); w.close();
+  return new Response(cs.readable).arrayBuffer().then(function (b) { return new Uint8Array(b); }, function () { return null; });
+}
+function seal(key, plain) {
+  var iv = crypto.getRandomValues(new Uint8Array(12));
+  return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv, additionalData: AAD, tagLength: 128 }, key, plain).then(function (ct) {
+    var out = new Uint8Array(12 + ct.byteLength); out.set(iv, 0); out.set(new Uint8Array(ct), 12); return out;
+  });
+}
+function openMsg(key, b64) {
+  try { var b = Uint8Array.from(atob(b64.trim()), function (c) { return c.charCodeAt(0); }); } catch (e) { return Promise.resolve(null); }
+  if (b.length < 29) return Promise.resolve(null);
+  return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: AAD, tagLength: 128 }, key, b.slice(12))
+    .then(function (p) { return JSON.parse(new TextDecoder().decode(p)); }, function () { return null; });
+}
+function put(blob, onp) { return new Promise(function (ok, no) {
+  var x = new XMLHttpRequest(); x.open('PUT', RELAY + '/' + link.topic + '?filename=part.bin');
+  x.upload.onprogress = function (e) { if (e.lengthComputable && onp) onp(e.loaded / e.total); };
+  x.onload = function () { x.status === 200 ? ok() : no(new Error(x.status === 413 ? 'Too big for the relay' : x.status === 429 ? 'The relay is busy: try again in a few minutes' : 'The relay said ' + x.status)); };
+  x.onerror = function () { no(new Error('No internet on this phone?')); };
+  x.send(blob);
+}); }
+function waitDone(key, id, since) {
+  var end = Date.now() + 4 * 60000;
+  return new Promise(function (ok, no) { (function poll() {
+    if (Date.now() > end) { no(new Error('The car did not answer. Is it on and online (Store, Settings, Wi-Fi)?')); return; }
+    fetch(RELAY + '/' + link.topic + '/json?poll=1&since=' + since).then(function (r) { return r.text(); }).then(function (t) {
+      var lines = t.split('\n').filter(function (l) { return l.trim(); }), done = null, got = 0;
+      return Promise.all(lines.map(function (l) { var m; try { m = JSON.parse(l); } catch (e) { return null; }
+        if (m.event !== 'message' || m.attachment || !m.message) return null;
+        return openMsg(key, m.message).then(function (a) { if (!a || a.id !== id) return; if (a.t === 'got') got++; if (a.t === 'done') done = a; }); })).then(function () {
+        if (done) { done.ok ? ok(done) : no(new Error(done.msg || 'The car could not keep it')); return; }
+        if (got) say('The car is receiving it...', 'dim');
+        setTimeout(poll, 2500);
+      });
+    }).catch(function () { setTimeout(poll, 4000); });
+  })(); });
+}
+function send(kind, bytes, extra) {
+  busy(true); var since = Math.floor(Date.now() / 1000) - 5, id = Math.random().toString(36).slice(2, 10);
+  return crypto.subtle.importKey('raw', link.raw, 'AES-GCM', false, ['encrypt', 'decrypt']).then(function (key) {
+    say('Packing...', 'dim');
+    return deflate(bytes).then(function (z) {
+      var data = z && z.length < bytes.length ? z : bytes, parts = Math.max(1, Math.ceil(data.length / PART)), i = 0;
+      function one() {
+        if (i >= parts) return Promise.resolve();
+        var head = new TextEncoder().encode(JSON.stringify(Object.assign({ v: 1, id: id, kind: kind, part: i, parts: parts, total: data.length, z: data === z ? 1 : 0 }, extra || {})));
+        var body = data.subarray(i * PART, Math.min(data.length, (i + 1) * PART));
+        var plain = new Uint8Array(4 + head.length + body.length);
+        new DataView(plain.buffer).setUint32(0, head.length, true); plain.set(head, 4); plain.set(body, 4 + head.length);
+        return seal(key, plain).then(function (blob) {
+          say('Sending' + (parts > 1 ? ' part ' + (i + 1) + ' of ' + parts : '') + '...', 'dim');
+          return put(blob, function (f) { prog(0.4 + 0.5 * (i + f) / parts); });
+        }).then(function () { i++; return one(); });
+      }
+      return one();
+    }).then(function () { say('Sent. Waiting for the car...', 'dim'); prog(0.95); return waitDone(key, id, since); });
+  }).then(function () { prog(1); var where = SIZES[TARGET].name; say(kind === 'clear' ? 'Removed from the ' + where + '.' : kind === 'clip' ? 'Done: the clip plays on the ' + where + ' in Park.' : 'Done: it is on the ' + where + '.', 'ok'); },
+    function (e) { prog(null); say(e.message || String(e), 'bad'); }).then(function () { busy(false); });
+}
+function getCatalog(file, saveAs, btn) {
+  var code = ($('devcode').value || '').replace(/\D/g, '');
+  if (code.length !== 6) { say('Type the 6-digit developer code from the car first', 'bad'); return; }
+  busy(true); btn.disabled = true; var since = Math.floor(Date.now() / 1000) - 5, id = Math.random().toString(36).slice(2, 10), key;
+  crypto.subtle.importKey('raw', link.raw, 'AES-GCM', false, ['encrypt', 'decrypt']).then(function (k) { key = k;
+    var head = new TextEncoder().encode(JSON.stringify({ v: 1, id: id, kind: 'catalog', file: file, part: 0, parts: 1, total: 0, z: 0, code: code }));
+    var plain = new Uint8Array(4 + head.length); new DataView(plain.buffer).setUint32(0, head.length, true); plain.set(head, 4);
+    return seal(key, plain);
+  }).then(function (blob) { say('Asking the car...', 'dim'); prog(0.2); return put(blob); })
+  .then(function () { say('Asked. Waiting for the car (up to a minute)...', 'dim'); prog(0.4); return waitDone(key, id, since); })
+  .then(function () { say('Downloading...', 'dim'); prog(0.7);
+    return fetch(RELAY + '/' + link.topic + '/json?poll=1&since=' + since).then(function (r) { return r.text(); }).then(function (t) {
+      var url = null; t.split('\n').forEach(function (l) { try { var m = JSON.parse(l); if (m.attachment && m.attachment.name === 'catalog.bin') url = m.attachment.url; } catch (e) {} });
+      if (!url) throw new Error('The car sent it but the relay lost it: try again');
+      return fetch(url).then(function (r) { if (!r.ok) throw new Error('The relay said ' + r.status); return r.arrayBuffer(); });
+    }); })
+  .then(function (ab) { var b = new Uint8Array(ab);
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: AAD, tagLength: 128 }, key, b.slice(12)).then(null, function () { throw new Error('It did not open with this link\'s key'); }); })
+  .then(function (z) { var ds = new DecompressionStream('deflate'), w = ds.writable.getWriter(); w.write(new Uint8Array(z)); w.close(); return new Response(ds.readable).blob(); })
+  .then(function (blob) { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([blob], { type: 'application/json' })); a.download = saveAs; document.body.appendChild(a); a.click();
+    prog(1); say('Saved ' + saveAs + ' (' + Math.round(blob.size / 1024) + ' KB). Send it to Claude.', 'ok'); },
+    function (e) { prog(null); say(e.message || String(e), 'bad'); }).then(function () { busy(false); btn.disabled = false; });
+}
+(SIZES[TARGET] && SIZES[TARGET].files || []).forEach(function (f) {
+  var b = document.createElement('button'); b.className = 'go'; b.textContent = f[1];
+  b.onclick = function () { getCatalog(f[0], f[2], b); }; $('devbtns').appendChild(b);
+});
+$('psend').onclick = function () { var px = picPixels(); if (!px) return say('Pick a picture first', 'bad'); send('pic', px); };
+$('vsend').onclick = function () { if (!vid.src || !vid.duration) return say('Pick a video first', 'bad'); busy(true);
+  makeClip().then(function (c) { return send('clip', c.bytes, { frames: c.frames }); }); };
+
+if (!link) $('nolink').classList.remove('hide'); else {
+  $('app').classList.remove('hide'); $('who').textContent = 'Linked to your car\'s ' + SIZES[TARGET].name + ' · ' + link.topic.slice(2, 8);
+  if (SIZES[TARGET].files) $('devcard').classList.remove('hide');
+  if (SIZES[TARGET].data) {   // no pictures for this app: only the developer card
+    ['t-pic', 't-clip'].forEach(function (i) { $(i).classList.add('hide'); });
+    Array.prototype.forEach.call(document.querySelectorAll('#app > .tabs'), function (t) { t.classList.add('hide'); });
+    $('msg').textContent = 'The car must be on and online.';
+  }
+  if (TARGET !== 'cluster' && !SIZES[TARGET].data) { $('pt').textContent = 'A picture for the ' + SIZES[TARGET].name; $('vt').textContent = 'A video clip for the ' + SIZES[TARGET].name; }
+}
+Array.prototype.forEach.call(document.querySelectorAll('.rm'), function (b) { b.onclick = function () { send('clear', new Uint8Array(0), { what: b.dataset.rm }); }; });
+if (!window.crypto || !crypto.subtle) { say('This browser can not encrypt: open the page in Safari or Chrome', 'bad'); busy(true); }
+</script>
+</body></html>

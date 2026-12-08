@@ -1,9 +1,13 @@
 'use strict';
 /**
- * Lyrics for the song playing (the Lyric HUD): timed ("synced", LRC) lyrics looked up by title, artist and length in
- * LRCLIB (lrclib.net, a free community database), through the internet the Store gives the app (mgu-uplink: names
- * resolved through its lease's DNS servers, as relay.js). Each song's answer is kept in <data>/lyrics/ (a song without
- * lyrics too, for a day), so a song heard again needs no lookup. Never throws.
+ * Lyrics for the song playing (the Lyric HUD): timed ("synced", LRC) lyrics looked up by title, artist and length, first
+ * from Musixmatch (Dec 8 2026: far more songs, timed), through ANIMOTION's activation server, which holds the Musixmatch key
+ * and answers only activated cars (server/activation, POST /v1/lyrics with the car's licence), then from LRCLIB (lrclib.net,
+ * a free community database) for what Musixmatch doesn't have or while the server's key isn't set. Through the internet the
+ * Store gives the app (mgu-uplink: names resolved through its lease's DNS servers, as relay.js). LRCLIB's answers are kept
+ * in <data>/lyrics/ (a song without lyrics too, for a while), so a song heard again needs no lookup; Musixmatch's are kept
+ * only for the song playing (its terms), and each time they show its tracking pixel is called and the HUD credits it.
+ * Never throws.
  *
  *   const ly = new Lyrics({ dataDir, log });
  *   ly.song(title, artist, seconds)      // the song playing (looks it up once per song)
@@ -14,12 +18,14 @@ const path = require('path');
 const https = require('https');
 const crypto = require('crypto');
 const dns = require('dns');
+const urlParse = require('url').parse;     // (the car's Node 8)
 
 const HOST = 'lrclib.net';
 const UA = 'custom-clusters/1.0 (https://github.com/abbas03aa-dev/mgu-custom-clusters)';
 const MISS_MS = 6 * 3600 * 1000;       // a song without lyrics is looked up again after this
 const KEEP = 400;                      // songs kept
-const LEAD = 0.25;                     // a line shows this much before its time (the car's position lags a little)
+const LEAD = 0.35;                     // a line shows this much before its time: the car's position lags a little, and the HUD
+                                       // takes a frame or two to show a new line (the "Lyric HUD: timing" setting adds to it)
 
 /** Lyrics text folded to printable ASCII (the HUD's fonts): accents dropped, curly quotes straightened. */
 function fold(s) {
@@ -75,6 +81,49 @@ class Lyrics {
         this.dir = path.join(opts.dataDir || '.', 'lyrics');
         try { fs.mkdirSync(this.dir); } catch (e) { /* there */ }
         this.key = ''; this.lines = null; this.plain = false; this.state = 'none'; this.busy = false;
+        this.source = ''; this.mxmOffUntil = 0;
+    }
+    /** The car's licence ({ licence, sig }) for the activation server, or null (not activated, or activation off). */
+    _licence() {
+        if (!this.o.mxmHost) return null;
+        for (const f of [path.join(this.o.dataDir || '.', 'licence.json'), path.join(this.o.dataDir || '.', '..', 'licence.json')]) {
+            try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); if (j && j.licence && j.sig) return j; } catch (e) { /* next */ }
+        }
+        return null;
+    }
+    _post(host, p, obj, cb) {
+        const [h, port] = host.split(':'), body = JSON.stringify(obj);
+        let done = false;
+        const fin = (e, st, txt) => { if (!done) { done = true; cb(e, st, txt); } };
+        const req = https.request({ host: h, port: port ? +port : undefined, path: p, method: 'POST', lookup: this._lookup(), timeout: 12000,
+            headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'User-Agent': UA } }, (res) => {
+            const chunks = []; let n = 0;
+            res.on('data', (c) => { n += c.length; if (n > 2 * 1024 * 1024) req.abort(); else chunks.push(c); });
+            res.on('end', () => fin(null, res.statusCode, Buffer.concat(chunks).toString('utf8')));
+        });
+        req.on('timeout', () => req.abort());
+        req.on('error', (e) => fin(e));
+        req.end(body);
+    }
+    /** Musixmatch's tracking pixel, called once each time its lyrics show (its terms). */
+    _pixel(url) {
+        try {
+            const u = urlParse(url);
+            const req = https.get({ host: u.hostname, path: u.path, lookup: this._lookup(), timeout: 10000, headers: { 'User-Agent': UA } }, (res) => res.resume());
+            req.on('timeout', () => req.abort()); req.on('error', () => {});
+        } catch (e) { /* a bad url: skip */ }
+    }
+    /** Timed lyrics from Musixmatch through the activation server: cb(lrc, pixel) or cb(null) (none, off or failed). */
+    _mxm(title, artist, secs, cb) {
+        const lic = this._licence();
+        if (!lic || Date.now() < this.mxmOffUntil) { cb(null); return; }
+        this._post(this.o.mxmHost, '/v1/lyrics', { licence: lic.licence, sig: lic.sig, track: title, artist, duration: secs > 0 ? Math.round(secs) : 0 }, (err, st, txt) => {
+            let j = null; try { j = JSON.parse(txt); } catch (e) { /* none */ }
+            if (!err && st === 200 && j && j.lrc) { cb(j.lrc, j.pixel || ''); return; }
+            // the server's key not set (or its plan's limit reached), or not activated: LRCLIB alone for an hour
+            if (!err && (st === 503 || st === 403)) { this.mxmOffUntil = Date.now() + 3600 * 1000; this.log.info('lyrics: Musixmatch off (' + ((j && (j.why || j.error)) || st) + '), LRCLIB only for an hour'); }
+            cb(null);
+        });
     }
     _lookup() {
         const servers = (() => {
@@ -116,11 +165,11 @@ class Lyrics {
         if (!title) { this.key = ''; this.lines = null; this.state = 'none'; this.note = ''; return; }
         if (key === this.key) return;
         if (key === this.failKey && Date.now() - this.failAt < 30000) return;     // offline: try again in 30 s
-        this.key = key; this.lines = null; this.plain = false; this.state = 'looking'; this.secs = secs > 0 ? secs : 0;
+        this.key = key; this.lines = null; this.plain = false; this.state = 'looking'; this.secs = secs > 0 ? secs : 0; this.source = '';
         this.note = 'looking up "' + fold(title) + '" by ' + (fold(artist) || '?') + (secs > 0 ? ', ' + Math.round(secs) + ' s' : ', no length');
         try {
             const j = JSON.parse(fs.readFileSync(this._file(key), 'utf8'));
-            if (j.synced) { this.lines = parseLrc(j.synced); this.state = 'synced'; this.note = 'kept: ' + (j.what || 'timed lyrics'); return; }
+            if (j.synced) { this.lines = parseLrc(j.synced); this.state = 'synced'; this.source = 'lrclib'; this.note = 'kept: ' + (j.what || 'timed lyrics'); return; }
             if (j.plain) { this.lines = plainLines(j.plain); this.state = 'plain'; this.note = 'kept: ' + (j.what || 'lyrics, not timed'); return; }
             if (j.miss && Date.now() - j.at < MISS_MS) { this.state = j.instrumental ? 'instrumental' : 'missing'; this.note = 'kept: not found (' + Math.round((Date.now() - j.at) / 60000) + ' min ago)'; return; }
         } catch (e) { /* not yet */ }
@@ -133,7 +182,7 @@ class Lyrics {
             if (this.key !== want) return;
             const what = x ? '"' + fold(x.trackName || x.name || title) + '" by ' + fold(x.artistName || artist) + (x.duration ? ' (' + Math.round(x.duration) + ' s)' : '') : '';
             if (x && x.syncedLyrics) {
-                this.lines = parseLrc(x.syncedLyrics); this.state = this.lines.length ? 'synced' : 'missing';
+                this.lines = parseLrc(x.syncedLyrics); this.state = this.lines.length ? 'synced' : 'missing'; this.source = 'lrclib';
                 keep({ synced: x.syncedLyrics, what, at: Date.now() });
             } else if (x && x.plainLyrics) {
                 this.lines = plainLines(x.plainLyrics); this.state = this.lines.length ? 'plain' : 'missing';
@@ -156,6 +205,21 @@ class Lyrics {
             if (sc > best.s) { best.x = x; best.s = sc; }
         });
         const exact = '/api/get?' + q({ track_name: title, artist_name: artist, duration: secs > 0 ? Math.round(secs) : '' });
+        // Musixmatch first (its timed lyrics, not kept on disk); LRCLIB when it has none or is off
+        this._mxm(title, artist, secs, (lrc, pixel) => {
+            if (this.key !== want) return;
+            const L = lrc ? parseLrc(lrc) : null;
+            if (L && L.length) {
+                this.lines = L; this.state = 'synced'; this.source = 'musixmatch';
+                this.note = 'timed: Musixmatch';
+                this.log.info('lyrics: "' + fold(title) + '" by ' + fold(artist) + ' (' + Math.round(secs || 0) + ' s): timed, from Musixmatch');
+                if (pixel) this._pixel(pixel);
+                return;
+            }
+            this._lrclib(title, artist, secs, want, exact, tries, take, best, got, fail, dash);
+        });
+    }
+    _lrclib(title, artist, secs, want, exact, tries, take, best, got, fail, dash) {
         this._get(exact, (err, st, body) => {
             if (err) { fail(err); return; }
             let j = null; try { j = JSON.parse(body); } catch (e) { /* none */ }
