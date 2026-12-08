@@ -448,7 +448,7 @@ const BC_HOLD_MS = 800;          // BC held this long: the next theme instead (a
 const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbc: 'gbc_sport', bs: 'bs_sport' };
 // Custom Clusters' own HUD (config.mergedHud, Dec 5 2026): with "HUD matches the cluster" on, the HUD layout that goes
 // with the cluster theme picked now (its Sport twin swaps in by itself)
-const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbc: 'gbc', bs: 'bs' };
+const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbb: 'gb', gbc: 'gbc', bs: 'bs' };
 // the all-in-one app (config.merged: the cluster and the HUD in one app) says what it draws here about every second,
 // one file per target; Custom Clusters and Custom HUDs (config.yieldToMerged) step aside on that target while it is
 // fresh and on, so two apps never draw on the cluster or the HUD at once
@@ -3768,6 +3768,12 @@ class HudApp {
         if (!isNum(this.rpmShown) || Math.abs(this.rpmF - this.rpmShown) >= 40) this.rpmShown = Math.max(0, Math.round(this.rpmF / 50) * 50);
     }
 
+    /** True when a Game Boi console's car went round from the road's end to its start (no glide back across the road). */
+    _carWrapped(x, carX, travel) {
+        const g = x.gl && x.gl.u_d;
+        return !!g && Math.abs(carX - g.to[3]) > travel / 2;
+    }
+
     /** The BMW colour picked (oemTint, a hue 0..359) as rgb 0..1, or null for BMW's own white. */
     _oemRgb() {
         const h = this.setting('oemTint');
@@ -4046,9 +4052,9 @@ class HudApp {
                 const goal = travel * Math.min(1, Math.max(0, (isNum(kmh) ? Math.max(0, kmh) * 0.621371 : 0) / 120));
                 x.carX = (x.carX || 0) + (goal - (x.carX || 0)) * Math.min(1, dt * 3);
                 this.gbCarX = x.carX;
-            } else x.carX = ((x.carX || 0) + (isNum(kmh) ? Math.max(0, Math.min(kmh, 250)) * 1.6 : 0) * dt) % travel;
-            // the LCD: lime, amber in Sport ("lcd": a fixed one)
-            const lcd = GB.LCDS[w.lcd && GB.LCDS[w.lcd] ? w.lcd : this.driveMode === 'sport' ? 'amber' : 'lime'];
+            } else { x.carX = ((x.carX || 0) + (isNum(kmh) ? Math.max(0, Math.min(kmh, 250)) * 1.6 : 0) * dt) % travel; this.gbCarX = x.carX; }
+            // the LCD: lime, amber in Sport ("lcd": a fixed one; "lcdComfort" / "lcdSport": the layout's own pair, Game Boi Blue's)
+            const lcd = GB.LCDS[w.lcd && GB.LCDS[w.lcd] ? w.lcd : this.driveMode === 'sport' ? (GB.LCDS[w.lcdSport] ? w.lcdSport : 'amber') : (GB.LCDS[w.lcdComfort] ? w.lcdComfort : 'lime')];
             if (x.lcd !== lcd || force) {
                 x.lcd = lcd;
                 x.c.uniform(x.ref, 'u_lcd', [lcd[0][0] / 255, lcd[0][1] / 255, lcd[0][2] / 255, 1], { type: 'vec4' });
@@ -4062,19 +4068,20 @@ class HudApp {
             const key = d.join('|') + '|' + e.join('|');
             if (!force && key === x.last) return;
             x.last = key;
-            this._glide(x, 'u_d', d, force);
+            this._glide(x, 'u_d', d, force || this._carWrapped(x, d[3], travel));
             x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
         } else if (w.type === 'gbcdash') {
             const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
             const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));
             const now = Date.now(), dt = x.t0 ? Math.min(0.5, (now - x.t0) / 1000) : 0;
             x.t0 = now;
-            // the car sits where the speed puts it (0 mph at the left, 120 mph and up next to the window), easing there
+            // the car drives along the road, faster the faster we go, as Game Boi's (1.6 px per km/h per second, round again at
+            // the end; it stops where it is when we stop: the owner's ask, Dec 8 2026; it used to sit where the speed put it)
             const travel = GB.layout.G.CAR.travel, mph = isNum(kmh) ? Math.max(0, kmh) * 0.621371 : 0;
-            x.carX = (x.carX || 0) + (travel * cl(mph / 120) - (x.carX || 0)) * Math.min(1, dt * 3);
+            x.carX = ((x.carX || 0) + (isNum(kmh) ? Math.max(0, Math.min(kmh, 250)) * 1.6 : 0) * dt) % travel;
             this.gbCarX = x.carX;
             const sport = this.driveMode === 'sport' ? 1 : 0;
-            const melt = sport * cl((x.carX / travel - 0.6) / 0.4);       // the car melts over the last 40 % of the road
+            const melt = sport * cl((mph - 72) / 48);       // in Sport the car melts from 72 mph, fully at 120
             const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0, blink = Math.floor(now / 160) % 2;
             const wo = this.setting('warnOil'), oilHot = isNum(oil) && wo > 0 && oil > wo && blink ? 1 : 0;
             const fuelLow = isNum(fuel) && fuel < 0.15 && blink ? 1 : 0;
@@ -4084,14 +4091,15 @@ class HudApp {
             const key = d.join('|') + '|' + e.join('|') + '|' + m.join('|');
             if (!force && key === x.last) return;
             x.last = key;
-            this._glide(x, 'u_d', d, force);
+            this._glide(x, 'u_d', d, force || this._carWrapped(x, d[3], travel));
             x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
             x.c.uniform(x.ref, 'u_gbm', m, { type: 'vec4' });
         } else if (w.type === 'gbcheat') {
-            // the car's place comes from the console (gbdash, carBySpeed); it melts over the last 40 % of the road in Sport
-            const travel = GB.layout.G.CAR.travel, carX = isNum(this.gbCarX) ? this.gbCarX : 0;
+            // the car's place comes from the console (gbdash); in Sport it melts from 72 mph, fully at 120
+            const carX = isNum(this.gbCarX) ? this.gbCarX : 0, kmh = this._raw('speed');
             const sport = this.driveMode === 'sport' ? 1 : 0, cl = (v) => Math.min(1, Math.max(0, v));
-            const m = [sport, Math.round(sport * cl((carX / travel - 0.6) / 0.4) * 50) / 50, Math.round(carX), this.mapShift || 0];
+            const mph = isNum(kmh) ? Math.max(0, kmh) * 0.621371 : 0;
+            const m = [sport, Math.round(sport * cl((mph - 72) / 48) * 50) / 50, Math.round(carX), this.mapShift || 0];
             const key = m.join('|');
             if (!force && key === x.last) return;
             x.last = key;
