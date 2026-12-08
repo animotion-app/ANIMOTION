@@ -37,7 +37,6 @@
       "type": "gbdash",
       "toggle": "gbcSafe",
       "lcd": "amber",
-      "carBySpeed": true,
       "class": "content",
       "z": 0,
       "x": 0,

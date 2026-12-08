@@ -55,6 +55,8 @@ const PIC = { comfort: [7, 172, 236, 151], sport: [15, 20, 220, 310] };
 const LCDS = {
     lime:  [[186, 218, 76], [163, 194, 61]],
     amber: [[242, 178, 58], [211, 150, 40]],
+    grey:  [[178, 186, 182], [152, 160, 157]],     // Game Boi Blue in Comfort
+    blue:  [[102, 186, 255], [78, 156, 226]],      // Game Boi Blue in Sport
 };
 const INK = [16, 24, 10];
 const f = (n) => (+n).toFixed(4);
