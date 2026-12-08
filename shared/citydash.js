@@ -66,14 +66,16 @@ const SKY_FS = [
     '    vec2 h = clamp(p * 0.5, vec2(0.5), vec2(959.5, 329.5));',
     '    float py = tx(p);',
     '    vec3 col = ycc(py, tx(vec2(h.x, 660.0 + h.y)), tx(vec2(960.0 + h.x, 660.0 + h.y)));',
-    // room lights in the buildings behind switch on and off, each window on its own few seconds (its id from the atlas)
+    // room lights in the buildings behind: now and then one switches (a lit one goes dark, a dark one lights), a few times a
+    // minute across the city: each window (its id from the atlas) gets a 2.5 % chance every 40..90 s of being switched then
     '    if (p.y >= ' + f(LIGHTS_Y) + ') {',
     '        float wid = floor(tx(vec2(p.x, ' + f(LIGHTS_ROW - LIGHTS_Y) + ' + p.y)) * 255.0 + 0.5);',
     '        if (wid > 0.5) {',
-    '            float per = 3.0 + mod(wid, 7.0);',
-    '            float on = step(0.45, fract(sin(wid * 12.9898 + floor((t + wid * 1.37) / per) * 78.233) * 43758.5453));',
-    '            vec3 lit = vec3(0.86, 0.74, 0.40) * (0.93 + 0.07 * sin(t * 6.0 + wid));',
-    '            col = mix(vec3(0.05, 0.06, 0.10), lit, on);',
+    '            float per = 40.0 + mod(wid * 7.0, 50.0);',
+    '            float flip = step(0.975, fract(sin(wid * 12.9898 + floor((t + wid * 3.7) / per) * 78.233) * 43758.5453));',
+    '            float wasLit = step(0.35, py);',
+    '            vec3 lit = vec3(0.86, 0.74, 0.40);',
+    '            col = mix(col, mix(lit, vec3(0.05, 0.06, 0.10), wasLit), flip);',
     '        }',
     '    }',
     // the cape: the picture inside its box, swung by the wave and laid over the filled-in sky
