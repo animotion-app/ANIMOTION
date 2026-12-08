@@ -440,6 +440,7 @@ const PIXEL_BYTES = 16 * 1024 * 1024;   // cluster-render's pixel memory for eve
 const SHEET_AREA_FRAC = 4;       // the first sheet size limit: 1/4 of the target area (see the header)
 const POOF_MS = 700;             // the Mario ghosts' puff when the map opens or closes
 const TICK_MS = 50;              // 20 Hz: shift bar and gauges
+const SPEED_SLOPE_MAX = 0.03;    // km/h per ms (about 0.85 g): a faster change between two speed readings is taken as noise
 const TEXT_MS = 200;             // text re-draws at most 5 times a second (what BMW's own readouts do)
 // Gauges glide (Dec 8 2026, the owner: the cluster's speedo and revs lagged and stepped): a gauge's value goes to the
 // service as a short animation from where the needle is now to the new value, over the time since the last update
@@ -1100,6 +1101,9 @@ class HudApp {
         this.gBuf = [];                  // [t, lat, long] of the last G_AVG_MS
         this.gSm = null;                 // { lat, long, at }: their average
         this.car.onSample((d, t) => this._gSample(d, t), () => { this.gBuf = []; this.gSm = null; this.resetG(); });
+        // the speed shown leads the car's last reading by its trend (see _speedSample / _speedNow)
+        this.spLead = { v: null, t: 0, slope: 0, iv: 100, n: 0, sum: 0, max: 0, logAt: Date.now() };
+        this.car.onSample((d, t) => this._speedSample(d, t), () => { this.spLead.v = null; this.spLead.slope = 0; });
         this.resetG();
         this.score = new ShiftScore(this.car, () => ({
             redline: this.setting('redline'), shiftBefore: this.setting('shiftBefore'), coldGuard: this.setting('coldGuard'),
@@ -2439,7 +2443,50 @@ class HudApp {
         if (name === 'mediaPct') { const e = this._mediaElapsed(); return e === null ? null : e / this.media.total * 100; }   // the song's progress
         if (name.indexOf('setupLevel:') === 0) { const s = this._setup(); return s ? SETUP_LEVEL[s[name.slice(11)]] || 0 : 0; }
         const d = this.car.data();
+        if (name === 'speed') return isNum(d.speed) ? this._speedNow(d.speed) : null;
         return Object.prototype.hasOwnProperty.call(d, name) ? d[name] : null;
+    }
+
+    /**
+     * Speed lead (Dec 8 2026, the owner: the cluster themes' speedo still lagged behind the car after 1.5.2's glide). The
+     * head unit hands us the speed some time after the car measured it, and only every SPEED_IV ms or so, so a reading is
+     * already old when it arrives and older still by the next one. Each reading's trend (km/h per ms, from the readings
+     * before it) carries the speed forward from it for up to about one reading interval (60..300 ms), then the lead
+     * fades out over the next interval, so the number and the needles keep up while the car speeds up or brakes and
+     * settle on the car's own value when it holds a speed. Off with "Smooth gauges" off. Every 30 s of driving the log
+     * says how often readings came.
+     */
+    _speedSample(d, t) {
+        const s = this.spLead;
+        if (!isNum(d.speed) || !isNum(t)) return;
+        if (s.v === null) { s.v = d.speed; s.t = t; return; }
+        if (d.speed === s.v) return;                     // an rpm or acceleration sample: no new speed
+        const dt = t - s.t;
+        if (dt <= 0) return;
+        if (dt > 1000) s.slope = 0;                      // after a gap: no trend yet
+        else {
+            const inst = Math.max(-SPEED_SLOPE_MAX, Math.min(SPEED_SLOPE_MAX, (d.speed - s.v) / dt));
+            s.slope += (inst - s.slope) * 0.6;
+            s.iv += (dt - s.iv) * 0.2;
+            if (!d.demo && d.speed > 5) { s.n++; s.sum += dt; s.max = Math.max(s.max, dt); }
+        }
+        s.v = d.speed; s.t = t;
+        const now = Date.now();
+        if (now - s.logAt > 30000) {
+            if (s.n >= 20) this.log.info('speed readings: every ' + Math.round(s.sum / s.n) + ' ms on average (longest ' + s.max + ' ms), lead up to ' + Math.round(this._speedLeadMs()) + ' ms');
+            s.n = 0; s.sum = 0; s.max = 0; s.logAt = now;
+        }
+    }
+
+    _speedLeadMs() { return Math.max(60, Math.min(300, this.spLead.iv * 1.2)); }
+
+    /** The speed to show: `raw` (km/h, the car's last reading) carried forward by its trend (above). */
+    _speedNow(raw) {
+        const s = this.spLead;
+        if (s.v === null || raw !== s.v || !s.slope || this.setting('smoothGauges') === false) return raw;
+        const L = this._speedLeadMs(), age = Date.now() - s.t;
+        const ext = age <= L ? Math.max(0, age) : age < 2 * L ? L * (1 - (age - L) / L) : 0;
+        return Math.max(0, raw + s.slope * ext);
     }
 
     /** Where the red and orange marks start on a rev scale that ends at `max` rpm, as fractions 0..1: red from the
