@@ -280,6 +280,11 @@ const THEMES = {
         arc: [111, 208, 255, 255], line: [111, 208, 255, 255], head: [111, 208, 255, 255], gear: [255, 255, 255, 255], track: [34, 53, 90, 255],
         bsFill2: [160, 220, 255, 255], bsLine: [30, 110, 230, 255], bsFill2S: [240, 160, 255, 255], bsLineS: [150, 40, 220, 255], glow: 0.45 });
 })();
+// City (layout city): window yellow for the lit windows and numbers, the signs' brass for the labels; cityAmber / hot the
+// rev windows near the limit, cityOff an unlit window
+THEMES.city = Object.assign({}, THEMES.rs, { name: 'City', fg: [255, 211, 106, 255], dim: [150, 126, 70, 255], label: [200, 168, 90, 255],
+    accent: [255, 211, 106, 255], arc: [255, 211, 106, 255], line: [255, 211, 106, 255], head: [255, 211, 106, 255], gear: [255, 211, 106, 255],
+    track: [24, 31, 50, 255], cityAmber: [255, 154, 31, 255], cityOff: [24, 31, 50, 255], glow: 0.35 });
 // Beerus Space HUD (layouts bs / bs_sport in Custom HUDs): the cluster's two-tone font lit on the HUD (white to ice blue in a blue
 // outline; Sport: to pink in purple); fg / dim colour the Sport rpm bar
 (function () {

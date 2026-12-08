@@ -176,6 +176,11 @@
  *             connection and dropped when another theme shows), Sport's fire round Beerus (bsaura, shown in Sport only),
  *             and a dial planet ("planet": "speed" | "rpm": ring gauge, moon, rings, fuel / oil bar). On the clock below,
  *             at 60 Hz for these.
+ *   citysky / citywin  effect layers, the City theme (shared/citydash.js, layout from tools/gen_city_cluster.js): the owner's
+ *             night-city picture with the cape billowing (faster with the speed) and, in Sport, the light in the sky blazing
+ *             (one R8 asset from tools/bake_city_art.py, kept per connection and dropped when another theme shows; on the
+ *             clock below), and a skyscraper's lit windows ("signal", "min", "max" like meter; "cols", "colGap",
+ *             "segments", "gap", "at": amber from, red from as fractions).
  * Text "outline" (a two-tone font with a fill atlas, hud_text.js): the glyph in that role, its fill in "color" / "color2";
  *   "sportOutline" / "sportColor" / "sportColor2": the roles while the car is in Sport.
  * Any image widget: "own": true gives it its own image layer instead of a place in a packed sheet (above).
@@ -417,7 +422,7 @@ function msgPixels(buf, rects, ox, oy, lw, lh) {
 const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
 // the Game Boi consoles that widen for the Waze window (u_e.x / u_gbm.z: px each way, hud.js mapShift)
 const GB_CONSOLES = { gbdash: true, gbcdash: true, gbcheat: true };
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
@@ -2729,10 +2734,18 @@ class HudApp {
         this._wazeWant();
         this.layoutSlots = layout.slots || [];
         this.layoutTheme = layout.theme && THEMES[layout.theme] ? layout.theme : null;
-        // leaving Beerus Space: its pictures go (4.7 MiB of the service's pixel memory, which every app shares)
-        if (this.bsTex && this.bsTex.size && !layout.widgets.some((w) => BS_TYPES[w.type])) {
-            this.bsTex.forEach((ref, k) => this._guard('drop art', () => this._clientAt(Number(k.split(':')[0])).drop(ref)));
-            this.bsTex.clear();
+        // leaving Beerus Space or City: their pictures go (4.7 / 2.7 MiB of the service's pixel memory, which every app
+        // shares); an art the new layout still uses stays
+        if (this.bsTex && this.bsTex.size) {
+            const keep = {};
+            if (layout.widgets.some((w) => BS_TYPES[w.type])) { keep['bs-sky'] = true; keep['bs-pl'] = true; }
+            if (layout.widgets.some((w) => w.type === 'citysky')) keep['city-sky'] = true;
+            Array.from(this.bsTex.keys()).forEach((k) => {
+                const ref = this.bsTex.get(k), name = k.slice(k.indexOf(':') + 1);
+                if (keep[name]) return;
+                if (ref) this._guard('drop art', () => this._clientAt(Number(k.split(':')[0])).drop(ref));
+                this.bsTex.delete(k);
+            });
         }
         // and its service-run clock stops (dropping the value ends its animation and links)
         if (this.bsClk && this.bsClk.size && !layout.widgets.some((w) => BS_TYPES[w.type])) {
@@ -3244,6 +3257,30 @@ class HudApp {
                 if (cv) c.link(ref, 'u_clock', cv);
             }
             if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33); }
+        } else if (w.type === 'citysky') {
+            const a = this._bsAsset(x, 'city-sky');
+            if (a) c.bind(ref, 'u_ctex', a);
+            c.uniform(ref, 'u_cm', [0, 0, 0, 0], { type: 'vec4' });
+            x.last = null;
+            // the clock: the Mario ghosts' (a value shared per connection, else a uniform), about 30 times a second
+            c.uniform(ref, 'u_clock', [0]);
+            if (c.values) {
+                if (!this.marioClk) this.marioClk = new Map();
+                let cv = this.marioClk.get(x.ci);
+                if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
+                if (cv) c.link(ref, 'u_clock', cv);
+            }
+            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33); }
+        } else if (w.type === 'citywin') {
+            const v4c = (k) => { const q = color(t, k); return [q[0] / 255, q[1] / 255, q[2] / 255, (isNum(q[3]) ? q[3] : 255) / 255]; };
+            c.uniform(ref, 'u_size', [w.w, w.h]);
+            c.uniform(ref, 'u_value', [0]);
+            c.uniform(ref, 'u_seg', [w.segments || 10, isNum(w.gap) ? w.gap : 4, w.cols || 1, w.colGap || 0], { type: 'vec4' });
+            c.uniform(ref, 'u_at', w.at || [2, 2]);
+            c.uniform(ref, 'u_lit', v4c('fg'), { type: 'vec4' });
+            c.uniform(ref, 'u_amb', v4c('cityAmber'), { type: 'vec4' });
+            c.uniform(ref, 'u_red', v4c('hot'), { type: 'vec4' });
+            c.uniform(ref, 'u_off', v4c('cityOff'), { type: 'vec4' });
         } else if (w.type === 'bssky' || w.type === 'bsaura' || w.type === 'bsplanet') {
             // a simpler level may not declare every uniform or the sampler: only what its shader has is sent
             const fs = this.bsFs.get(w.id) || '', has = (u) => fs.indexOf(u) >= 0;
@@ -3979,7 +4016,7 @@ class HudApp {
             x.last = key;
             x.c.uniform(x.ref, 'u_value', [q]);
             x.c.uniform(x.ref, 'u_flash', [this.flash ? 1 : 0]);
-        } else if (w.type === 'arc' || w.type === 'meter') {
+        } else if (w.type === 'arc' || w.type === 'meter' || w.type === 'citywin') {
             // a meter with a "slot" (Dyno) shows the bar of whatever sensor that readout slot shows (TILE_BAR)
             let sig = w.signal, mn = w.min, mx = w.max, ab = false;
             if (w.slot) {
@@ -4142,6 +4179,15 @@ class HudApp {
                 hard = Math.round((w.mode === 'sport' ? cl(((isNum(rpm) ? rpm : 0) - 1500) / 5500) : cl((isNum(kmh) ? kmh * 0.621371 : 0) / 80)) * 20) / 20;
             }
             if (hard !== x.hard || force) { x.hard = hard; x.c.uniform(x.ref, 'u_s', [w.mode === 'sport' ? 1 : 0, hard]); }
+        } else if (w.type === 'citysky') {
+            // Sport lights the sky; the cape flaps faster with the speed (0..120 mph) and the light pulses faster with the revs
+            const kmh = this._raw('speed'), rpm = this._raw('rpm'), cl = (v) => Math.min(1, Math.max(0, v));
+            const m = [this.driveMode === 'sport' ? 1 : 0, Math.round(cl((isNum(kmh) ? kmh * 0.621371 : 0) / 120) * 20) / 20,
+                Math.round(cl(((isNum(rpm) ? rpm : 0) - 1000) / 5500) * 20) / 20, 0];
+            const key = m.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_cm', m, { type: 'vec4' });
         } else if (w.type === 'bssky') {
             const m = [this.driveMode === 'sport' ? 1 : 0, this.driveVariant === 'plus' ? 1 : 0, 0, 0];
             const key = m.join('|');
