@@ -10,7 +10,7 @@
   apps/custom_allinone/art/city-screen-y/-c   the centre screen's picture (shared/city_screen.js): the panel picture with the
                                               skyscrapers at 1600 wide, brightness 1600 x 520 and colour (Cb | Cr, 800 x 260)
   apps/custom_allinone/art/ct_c_*.json        the screen's sizes of the font
-  apps/custom_allinone/hudw/art/city-signal(-sport).json  the HUD's emblem (RGBA 136 x 136): the light in the owner's
+  apps/custom_allinone/hudw/art/city-signal(-sport).json  the HUD's emblem (RGBA 100 x 100): the light in the owner's
                                               picture cut out round its ring with a glow (Sport: a brighter glow and rays)
   apps/custom_allinone/hudw/fonts/ct_h_*.json the HUD's sizes of the font
 
@@ -399,7 +399,7 @@ def bake_screen(panel):
 SIG_C, SIG_R = (452, 298), 85         # the light's emblem in the owner's picture (px), its ring's outer radius
 
 
-def bake_signal(sport, size=136):
+def bake_signal(sport, size=100):
     """The emblem cut out round its ring, scaled so the ring is 0.8 of the box, with a warm glow round it."""
     R = size * 0.40
     k = SIG_R / R                                           # picture px per box px
@@ -436,7 +436,7 @@ FONTS = [('ct_speed', 44, DIG + '-'), ('ct_rpm', 26, DIG + '-'), ('ct_val', 20, 
          ('ct_label', 12, ' ' + AZ + '/'), ('ct_gear', 48, DIG + 'PRND-')]
 SCREEN_FONTS = [('ct_c_speed', 42, DIG + '-'), ('ct_c_rpm', 18, DIG + '-'), ('ct_c_gear', 40, DIG + 'PRND-'),
                 ('ct_c_val', 18, DIG + '-%°CF/ '), ('ct_c_label', 14, ' ' + AZ + '/-')]
-HUD_FONTS = [('ct_h_speed', 64, DIG + '-'), ('ct_h_gear', 64, DIG + 'PRND-'), ('ct_h_label', 15, ' ' + AZ + '/-')]
+HUD_FONTS = [('ct_h_speed', 44, DIG + '-'), ('ct_h_gear', 44, DIG + 'PRND-'), ('ct_h_label', 12, ' ' + AZ + '/-')]
 
 if __name__ == '__main__':
     bg = towers(sky_and_skyline())
