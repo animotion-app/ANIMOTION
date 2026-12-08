@@ -52,7 +52,7 @@ const PHEV_KEY = { hybrid: 'inHybrid', electric: 'inElectric' };
 const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
 // each tab's icon sits in a rounded square of its own colour, like the iPhone's Settings
 const TILE = { look: '#ff9f0a', readouts: '#7b5cff', position: '#00c2d1', map: '#2bd96b', badge: '#ff3fa4', alerts: '#ff4545',
-    gmeter: '#b44dff', colours: '#b44dff', bmw: '#2f8cff', settings: '#6c5f99', phone: '#2bd96b', hud: '#ff7a1a', cluster: '#ff7a1a' };
+    gmeter: '#b44dff', colours: '#b44dff', bmw: '#2f8cff', settings: '#6c5f99', phone: '#2bd96b', hud: '#ff7a1a', cluster: '#ff7a1a', screens: '#00c2d1' };
 const TAB = {
     look: { icon: 'screen' },
     readouts: { name: 'Readouts', icon: 'lines' },
@@ -68,6 +68,8 @@ const TAB = {
     // the all-in-one app (Dec 5 2026): the cluster's page and the HUD's page, each with a tab that opens the other
     hud: { name: 'HUD', icon: 'screen' },
     cluster: { name: 'Cluster', icon: 'screen' },
+    // ANIMOTION (Dec 8 2026): the centre-screen designs (screens_tab.js; they were the Custom Screens app)
+    screens: { name: 'Screens', icon: 'screen' },
 };
 
 // the kit's own chrome (header, bar, Settings sheet) in BMW blue, to match the page
@@ -131,7 +133,7 @@ class Page {
         if (k === 'timeZone') return tzText(v);
         if (k === 'tankLitres') return fmtInt(v) + ' L';
         if (s.type === 'number' && s.labels && s.labels[String(v)] !== undefined) return s.labels[String(v)];
-        if (s.type === 'number') return k === 'shiftBefore' ? (v ? fmtInt(v) + ' rpm before' : 'At the redline') : fmtInt(v) + ' rpm';
+        if (s.type === 'number') return k === 'shiftBefore' ? (v ? fmtInt(v) + ' rpm before' : 'At the redline') : fmtInt(v) + ' ' + (s.unit || 'rpm');
         return this.optLabel(k, v);
     }
     /** the layout showing now, else the one meant to (before cluster-render answers) */
@@ -194,6 +196,7 @@ class Page {
 
     /* ---------- drawing ---------- */
     render() {
+        if (this.cfg.screens && this.cfg.screens.open) return this.cfg.screens.render();   // a centre-screen design fills the screen
         if (this.guest && this.guestOn) return this.guest.render();         // the all-in-one app's other page is open
         const cv = this.ctx.canvas(W, H);
         const bottom = G.pageBottom(cv);
@@ -212,7 +215,7 @@ class Page {
         const target = cv.target;
         if (this.picker || this.confirm) cv.target = function () { return this; };
         this.rail(cv, bottom);
-        const body = { look: this.lookTab, readouts: this.readoutsTab, position: this.positionTab, map: this.mapTab, colours: this.coloursTab, bmw: this.bmwTab, badge: this.badgeTab, alerts: this.alertsTab, gmeter: this.gmeterTab, settings: this.settingsTab, phone: this.phoneTab }[this.tab];
+        const body = { look: this.lookTab, readouts: this.readoutsTab, position: this.positionTab, map: this.mapTab, colours: this.coloursTab, bmw: this.bmwTab, badge: this.badgeTab, alerts: this.alertsTab, gmeter: this.gmeterTab, settings: this.settingsTab, phone: this.phoneTab, screens: this.screensTab }[this.tab];
         if (body) body.call(this, cv, bottom);
         this.demoButton(cv);
         cv.target = target;
@@ -269,6 +272,7 @@ class Page {
     tabValue(id) {
         if ((id === 'hud' || id === 'cluster') && this.cfg.pair) return this.cfg.pair.value();
         if (id === 'look') return this.layoutName(this.shownName());
+        if (id === 'screens') return this.cfg.screens ? this.cfg.screens.info(this.cfg.screens.current()).name : '';
         if (id === 'readouts') { const l = this.editLayout(); return l ? this.layoutName(l) + ' · ' + this.hud.slotsOf(l).length + ' slots' : 'none here'; }
         if (id === 'position') {
             const p = this.hud.placeInfo();
@@ -319,6 +323,43 @@ class Page {
             cv.text(fit(cv, this.layoutName(v), 16, 'bold', gw - 24), x + 12, yy + gh - 26, 16, '#ffffff', { font: 'bold', literal: true });
             cv.text(fit(cv, this.tag(v), 13, null, gw - 24), x + 12, yy + gh - 9, 13, C.dim, { literal: true });
             cv.target(x, yy, gw, gh, () => this.chooseLayout(this.lookKey(), v, true), 'look:' + v, 16);
+        });
+    }
+
+    /* ---------- Screens (ANIMOTION's centre-screen designs, screens_tab.js) ---------- */
+    /** The design picked last, big, with Open and its LCD colours; every design below. A tap opens one across the screen. */
+    screensTab(cv, bottom) {
+        const sc = this.cfg.screens;
+        if (!sc) return;
+        const cur = sc.current(), info = sc.info(cur);
+        label(cv, CX, 70, 'On the centre screen');
+        const pw = 523, ph = 196, px = CX, py = 82;
+        swatch(cv, info, px, py, pw, ph, 34, true);
+        cv.target(px, py, pw, ph, () => sc.show(), 'screens:big', 16);
+        const rx = px + pw + 28, rw = CR - rx;
+        cv.text(fit(cv, info.name, 34, 'bold', rw), rx, py + 32, 34, '#ffffff', { font: 'bold', literal: true });
+        cv.text(info.tag, rx, py + 58, 17, C.dim, { literal: true });
+        // Open: the design across the whole screen (Menu, top left, comes back here)
+        const bw = 260, bh = 52, by = py + 76;
+        cv.roundRect(rx, by, bw, bh, bh / 2, C.blue);
+        cv.quad([[rx + 30, by + 16], [rx + 46, by + 26], [rx + 46, by + 26], [rx + 30, by + 36]], '#ffffff');
+        cv.text('Open full screen', rx + 58, by + 33, 19, '#ffffff', { font: 'bold', literal: true });
+        cv.target(rx, by, bw, bh, () => sc.show(), 'screens:open', bh / 2);
+        if (sc.hasPalette(cur)) {
+            label(cv, rx, by + bh + 34, 'LCD colour');
+            let x = rx;
+            sc.palettes(cur).forEach((p) => { x += miniChip(cv, x, by + bh + 44, this.optLabel('screenPalette', p).replace(/ LCD$/, ''), this.get('screenPalette') === p, () => this.set('screenPalette', p), 'screens:pal:' + p) + 8; });
+        } else note(cv, rx, by + bh + 36, ['Swipe sideways or tap the design pill', 'on the screen for the next design.']);
+        // every design: a tap opens it
+        const list = sc.designs, cols = list.length, gap = 12, gy = py + ph + 16;
+        const gw = (CW - gap * (cols - 1)) / cols, gh = bottom - gy - 4;
+        list.forEach((d, i) => {
+            const x = CX + i * (gw + gap), sel = d.id === cur;
+            glass(cv, x, gy, gw, gh, sel);
+            swatch(cv, d, x + 8, gy + 8, gw - 16, gh - 60, 15, false);
+            cv.text(fit(cv, d.name, 16, 'bold', gw - 24), x + 12, gy + gh - 28, 16, '#ffffff', { font: 'bold', literal: true });
+            cv.text(fit(cv, d.tag, 13, null, gw - 24), x + 12, gy + gh - 10, 13, C.dim, { literal: true });
+            cv.target(x, gy, gw, gh, () => sc.show(d.id), 'screens:' + d.id, 16);
         });
     }
 
@@ -793,7 +834,7 @@ class Page {
         // under the right column; 17 rows and the check on the smallest screen need them 40 apart (Cluster Themes)
         const fits = (h, pitch, per) => 84 + (per - 1) * pitch + h <= bottom - 24 &&
             84 + (keys.length - per) * pitch + 10 + 20 * diag.length <= bottom - 24;
-        const tiers = [[56, 64, half], [46, 52, half], [40, 46, half], [40, 44, half], [40, 44, half + 1], [38, 40, half + 1]];
+        const tiers = [[56, 64, half], [46, 52, half], [40, 46, half], [40, 44, half], [38, 40, half], [40, 44, half + 1], [38, 40, half + 1]];
         const [h, pitch, per] = tiers.find((t) => fits(t[0], t[1], t[2])) || tiers[tiers.length - 1];
         keys.forEach((k, i) => {
             const x = CX + (i < per ? 0 : colW + 24), y = 84 + (i % per) * pitch;
@@ -922,6 +963,18 @@ function fmtInt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 function label(cv, x, y, s) { cv.text(s.toUpperCase(), x, y, 14, C.label, { spacing: 0.8, literal: true }); }
 function note(cv, x, y, lines) { lines.forEach((s, i) => cv.text(s, x, y + i * 26, 17, C.dim, { literal: true })); }
 /** An iOS grouped cell: grey on black, rounded; the picked one ringed in iOS blue. */
+/** A centre-screen design's card picture: its preview, or its colours as a gradient, a glow and its initials (screens_tab.js DESIGNS). */
+function swatch(cv, d, x, y, w, h, size, big) {
+    // the design's own picture (tools/screen_previews.py: hud/previews/screen_<id>.json), else its colours
+    const p = previews.get('screen_' + d.id, big ? 'big' : 'small');
+    if (p) { cv.roundRect(x, y, w, h, 10, '#000000'); cv.image(p.id, x, y, w, h); cv.strokeRoundRect(x, y, w, h, 10, 1, '#ffffff10'); return; }
+    const c = d.colors;
+    cv.card(x, y, w, h, 12, [[0, c[0]], [0.65, c[1]], [1, c[2]]]);
+    cv.circle(x + w * 0.78, y + h * 0.38, Math.min(w, h) * 0.22, A(c[2], 0.35));
+    cv.circle(x + w * 0.78, y + h * 0.38, Math.min(w, h) * 0.12, A('#ffffff', 0.25));
+    const initials = d.name.split(' ').map((s) => s[0]).join('').slice(0, 3);
+    cv.text(initials, x + 18, y + h - 18, size * (big ? 2.2 : 1.8), '#ffffff', { font: 'bold', literal: true });
+}
 function glass(cv, x, y, w, h, sel) {
     cv.roundRect(x, y, w, h, 14, C.cell);
     if (sel) cv.strokeRoundRect(x + 1, y + 1, w - 2, h - 2, 13, 2.5, C.blue);

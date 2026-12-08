@@ -1,8 +1,8 @@
 {
   "id": "custom_allinone",
   "title": "ANIMOTION",
-  "description": "My own cluster themes and HUD layouts in one app. Cluster: Mario (night sky, ghosts, Waze window), Game Boi and Game Boi Charizard (the console widens for the Waze window; Charizard melts in Sport), Beerus Space (space, planet dials, a Waze portal), and your picture on BMW's own dash. HUD: Mario, Game Boi, Game Boi Charizard and Beerus Space (each matches the cluster theme and adds its rev bar in Sport), Showcase (your picture) and the Lyric HUD. The BC button opens the Waze window; held, it changes theme.",
-  "version": "1.3.0",
+  "description": "My own cluster themes and HUD layouts in one app. Cluster: Mario (night sky, ghosts, Waze window), Game Boi and Game Boi Charizard (the console widens for the Waze window; Charizard melts in Sport), Beerus Space (space, planet dials, a Waze portal), and your picture on BMW's own dash. HUD: Mario, Game Boi, Game Boi Charizard and Beerus Space (each matches the cluster theme and adds its rev bar in Sport), Showcase (your picture) and the Lyric HUD. Screens: the centre-screen designs (Beerus Space, Mario, Game Boi, Game Boi Charizard, Pocket Dash, Showcase) on their own tab. The BC button opens the Waze window; held, it changes theme.",
+  "version": "1.4.0",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -51,7 +51,13 @@
     "oem_tint_mask.js",
     "nav.js",
     "hud_nav.js",
-    "settings_view.js"
+    "settings_view.js",
+    "screens_tab.js",
+    "pocket.js",
+    "gameboi_screen.js",
+    "beerus_screen.js",
+    "mario_screen.js",
+    "showcase_screen.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {
@@ -215,12 +221,6 @@
       "default": true
     },
     {
-      "key": "buttonTest",
-      "label": "Button test (BC stalk)",
-      "type": "bool",
-      "default": false
-    },
-    {
       "key": "inComfort",
       "label": "In Comfort",
       "type": "choice",
@@ -282,70 +282,6 @@
       "type": "choice",
       "default": "off",
       "options": [
-        [
-          "off",
-          "Off (BMW's own cluster)"
-        ],
-        [
-          "mario",
-          "Mario"
-        ],
-        [
-          "gb",
-          "Game Boi"
-        ],
-        [
-          "gbc",
-          "Game Boi Charizard"
-        ],
-        [
-          "bs",
-          "Beerus Space"
-        ]
-      ]
-    },
-    {
-      "key": "inHybrid",
-      "label": "In Hybrid",
-      "type": "choice",
-      "default": "same",
-      "options": [
-        [
-          "same",
-          "Same as the drive mode"
-        ],
-        [
-          "off",
-          "Off (BMW's own cluster)"
-        ],
-        [
-          "mario",
-          "Mario"
-        ],
-        [
-          "gb",
-          "Game Boi"
-        ],
-        [
-          "gbc",
-          "Game Boi Charizard"
-        ],
-        [
-          "bs",
-          "Beerus Space"
-        ]
-      ]
-    },
-    {
-      "key": "inElectric",
-      "label": "In Electric",
-      "type": "choice",
-      "default": "same",
-      "options": [
-        [
-          "same",
-          "Same as the drive mode"
-        ],
         [
           "off",
           "Off (BMW's own cluster)"
@@ -439,46 +375,6 @@
         [
           "f",
           "°F"
-        ]
-      ]
-    },
-    {
-      "key": "pressureUnits",
-      "label": "Pressure",
-      "type": "choice",
-      "default": "speed",
-      "options": [
-        [
-          "speed",
-          "Match speed"
-        ],
-        [
-          "bar",
-          "bar"
-        ],
-        [
-          "psi",
-          "psi"
-        ]
-      ]
-    },
-    {
-      "key": "powerUnits",
-      "label": "Power",
-      "type": "choice",
-      "default": "speed",
-      "options": [
-        [
-          "speed",
-          "Match speed"
-        ],
-        [
-          "hp",
-          "hp"
-        ],
-        [
-          "kw",
-          "kW"
         ]
       ]
     },
@@ -786,40 +682,6 @@
       "default": true
     },
     {
-      "key": "shiftCue",
-      "label": "Shift lights",
-      "type": "choice",
-      "default": "countin",
-      "options": [
-        [
-          "countin",
-          "Count in, by how fast the revs climb"
-        ],
-        [
-          "rpm",
-          "Fixed rpm band, as before"
-        ]
-      ]
-    },
-    {
-      "key": "smartTemps",
-      "label": "Show temperatures only when they matter",
-      "type": "bool",
-      "default": false
-    },
-    {
-      "key": "showBoost",
-      "label": "Show boost",
-      "type": "bool",
-      "default": true
-    },
-    {
-      "key": "cameraNotch",
-      "label": "Leave room for the driver camera",
-      "type": "bool",
-      "default": false
-    },
-    {
       "key": "holiday",
       "label": "Holiday editions",
       "type": "choice",
@@ -852,122 +714,6 @@
       ]
     },
     {
-      "key": "warnOil",
-      "label": "Oil temperature warning",
-      "type": "number",
-      "unit": "°C",
-      "default": 130,
-      "steps": [
-        0,
-        110,
-        115,
-        120,
-        125,
-        130,
-        135,
-        140,
-        145,
-        150
-      ]
-    },
-    {
-      "key": "warnCoolant",
-      "label": "Coolant temperature warning",
-      "type": "number",
-      "unit": "°C",
-      "default": 115,
-      "steps": [
-        0,
-        100,
-        105,
-        110,
-        115,
-        120,
-        125
-      ]
-    },
-    {
-      "key": "warnBoost",
-      "label": "Boost warning",
-      "type": "number",
-      "unit": "bar",
-      "default": 0,
-      "steps": [
-        0,
-        0.8,
-        1.0,
-        1.2,
-        1.4,
-        1.6,
-        1.8,
-        2.0
-      ]
-    },
-    {
-      "key": "gFlipLat",
-      "label": "G-meter: swap left / right",
-      "type": "bool",
-      "default": false
-    },
-    {
-      "key": "gFlipLong",
-      "label": "G-meter: brake on top",
-      "type": "bool",
-      "default": false
-    },
-    {
-      "key": "gRange",
-      "label": "G-meter range",
-      "type": "choice",
-      "default": 1.2,
-      "options": [
-        [
-          0.8,
-          "0.8 g"
-        ],
-        [
-          1.0,
-          "1.0 g"
-        ],
-        [
-          1.2,
-          "1.2 g"
-        ],
-        [
-          1.5,
-          "1.5 g"
-        ],
-        [
-          2.0,
-          "2.0 g"
-        ]
-      ]
-    },
-    {
-      "key": "gTrail",
-      "label": "G-meter trail",
-      "type": "choice",
-      "default": 2,
-      "options": [
-        [
-          0,
-          "Off"
-        ],
-        [
-          1,
-          "1 s"
-        ],
-        [
-          2,
-          "2 s"
-        ],
-        [
-          4,
-          "4 s"
-        ]
-      ]
-    },
-    {
       "key": "nightDim",
       "label": "Night colours",
       "type": "choice",
@@ -982,256 +728,6 @@
           "Off"
         ]
       ]
-    },
-    {
-      "key": "badge",
-      "label": "Badge",
-      "type": "choice",
-      "default": "none",
-      "options": [
-        [
-          "none",
-          "None"
-        ],
-        [
-          "128ti",
-          "128ti"
-        ],
-        [
-          "M135i",
-          "M135i"
-        ],
-        [
-          "228i",
-          "228i"
-        ],
-        [
-          "230i",
-          "230i"
-        ],
-        [
-          "M235i",
-          "M235i"
-        ],
-        [
-          "M240i",
-          "M240i"
-        ],
-        [
-          "320i",
-          "320i"
-        ],
-        [
-          "330i",
-          "330i"
-        ],
-        [
-          "330e",
-          "330e"
-        ],
-        [
-          "M340i",
-          "M340i"
-        ],
-        [
-          "430i",
-          "430i"
-        ],
-        [
-          "M440i",
-          "M440i"
-        ],
-        [
-          "i4 eDrive40",
-          "i4 eDrive40"
-        ],
-        [
-          "i4 M50",
-          "i4 M50"
-        ],
-        [
-          "530i",
-          "530i"
-        ],
-        [
-          "530e",
-          "530e"
-        ],
-        [
-          "540i",
-          "540i"
-        ],
-        [
-          "545e",
-          "545e"
-        ],
-        [
-          "M550i",
-          "M550i"
-        ],
-        [
-          "i5 M60",
-          "i5 M60"
-        ],
-        [
-          "740i",
-          "740i"
-        ],
-        [
-          "760i",
-          "760i"
-        ],
-        [
-          "i7 M70",
-          "i7 M70"
-        ],
-        [
-          "840i",
-          "840i"
-        ],
-        [
-          "M850i",
-          "M850i"
-        ],
-        [
-          "X1 M35i",
-          "X1 M35i"
-        ],
-        [
-          "X2 M35i",
-          "X2 M35i"
-        ],
-        [
-          "X3 30i",
-          "X3 30i"
-        ],
-        [
-          "X3 M40i",
-          "X3 M40i"
-        ],
-        [
-          "X3 M50",
-          "X3 M50"
-        ],
-        [
-          "X4 M40i",
-          "X4 M40i"
-        ],
-        [
-          "X5 40i",
-          "X5 40i"
-        ],
-        [
-          "X5 M60i",
-          "X5 M60i"
-        ],
-        [
-          "X6 M60i",
-          "X6 M60i"
-        ],
-        [
-          "X7 M60i",
-          "X7 M60i"
-        ],
-        [
-          "XM",
-          "XM"
-        ],
-        [
-          "Z4 30i",
-          "Z4 30i"
-        ],
-        [
-          "Z4 M40i",
-          "Z4 M40i"
-        ],
-        [
-          "i4",
-          "i4"
-        ],
-        [
-          "i5",
-          "i5"
-        ],
-        [
-          "i7",
-          "i7"
-        ],
-        [
-          "iX",
-          "iX"
-        ],
-        [
-          "iX M60",
-          "iX M60"
-        ],
-        [
-          "M2",
-          "M2"
-        ],
-        [
-          "M3",
-          "M3"
-        ],
-        [
-          "M4",
-          "M4"
-        ],
-        [
-          "M5",
-          "M5"
-        ],
-        [
-          "M8",
-          "M8"
-        ],
-        [
-          "X3 M",
-          "X3 M"
-        ],
-        [
-          "X4 M",
-          "X4 M"
-        ],
-        [
-          "X5 M",
-          "X5 M"
-        ],
-        [
-          "X6 M",
-          "X6 M"
-        ],
-        [
-          "B3",
-          "B3"
-        ],
-        [
-          "B4",
-          "B4"
-        ],
-        [
-          "B5",
-          "B5"
-        ],
-        [
-          "B8",
-          "B8"
-        ],
-        [
-          "XB7",
-          "XB7"
-        ],
-        [
-          "XD3",
-          "XD3"
-        ]
-      ]
-    },
-    {
-      "key": "badgeBMW",
-      "label": "BMW lettering on the badge",
-      "type": "bool",
-      "default": true
     },
     {
       "key": "demo",
@@ -1250,58 +746,6 @@
         [
           "off",
           "Off"
-        ]
-      ]
-    },
-    {
-      "key": "scColor",
-      "label": "Showcase colour",
-      "type": "choice",
-      "default": "mode",
-      "options": [
-        [
-          "mode",
-          "By drive mode (blue / green / red)"
-        ],
-        [
-          "blue",
-          "Blue"
-        ],
-        [
-          "cyan",
-          "Cyan"
-        ],
-        [
-          "green",
-          "Green"
-        ],
-        [
-          "lime",
-          "Lime"
-        ],
-        [
-          "yellow",
-          "Yellow"
-        ],
-        [
-          "orange",
-          "Orange"
-        ],
-        [
-          "red",
-          "Red"
-        ],
-        [
-          "pink",
-          "Pink"
-        ],
-        [
-          "purple",
-          "Purple"
-        ],
-        [
-          "white",
-          "White"
         ]
       ]
     },
@@ -1378,18 +822,62 @@
       }
     },
     {
-      "key": "bsClock",
-      "label": "Beerus Space: motion clock",
+      "key": "screenDesign",
+      "label": "Screens: design",
       "type": "choice",
-      "default": "unit",
+      "default": "beerus",
       "options": [
         [
-          "unit",
-          "From the head unit"
+          "beerus",
+          "Beerus Space (vitals, music player)"
         ],
         [
-          "cluster",
-          "On the cluster (test)"
+          "mario",
+          "Mario (night sky, ghosts, vitals, music player)"
+        ],
+        [
+          "gameboi",
+          "Game Boi (vitals, music player)"
+        ],
+        [
+          "gbc",
+          "Game Boi Charizard (amber, melting)"
+        ],
+        [
+          "pocket",
+          "Pocket Dash (mascot, water temp)"
+        ],
+        [
+          "showcase",
+          "Showcase (your picture or video)"
+        ]
+      ]
+    },
+    {
+      "key": "screenPalette",
+      "label": "Screens: LCD colour",
+      "type": "choice",
+      "default": "lime",
+      "options": [
+        [
+          "lime",
+          "Lime LCD"
+        ],
+        [
+          "green",
+          "Green LCD"
+        ],
+        [
+          "amber",
+          "Amber LCD"
+        ],
+        [
+          "ice",
+          "Ice-blue LCD"
+        ],
+        [
+          "mono",
+          "Grey LCD"
         ]
       ]
     },
@@ -1705,30 +1193,6 @@
         120
       ],
       "hidden": true
-    },
-    {
-      "key": "hud_showClock",
-      "label": "HUD: Show clock",
-      "type": "bool",
-      "default": true
-    },
-    {
-      "key": "hud_showOil",
-      "label": "HUD: Show oil temperature",
-      "type": "bool",
-      "default": true
-    },
-    {
-      "key": "hud_showCoolant",
-      "label": "HUD: Show coolant temperature",
-      "type": "bool",
-      "default": true
-    },
-    {
-      "key": "hud_showBoost",
-      "label": "HUD: Show boost (Sport layout)",
-      "type": "bool",
-      "default": true
     },
     {
       "key": "hud_navDirections",

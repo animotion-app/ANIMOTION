@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Bake your own picture into Custom Screens' Pocket Dash mascot window.
+Bake your own picture into ANIMOTION's Pocket Dash (Screens tab) mascot window.
 
-    python3 tools/bake_mascot.py my_picture.png            # writes apps/custom_screens/art/mascot.json
+    python3 tools/bake_mascot.py my_picture.png            # writes apps/custom_allinone/art/mascot.json
     python3 tools/bake_mascot.py my_picture.png --clear    # (re)bake, same thing; see below to go back to the built-in mascot
     python3 tools/bake_mascot.py --remove                  # delete the baked picture: back to the built-in mascot
 
-Then commit and push (git add apps/custom_screens/art/mascot.json && git commit && git push) and update the app in the Store.
+Then commit and push (git add apps/custom_allinone/art/mascot.json && git commit && git push) and update the app in the Store.
 
 Needs Pillow:  pip install pillow
 Any PNG (or JPEG) works. It is scaled to fit the window (52 x 92 pixels at most, keeping its shape) and drawn in the LCD's
@@ -16,7 +16,7 @@ with a clear dark outline look best. Use your own pictures only.
 import base64, os, sys, zlib, json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, '..', 'apps', 'custom_screens', 'art', 'mascot.json')
+OUT = os.path.join(HERE, '..', 'apps', 'custom_allinone', 'art', 'mascot.json')
 MAXW, MAXH = 52, 92
 
 
@@ -45,7 +45,7 @@ def main(argv):
     with open(OUT, 'w') as f:
         json.dump({'w': w, 'h': h, 'z': base64.b64encode(zlib.compress(im.tobytes(), 9)).decode()}, f)
     print('wrote %s (%d x %d)' % (os.path.normpath(OUT), w, h))
-    print('now: git add apps/custom_screens/art/mascot.json && git commit -m "My mascot" && git push, then update Custom Screens in the Store')
+    print('now: git add apps/custom_allinone/art/mascot.json && git commit -m "My mascot" && git push, then update ANIMOTION in the Store')
     return 0
 
 

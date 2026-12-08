@@ -15,6 +15,11 @@
  *
  * The page: the cluster's, with a HUD tab that opens the HUD's page (its own tabs, and Cluster to come back).
  * While this app draws a target, Custom Clusters / Custom HUDs step aside on it (hud.js _mergedBeat).
+ *
+ * Screens (Dec 8 2026): the centre-screen designs that were the Custom Screens app, a tab on the cluster's page
+ * (shared/screens_tab.js); opening one draws it across the screen from the cluster engine's car data.
+ * Each start of the app turns "HUD: Match the cluster theme" back on: picking a HUD layout yourself turns it off
+ * only until the app next starts (the owner's ask).
  */
 const fs = require('fs');
 const path = require('path');
@@ -22,6 +27,7 @@ const mgu = require('./kit/mgu');
 const HudApp = require('./hud');
 const Page = require('./page');
 const { settingsView } = require('./settings_view');
+const { Screens } = require('./screens_tab');
 
 // the theme categories: chips on the Themes and HUD layouts tabs (page.js catChips); BMW's own shows in every one
 const CATS = [{ id: 'all', name: 'All' }, { id: 'anime', name: 'Anime', themes: ['bs'] }, { id: 'gameboi', name: 'Game Boi', themes: ['gb', 'gbc'] }, { id: 'games', name: 'Games', themes: ['mario'] }];
@@ -52,10 +58,26 @@ function hudCtx(ctx) {
     return Object.assign(Object.create(ctx), { spec, dataDir: dir, settings: settingsView(ctx.settings, 'hud_') });
 }
 
+// settings taken out on Dec 8 2026 (no longer used here): a value saved before is dropped, so it can't still act
+const GONE = ['inHybrid', 'inElectric', 'buttonTest', 'pressureUnits', 'powerUnits', 'shiftCue', 'smartTemps', 'showBoost', 'cameraNotch',
+    'warnOil', 'warnCoolant', 'warnBoost', 'gFlipLat', 'gFlipLong', 'gRange', 'gTrail', 'badge', 'badgeBMW', 'scColor', 'bsClock',
+    'hud_showClock', 'hud_showOil', 'hud_showCoolant', 'hud_showBoost'];
+function dropGone(settings) {
+    const v = settings && settings.values;
+    if (!v || !settings.file) return;
+    const had = GONE.filter((k) => Object.prototype.hasOwnProperty.call(v, k));
+    if (!had.length) return;
+    had.forEach((k) => { delete v[k]; });
+    try { fs.writeFileSync(settings.file, JSON.stringify(v, null, 1)); } catch (e) { /* read-only: they stay in the file, unused */ }
+}
+
 let engines = null;
 /** Both engines, started once (background() at the car's start, or start() when opened first); either may be null. */
 function startEngines(ctx) {
     if (engines) return engines;
+    dropGone(ctx.settings);
+    // the HUD matches the cluster theme again at every start, even if a layout picked by hand turned it off
+    try { if (ctx.settings.item('hud_follow') && ctx.settings.get('hud_follow') !== true) { ctx.settings.set('hud_follow', true); ctx.log.info('HUD: Match the cluster theme back on (app start)'); } } catch (err) { /* settings not ready */ }
     const one = (make, what) => {
         try { const e = make(); e.start(); process.on('exit', () => { try { e.stop(); } catch (err) { /* exiting */ } }); return e; } catch (err) {
             ctx.log.error(what + ' failed to start: ' + (err && err.stack || err));
@@ -88,9 +110,9 @@ mgu.run({
         const page = new Page(ctx, e.cluster, {
             title: ctx.spec.title, what: 'cluster',
             look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', bs: 'space · planet dials' } },
-            tabs: ['look', 'hud', 'bmw', 'map', 'phone', 'settings'],
-            settings: ['units', 'tempUnit', 'pressureUnits', 'powerUnits', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'bsClock', 'shiftBefore', 'coldGuard', 'showBoost', 'nightDim', 'cameraNotch', 'keepStrip', 'msgRoom', 'bcThemes', 'buttonTest', 'autoStart', 'holiday', 'demo'],
-            modeCheck: ['HMI', 'MDrive', 'Engine', 'Sport2'],
+            tabs: ['look', 'hud', 'screens', 'bmw', 'map', 'phone', 'settings'],
+            settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'nightDim', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'holiday', 'demo'],
+            screens: new Screens(ctx, e.cluster),
             pair: { go: () => { page.guestOn = true; }, value: () => (hudPage ? hudPage.layoutName(hudPage.shownName()) : 'not running') + (e.hud && e.hctx.settings.get('follow') ? ' · follows' : '') },
         });
         // the HUD's page: drawn by the cluster page's loop while open; its Cluster tab goes back
@@ -98,11 +120,14 @@ mgu.run({
             title: ctx.spec.title, what: 'HUD', host: page,
             look: { name: 'HUD layouts', style: 'cards', cats: CATS, tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', bs: 'space · rpm bar in Sport', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
             tabs: ['cluster', 'look', 'position', 'colours', 'phone', 'settings'],
-            settings: ['on', 'follow', 'showClock', 'showOil', 'showCoolant', 'showBoost', 'navDirections'],
+            settings: ['on', 'follow', 'navDirections'],
             modeCheck: ['HMI', 'MDrive', 'Sport2'],
             pair: { go: () => { page.guestOn = false; }, value: () => page.layoutName(page.shownName()) },
         }) : null;
         if (hudPage) { page.guest = hudPage; hudPage.start(); } else page.cfg.tabs = page.cfg.tabs.filter((t) => t !== 'hud');
+        // Screens: a design across the screen redraws with the page's loop; a sideways swipe steps through them
+        page.cfg.screens.onChange = () => page.kick();
+        if (ctx.onSwipe) ctx.onSwipe((dir) => { if (page.cfg.screens.open) page.cfg.screens.step(dir === 'left' ? 1 : -1); });
         page.start();
     },
 });
