@@ -21,6 +21,8 @@
  *   u_tex the picture (RGBA, straight alpha), u_art (its w, h), u_clock (s, sent by hud.js like the Mario ghosts' clock),
  *   u_s (mode 0 comfort / 1 sport; shake 0 Sport, 0.6 Sport Plus, 1 past 6000 rpm)
  *   u_pic the picture's box in the layer (x, y, w, h; fitted inside, aspect kept)
+ *   u_fx  1: Game Boi Goku's effects ("fx": "saiyan": bop, hair sway, flame hair, flames, sparks; no Zs or lightning),
+ *         u_hair (where the hair ends, 0..1 down the picture: fully hair above x, none below y)
  */
 
 // the layer: 1920 x 660 from the panel's top-left (BMW keeps the bottom strip)
@@ -55,8 +57,8 @@ const PIC = { comfort: [7, 172, 236, 151], sport: [15, 20, 220, 310] };
 const LCDS = {
     lime:  [[186, 218, 76], [163, 194, 61]],
     amber: [[242, 178, 58], [211, 150, 40]],
-    grey:  [[178, 186, 182], [152, 160, 157]],     // Game Boi Blue in Comfort
-    blue:  [[102, 186, 255], [78, 156, 226]],      // Game Boi Blue in Sport
+    grey:  [[178, 186, 182], [152, 160, 157]],     // Game Boi Goku in Comfort
+    blue:  [[102, 186, 255], [78, 156, 226]],      // Game Boi Goku in Sport
 };
 const INK = [16, 24, 10];
 const f = (n) => (+n).toFixed(4);
@@ -186,9 +188,58 @@ const DASH_FS = [
 const PIC_FS = [
     'precision highp float;',
     'uniform sampler2D u_tex;', 'uniform vec2 u_art;', 'uniform float u_clock;', 'uniform vec2 u_s;', 'uniform vec4 u_pic;', 'uniform vec4 u_size;',
+    'uniform float u_fx;', 'uniform vec2 u_hair;',
     'varying vec2 v_uv;',
     'const vec3 INK = ' + v3(INK) + ';',
 ].concat(COMMON, rowFn('zCore', zCore), rowFn('zEdge', zEdge), rowFn('boltInk', boltInk), rowFn('boltFill', boltFill), [
+    'float hsh(float x) { return fract(sin(x * 12.9898) * 43758.5453); }',
+    'vec4 tap(vec2 uv) { return (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) ? texture2D(u_tex, uv) : vec4(0.0); }',
+    // Game Boi Goku (u_fx 1, the owner's Studio idea): the picture bops, its hair moves (sway, stronger at speed / revs); in
+    // Sport the hair also flickers up like flames, blue flames rise round it and pixel sparks drift up. u_s.y: energy 0..1
+    // (speed in Comfort, revs in Sport); u_hair: where the hair is fully hair / no longer hair (0..1 down the picture)
+    'vec4 saiyan(vec2 p, float t) {',
+    '    float sport = u_s.x, en = u_s.y;',
+    '    float bobA = mix(3.0, 5.0, sport), bobW = mix(2.618, 7.0, sport);',
+    '    vec2 q = p - vec2(0.0, bobA - bobA * cos(t * bobW));',
+    '    vec2 cen = u_pic.xy + 0.5 * u_pic.zw;',
+    '    float sc = min(u_pic.z / u_art.x, u_pic.w / u_art.y);',
+    '    vec2 dim = u_art * sc;',
+    '    vec2 uv = (q - (cen - 0.5 * dim)) / dim;',
+    '    float hw = (1.0 - smoothstep(u_hair.x, u_hair.y, uv.y)) * step(-0.25, uv.y);',
+    // hair physics: a sway that grows toward the tips (the top), two waves so it never looks like a plain wobble
+    '    float wave = sin(t * (2.2 + 3.0 * sport) + uv.y * 9.0) + 0.5 * sin(t * (3.7 + 4.0 * sport) + uv.y * 17.0 + 1.3);',
+    '    vec2 suv = uv + vec2((1.5 + 2.5 * en + 2.0 * sport) * hw * hw * wave / dim.x, 0.0);',
+    // flame hair (Sport): each pixel column of the hair licks upward in turn
+    '    suv.y += sport * hw * (2.0 + 4.0 * en) * (0.5 + 0.5 * sin(t * 11.0 + floor(uv.x * 24.0) * 1.7)) / dim.y;',
+    '    vec4 tx = tap(suv);',
+    '    vec4 o = vec4(tx.rgb * tx.a, tx.a);',
+    '    if (sport < 0.5) return o;',
+    // the flame aura: where the picture is see-through just above the hair (and the shoulders), blue flames rise from it
+    '    vec2 pq = floor(q / 3.0) * 3.0 + 1.5;',
+    '    vec2 fuv = (pq - (cen - 0.5 * dim)) / dim;',
+    '    float a = 0.0;',
+    '    for (int i = 1; i <= 6; i++) {',
+    '        float fi = float(i);',
+    '        vec2 s2 = fuv + vec2(sin(t * 6.0 + fi * 1.9 + fuv.y * 30.0) * 2.5 / dim.x, fi * 6.0 / dim.y);',
+    '        a = max(a, tap(s2).a * (1.0 - fi / 7.0));',
+    '    }',
+    '    float hr = 1.0 - smoothstep(u_hair.y, u_hair.y + 0.18, fuv.y);',
+    '    float n = 0.55 + 0.45 * sin(t * 13.0 + fuv.x * 40.0 + fuv.y * 25.0);',
+    '    float flame = min(1.0, a * hr * n * (1.0 - tx.a) * (1.1 + 0.5 * en));',
+    '    vec3 fc = mix(vec3(0.04, 0.22, 0.70), vec3(0.92, 0.99, 1.0), smoothstep(0.35, 0.9, a * n));',   // navy edges, white-hot core: shows on the blue LCD
+    '    o += vec4(fc, 1.0) * flame * (1.0 - o.a);',
+    // pixel sparks drifting up through the window, faster with the revs
+    '    for (int i = 0; i < 14; i++) {',
+    '        float fi = float(i);',
+    '        float ph = fract(t * (0.25 + 0.35 * hsh(fi * 3.1)) * (0.7 + 0.8 * en) + hsh(fi * 7.7));',
+    '        vec2 sp = vec2(u_pic.x + hsh(fi * 1.3) * u_pic.z + sin(t * 2.0 + fi) * 6.0, u_pic.y + u_pic.w * (1.05 - ph * 1.15));',
+    '        float k = 2.0 + 2.0 * step(0.6, hsh(fi * 5.3));',
+    '        float on = step(max(abs(pq.x - sp.x), abs(pq.y - sp.y)), k) * sin(ph * 3.1416);',
+    '        vec3 col = mod(fi, 3.0) < 1.0 ? vec3(1.0, 1.0, 1.0) : vec3(0.35, 0.80, 1.0);',
+    '        o = mix(o, vec4(col, 1.0), on);',
+    '    }',
+    '    return o;',
+    '}',
     // a pixel Z at o (top-left), k px a cell: 2 ink, 1 light outline, 0 none
     'float zAt(vec2 p, vec2 o, float k) {',
     '    vec2 q = floor((p - o) / k);',
@@ -206,6 +257,7 @@ const PIC_FS = [
     'void main() {',
     '    vec2 p = v_uv * u_size.xy;',
     '    float t = u_clock, sport = u_s.x;',
+    '    if (u_fx > 0.5) { gl_FragColor = saiyan(p, t); return; }',
     // the picture moves: Comfort bobs (6 px, 2.4 s), Sport shakes (3 px, harder and tilting past 6000 rpm)
     '    float amp = 4.0 + 8.0 * u_s.y;',
     '    vec2 sh = sport * amp * vec2(sin(t * 47.0) * 0.8 + sin(t * 83.0) * 0.4, sin(t * 59.0 + 1.3) * 0.7 + sin(t * 97.0) * 0.3);',

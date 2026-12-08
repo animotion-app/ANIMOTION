@@ -32,6 +32,7 @@ const DESIGNS = [
     { id: 'mario', name: 'Mario', tag: 'night sky · ghosts · music', colors: ['#07102e', '#12275a', '#ffd23f'] },
     { id: 'gameboi', name: 'Game Boi', tag: 'console · vitals · music', colors: ['#b9b6c9', '#8bac0f', '#306230'] },
     { id: 'gbc', name: 'Game Boi Charizard', tag: 'amber · melting', colors: ['#b9b6c9', '#ffb020', '#d1401a'] },
+    { id: 'goku', name: 'Game Boi Goku', tag: 'silver · blue in Sport', colors: ['#b9b6c9', '#66baff', '#1f4f86'] },
     { id: 'pocket', name: 'Pocket Dash', tag: 'handheld · mascot', colors: ['#3a4256', '#9bbc0f', '#0f380f'] },
     { id: 'showcase', name: 'Showcase', tag: 'your picture or video', colors: ['#0d0820', '#ff3fa4', '#39ff88'] },
 ];
@@ -58,7 +59,7 @@ class Screens {
     step(k) { const i = IDS.indexOf(this.current()); this.set('screenDesign', IDS[(i + k + IDS.length) % IDS.length]); }
     /** Whether the LCD colour can be changed on this design (the plain Game Boi and Pocket Dash). */
     hasPalette(id) { return id === 'gameboi' || id === 'pocket'; }
-    palettes(id) { return Object.keys(id === 'gameboi' ? GameBoi.PALETTES : Pocket.PALETTES); }
+    palettes(id) { return Object.keys(id === 'gameboi' ? GameBoi.PALETTES : Pocket.PALETTES).filter((k) => k !== 'silver' && k !== 'blue'); }   // Game Boi Goku's own two
 
     /** Showcase's phone relay and its picture / clip store, in data/screen/ (once). */
     startRelay() {
@@ -111,6 +112,7 @@ class Screens {
             sport, plus, mode, place: cv.place, relay: this.relay, parked: this.parked() };
         const hit = design === 'beerus' ? Beerus.draw(cv, d, opts) : design === 'mario' ? Mario.draw(cv, d, opts) : design === 'gameboi' ? GameBoi.draw(cv, d, opts)
             : design === 'gbc' ? GameBoi.draw(cv, d, Object.assign({}, opts, { palette: 'amber', charizard: true }))
+                : design === 'goku' ? GameBoi.draw(cv, d, Object.assign({}, opts, { palette: sport || (o && o.preview) ? 'blue' : 'silver' }))
                 : design === 'showcase' ? Showcase.draw(cv, d, Object.assign({}, opts, { media: this.shows })) : Pocket.draw(cv, d, opts);
         const tap = (b, run, key) => cv.target(b[0] - b[2], b[1] - b[2], b[2] * 2, b[2] * 2, run, key, b[2]);
         tap(hit.unitsBtn, () => this.set('units', s.get('units') === 'metric' ? 'us' : 'metric'), 'screen:units');
