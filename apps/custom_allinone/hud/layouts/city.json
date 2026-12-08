@@ -130,7 +130,8 @@
       "align": "center",
       "color": "fg",
       "glow": true,
-      "conn": 0
+      "conn": 0,
+      "rate": 100
     },
     {
       "id": "speed_u",
@@ -160,7 +161,8 @@
       "align": "center",
       "color": "fg",
       "glow": true,
-      "conn": 0
+      "conn": 0,
+      "rate": 100
     },
     {
       "id": "rpm_l",

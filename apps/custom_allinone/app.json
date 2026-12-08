@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "My own cluster themes and HUD layouts in one app. Cluster: Mario (night sky, ghosts, Waze window), Game Boi and Game Boi Charizard (the console widens for the Waze window; Charizard melts in Sport), Beerus Space (space, planet dials, a Waze portal), City (a night city with skyscraper gauges, a billowing cape and a blazing light in Sport), and your picture on BMW's own dash. HUD: Mario, Game Boi, Game Boi Charizard and Beerus Space (each matches the cluster theme and adds its rev bar in Sport), Showcase (your picture) and the Lyric HUD. Screens: the centre-screen designs (Beerus Space, Mario, Game Boi, Game Boi Charizard, Pocket Dash, Showcase) on their own tab. The BC button opens the Waze window; held, it changes theme.",
-  "version": "1.5.6",
+  "version": "1.5.7",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
