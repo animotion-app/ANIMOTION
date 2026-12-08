@@ -34,9 +34,9 @@ W.push({ id: 'gauges_l', type: 'mariogl', class: 'content', z: 40, x: M.HUD_L.x,
 W.push({ id: 'gauges_r', type: 'mariogr', class: 'content', z: 41, x: M.HUD_R.x, y: M.HUD_R.y, w: M.HUD_R.w, h: M.HUD_R.h });
 // text: the speed in the middle, the gear and the drive mode under it (centre y: 330, 540, 588)
 const ssh = cell('mario_speed_s'), sh = cell('mario_speed'), gh = cell('mario_gear'), lh = cell('mario_label');
-W.push({ id: 'speed', type: 'text', z: 60, x: 766, y: Math.round(330 - sh / 2), w: 400, h: sh, text: '{{speed}}', font: 'mario_speed', color: 'fg', align: 'center', spacing: -4, showWhen: '!mapUp' });
+W.push({ id: 'speed', type: 'text', z: 60, x: 766, y: Math.round(330 - sh / 2), w: 400, h: sh, text: '{{speed}}', font: 'mario_speed', color: 'fg', align: 'center', spacing: -4, showWhen: '!mapUp' , rate: 100 });
 // map up: the ghosts puff away and the speed moves into the big ghost's place (its centre 585, 375)
-W.push({ id: 'speed_map', type: 'text', z: 60, x: 455, y: Math.round(365 - ssh / 2), w: 260, h: ssh, text: '{{speed}}', font: 'mario_speed_s', color: 'fg', align: 'center', spacing: -3, showWhen: 'mapUp' });
+W.push({ id: 'speed_map', type: 'text', z: 60, x: 455, y: Math.round(365 - ssh / 2), w: 260, h: ssh, text: '{{speed}}', font: 'mario_speed_s', color: 'fg', align: 'center', spacing: -3, showWhen: 'mapUp' , rate: 100 });
 W.push({ id: 'speed_map_unit', type: 'text', z: 60, x: 455, y: Math.round(425 - cell('mario_label') / 2), w: 260, h: cell('mario_label'), text: 'MPH', font: 'mario_label', color: 'sky', align: 'center', showWhen: 'mapUp' });
 W.push({ id: 'gear', type: 'text', z: 61, x: 866, y: Math.round(540 - gh / 2), w: 200, h: gh, text: '{{gearMario}}', font: 'mario_gear', color: 'fg', align: 'center' });
 W.push({ id: 'mode', type: 'text', z: 62, x: 866, y: Math.round(588 - lh / 2), w: 200, h: lh, text: '{{mode}}', font: 'mario_label', color: 'sky', align: 'center', spacing: 1 });
@@ -46,8 +46,9 @@ W.push({ id: 'media_title', type: 'text', z: 63, x: 420, y: Math.round(584 - lh 
 W.push({ id: 'media_track', type: 'mariotrack', class: 'content', z: 64, x: 420, y: 608, w: 330, h: 10 });
 W.push({ id: 'media_left', type: 'text', z: 63, x: 664, y: Math.round(584 - lh / 2), w: 86, h: lh, text: '{{mediaLeftCaps}}', font: 'mario_label', color: 'sky', align: 'right', spacing: 1, showWhen: 'media' });
 
-// cluster-render draws at most 8 layers per connection (32 in all): the scene is spread over three
-const CONN = { sky: 0, gauges_l: 0, gauges_r: 0, speed: 0, gear: 0, mode: 0, art_moon: 0, art_trees: 1, art_scale_l: 2, art_scale_r: 2, art_centre: 2, media_title: 0, media_track: 0, media_left: 0 };
+// cluster-render draws at most 8 layers per connection (32 in all): the scene is spread over three (the moon on the third:
+// with it on the first that one needed 9 and the service refused a layer, Dec 8 2026)
+const CONN = { sky: 0, gauges_l: 0, gauges_r: 0, speed: 0, gear: 0, mode: 0, art_moon: 2, art_trees: 1, art_scale_l: 2, art_scale_r: 2, art_centre: 2, media_title: 0, media_track: 0, media_left: 0 };
 W.forEach((w) => { w.conn = w.id in CONN ? CONN[w.id] : 1; });
 
 const out = {

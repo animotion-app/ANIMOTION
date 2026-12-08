@@ -2882,8 +2882,12 @@ class HudApp {
         // layout (drawn empty until the show plays), so pressing Play changes one small image and rebuilds nothing;
         // the calibration layouts only get it while the show plays (there it would cost a layer)
         if (this.demo && (this.demo.playing() || !CAL_LAYOUTS[name])) {
-            const tag = DemoShow.tagWidget(this.target, shown, (l) => { const p = this._plan(l, Math.floor(area / SHEET_AREA_FRAC), waste); return { over: over(p), layers: p.length, px: p.reduce((a, e) => a + (e.kind === 'sheet' ? e.w * e.h : 0), 0) }; });
-            if (tag) shown.push(tag);
+            const cost = (l) => { const p = this._plan(l, Math.floor(area / SHEET_AREA_FRAC), waste); return { over: over(p), layers: p.length, px: p.reduce((a, e) => a + (e.kind === 'sheet' ? e.w * e.h : 0), 0) }; };
+            const tag = DemoShow.tagWidget(this.target, shown, cost);
+            // never at the theme's cost: a tag that would take a connection past cluster-render's 8 layers is left out (Mario's
+            // first connection holds 8: the tag made it 9 and the service refused one of the theme's own layers, Dec 8 2026)
+            if (tag && (!cost(shown.concat([tag])).over || cost(shown).over)) shown.push(tag);
+            else if (tag) this.log.info('layout "' + name + '": no room for the DEMO tag (it would need a 9th layer on a connection)');
         }
         let maxPx = Math.floor(area / SHEET_AREA_FRAC), plan = this._plan(shown, maxPx, waste);
         while (over(plan) && (maxPx !== Infinity || waste !== Infinity)) {
