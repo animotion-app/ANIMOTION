@@ -99,7 +99,8 @@
       "color": "fg",
       "align": "right",
       "conn": 0,
-      "mapSide": -1
+      "mapSide": -1,
+      "rate": 100
     },
     {
       "id": "spd_u",
@@ -130,7 +131,8 @@
       "align": "center",
       "conn": 0,
       "spacing": 0,
-      "mapSide": -1
+      "mapSide": -1,
+      "rate": 100
     },
     {
       "id": "gear_l",

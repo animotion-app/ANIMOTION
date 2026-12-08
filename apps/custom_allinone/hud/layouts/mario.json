@@ -256,7 +256,8 @@
       "align": "center",
       "spacing": -4,
       "showWhen": "!mapUp",
-      "conn": 0
+      "conn": 0,
+      "rate": 100
     },
     {
       "id": "speed_map",
@@ -272,7 +273,8 @@
       "align": "center",
       "spacing": -3,
       "showWhen": "mapUp",
-      "conn": 1
+      "conn": 1,
+      "rate": 100
     },
     {
       "id": "speed_map_unit",
