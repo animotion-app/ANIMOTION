@@ -161,7 +161,7 @@ function openPage(ctx, e, host) {
         title: ctx.spec.title, what: 'HUD', host: page,
         look: { name: 'HUD layouts', style: 'cards', cats: CATS, tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', bs: 'space · rpm bar in Sport', city: 'emblem · speed and gear', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
         tabs: ['cluster', 'look', 'position', 'colours', 'phone', 'settings'],
-        settings: ['on', 'follow', 'navDirections'],
+        settings: ['on', 'follow', 'navDirections', 'lyricShift'],
         modeCheck: ['HMI', 'MDrive', 'Sport2'],
         pair: { go: () => { page.guestOn = false; }, value: () => page.layoutName(page.shownName()) },
     }) : null;

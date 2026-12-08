@@ -19,7 +19,8 @@ const HOST = 'lrclib.net';
 const UA = 'custom-clusters/1.0 (https://github.com/abbas03aa-dev/mgu-custom-clusters)';
 const MISS_MS = 6 * 3600 * 1000;       // a song without lyrics is looked up again after this
 const KEEP = 400;                      // songs kept
-const LEAD = 0.25;                     // a line shows this much before its time (the car's position lags a little)
+const LEAD = 0.35;                     // a line shows this much before its time: the car's position lags a little, and the HUD
+                                       // takes a frame or two to show a new line (the "Lyric HUD: timing" setting adds to it)
 
 /** Lyrics text folded to printable ASCII (the HUD's fonts): accents dropped, curly quotes straightened. */
 function fold(s) {
