@@ -7,7 +7,7 @@
 module.exports = {
     APP: 'animotion',
     HOST: 'animotion-activate.abbas-03-aa.workers.dev',
-    SHOP_URL: '',          // where to get a code (the car shows it as a QR code); the server's own page when empty
+    SHOP_URL: 'https://animotionapp.co.uk/#pricing',   // where to get a code (the car shows it as a QR code)
     // from https://<HOST>/v1/public-key (made by the server Dec 8 2026)
     PUBLIC_KEY: '-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJI3UX4Tk7xWMo6EPjEgE2lTNCyuF\nuha7VFoxMGIolmBDYcs2AN0SX9vowt71ufvBPGWysCt1RYJksdgcPl43ug==\n-----END PUBLIC KEY-----\n',
 };
