@@ -305,7 +305,7 @@ const SC = require('./showcase');                    // the Showcase theme: the 
 // the cluster app's own (the HUD app's package may not hold them: loaded only if there, never at the cost of the app)
 const optional = (m) => { try { return require(m); } catch (e) { return {}; } };
 const { OemPicture } = optional('./oem_picture');   // that picture in the middle of BMW's own dash (theme off)
-const { OemTint } = optional('./oem_tint');         // BMW's own dash in a colour (theme off, the BMW colour wheel)
+const { OemTint, hueRgb } = optional('./oem_tint');         // BMW's own dash in a colour (theme off, the BMW colour wheel)
 const { PopupWatch } = require('./popup_watch');
 const { Relay } = require('./relay');               // the phone link: pictures and clips through ntfy.sh, end to end encrypted
 const { Lyrics } = require('./lyrics');             // timed lyrics for the song playing (the Lyric HUD), from LRCLIB
@@ -436,6 +436,11 @@ const SHEET_AREA_FRAC = 4;       // the first sheet size limit: 1/4 of the targe
 const POOF_MS = 700;             // the Mario ghosts' puff when the map opens or closes
 const TICK_MS = 50;              // 20 Hz: shift bar and gauges
 const TEXT_MS = 200;             // text re-draws at most 5 times a second (what BMW's own readouts do)
+// Gauges glide (Dec 8 2026, the owner: the cluster's speedo and revs lagged and stepped): a gauge's value goes to the
+// service as a short animation from where the needle is now to the new value, over the time since the last update
+// (GLIDE_MIN..GLIDE_MAX ms), so cluster-render moves it every frame instead of jumping at the 20 Hz tick. Setting
+// "smoothGauges" off: plain jumps, as before.
+const GLIDE_MIN = 40, GLIDE_MAX = 160;
 const TARGET_SIZES = { hud: [800, 480], panel: [1920, 720] };
 const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
 const BC_HOLD_MS = 800;          // BC held this long: the next theme instead (a short press opens the theme's Waze window)
@@ -443,7 +448,7 @@ const BC_HOLD_MS = 800;          // BC held this long: the next theme instead (a
 const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbc: 'gbc_sport', bs: 'bs_sport' };
 // Custom Clusters' own HUD (config.mergedHud, Dec 5 2026): with "HUD matches the cluster" on, the HUD layout that goes
 // with the cluster theme picked now (its Sport twin swaps in by itself)
-const FOLLOW = { off: 'off', mario: 'mario', gb: 'gb', gbc: 'gbc', bs: 'bs' };
+const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbc: 'gbc', bs: 'bs' };
 // the all-in-one app (config.merged: the cluster and the HUD in one app) says what it draws here about every second,
 // one file per target; Custom Clusters and Custom HUDs (config.yieldToMerged) step aside on that target while it is
 // fresh and on, so two apps never draw on the cluster or the HUD at once
@@ -728,7 +733,7 @@ class HudApp {
         this.tint = this.target === 'panel' && OemTint && ctx.settings.item('oemTint') ? new OemTint({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
             hue: () => { const v = this.setting('oemTint'); return isNum(v) ? v : -1; },
-            wanted: () => this.activeName === 'off' && !this.vehHeld && !this.guardHit,
+            wanted: () => this.activeName === 'off' && !this.vehHeld && !this.guardHit && !this.layouts.has('oemcolor'),      // the oemcolor layout redraws BMW's dials in the colour instead
             values: () => {
                 const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), red = this.setting('redline') || 7000;
                 const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw;
@@ -1722,7 +1727,9 @@ class HudApp {
     }
     /** The layout the driver picked for now, before anything that makes us step aside. */
     _chosenName() {
-        const n = this._pickedName();
+        let n = this._pickedName();
+        // BMW's own dash in a colour: BMW's dials redrawn in that colour (layout oemcolor), as G's Dash's Colors theme does
+        if (n === 'off' && this.target === 'panel' && this._oemRgb() && this.layouts.has('oemcolor')) n = 'oemcolor';
         if (n && n !== 'off' && this.guardBlocked[n]) { this.guardHit = n; return 'off'; }
         this.guardHit = null;
         return n;
@@ -2736,6 +2743,7 @@ class HudApp {
         this.theme = THEMES[this.themeName] || THEMES.classic;
         this.hudHoliday = this._hudHoliday();      // the HUD's holiday colours (hud_holiday.js), null for none
         if (this.hudHoliday) this.theme = hudHoliday.theme(this.theme, this.hudHoliday);
+        if (name === 'oemcolor' && this._oemRgb()) this.theme = tintTheme(this.theme, this._oemRgb());
         this.nightOn = this._nightDim();
         if (this.nightOn) this.theme = dimTheme(this.theme, NIGHT_DIM);
         this.log.info('layout "' + layout.name + '", theme ' + this.theme.name + (this.layoutTheme ? '' : ' (' + this.setting('hudTheme') + ')'));
@@ -3044,6 +3052,7 @@ class HudApp {
             c.uniform(ref, 'u_panel', pn ? [pn[0][0] - w.x, pn[0][1] - w.y, pn[1][0] - w.x, pn[1][1] - w.y] : [0, 0, 0, 1]);
             c.uniform(ref, 'u_panelB', pn ? [pn[2][0] - w.x, pn[2][1] - w.y, pn[3], 0] : [0, 2, 0, 0]);
             c.uniform(ref, 'u_oval', [isNum(w.holeOval) ? w.holeOval : 0]);
+            c.uniform(ref, 'u_tint', this.activeName === 'oemcolor' ? this._oemRgb() : [1, 1, 1]);
         } else if (w.type === 'vdash') {
             // the bracket lines (target px): [x0, y0, x1, y1, width, brightness 0..1]
             const seg = [], segW = [];
@@ -3759,6 +3768,36 @@ class HudApp {
         if (!isNum(this.rpmShown) || Math.abs(this.rpmF - this.rpmShown) >= 40) this.rpmShown = Math.max(0, Math.round(this.rpmF / 50) * 50);
     }
 
+    /** The BMW colour picked (oemTint, a hue 0..359) as rgb 0..1, or null for BMW's own white. */
+    _oemRgb() {
+        const h = this.setting('oemTint');
+        return isNum(h) && h >= 0 && h < 360 && hueRgb ? hueRgb(h) : null;
+    }
+
+    /**
+     * A gauge uniform that glides: the service animates it from where it is now to v over the time since its last
+     * update (see GLIDE_MIN), so the needle moves every frame. The first value, a forced one (rebuild, theme) and
+     * "smoothGauges" off set it at once.
+     */
+    _glide(x, name, v, force) {
+        const opts = v.length > 1 ? { type: 'vec' + v.length } : undefined;
+        const now = Date.now(), g = x.gl || (x.gl = {}), s = g[name];
+        if (force || !s || this.setting('smoothGauges') === false || !x.c.animate) {
+            if (s && s.anim) x.c.stop(x.ref, s.anim);
+            x.c.uniform(x.ref, name, v, opts);
+            g[name] = { from: v.slice(), to: v.slice(), t: now, ms: 1, anim: 0 };
+            return;
+        }
+        const f = Math.min(1, (now - s.t) / s.ms), at = s.from.map((a, i) => a + (s.to[i] - a) * f);
+        const ms = Math.round(Math.max(GLIDE_MIN, Math.min(GLIDE_MAX, now - s.t)));
+        const r = (n) => Math.round(n * 10000) / 10000;
+        // the plain value first (a service without uniform animations still shows it), then the glide on top of it
+        x.c.uniform(x.ref, name, v, opts);
+        const anim = x.c.animate(x.ref, { property: 'uniform', name, keys: [[0].concat(at.map(r)), [ms].concat(v.map(r))], interp: 'linear', anim: s.anim });
+        if (!anim) { g[name] = { from: v.slice(), to: v.slice(), t: now, ms: 1, anim: 0 }; return; }
+        g[name] = { from: at, to: v.slice(), t: now, ms, anim };
+    }
+
     _update(x, now, force) {
         const w = x.w;
         if (w.type === 'atext') {
@@ -3971,8 +4010,8 @@ class HudApp {
             if (!force && key === x.last) return;
             x.last = key;
             if (w.road) x.c.uniform(x.ref, 'u_road', [w.road[0], w.road[1], vals[4], 1]);
-            x.c.uniform(x.ref, 'u_speed', [vals[0]]);
-            x.c.uniform(x.ref, 'u_rpm', [vals[1]]);
+            this._glide(x, 'u_speed', [vals[0]], force);
+            this._glide(x, 'u_rpm', [vals[1]], force);
             x.c.uniform(x.ref, 'u_fuel', [vals[2]]);
             x.c.uniform(x.ref, 'u_oil', [vals[3]]);
         } else if (w.type === 'scpic') {
@@ -4023,7 +4062,7 @@ class HudApp {
             const key = d.join('|') + '|' + e.join('|');
             if (!force && key === x.last) return;
             x.last = key;
-            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
+            this._glide(x, 'u_d', d, force);
             x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
         } else if (w.type === 'gbcdash') {
             const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
@@ -4045,7 +4084,7 @@ class HudApp {
             const key = d.join('|') + '|' + e.join('|') + '|' + m.join('|');
             if (!force && key === x.last) return;
             x.last = key;
-            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
+            this._glide(x, 'u_d', d, force);
             x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
             x.c.uniform(x.ref, 'u_gbm', m, { type: 'vec4' });
         } else if (w.type === 'gbcheat') {
@@ -4123,7 +4162,7 @@ class HudApp {
             }
             U('u_bsbar', b);
             x.last = key;
-            U('u_bsval', v);
+            if (fs.indexOf('u_bsval') >= 0) this._glide(x, 'u_bsval', v, force);
             U('u_bsplan', p);
         } else if (w.type === 'mariogl' || w.type === 'mariogr') {
             const sp = this._raw('speed'), rpm = this._raw('rpm'), cool = this._raw('coolant'), fuel = this._raw('fuel');
@@ -4132,7 +4171,7 @@ class HudApp {
             const key = d.join('|') + '|' + panic + sport;
             if (!force && key === x.last) return;
             x.last = key;
-            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
+            this._glide(x, 'u_d', d, force);
             x.c.uniform(x.ref, 'u_f', [panic, sport, 0, 0], { type: 'vec4' });
         } else if (w.type === 'marioghost') {
             this._marioMotion(x);
@@ -4373,6 +4412,18 @@ function dimTheme(theme, k) {
         const c = theme[key];
         const grey = Array.isArray(c) && c.length >= 3 && Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]) < 40;
         out[key] = grey ? [Math.round(c[0] * k), Math.round(c[1] * k), Math.round(c[2] * k)].concat(c.length > 3 ? [c[3]] : []) : c;
+    });
+    out.name = theme.name;
+    return out;
+}
+
+/** A theme with its whites and greys (little tint) in rgb (0..1, BMW colour); colours (red zone, warnings) keep theirs. */
+function tintTheme(theme, rgb) {
+    const out = {};
+    Object.keys(theme).forEach((key) => {
+        const c = theme[key];
+        const grey = Array.isArray(c) && c.length >= 3 && Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]) < 40 && Math.max(c[0], c[1], c[2]) > 60;
+        out[key] = grey ? [0, 1, 2].map((i) => Math.round(c[i] * rgb[i])).concat(c.length > 3 ? [c[3]] : []) : c;
     });
     out.name = theme.name;
     return out;

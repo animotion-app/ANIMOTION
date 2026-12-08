@@ -1439,8 +1439,9 @@ uniform vec4 u_panel;      // the dark panel's inner edge: its top point x, y an
 uniform vec4 u_panelB;     // its bottom point x, y; z: how far inside the line the panel starts (0 = no panel)
 uniform float u_oval;      // > 0: the map window is an oval inside u_hole, feathered over this many px
 
-const vec3 WHITE = vec3(0.92, 0.93, 0.95);
-const vec3 GREY = vec3(0.55, 0.57, 0.6);
+uniform vec3 u_tint;       // BMW colour (oemcolor layout): the whites and greys in this colour; (1, 1, 1) = BMW white
+#define WHITE (vec3(0.92, 0.93, 0.95) * u_tint)
+#define GREY (vec3(0.55, 0.57, 0.6) * u_tint)
 const vec3 PANEL = vec3(0.105, 0.11, 0.12);
 const vec3 RED = vec3(0.95, 0.1, 0.12);
 const vec3 ORANGE = vec3(1.0, 0.6, 0.1);
@@ -1506,7 +1507,7 @@ void main() {
             float toward = 0.18 + 0.82 * exp(-(sv - s) / 320.0);
             float inward = pow(1.0 - sd / 100.0, 1.6);
             float lit = toward * inward * smoothstep(s0 - 6.0, s0 + 10.0, s);
-            c = put(c, vec3(0.86, 0.87, 0.9), lit * 0.8);
+            c = put(c, vec3(0.86, 0.87, 0.9) * u_tint, lit * 0.8);
             // red dots right behind the needle
             vec2 cell = mod(p, 6.0) - 3.0;
             float spot = cov(length(cell) - 1.4);

@@ -83,7 +83,8 @@
       "sportColor2": "bsFill2S",
       "outline": "bsLine",
       "sportOutline": "bsLineS",
-      "glow": true
+      "glow": true,
+      "rate": 100
     },
     {
       "id": "speed_u",
@@ -197,7 +198,8 @@
       "sportColor2": "bsFill2S",
       "outline": "bsLine",
       "sportOutline": "bsLineS",
-      "glow": true
+      "glow": true,
+      "rate": 100
     },
     {
       "id": "rpm_l",
