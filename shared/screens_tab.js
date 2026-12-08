@@ -1,0 +1,142 @@
+'use strict';
+/**
+ * screens_tab.js - ANIMOTION's centre-screen designs (Dec 8 2026; they were the separate Custom Screens app).
+ *
+ * The page's Screens tab lists the designs; opening one draws it across the whole centre screen, live from the
+ * car (the cluster engine's data: rpm, speed, gear, temperatures, fuel, the drive mode and now playing), with a
+ * "Menu" pill top left (and START on the Game Boi consoles) to go back to the page. A sideways swipe or the
+ * design's own pill steps through the designs, as in Custom Screens.
+ *
+ *   const screens = new Screens(ctx, cluster)     // cluster: the cluster engine (hud.js), for its car data
+ *   page.cfg.screens = screens                    // page.js: the tab, and screens.render() while one is open
+ *
+ * Showcase's picture or clip comes from the phone through its own relay (target "screen"), started the first
+ * time a design is opened, with its files in data/screen/ (apart from the cluster's and the HUD's).
+ * Settings: "screenDesign", "screenPalette" (the LCD colour), and the app's units, temperature, redline and
+ * tank size. Plain Node 8 (the car's 8.16.2).
+ */
+const fs = require('fs');
+const path = require('path');
+const G = require('./kit/gauges');
+const Pocket = require('./pocket');
+const GameBoi = require('./gameboi_screen');
+const Beerus = require('./beerus_screen');
+const Mario = require('./mario_screen');
+const Showcase = require('./showcase_screen');
+const SC = require('./showcase');
+const { Relay } = require('./relay');
+
+// the order a swipe or the design pill steps through them; colours: the tab's card swatches
+const DESIGNS = [
+    { id: 'beerus', name: 'Beerus Space', tag: 'planets · vitals · music', colors: ['#120a3a', '#5a2bb8', '#2aa3ff'] },
+    { id: 'mario', name: 'Mario', tag: 'night sky · ghosts · music', colors: ['#07102e', '#12275a', '#ffd23f'] },
+    { id: 'gameboi', name: 'Game Boi', tag: 'console · vitals · music', colors: ['#b9b6c9', '#8bac0f', '#306230'] },
+    { id: 'gbc', name: 'Game Boi Charizard', tag: 'amber · melting', colors: ['#b9b6c9', '#ffb020', '#d1401a'] },
+    { id: 'pocket', name: 'Pocket Dash', tag: 'handheld · mascot', colors: ['#3a4256', '#9bbc0f', '#0f380f'] },
+    { id: 'showcase', name: 'Showcase', tag: 'your picture or video', colors: ['#0d0820', '#ff3fa4', '#39ff88'] },
+];
+const IDS = DESIGNS.map((d) => d.id);
+const BACK = [16, 14, 150, 40];                     // the Menu pill, top left
+const MODE_NAME = { sport: 'SPORT', comfort: 'COMFORT', eco: 'ECO PRO' };
+
+class Screens {
+    constructor(ctx, cluster) {
+        this.ctx = ctx; this.cluster = cluster;
+        this.open = false;               // a design fills the screen (else the page shows)
+        this.onChange = null;            // page.js: redraw
+        this.relay = null; this.shows = null;
+    }
+
+    get designs() { return DESIGNS; }
+    current() { const d = this.ctx.settings.get('screenDesign'); return IDS.indexOf(d) >= 0 ? d : 'beerus'; }
+    info(id) { return DESIGNS.find((d) => d.id === id) || DESIGNS[0]; }
+    set(k, v) { if (this.ctx.settings.get(k) !== v) this.ctx.settings.set(k, v); this.kick(); }
+    kick() { if (this.onChange) this.onChange(); }
+    /** Show a design across the screen (id: that one, else the one picked last). */
+    show(id) { if (id) this.set('screenDesign', id); this.startRelay(); this.open = true; this.kick(); }
+    close() { this.open = false; this.kick(); }
+    step(k) { const i = IDS.indexOf(this.current()); this.set('screenDesign', IDS[(i + k + IDS.length) % IDS.length]); }
+    /** Whether the LCD colour can be changed on this design (the plain Game Boi and Pocket Dash). */
+    hasPalette(id) { return id === 'gameboi' || id === 'pocket'; }
+    palettes(id) { return Object.keys(id === 'gameboi' ? GameBoi.PALETTES : Pocket.PALETTES); }
+
+    /** Showcase's phone relay and its picture / clip store, in data/screen/ (once). */
+    startRelay() {
+        if (this.relay) return;
+        const ctx = this.ctx, dir = path.join(ctx.dataDir, 'screen');
+        try { fs.mkdirSync(dir); } catch (e) { /* there */ }
+        this.shows = new SC.MediaStore(dir, ctx.log, SC.TARGETS.screen);
+        try {
+            this.relay = new Relay({ dataDir: dir, log: ctx.log, target: 'screen',
+                host: process.env.MGU_RELAY_HOST || undefined, insecure: !!process.env.MGU_RELAY_HOST, pageUrl: process.env.MGU_RELAY_PAGE || undefined,
+                take: (kind, buf, h) => this.take(kind, buf, h) });
+            this.relay.start();
+        } catch (e) { ctx.log.error('screens relay: ' + (e && e.stack || e)); this.relay = null; }
+    }
+    take(kind, buf, h) {
+        const gone = () => { if (typeof buf === 'string') { try { fs.unlinkSync(buf); } catch (e) { /* gone */ } } };
+        if (kind === 'clear') { if (h && (h.what === 'pic' || h.what === 'clip')) this.shows.clear(h.what === 'pic' ? 'picture' : 'clip'); this.kick(); return null; }
+        if (!this.slow()) { gone(); return 'Only while the car is parked'; }
+        let ok = false;
+        if (kind === 'pic') ok = this.shows.savePicture(buf);
+        else if (kind === 'clip' && typeof buf === 'string') ok = this.shows.takeClip(buf);
+        else { gone(); return 'The centre screen takes a picture or a clip'; }
+        this.kick();
+        return ok ? null : 'Wrong size: update the phone page';
+    }
+
+    data() { const c = this.cluster && this.cluster.car; return c ? c.data() : null; }
+    parked() { const d = this.data(); if (d && d.demo === true) return true; if (d && d.stage) return d.stage === 'P'; return !!d && typeof d.speed === 'number' && d.speed < 1; }
+    slow() { const d = this.data(); return !d || d.demo === true || typeof d.speed !== 'number' || d.speed < 5; }
+    /** Now playing as the designs want it (pocket.js Media.now), from the cluster engine's media state. */
+    media(now, demo) {
+        const m = this.cluster && this.cluster.media;
+        const mi = m ? Pocket.Media.prototype.now.call(m, now) : null;
+        return mi || (demo ? { title: 'NIGHT DRIVE', artist: 'THE REVS', playing: true, frac: (now / 1000 % 200) / 200, elapsed: now / 1000 % 200, total: 200 } : null);
+    }
+
+    /** The design across the whole screen, with the Menu pill (o.preview: without it, for tools/screen_previews.py). */
+    render(o) {
+        const ctx = this.ctx, s = ctx.settings, cl = this.cluster || {};
+        const cv = ctx.canvas(Pocket.SW, 520);
+        const bottom = G.pageBottom(cv);
+        const d = this.data(), now = Date.now(), demo = !!(d && d.demo === true);
+        const tank = Number(s.get('tankLitres')) || 65;
+        const fuelL = typeof cl.fuelL === 'number' ? cl.fuelL : null;
+        const design = this.current();
+        const sport = cl.driveMode === 'sport', plus = sport && cl.driveVariant === 'plus';
+        const mode = cl.driveMode ? (plus ? 'SPORT PLUS' : MODE_NAME[cl.driveMode] || null) : null;
+        const opts = { design, media: this.media(now, demo), fuel: fuelL !== null ? fuelL / tank : demo ? 0.62 : null, palette: s.get('screenPalette'),
+            us: s.get('units') !== 'metric', tempF: s.get('tempUnit') === 'f', redline: s.get('redline'), bottom, now,
+            sport, plus, mode, place: cv.place, relay: this.relay, parked: this.parked() };
+        const hit = design === 'beerus' ? Beerus.draw(cv, d, opts) : design === 'mario' ? Mario.draw(cv, d, opts) : design === 'gameboi' ? GameBoi.draw(cv, d, opts)
+            : design === 'gbc' ? GameBoi.draw(cv, d, Object.assign({}, opts, { palette: 'amber', charizard: true }))
+                : design === 'showcase' ? Showcase.draw(cv, d, Object.assign({}, opts, { media: this.shows })) : Pocket.draw(cv, d, opts);
+        const tap = (b, run, key) => cv.target(b[0] - b[2], b[1] - b[2], b[2] * 2, b[2] * 2, run, key, b[2]);
+        tap(hit.unitsBtn, () => this.set('units', s.get('units') === 'metric' ? 'us' : 'metric'), 'screen:units');
+        if (this.hasPalette(design)) {
+            const list = this.palettes(design), cur = s.get('screenPalette');
+            tap(hit.styleBtn, () => this.set('screenPalette', list[(Math.max(0, list.indexOf(cur)) + 1) % list.length]), 'screen:style');
+        }
+        const pill = hit.designBtn;
+        cv.target(pill[0], pill[1], pill[2], pill[3], () => this.step(1), 'screen:design', 13);
+        // which design this is, one dot each, right of the pill
+        const di = IDS.indexOf(design), dcy = pill[1] + pill[3] / 2;
+        const dk = design === 'beerus' || design === 'mario' || design === 'showcase' ? '#ffffff' : '#2a2a35';
+        IDS.forEach((n, i) => cv.circle(pill[0] + pill[2] + 20 + i * 18, dcy, i === di ? 5.5 : 4, i === di ? dk : dk + '55'));
+        // START on the Game Boi consoles goes back too (on the others it is the design pill)
+        if (hit.startBtn && hit.startBtn !== pill) cv.target(hit.startBtn[0], hit.startBtn[1], hit.startBtn[2], hit.startBtn[3], () => this.close(), 'screen:start', 13);
+        if (o && o.preview) return ctx.ui.image('MAIN_GFX', cv);
+        // back to ANIMOTION's page
+        const [bx, by, bw, bh] = BACK;
+        cv.roundRect(bx, by, bw, bh, bh / 2, '#0d0820cc');
+        cv.strokeRoundRect(bx, by, bw, bh, bh / 2, 1.5, '#ff3fa4');
+        cv.line(bx + 26, by + bh / 2, bx + 34, by + bh / 2 - 8, 3, '#ffffff');
+        cv.line(bx + 26, by + bh / 2, bx + 34, by + bh / 2 + 8, 3, '#ffffff');
+        cv.text('Menu', bx + 46, by + 27, 18, '#ffffff', { font: 'bold', literal: true });
+        cv.target(bx, by, bw, bh, () => this.close(), 'screen:back', bh / 2);
+        return ctx.ui.image('MAIN_GFX', cv);
+    }
+}
+
+module.exports = { Screens, DESIGNS };

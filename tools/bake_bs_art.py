@@ -261,7 +261,7 @@ FONTS = [('bs_speed', 132, DIG + '-', -0.09), ('bs_gear', 132, DIG + 'PRND-', -0
 
 # the HUD app's sizes (Custom HUDs, layouts bs / bs_sport) and the centre screen's (Custom Screens, Beerus design)
 HUD_APP = os.path.join(HERE, '..', 'apps', 'custom_allinone', 'hudw', 'fonts')
-SCREEN_ART = os.path.join(HERE, '..', 'apps', 'custom_screens', 'art')
+SCREEN_ART = os.path.join(HERE, '..', 'apps', 'custom_allinone', 'art')
 HUD_FONTS = [('bs_h_speed', 84, DIG + '-', -0.08), ('bs_h_gear', 84, DIG + 'PRND-', -0.03), ('bs_h_rpm', 30, DIG + '-', -0.06),
              ('bs_h_label', 20, ' ' + AZ + '/', -0.03), ('bs_h_mode', 18, ' ' + AZ + '-+', -0.03)]
 SCREEN_FONTS = [('bs_c_speed', 104, DIG + '-', -0.08), ('bs_c_gear', 96, DIG + 'PRND-', -0.03), ('bs_c_rpm', 36, DIG + '-', -0.06),
@@ -368,7 +368,7 @@ if __name__ == '__main__':
             SY[i * 520:(i + 1) * 520] = plane(y, 1600, 520)
             SC[i * 260:(i + 1) * 260, :800] = plane(cb, 800, 260); SC[i * 260:(i + 1) * 260, 800:] = plane(cr, 800, 260)
         HUD_ = HUD
-        globals()['HUD'] = os.path.join(HERE, '..', 'apps', 'custom_screens')
+        globals()['HUD'] = os.path.join(HERE, '..', 'apps', 'custom_allinone')
         save_art('bs-screen-y', 1600, 1040, SY, 'r8')
         save_art('bs-screen-c', 1600, 520, SC, 'r8')
         globals()['HUD'] = HUD_
