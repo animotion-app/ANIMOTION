@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Dec 8 2026
+
+- **ANIMOTION 1.4.0: activation codes, one code per car** (ready, switched off until the server is live). The repo is public so anyone can install ANIMOTION; once `shared/licence_config.js` has the activation server's address and public key, the app shows an **activation screen** (`shared/activate_page.js`: the code box ANIM-XXXX-XXXX, a keypad, Activate, the car's VIN, a QR code to get a code) and draws nothing on the cluster or the HUD until it is activated. `shared/licence.js` reads the VIN (UDS 22 F190 over the kit's read-only link), sends code + VIN to the server, keeps the signed licence in `data/licence.json` and checks it offline with the built-in public key; a licence copied from another car is refused. **Server:** `server/activation/` (a Cloudflare Worker): codes per Shopify order (webhook), a "find your code" page, the first activation ties a code to a VIN, admin issue / reset / revoke. Setup in `server/activation/README.md`; tests `node server/activation/test.mjs`.
+
 ## Dec 5 2026
 
 - **ANIMOTION 1.3.0: All-in-One is now called ANIMOTION**, with the owner's icon (a glowing purple A on black: `apps/custom_allinone/icon.png`, from `art-src/animotion/icon.jpg`, corners rounded). The app's id stays `custom_allinone`, so it updates in place and keeps its settings.

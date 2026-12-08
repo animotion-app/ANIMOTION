@@ -8,6 +8,7 @@ The cluster and the HUD in one app (first called All-in-One; it took over from C
 - **HUD layouts:** Mario, Game Boi, Game Boi Charizard and Beerus Space (each with a rev bar in Sport), Showcase (your picture or clip) and the Lyric HUD. With "HUD: Match the cluster theme" on (the default), the HUD shows the layout that goes with the cluster theme, and its Sport version in Sport. Picking a HUD layout yourself turns the matching off.
 - **BC button:** a short press opens or closes the Waze window in the cluster theme (Game Boi and Game Boi Charizard widen to make room); held, the next theme.
 - **Categories:** All, Anime (Beerus Space), Game Boi (Game Boi, Game Boi Charizard) and Games (Mario), chips on the Themes and HUD layouts tabs (`CATS` in main.js).
+- **Activation:** one code per car (`shared/licence.js`, `shared/activate_page.js`, server in `server/activation/`). Off until `shared/licence_config.js` names the server and its key.
 - **The page:** the cluster's tabs (themes, HUD, BMW colour, map, phone, settings); the HUD tab opens the HUD's own (layouts, position, colours, phone, settings), and its Cluster tab goes back.
 
 Data: `hud/` the cluster's layouts, fonts, art and previews, `hudw/` the HUD's (each packed by the build). The two engines run side by side (`main.js`); the HUD's own settings are `hud_` + key in the one settings file (`shared/settings_view.js`).

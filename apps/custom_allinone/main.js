@@ -22,6 +22,8 @@ const mgu = require('./kit/mgu');
 const HudApp = require('./hud');
 const Page = require('./page');
 const { settingsView } = require('./settings_view');
+const { Licence } = require('./licence');
+const ActivatePage = require('./activate_page');
 
 // the theme categories: chips on the Themes and HUD layouts tabs (page.js catChips); BMW's own shows in every one
 const CATS = [{ id: 'all', name: 'All' }, { id: 'anime', name: 'Anime', themes: ['bs'] }, { id: 'gameboi', name: 'Game Boi', themes: ['gb', 'gbc'] }, { id: 'games', name: 'Games', themes: ['mario'] }];
@@ -52,6 +54,25 @@ function hudCtx(ctx) {
     return Object.assign(Object.create(ctx), { spec, dataDir: dir, settings: settingsView(ctx.settings, 'hud_') });
 }
 
+// the licence (licence.js): one per app run, made by background() or start(), whichever comes first. While the car has no
+// licence the engines don't start (nothing on the cluster or the HUD) and the page is the activation screen.
+let licence = null;
+function getLicence(ctx) {
+    if (!licence) {
+        licence = new Licence({ dataDir: ctx.dataDir, log: ctx.log, signals: ctx.signals });
+        licence.onChange((st) => {
+            // a kept licence that turns out to be another car's (a copied file): stop drawing
+            if (st === 'need' && engines) {
+                ctx.log.info('licence: not for this car, the cluster and the HUD are off');
+                ['cluster', 'hud'].forEach((k) => { try { if (engines[k]) engines[k].stop(); } catch (e) { /* stopping */ } });
+                engines = null;
+            }
+        });
+    }
+    return licence;
+}
+const licensed = (ctx) => getLicence(ctx).state !== 'need';
+
 let engines = null;
 /** Both engines, started once (background() at the car's start, or start() when opened first); either may be null. */
 function startEngines(ctx) {
@@ -80,29 +101,49 @@ function startEngines(ctx) {
 mgu.run({
     background(bg) {
         if (bg.settings.get('autoStart') === false) { bg.log.info('Start with the car is off: waiting to be opened'); return null; }
+        if (!licensed(bg)) {
+            bg.log.info('Not activated: open ANIMOTION to type the activation code');
+            // activated later from the page: start then (and with the car next time)
+            getLicence(bg).onChange((st) => { if (st === 'ok' && !engines) startEngines(bg); });
+            return null;
+        }
         return startEngines(bg);
     },
     start(ctx) {
+        if (!licensed(ctx)) {
+            const gate = new ActivatePage(ctx, getLicence(ctx), () => {
+                const e = startEngines(ctx);
+                if (e && e.cluster) openPage(ctx, e, gate);
+            });
+            gate.start();
+            return;
+        }
         const e = ctx.background || startEngines(ctx);
         if (!e || !e.cluster) return;
-        const page = new Page(ctx, e.cluster, {
-            title: ctx.spec.title, what: 'cluster',
-            look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', bs: 'space · planet dials' } },
-            tabs: ['look', 'hud', 'bmw', 'map', 'phone', 'settings'],
-            settings: ['units', 'tempUnit', 'pressureUnits', 'powerUnits', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'bsClock', 'shiftBefore', 'coldGuard', 'showBoost', 'nightDim', 'cameraNotch', 'keepStrip', 'msgRoom', 'bcThemes', 'buttonTest', 'autoStart', 'holiday', 'demo'],
-            modeCheck: ['HMI', 'MDrive', 'Engine', 'Sport2'],
-            pair: { go: () => { page.guestOn = true; }, value: () => (hudPage ? hudPage.layoutName(hudPage.shownName()) : 'not running') + (e.hud && e.hctx.settings.get('follow') ? ' · follows' : '') },
-        });
-        // the HUD's page: drawn by the cluster page's loop while open; its Cluster tab goes back
-        const hudPage = e.hud ? new H.Page(Object.assign(Object.create(ctx), { settings: e.hctx.settings }), e.hud, {
-            title: ctx.spec.title, what: 'HUD', host: page,
-            look: { name: 'HUD layouts', style: 'cards', cats: CATS, tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', bs: 'space · rpm bar in Sport', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
-            tabs: ['cluster', 'look', 'position', 'colours', 'phone', 'settings'],
-            settings: ['on', 'follow', 'showClock', 'showOil', 'showCoolant', 'showBoost', 'navDirections'],
-            modeCheck: ['HMI', 'MDrive', 'Sport2'],
-            pair: { go: () => { page.guestOn = false; }, value: () => page.layoutName(page.shownName()) },
-        }) : null;
-        if (hudPage) { page.guest = hudPage; hudPage.start(); } else page.cfg.tabs = page.cfg.tabs.filter((t) => t !== 'hud');
-        page.start();
+        openPage(ctx, e, null);
     },
 });
+
+/** The app's page (the cluster's, with the HUD's behind its HUD tab). host: the activation screen, whose loop draws it. */
+function openPage(ctx, e, host) {
+    const page = new Page(ctx, e.cluster, {
+        title: ctx.spec.title, what: 'cluster', host: host || undefined,
+        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', bs: 'space · planet dials' } },
+        tabs: ['look', 'hud', 'bmw', 'map', 'phone', 'settings'],
+        settings: ['units', 'tempUnit', 'pressureUnits', 'powerUnits', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'bsClock', 'shiftBefore', 'coldGuard', 'showBoost', 'nightDim', 'cameraNotch', 'keepStrip', 'msgRoom', 'bcThemes', 'buttonTest', 'autoStart', 'holiday', 'demo'],
+        modeCheck: ['HMI', 'MDrive', 'Engine', 'Sport2'],
+        pair: { go: () => { page.guestOn = true; }, value: () => (hudPage ? hudPage.layoutName(hudPage.shownName()) : 'not running') + (e.hud && e.hctx.settings.get('follow') ? ' · follows' : '') },
+    });
+    // the HUD's page: drawn by the cluster page's loop while open; its Cluster tab goes back
+    const hudPage = e.hud ? new H.Page(Object.assign(Object.create(ctx), { settings: e.hctx.settings }), e.hud, {
+        title: ctx.spec.title, what: 'HUD', host: page,
+        look: { name: 'HUD layouts', style: 'cards', cats: CATS, tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', bs: 'space · rpm bar in Sport', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
+        tabs: ['cluster', 'look', 'position', 'colours', 'phone', 'settings'],
+        settings: ['on', 'follow', 'showClock', 'showOil', 'showCoolant', 'showBoost', 'navDirections'],
+        modeCheck: ['HMI', 'MDrive', 'Sport2'],
+        pair: { go: () => { page.guestOn = false; }, value: () => page.layoutName(page.shownName()) },
+    }) : null;
+    if (hudPage) { page.guest = hudPage; hudPage.start(); } else page.cfg.tabs = page.cfg.tabs.filter((t) => t !== 'hud');
+    page.start();
+    if (host) { host.main = page; host.kick(); }
+}
