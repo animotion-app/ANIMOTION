@@ -6,6 +6,12 @@
                                               its alpha, its Cb and Cr (half size), side by side from row 990
   apps/custom_allinone/hud/fonts/ct_*.json    the font traced from the owner's font sheet (art-src/city/glyphs.json:
                                               polygons, cap height 1), single-tone
+  apps/custom_allinone/art/city-screen-y/-c   the centre screen's picture (shared/city_screen.js): the panel picture with the
+                                              skyscrapers at 1600 wide, brightness 1600 x 520 and colour (Cb | Cr, 800 x 260)
+  apps/custom_allinone/art/ct_c_*.json        the screen's sizes of the font
+  apps/custom_allinone/hudw/art/city-signal(-sport).json  the HUD's emblem (RGBA 136 x 136): the light in the owner's
+                                              picture cut out round its ring with a glow (Sport: a brighter glow and rays)
+  apps/custom_allinone/hudw/fonts/ct_h_*.json the HUD's sizes of the font
 
 The picture is the owner's (art-src/city/city.png, 1920 x 1028), scaled 0.78 and set right so the caped figure stands
 clear of the middle; the sky and a far skyline carry it out to the left edge, and two skyscrapers are painted in as the
@@ -28,11 +34,13 @@ from tfont import TFont                                   # noqa: E402
 
 SRC = os.path.join(HERE, '..', 'art-src', 'city')
 HUD = os.path.join(HERE, '..', 'apps', 'custom_allinone', 'hud')
+APP = os.path.join(HERE, '..', 'apps', 'custom_allinone')
 PREVIEW = os.environ.get('CITY_PREVIEW')
 
 W, H, LH = 1920, 720, 660            # paint the whole panel, keep the part above the bottom strip
 S, OX, OY = 0.78, 440, -50           # the owner's picture -> panel px
 CAPE = (1316, 203, 378, 408)         # shared/citydash.js CAPE
+TOWER2 = [(1600, 500, 1694, 660), (1614, 476, 1680, 500), (1632, 456, 1662, 476), (1640, 420, 1654, 456)]   # citydash TOWER2
 AX_FULL = 1600                       # the shoulders in the picture's px: nothing right of them moves
 AT_H = 1398
 rng = random.Random(7)
@@ -45,10 +53,10 @@ TF = TFont(os.path.join(SRC, 'glyphs.json'))
 def to_panel(x, y): return (S * x + OX, S * y + OY)
 
 
-def save_art(name, w, h, buf, fmt=None):
+def save_art(name, w, h, buf, fmt=None, folder=None):
     d = {'w': w, 'h': h, 'z': base64.b64encode(zlib.compress(bytes(buf), 9)).decode('ascii')}
     if fmt: d['fmt'] = fmt
-    p = os.path.join(HUD, 'art', name + '.json')
+    p = os.path.join(folder or os.path.join(HUD, 'art'), name + '.json')
     with open(p, 'w') as f:
         json.dump(d, f, separators=(',', ':'))
     print('wrote art/%s.json %dx%d %s %d KB' % (name, w, h, fmt or 'rgba', os.path.getsize(p) // 1024))
@@ -219,7 +227,30 @@ def towers(img):
     OP = (1726, 606, 1896, 640)
     fd.rounded_rectangle(OP, 6, fill=(6, 8, 14), outline=(90, 74, 34), width=2)
     oil_icon(fd, OP[0] + 10, OP[1] + 5, 26, LABEL)
-    return Image.alpha_composite(img, f).convert('RGB')
+    img = Image.alpha_composite(img, f)
+
+    # the small gear skyscraper in front of the cape's foot: a sign for the gear (D, the gear number in Sport), lit windows
+    g = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(g)
+    (bx0, by0, bx1, _), (sx0, sy0, sx1, _), (cx0, cy0, cx1, _), (px0, py0, px1, py1) = TOWER2
+    vgrad(gd, (bx0, by0, bx1, H), (22, 29, 52), (8, 10, 18))
+    vgrad(gd, (sx0, sy0, sx1, by0), (26, 34, 60), (22, 29, 52))
+    vgrad(gd, (cx0, cy0, cx1, sy0), (30, 40, 70), (26, 34, 60))
+    gd.polygon([(px0, py1), (px1, py1), ((px0 + px1) / 2, py0)], fill=(36, 47, 80))
+    gd.ellipse([(px0 + px1) / 2 - 3, py0 - 3, (px0 + px1) / 2 + 3, py0 + 3], fill=(255, 70, 60))
+    for (x1, y0, y1) in [(bx1, by0, H), (sx1, sy0, by0), (cx1, cy0, sy0)]:
+        gd.line([(x1 - 1, y0), (x1 - 1, y1)], fill=RIM, width=2)
+    gd.line([(bx0, by0), (bx1, by0)], fill=(48, 62, 102), width=2)
+    gd.line([(sx0, sy0), (sx1, sy0)], fill=(48, 62, 102), width=2)
+    for rx in (bx0 + 6, bx1 - 7):
+        gd.line([(rx, by0 + 6), (rx, H)], fill=(30, 40, 68), width=2)
+    GP = (1610, 510, 1684, 578)                                  # citydash PANEL.gear
+    gd.rounded_rectangle(GP, 6, fill=(6, 8, 14), outline=(120, 96, 40), width=3)
+    for wy in range(604, 652, 14):                               # a few windows under the sign, some lit
+        for k, wx in enumerate((1616, 1636, 1656, 1676)):
+            lit = (wy // 14 + k * 3) % 4 == 0
+            gd.rectangle([wx - 4, wy, wx + 6, wy + 8], fill=(214, 186, 96) if lit else WIN_OFF)
+    return Image.alpha_composite(img, g).convert('RGB')
 
 
 # ------------------------------------------------------------------------------------------------- the atlas
@@ -241,11 +272,16 @@ def bake_sky(bg):
     ax = S * AX_FULL + OX
     xx = np.arange(W, dtype=np.float32)[None, :].repeat(H, 0)
     wgt = np.clip((ax - xx) / (S * 470), 0, 1) ** 1.4 * np.clip((ax - xx) / 40, 0, 1)
+    tower = np.zeros((H, W), bool)                          # the gear tower stands in front of the cape: never part of it
+    for (x0, y0, x1, y1) in TOWER2:
+        tower[y0:y1 + 1, x0:x1 + 1] = True
+    cmask[tower] = 0
     moving = (cmask > 0.5) & (wgt > 0.01)
     bg_np = np.asarray(bg).copy()
     inp = ndi.binary_dilation(moving, iterations=3).astype(np.uint8) * 255
     plate = cv2.inpaint(bg_np, inp, 9, cv2.INPAINT_TELEA)
     plate = np.where(inp[..., None] > 0, cv2.GaussianBlur(plate, (0, 0), 1.2), plate).astype(np.uint8)
+    plate[tower] = bg_np[tower]
     cx, cy, cw, ch = CAPE
     alpha = ndi.gaussian_filter(cmask, 0.7)[cy:cy + ch, cx:cx + cw]
     capebox = bg_np[cy:cy + ch, cx:cx + cw].astype(np.float32) / 255
@@ -268,7 +304,7 @@ def bake_sky(bg):
 
 
 # ------------------------------------------------------------------------------------------------- fonts
-def bake_font(name, cap, chars, track=0.12):
+def bake_font(name, cap, chars, track=0.12, folder=None):
     pad = max(2, int(round(cap * 0.12)))
     cell = cap + 2 * pad
     ims = {}
@@ -302,15 +338,69 @@ def bake_font(name, cap, chars, track=0.12):
         A[py:py + cell, px:px + col.shape[1]] = col
     d = {'source': 'art-src/city/glyphs.json (traced from the owner\'s font sheet)', 'size': cap, 'cellHeight': cell,
          'baseline': pad + cap, 'glyphs': glyphs, 'width': Wa, 'height': Ha, 'alpha': base64.b64encode(A.tobytes()).decode('ascii')}
-    p = os.path.join(HUD, 'fonts', name + '.json')
+    p = os.path.join(folder or os.path.join(HUD, 'fonts'), name + '.json')
     with open(p, 'w') as f:
         json.dump(d, f, separators=(',', ':'), ensure_ascii=False)
-    print('wrote fonts/%s.json cap %d cell %d' % (name, cap, cell))
+    print('wrote %s cap %d cell %d' % (os.path.relpath(p, APP), cap, cell))
+
+
+# ------------------------------------------------------------------------------------------------- the centre screen
+SCR_K, SCR_DY = 1600 / 1920, 40      # panel px -> screen px: x * K, y * K - DY (shared/city_screen.js)
+
+
+def bake_screen(panel):
+    im = panel.resize((1600, round(H * SCR_K)), Image.LANCZOS).crop((0, SCR_DY, 1600, SCR_DY + 520))
+    y, cb, cr = ycc(np.asarray(im).astype(np.float32) / 255)
+    folder = os.path.join(APP, 'art')
+    save_art('city-screen-y', 1600, 520, plane(y, 1600, 520).tobytes(), 'r8', folder)
+    C = np.zeros((260, 1600), np.uint8)
+    C[:, :800] = plane(cb, 800, 260); C[:, 800:] = plane(cr, 800, 260)
+    save_art('city-screen-c', 1600, 260, C.tobytes(), 'r8', folder)
+    if PREVIEW: im.save(os.path.join(PREVIEW, 'city-screen.png'))
+
+
+# ------------------------------------------------------------------------------------------------- the HUD's emblem
+SIG_C, SIG_R = (452, 298), 85         # the light's emblem in the owner's picture (px), its ring's outer radius
+
+
+def bake_signal(sport, size=136):
+    """The emblem cut out round its ring, scaled so the ring is 0.8 of the box, with a warm glow round it."""
+    R = size * 0.40
+    k = SIG_R / R                                           # picture px per box px
+    xs = (np.arange(size) + 0.5 - size / 2) * k + SIG_C[0]
+    ys = (np.arange(size) + 0.5 - size / 2) * k + SIG_C[1]
+    src = np.asarray(orig).astype(np.float32) / 255
+    mx, my = np.meshgrid(xs, ys)
+    pic = np.stack([cv2.remap(src[..., i], mx.astype(np.float32), my.astype(np.float32), cv2.INTER_LINEAR) for i in range(3)], -1)
+    yy, xx = np.mgrid[0:size, 0:size] + 0.5
+    r = np.hypot(xx - size / 2, yy - size / 2)
+    disc = np.clip(R + 0.5 - r, 0, 1)
+    lum = pic.mean(2, keepdims=True)
+    pic = np.where(lum > 0.5, np.minimum(1, pic * 1.1), pic * 0.55)         # the white ring and bats bright, the inside darker
+    out = np.clip(r - R, 0, None)
+    if sport:
+        ang = np.arctan2(yy - size / 2, xx - size / 2)
+        glow = 0.95 * np.exp(-out / (0.16 * R)) + 0.35 * np.exp(-out / (0.5 * R))
+        glow += 0.45 * (0.5 + 0.5 * np.cos(ang * 9)) ** 6 * np.exp(-out / (0.7 * R))
+    else:
+        glow = 0.6 * np.exp(-out / (0.12 * R))
+    glow = np.clip(glow, 0, 1) * (r > R - 1) * np.clip((size / 2 - r) / 6, 0, 1)
+    warm = np.array([1.0, 0.93, 0.70])
+    a = np.maximum(disc, glow)
+    rgb = (pic * disc[..., None] + warm * glow[..., None] * (1 - disc[..., None])) / np.maximum(a, 1e-4)[..., None]
+    rgba = np.dstack([np.clip(rgb, 0, 1), a])
+    save_art('city-signal' + ('-sport' if sport else ''), size, size, (rgba * 255 + 0.5).astype(np.uint8).tobytes(),
+             None, os.path.join(APP, 'hudw', 'art'))
+    if PREVIEW: Image.fromarray((rgba * 255).astype(np.uint8), 'RGBA').save(os.path.join(PREVIEW, 'city-signal%s.png' % ('-sport' if sport else '')))
 
 
 DIG = '0123456789'
+AZ = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 FONTS = [('ct_speed', 44, DIG + '-'), ('ct_rpm', 26, DIG + '-'), ('ct_val', 20, DIG + '-%°CF'),
-         ('ct_label', 12, ' CEFHKLMOPRU/')]
+         ('ct_label', 12, ' ' + AZ + '/'), ('ct_gear', 48, DIG + 'PRND-')]
+SCREEN_FONTS = [('ct_c_speed', 42, DIG + '-'), ('ct_c_rpm', 18, DIG + '-'), ('ct_c_gear', 40, DIG + 'PRND-'),
+                ('ct_c_val', 18, DIG + '-%°CF/ '), ('ct_c_label', 14, ' ' + AZ + '/-')]
+HUD_FONTS = [('ct_h_speed', 64, DIG + '-'), ('ct_h_gear', 64, DIG + 'PRND-'), ('ct_h_label', 15, ' ' + AZ + '/-')]
 
 if __name__ == '__main__':
     bg = towers(sky_and_skyline())
@@ -318,5 +408,12 @@ if __name__ == '__main__':
         os.makedirs(PREVIEW, exist_ok=True)
         bg.save(os.path.join(PREVIEW, 'city-panel.png'))
     bake_sky(bg)
+    bake_screen(bg)
+    os.makedirs(os.path.join(APP, 'hudw', 'art'), exist_ok=True)
+    bake_signal(False); bake_signal(True)
     for name, cap, chars in FONTS:
         bake_font(name, cap, chars)
+    for name, cap, chars in SCREEN_FONTS:
+        bake_font(name, cap, chars, folder=os.path.join(APP, 'art'))
+    for name, cap, chars in HUD_FONTS:
+        bake_font(name, cap, chars, folder=os.path.join(APP, 'hudw', 'fonts'))

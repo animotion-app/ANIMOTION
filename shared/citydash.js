@@ -39,7 +39,11 @@ const WIN = {
     rpm: { x: 1748, y: 478, w: 134, h: 120, cols: 3, colGap: 13, segs: 16, gap: 3 },
     oil: { x: 1725, y: 478, w: 12, h: 120, cols: 1, colGap: 0, segs: 10, gap: 3 },
 };
-const PANEL = { speed: [198, 250, 452, 346], rpm: [1726, 404, 1896, 466], fuel: [214, 600, 436, 638], oil: [1726, 606, 1896, 640] };
+const PANEL = { speed: [198, 250, 452, 346], rpm: [1726, 404, 1896, 466], fuel: [214, 600, 436, 638], oil: [1726, 606, 1896, 640],
+    gear: [1610, 510, 1684, 578] };
+// the small gear skyscraper in front of the cape's foot (x0, y0, x1, y1 each: body, setback, crown, spire): the cape is never
+// drawn over these, so the tower stays in front of it however it swings
+const TOWER2 = [[1600, 500, 1694, 660], [1614, 476, 1680, 500], [1632, 456, 1662, 476], [1640, 420, 1654, 456]];
 
 const f = (n) => (+n).toFixed(4);
 
@@ -63,6 +67,8 @@ const SKY_FS = [
     '    vec2 q = p - vec2(' + f(CAPE[0]) + ', ' + f(CAPE[1]) + ');',
     '    if (q.x > 0.0 && q.y > 0.0 && q.x < ' + f(CAPE[2]) + ' && q.y < ' + f(CAPE[3]) + ') {',
     '        float dist = ' + f(AX) + ' - p.x;',
+    '        float tw = 0.0;',
+].concat(TOWER2.map((r) => '        tw = max(tw, step(' + f(r[0]) + ', p.x) * step(p.x, ' + f(r[2]) + ') * step(' + f(r[1]) + ', p.y) * step(p.y, ' + f(r[3]) + '));'), [
     '        float wg = pow(clamp(dist / ' + f(SPAN) + ', 0.0, 1.0), 1.4) * clamp(dist / 40.0, 0.0, 1.0);',
     '        float w1 = mix(4.33, 7.4, sport);',
     '        vec2 d = mix(swing(dist, wg, t * w1), swing(dist, wg, t * 12.5), u_cm.y);',
@@ -74,7 +80,7 @@ const SKY_FS = [
     '        vec3 cc = ycc(tx(vec2(s.x, 990.0 + s.y)), tx(vec2(' + f(CAPE[2] * 2) + ' + sh.x, 990.0 + sh.y)),',
     '                      tx(vec2(' + f(CAPE[2] * 2.5) + ' + sh.x, 990.0 + sh.y)));',
     '        cc *= 1.0 + 0.10 * wg * sin(dist / 62.0 - t * w1 + 1.2);',
-    '        col = mix(col, cc, a);',
+    '        col = mix(col, cc, a * (1.0 - tw));',
     '    }',
     // Sport: the light in the sky blazes
     '    vec2 gq = p - vec2(' + f(SIG.box[0]) + ', ' + f(SIG.box[1]) + ');',
@@ -103,7 +109,7 @@ const SKY_FS = [
     '    }',
     '    gl_FragColor = vec4(col, 1.0);',
     '}',
-].join('\n');
+]).join('\n');
 
 const WIN_FS = [
     'precision mediump float;',
@@ -131,4 +137,4 @@ const WIN_FS = [
     '}',
 ].join('\n');
 
-module.exports = { citysky: SKY_FS, citywin: WIN_FS, layout: { LW, LH, CAPE, AX, SPAN, SIG, WIN, PANEL } };
+module.exports = { citysky: SKY_FS, citywin: WIN_FS, layout: { LW, LH, CAPE, AX, SPAN, SIG, WIN, PANEL, TOWER2 } };

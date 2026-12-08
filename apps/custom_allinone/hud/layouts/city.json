@@ -223,6 +223,38 @@
       "color": "fg",
       "glow": true,
       "conn": 0
+    },
+    {
+      "id": "gear",
+      "type": "text",
+      "z": 10,
+      "x": 1612,
+      "y": 514,
+      "w": 70,
+      "h": 60,
+      "text": "{{gearSport}}",
+      "font": "ct_gear",
+      "align": "center",
+      "color": "fg",
+      "glow": true,
+      "conn": 0,
+      "rate": 100,
+      "hotWhen": "now"
+    },
+    {
+      "id": "gear_l",
+      "type": "text",
+      "z": 10,
+      "x": 1610,
+      "y": 582,
+      "w": 74,
+      "h": 16,
+      "text": "GEAR",
+      "font": "ct_label",
+      "align": "center",
+      "color": "label",
+      "glow": false,
+      "conn": 0
     }
   ]
 }

@@ -35,6 +35,10 @@ text('rpm_l', r2 - 90, r3 - 19, 80, 'ct_label', 'RPM', 'right', { color: 'label'
 text('fuel_v', f0 + 42, f1 + 7, 118, 'ct_val', '{{fuelPct}}%', 'left');
 text('fuel_l', f2 - 80, f1 + 12, 70, 'ct_label', 'FUEL', 'right', { color: 'dim', glow: false });
 text('oil_v', o0 + 44, o1 + 5, 120, 'ct_val', '{{oil}}{{u:temp}}', 'left');
+// the small gear skyscraper: D while driving in Comfort / Eco Pro, the gear number in Sport (and in manual), P / R / N
+const [g0, g1, g2, g3] = PANEL.gear;
+text('gear', g0 + 2, g1 + (g3 - g1 - cell('ct_gear')) / 2, g2 - g0 - 4, 'ct_gear', '{{gearSport}}', 'center', { rate: 100, hotWhen: 'now' });
+text('gear_l', g0, g3 + 4, g2 - g0, 'ct_label', 'GEAR', 'center', { color: 'label', glow: false });
 
 // the Waze window (BC button): over the city between the two skyscrapers, clear of the cape
 const mapWin = { rect: [540, 130, 760, 440], conn: 0, winMs: 450, radius: 18, ring: 'fg' };
