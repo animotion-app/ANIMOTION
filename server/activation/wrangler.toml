@@ -1,0 +1,19 @@
+name = "animotion-activate"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# the LICENCES store in the ANIMOTION Cloudflare account (made Dec 8 2026); an id, not a secret
+[[kv_namespaces]]
+binding = "LICENCES"
+id = "f37582d308c34fe19c292a65f7d2aa8d"
+
+[vars]
+APP_ID = "animotion"
+SHOP_NAME = "ANIMOTION"
+SHOP_URL = ""          # your Shopify product page, shown on the code page and the car's QR code
+PRODUCT_MATCH = ""     # optional: only orders with a line whose title or SKU contains this get a code
+
+# Secrets (never in this file):
+#   npx wrangler secret put ADMIN_KEY
+#   npx wrangler secret put SHOPIFY_WEBHOOK_SECRET
+#   optional email: npx wrangler secret put RESEND_API_KEY   and MAIL_FROM in [vars], e.g. "ANIMOTION <codes@yourdomain.com>"

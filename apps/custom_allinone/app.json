@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "My own cluster themes and HUD layouts in one app. Cluster: Mario (night sky, ghosts, Waze window), Game Boi and Game Boi Charizard (the console widens for the Waze window; Charizard melts in Sport), Beerus Space (space, planet dials, a Waze portal), and your picture on BMW's own dash. HUD: Mario, Game Boi, Game Boi Charizard and Beerus Space (each matches the cluster theme and adds its rev bar in Sport), Showcase (your picture) and the Lyric HUD. The BC button opens the Waze window; held, it changes theme.",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -51,7 +51,10 @@
     "oem_tint_mask.js",
     "nav.js",
     "hud_nav.js",
-    "settings_view.js"
+    "settings_view.js",
+    "licence.js",
+    "licence_config.js",
+    "activate_page.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {
