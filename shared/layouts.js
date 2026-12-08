@@ -34,6 +34,8 @@ const TYPES = {
     gbcpic: ['art', 'fire'],
     gbchud: ['part'],
     bssky: [],
+    citysky: [],
+    citywin: ['signal', 'min', 'max'],
     bsaura: [],
     bsplanet: ['planet'],
     photo: [],
