@@ -216,6 +216,28 @@ async function lookup(req, env) {
 }
 
 /* ---------- admin ---------- */
+/** GET /admin: a page to manage codes from a phone. The key is typed on the page and sent with each call; never stored. */
+function adminPage(env) {
+    return page(env, '<h1>Codes</h1><p>Type the admin key, then pick what to do.</p>'
+        + '<label for="k">Admin key</label><input id="k" type="password" autocomplete="current-password">'
+        + '<label for="n">Note (for a new code)</label><input id="n" placeholder="my X3">'
+        + '<button id="mk">Make a code</button>'
+        + '<label for="c">Code (to reset or switch off)</label><input id="c" placeholder="ANIM-XXXX-XXXX">'
+        + '<button id="rs" style="background:#2a1f4d">Free from its car</button><button id="rv" style="background:#2a1f4d">Switch off</button><button id="ur" style="background:#2a1f4d">Switch back on</button>'
+        + '<button id="ls" style="background:#2a1f4d">List every code</button><div id="out" class="code" style="font-size:15px;text-align:left;white-space:pre-wrap;display:none"></div>'
+        + '<script>(function(){var $=function(i){return document.getElementById(i)};var out=$("out");'
+        + 'function show(t){out.style.display="block";out.textContent=t}'
+        + 'function call(path,body){fetch("/admin/"+path,{method:body?"POST":"GET",headers:{authorization:"Bearer "+$("k").value,"content-type":"application/json"},body:body?JSON.stringify(body):undefined})'
+        + '.then(function(r){return r.json()}).then(function(j){if(j.error)return show("Error: "+j.error);'
+        + 'if(path==="issue")return show("New code: "+j.code);'
+        + 'if(path==="list")return show(j.codes.map(function(c){return c.code+"  "+(c.revoked?"OFF ":"")+(c.vin?"car "+c.vin.slice(-6):"not used")+"  "+(c.orderName?"#"+c.orderName+" ":"")+(c.email||c.note||"")}).join("\\n")||"No codes yet");'
+        + 'show("Done: "+j.code.code+(j.code.revoked?" is off":" is on")+(j.code.vin?", on car "+j.code.vin.slice(-6):", free"))}).catch(function(e){show("Error: "+e)})}'
+        + '$("mk").onclick=function(){call("issue",{note:$("n").value})};'
+        + '$("rs").onclick=function(){call("reset",{code:$("c").value})};'
+        + '$("rv").onclick=function(){call("revoke",{code:$("c").value})};'
+        + '$("ur").onclick=function(){call("unrevoke",{code:$("c").value})};'
+        + '$("ls").onclick=function(){call("list")};})();</script>');
+}
 function isAdmin(req, env) {
     const h = req.headers.get('authorization') || '';
     return !!env.ADMIN_KEY && h === 'Bearer ' + env.ADMIN_KEY;
@@ -256,6 +278,7 @@ export default {
             if (m === 'POST' && p === '/v1/activate') return activate(req, env);
             if (m === 'GET' && p === '/v1/public-key') return new Response(await publicPem(env), { headers: { 'content-type': 'text/plain' } });
             if (m === 'POST' && p === '/shopify/orders-paid') return ordersPaid(req, env);
+            if (m === 'GET' && (p === '/admin' || p === '/admin/')) return adminPage(env);
             if (p.indexOf('/admin/') === 0) return admin(req, env, p.slice(7));
             return json({ error: 'not found' }, 404);
         } catch (e) {
