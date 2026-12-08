@@ -9,7 +9,11 @@ const zlib = require('zlib');
 const data = require('./hud_data');
 const rec = require('./kit/record');
 
-const BASE = 0x48500000;            // our image ids ('HP' + n): clear of the kit's own
+// our image ids ('HP' + n): clear of the kit's own. The all-in-one app loads a second copy of this module for its HUD
+// (global.MGU_HUD_DATA = 'hudw', main.js hudModules) while the kit's image table (record.js) is one for both: each copy
+// keeps to its own range, else the HUD's pictures took the cluster's ids and the cluster's theme cards showed HUD pictures
+// and the Screens cards went black (Dec 8 2026)
+const BASE = 0x48500000 + (global.MGU_HUD_DATA ? 0x8000 : 0);
 const cache = Object.create(null);
 let next = 0;
 

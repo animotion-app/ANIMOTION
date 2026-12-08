@@ -79,6 +79,17 @@ class Layouts {
         this._watch();
     }
 
+    /** Whether a layout called `name` exists (the driver's own or the app's), remembered per name. */
+    has(name) {
+        if (!this._has) this._has = {};
+        if (this._has[name] === undefined) {
+            let ok = false;
+            try { ok = fs.existsSync(path.join(this.dir, name + '.json')) || !!Object.keys(data.json('layouts/' + name + '.json') || {}).length; } catch (e) { ok = false; }
+            this._has[name] = ok;
+        }
+        return this._has[name];
+    }
+
     /** The layout called `name`, checked; throws with the reason when it can't be used. */
     load(name) {
         if (!/^[a-z0-9_-]+$/i.test(String(name))) throw new Error('bad layout name "' + name + '"');
