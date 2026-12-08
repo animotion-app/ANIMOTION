@@ -22,6 +22,11 @@ My own instrument cluster themes and HUD layouts for a BMW with iDrive 7 (MGU), 
 
 Built on the MGU app kit and the open-source cluster / HUD engine of `bimmer-lab/apps` (GPL-3.0; see LICENSE and each app's NOTICE). The Mario art and fonts are my own; the 992 GT3 RS look follows the layout of a reference photo, drawn as original artwork with no logos or fonts of the car's maker.
 
+
+## The phone page
+
+`docs/phone/index.html` is the page the QR codes open (the Phone tab, or Showcase's empty window): it sends a picture or a short clip from the phone to the car. GitHub Pages serves it from this repo's `docs` folder at <https://animotion-app.github.io/ANIMOTION/phone/>. It is one static file with no server: the QR code carries the car's channel and a 256-bit key after the address's `#`, which the browser never sends; the phone crops and scales the picture (or turns up to 10 s of video into 12 frames a second), seals it with AES-256-GCM and posts it to the public relay ntfy.sh on that channel; the car follows the channel, opens it with the same key and answers on it, also encrypted. The relay sees the channel's name and encrypted bytes, nothing else. The car's side is `shared/relay.js`: keep the two in step.
+
 ## Install
 
 1. Install **cluster-render** first (Store source `robertnisipeanu/idrive-apps`, version 0.5.1 or newer). The app draws through it.

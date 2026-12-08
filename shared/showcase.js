@@ -3,7 +3,7 @@
  * Showcase cluster theme (layout sc.json): BMW's own M dash in one colour, with the driver's own picture, or a short video
  * clip, in the trapezoid window in the middle.
  *
- * The picture and the clip come from the phone page (cluster-phone, through relay.js). The phone's browser does all the
+ * The picture and the clip come from the phone page (docs/phone, through relay.js). The phone's browser does all the
  * decoding, so the head unit needs none:
  *   - a picture: cropped and scaled to PW x PH and sent as raw RGBA (an image layer);
  *   - a clip: the phone seeks through the video it picked and sends CLIP_FPS frames a second, each scaled to VW x VH and

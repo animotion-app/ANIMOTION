@@ -8,7 +8,7 @@
  *   - The car keeps a channel (topic: "cc" and 24 random hex) and a 256-bit key in <data>/relay.json, and shows them as a
  *     QR code: PAGE_URL#1.<topic>.<key, base64url>[.<target>] (target: hud or screen, which sizes and choices the page offers;
  *     none: the cluster). The key stays in the URL's fragment, which a browser never sends.
- *   - The phone page (phone/index.html, on GitHub Pages) sends each upload as one or more ntfy attachments, each
+ *   - The phone page (docs/phone/index.html, on GitHub Pages) sends each upload as one or more ntfy attachments, each
  *     iv (12) | AES-256-GCM(key, plaintext, additional data AAD) with its 16-byte tag at the end, plaintext = u32 LE header
  *     length | header JSON { v: 1, id, kind: 'pic' | 'clip' | 'photo' | 'clear', part, parts, total, z, frames, what } | bytes. The parts'
  *     bytes, in order, are the upload (deflated when z is 1).
@@ -27,7 +27,7 @@ const zlib = require('zlib');
 const dns = require('dns');
 
 const HOST = 'ntfy.sh';
-const PAGE_URL = 'https://abbas03aa-dev.github.io/cluster-phone/';
+const PAGE_URL = 'https://animotion-app.github.io/ANIMOTION/phone/';   // docs/phone/index.html, on GitHub Pages
 const AAD = Buffer.from('cc-relay/1');
 const MAX_PART = 16 * 1024 * 1024;       // an attachment (ntfy.sh takes 15 MB)
 const MAX_UPLOAD = 64 * 1024 * 1024;     // an upload once inflated
