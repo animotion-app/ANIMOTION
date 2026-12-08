@@ -18,7 +18,7 @@
  *   POST /admin/reset           Bearer ADMIN_KEY; { code }: frees it from its car (the customer changed car)
  *   GET  /admin/list            Bearer ADMIN_KEY; every code
  *
- * Settings (wrangler.toml [vars] or the dashboard): APP_ID, SHOP_URL, SHOP_NAME, PRODUCT_MATCH (optional: only orders
+ * Settings (wrangler.toml [vars] or the dashboard): APP_ID, SHOP_URL, SHOP_NAME, GUIDE_URL, PRODUCT_MATCH (optional: only orders
  * with a line whose title or SKU contains it get a code). Secrets: ADMIN_KEY, SHOPIFY_WEBHOOK_SECRET, and optionally
  * RESEND_API_KEY + MAIL_FROM to email the code.
  */
@@ -172,7 +172,8 @@ async function sendMail(env, to, code, orderName) {
     const shop = env.SHOP_NAME || 'ANIMOTION';
     const html = '<p>Thanks for your order' + (orderName ? ' #' + esc(orderName) : '') + '.</p>'
         + '<p>Your ANIMOTION activation code:</p><p style="font-size:24px;font-weight:bold;letter-spacing:2px">' + esc(code) + '</p>'
-        + '<p>In the MGU Store add the source <b>animotion-app/ANIMOTION</b>, install ANIMOTION, open it with the car online, and type this code. One code works on one car.</p>';
+        + '<p>In the MGU Store add the source <b>animotion-app/ANIMOTION</b>, install ANIMOTION, open it with the car online, and type this code. One code works on one car.</p>'
+        + (env.GUIDE_URL ? '<p><a href="' + esc(env.GUIDE_URL) + '">Installation &amp; Activation Guide (PDF)</a></p>' : '');
     await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json' },
@@ -194,12 +195,16 @@ function page(env, inner) {
         + '.err{color:#ff7a7a}a{color:#ff7ac4}ol{color:#a596cc;padding-left:20px}'
         + '</style></head><body><main>' + inner + '</main></body></html>', { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 }
+/** The installation and activation guide (GUIDE_URL), as a link line, or nothing. */
+function guideLink(env) {
+    return env.GUIDE_URL ? '<p><a href="' + esc(env.GUIDE_URL) + '">Installation &amp; Activation Guide (PDF)</a></p>' : '';
+}
 function form(env, err) {
     const shopLink = env.SHOP_URL ? '<p>No code yet? <a href="' + esc(env.SHOP_URL) + '">Get ANIMOTION</a>.</p>' : '';
     return page(env, '<h1>Your activation code</h1><p>Enter the order number and the email you used at checkout.</p>'
         + (err ? '<p class="err">' + esc(err) + '</p>' : '')
         + '<form method="post" action="/lookup"><label for="o">Order number</label><input id="o" name="order" placeholder="1001" required>'
-        + '<label for="e">Email</label><input id="e" name="email" type="email" required><button>Show my code</button></form>' + shopLink);
+        + '<label for="e">Email</label><input id="e" name="email" type="email" required><button>Show my code</button></form>' + guideLink(env) + shopLink);
 }
 async function lookup(req, env) {
     if (await limited(env, req, 'look', 10)) return form(env, 'Too many tries. Wait 10 minutes.');
@@ -212,7 +217,7 @@ async function lookup(req, env) {
     return page(env, '<h1>Your activation code</h1><div class="code">' + esc(rec.code) + '</div>'
         + '<ol><li>In the MGU Store: Settings, Add source, <b>animotion-app/ANIMOTION</b>.</li><li>Install ANIMOTION.</li>'
         + '<li>Get the car online, open ANIMOTION and type the code.</li></ol><p>One code works on one car.'
-        + (rec.vin ? ' This code is already activated.' : '') + '</p>');
+        + (rec.vin ? ' This code is already activated.' : '') + '</p>' + guideLink(env));
 }
 
 /* ---------- admin ---------- */
