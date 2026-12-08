@@ -752,7 +752,11 @@ class HudApp {
                     isNum(fuel) ? fuel / 100 : -1, isNum(oil) ? (oil - 50) / 100 : -1];
             },
         }) : null;
-        this.lyrics = new Lyrics({ dataDir: ctx.dataDir, log: this.log, host: process.env.MGU_LYRICS_HOST || undefined, insecure: !!process.env.MGU_LYRICS_HOST });
+        // Musixmatch through the activation server (its host from licence_config.js; none while activation is off)
+        let mxmHost = '';
+        try { mxmHost = require('./licence_config').HOST || ''; } catch (e) { /* not in this package */ }
+        this.lyrics = new Lyrics({ dataDir: ctx.dataDir, log: this.log, host: process.env.MGU_LYRICS_HOST || undefined, insecure: !!process.env.MGU_LYRICS_HOST,
+            mxmHost: process.env.MGU_LYRICS_MXM_HOST || mxmHost });
         // the phone link (relay.js): the phone page on GitHub Pages sends through ntfy.sh, the car follows it (needs the internet)
         this.relay = this.target === 'panel' || this.target === 'hud' ? new Relay({ dataDir: ctx.dataDir, log: this.log, take: (kind, buf, h) => this._relayTake(kind, buf, h), target: this.target === 'hud' ? 'hud' : 'cluster',
             host: process.env.MGU_RELAY_HOST || undefined, insecure: !!process.env.MGU_RELAY_HOST, pageUrl: process.env.MGU_RELAY_PAGE || undefined }) : null;
@@ -3688,7 +3692,11 @@ class HudApp {
         if (!on) { this.lyrics.song('', '', 0); return tok === 'lyricInfo' ? 'NOTHING PLAYING' : ''; }
         // the song's length picks the right version of it: wait for it (5 s at most: some sources never send one)
         if (m.total > 0 || Date.now() - (m.since || 0) > 5000) this.lyrics.song(m.title, m.artist, m.total || 0);
-        if (tok === 'lyricSong') { const t = (m.title + (m.artist ? '  -  ' + m.artist : '')).replace(/[^\x20-\x7e]/g, ''); return t.length > 44 ? t.slice(0, 41) + '...' : t; }
+        if (tok === 'lyricSong') {
+            // Musixmatch's lyrics are credited (its terms): the song and "LYRICS BY MUSIXMATCH" take turns, 6 s each
+            if (this.lyrics.source === 'musixmatch' && this.lyrics.state === 'synced' && Math.floor(Date.now() / 6000) % 2 === 1) return 'LYRICS BY MUSIXMATCH';
+            const t = (m.title + (m.artist ? '  -  ' + m.artist : '')).replace(/[^\x20-\x7e]/g, ''); return t.length > 44 ? t.slice(0, 41) + '...' : t;
+        }
         const e = this._mediaElapsed(), shift = (Number(this.setting('lyricShift')) || 0) / 1000;   // the timing setting, ms (+: earlier)
         const a = this.lyrics.at(e === null ? null : e + shift);
         if (tok === 'lyricInfo') {

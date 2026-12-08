@@ -80,5 +80,37 @@ assert.ok(!(await r.text()).includes(shopCode));
 
 // list
 r = await call('GET', '/admin/list', undefined, { authorization: 'Bearer adm' });
-assert.equal((await r.json()).codes.length, 2);
+assert.equal((await r.json()).codes.length, 2);   // (lyrics checks below add their own)
+// lyrics: a fresh code and car, the car's licence; Musixmatch stood in for by a stub fetch
+r = await call('POST', '/admin/issue', JSON.stringify({ note: 'lyrics' }), { authorization: 'Bearer adm' });
+const lcode = (await r.json()).code;
+r = await call('POST', '/v1/activate', JSON.stringify({ code: lcode, vin: 'WBA5R1C50LFH55555', app: 'animotion' }));
+const llic = await r.json();
+const ask = (b) => call('POST', '/v1/lyrics', JSON.stringify(b));
+r = await ask({ licence: llic.licence, sig: llic.sig, track: 'Song', artist: 'Artist', duration: 200 });
+assert.equal(r.status, 503); assert.equal((await r.json()).error, 'off');               // no key: off
+env.MUSIXMATCH_API_KEY = 'mxmkey';
+let asked = null;
+globalThis.fetch = async (u) => { asked = String(u); return new Response(JSON.stringify({ message: { header: { status_code: 200 }, body: { subtitle: {
+    subtitle_body: '[00:01.00] one\n[00:03.50] two', lyrics_copyright: 'Lyrics powered by www.musixmatch.com', pixel_tracking_url: 'https://px.example/p', subtitle_length: 200 } } } })); };
+r = await ask({ licence: llic.licence, sig: llic.sig, track: 'Song', artist: 'Artist', duration: 200 });
+assert.equal(r.status, 200);
+const ly = await r.json();
+assert.equal(ly.lrc, '[00:01.00] one\n[00:03.50] two'); assert.equal(ly.pixel, 'https://px.example/p');
+assert.ok(asked.includes('matcher.subtitle.get') && asked.includes('q_track=Song') && asked.includes('f_subtitle_length=200') && asked.includes('apikey=mxmkey'));
+r = await ask({ licence: llic.licence, sig: lic.sig, track: 'Song' });                    // another car's signature
+assert.equal(r.status, 403);
+const forgedL = Buffer.from(JSON.stringify({ v: 1, app: 'animotion', code: lcode, vin: 'WBA5R1C50LFH55555' })).toString('base64');
+r = await ask({ licence: forgedL, sig: llic.sig, track: 'Song' });                          // a made-up licence
+assert.equal(r.status, 403);
+await call('POST', '/admin/revoke', JSON.stringify({ code: lcode }), { authorization: 'Bearer adm' });
+r = await ask({ licence: llic.licence, sig: llic.sig, track: 'Song' });                    // switched off
+assert.equal(r.status, 403);
+globalThis.fetch = async () => new Response(JSON.stringify({ message: { header: { status_code: 404 }, body: '' } }));
+r = await call('POST', '/admin/issue', JSON.stringify({}), { authorization: 'Bearer adm' });
+const c3 = (await r.json()).code;
+r = await call('POST', '/v1/activate', JSON.stringify({ code: c3, vin: 'WBA5R1C50LFH66666', app: 'animotion' }));
+const l3 = await r.json();
+r = await ask({ licence: l3.licence, sig: l3.sig, track: 'Nothing', artist: 'Nobody' });
+assert.equal(r.status, 404); assert.equal((await r.json()).error, 'none');
 console.log('activation server: all checks passed');

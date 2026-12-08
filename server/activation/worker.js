@@ -17,10 +17,14 @@
  *   POST /admin/revoke          Bearer ADMIN_KEY; { code }
  *   POST /admin/reset           Bearer ADMIN_KEY; { code }: frees it from its car (the customer changed car)
  *   GET  /admin/list            Bearer ADMIN_KEY; every code
+ *   POST /v1/lyrics             { licence, sig, track, artist, duration } -> { lrc, copyright, pixel, script, length, source }
+ *                               | { error: 'off' | 'none' | ... }: timed lyrics from Musixmatch for an activated car (the
+ *                               licence is checked here: signature, app, code not switched off). The API key stays here.
  *
  * Settings (wrangler.toml [vars] or the dashboard): APP_ID, SHOP_URL, SHOP_NAME, PRODUCT_MATCH (optional: only orders
  * with a line whose title or SKU contains it get a code). Secrets: ADMIN_KEY, SHOPIFY_WEBHOOK_SECRET, and optionally
- * RESEND_API_KEY + MAIL_FROM to email the code.
+ * RESEND_API_KEY + MAIL_FROM to email the code, and MUSIXMATCH_API_KEY (a Musixmatch plan with subtitles, i.e. timed
+ * lyrics) for /v1/lyrics; without it /v1/lyrics answers { error: 'off' } and the cars use LRCLIB alone.
  */
 
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -89,6 +93,67 @@ async function signLicence(env, payload) {
     const key = await signingKey(env);
     const raw = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, bytes));
     return { licence: b64(bytes), sig: b64(rawToDer(raw)) };
+}
+
+/** A DER ECDSA signature (what the car keeps) as the raw r || s WebCrypto checks. */
+export function derToRaw(der) {
+    const b = der instanceof Uint8Array ? der : new Uint8Array(der);
+    if (b[0] !== 0x30) throw new Error('not DER');
+    let i = 2;
+    const part = () => {
+        if (b[i] !== 0x02) throw new Error('not DER');
+        const n = b[i + 1]; let v = b.slice(i + 2, i + 2 + n); i += 2 + n;
+        while (v.length > 32 && v[0] === 0) v = v.slice(1);
+        const out = new Uint8Array(32); out.set(v, 32 - v.length); return out;
+    };
+    const r = part(), s = part(), raw = new Uint8Array(64);
+    raw.set(r, 0); raw.set(s, 32);
+    return raw;
+}
+/** A licence from a car checked: signed by this Worker, for this app, its code there and not switched off. -> payload | null */
+async function licenceOk(env, licence, sig) {
+    try {
+        const bytes = unb64(String(licence || ''));
+        await signingKey(env);                                        // made on first use
+        const k = await env.LICENCES.get('key:signing', 'json');      // its public half: x, y without d
+        const pub = await crypto.subtle.importKey('jwk', { kty: k.kty, crv: k.crv, x: k.x, y: k.y, ext: true },
+            { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+        if (!(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, derToRaw(unb64(String(sig || ''))), bytes))) return null;
+        const p = JSON.parse(new TextDecoder().decode(bytes));
+        if (p.app !== (env.APP_ID || 'animotion')) return null;
+        const rec = await getCode(env, p.code);
+        if (!rec || rec.revoked || (rec.vin && rec.vin !== p.vin)) return null;
+        return p;
+    } catch (e) { return null; }
+}
+
+/* ---------- lyrics (Musixmatch) ---------- */
+const MXM = 'https://api.musixmatch.com/ws/1.1/';
+/**
+ * Timed lyrics for the song an activated car is playing, from Musixmatch's matcher.subtitle.get (title, artist, length
+ * within 4 s, LRC). Nothing is kept here (Musixmatch's terms). The car must show "lyrics by Musixmatch" and call the
+ * tracking pixel when it shows them, so both come back with the lines.
+ */
+async function lyrics(req, env) {
+    let body;
+    try { body = await req.json(); } catch (e) { return json({ error: 'bad request' }, 400); }
+    if (!(await licenceOk(env, body.licence, body.sig))) return json({ error: 'not activated' }, 403);
+    if (!env.MUSIXMATCH_API_KEY) return json({ error: 'off' }, 503);
+    const track = String(body.track || '').slice(0, 200), artist = String(body.artist || '').slice(0, 200), secs = Math.round(Number(body.duration) || 0);
+    if (!track) return json({ error: 'bad request' }, 400);
+    const q = new URLSearchParams({ q_track: track, q_artist: artist, subtitle_format: 'lrc', format: 'json', apikey: env.MUSIXMATCH_API_KEY });
+    if (secs > 0) { q.set('f_subtitle_length', String(secs)); q.set('f_subtitle_length_max_deviation', '4'); }
+    let j;
+    try {
+        const r = await fetch(MXM + 'matcher.subtitle.get?' + q.toString(), { headers: { accept: 'application/json' } });
+        j = await r.json();
+    } catch (e) { return json({ error: 'musixmatch unreachable' }, 502); }
+    const st = j && j.message && j.message.header && j.message.header.status_code;
+    const sub = j && j.message && j.message.body && j.message.body.subtitle;
+    if (st === 401 || st === 402) return json({ error: 'off', why: 'musixmatch ' + st }, 503);      // a bad key, or the plan's limit
+    if (st !== 200 || !sub || !sub.subtitle_body) return json({ error: 'none', status: st || 0 }, 404);
+    return json({ lrc: sub.subtitle_body, copyright: sub.lyrics_copyright || '', pixel: sub.pixel_tracking_url || '', script: sub.script_tracking_url || '',
+        length: sub.subtitle_length || 0, source: 'musixmatch' });
 }
 
 /* ---------- storage ---------- */
@@ -276,6 +341,7 @@ export default {
             if (m === 'GET' && p === '/') return form(env);
             if (m === 'POST' && p === '/lookup') return lookup(req, env);
             if (m === 'POST' && p === '/v1/activate') return activate(req, env);
+            if (m === 'POST' && p === '/v1/lyrics') return lyrics(req, env);
             if (m === 'GET' && p === '/v1/public-key') return new Response(await publicPem(env), { headers: { 'content-type': 'text/plain' } });
             if (m === 'POST' && p === '/shopify/orders-paid') return ordersPaid(req, env);
             if (m === 'GET' && (p === '/admin' || p === '/admin/')) return adminPage(env);
