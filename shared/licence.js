@@ -99,6 +99,13 @@ class Licence {
                     if (VIN_RE.test(vin)) return vin;
                 }
             }
+            // OBD-II vehicle information (service 09 PID 02) from the engine unit: 49 02 01 <17 bytes>
+            let o = null;
+            try { o = await link.physical(0x12, 0x09, [0x02], 4000, (x) => (x[0] === 0x49 && x[1] === 0x02) || (x[0] === 0x7F && x[1] === 0x09)); } catch (e) { /* none */ }
+            if (o && o[0] === 0x49 && o.length >= 20) {
+                const vin = Buffer.from(o.slice(o.length - 17)).toString('latin1').toUpperCase();
+                if (VIN_RE.test(vin)) return vin;
+            }
             return null;
         })().then((vin) => {
             if (vin) {
