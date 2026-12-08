@@ -14,6 +14,8 @@ car keeps the licence, checks it with the public key built into the app ▶ work
 
 ## 1. Put the server on Cloudflare
 
+Live setup (Dec 8 2026): the Worker `animotion-activate` builds from this repo, branch **main** (not the repo's default branch), path `server/activation`, deploy command `npx wrangler deploy`. A merge into main redeploys it.
+
 1. Make a free account at cloudflare.com.
 2. **Workers & Pages → Create → Create Worker**, name it `animotion-activate`, Deploy, then **Edit code**: replace everything with `worker.js` and Deploy.
 3. **Storage & Databases → KV → Create**: name it `LICENCES`.
