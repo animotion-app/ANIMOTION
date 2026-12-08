@@ -2,10 +2,10 @@ name = "animotion-activate"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 
-# Make the store first: npx wrangler kv namespace create LICENCES   (then paste its id below)
+# the LICENCES store in the ANIMOTION Cloudflare account (made Dec 8 2026); an id, not a secret
 [[kv_namespaces]]
 binding = "LICENCES"
-id = "PASTE_THE_KV_NAMESPACE_ID_HERE"
+id = "f37582d308c34fe19c292a65f7d2aa8d"
 
 [vars]
 APP_ID = "animotion"
