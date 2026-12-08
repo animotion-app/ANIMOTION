@@ -436,7 +436,7 @@ FONTS = [('ct_speed', 44, DIG + '-'), ('ct_rpm', 26, DIG + '-'), ('ct_val', 20, 
          ('ct_label', 12, ' ' + AZ + '/'), ('ct_gear', 48, DIG + 'PRND-')]
 SCREEN_FONTS = [('ct_c_speed', 42, DIG + '-'), ('ct_c_rpm', 18, DIG + '-'), ('ct_c_gear', 40, DIG + 'PRND-'),
                 ('ct_c_val', 18, DIG + '-%°CF/ '), ('ct_c_label', 14, ' ' + AZ + '/-')]
-HUD_FONTS = [('ct_h_speed', 44, DIG + '-'), ('ct_h_gear', 44, DIG + 'PRND-'), ('ct_h_label', 12, ' ' + AZ + '/-')]
+HUD_FONTS = [('ct_h_speed', 44, DIG + '-'), ('ct_h_gear', 44, DIG + 'PRND-'), ('ct_h_label', 12, ' ' + AZ + '/-'), ('ct_h_rpm', 24, DIG + '-')]
 
 if __name__ == '__main__':
     bg = towers(sky_and_skyline())

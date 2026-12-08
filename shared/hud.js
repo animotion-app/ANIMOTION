@@ -376,8 +376,10 @@ function msgShader(fs, lx, ly, w, h) {
  * made see-through inside a rounded window that hud.js animates (uniform u_wzw: x, y, w, h in panel px, w 0 = none;
  * its corner radius in u_wzc.w) with a ring round it (u_wzc: rgb 0..1, the ring's width in px from u_wzr.x). The map is
  * hosted under the connection's lowest layer (that widget's), so it shows through. Null when fs can't take it.
+ * glow (layout mapWin "glow": true, Batman's): a soft light round the window in the ring's colour instead of the ring, as if
+ * the window were lit from outside (the searchlight).
  */
-function winShader(fs, lx, ly, w, h) {
+function winShader(fs, lx, ly, w, h, glow) {
     const re = /void\s+main\s*\(\s*(?:void)?\s*\)/;
     if (!re.test(fs) || !/varying\s+(?:highp\s+|mediump\s+)?vec2\s+v_uv\s*;/.test(fs) || /wz_main/.test(fs)) return null;
     return fs.replace(re, 'void wz_main()') + '\nuniform vec4 u_wzw;\nuniform vec4 u_wzc;\nvoid main() {\n    wz_main();\n' +
@@ -387,7 +389,9 @@ function winShader(fs, lx, ly, w, h) {
         '        vec2 wzq = abs(wzp - (u_wzw.xy + 0.5 * u_wzw.zw)) - (0.5 * u_wzw.zw - vec2(wzr));\n' +
         '        float wzd = length(max(wzq, 0.0)) + min(max(wzq.x, wzq.y), 0.0) - wzr;\n' +
         '        gl_FragColor *= clamp(wzd + 0.5, 0.0, 1.0);\n' +
-        '        float wzk = clamp(wzd + 0.5, 0.0, 1.0) * clamp(5.5 - wzd, 0.0, 1.0);\n' +
+        (glow
+            ? '        float wzk = clamp(wzd + 0.5, 0.0, 1.0) * (0.75 * exp(-wzd / 9.0) + 0.3 * exp(-wzd / 28.0));\n'
+            : '        float wzk = clamp(wzd + 0.5, 0.0, 1.0) * clamp(5.5 - wzd, 0.0, 1.0);\n') +
         '        gl_FragColor = mix(gl_FragColor, vec4(u_wzc.rgb, 1.0), wzk);\n' +
         '    }\n}\n';
 }
@@ -3022,7 +3026,7 @@ class HudApp {
                 if (!fs) { this.log.info('widget "' + w.id + '": left out at Beerus level ' + this._bsLevel(w.type)); return; }
                 let wz = false;
                 if (w.mapWin && this.mapWinCfg) {
-                    const cut = winShader(fs, w.x, w.y, w.w, w.h);
+                    const cut = winShader(fs, w.x, w.y, w.w, w.h, this.mapWinCfg.glow === true);
                     if (cut) { fs = cut; wz = true; } else this.log.warn('widget "' + w.id + '": its shader could not take the Waze window');
                 }
                 w.wzOn = wz;
@@ -4237,16 +4241,21 @@ class HudApp {
             }
             if (hard !== x.hard || force) { x.hard = hard; x.c.uniform(x.ref, 'u_s', [w.mode === 'sport' ? 1 : 0, hard]); }
         } else if (w.type === 'citysky') {
-            // Sport lights the sky; the cape flaps faster with the speed (0..120 mph) and the light pulses faster with the revs
+            // Sport lights the sky; the cape flaps faster with the speed (0..120 mph) and the light pulses faster with the revs.
+            // Eased here, every tick, toward where they should be (about 0.3 s): no 5 % steps that made the cape and the pulse
+            // jump, and Sport's light fades in and out. (1.6.4 glided them in the service instead, and the car then showed the
+            // light in the mode before: in Comfort after Sport. Plain uniforms only.)
             const kmh = this._raw('speed'), rpm = this._raw('rpm'), cl = (v) => Math.min(1, Math.max(0, v));
-            const m = [this.driveMode === 'sport' ? 1 : 0, Math.round(cl((isNum(kmh) ? kmh * 0.621371 : 0) / 120) * 20) / 20,
-                Math.round(cl(((isNum(rpm) ? rpm : 0) - 1000) / 5500) * 20) / 20, 0];
+            const goal = [this.driveMode === 'sport' ? 1 : 0, cl((isNum(kmh) ? kmh * 0.621371 : 0) / 120), cl(((isNum(rpm) ? rpm : 0) - 1000) / 5500), 0];
+            const dt = Math.min(0.2, Math.max(0, (now - (x.cmAt || now)) / 1000));
+            x.cmAt = now;
+            const k = 1 - Math.exp(-dt / 0.3);
+            x.cm = !x.cm || force ? goal.slice() : x.cm.map((v, i) => (Math.abs(goal[i] - v) < 0.004 ? goal[i] : v + (goal[i] - v) * k));
+            const m = x.cm.map((v) => Math.round(v * 1000) / 1000);
             const key = m.join('|');
             if (!force && key === x.last) return;
             x.last = key;
-            // glided (as the gauges): the cape's speed blend and the light's revs blend change smoothly, never in 5 % steps
-            // that made the cape and the pulse jump (Dec 8 2026); Sport's light fades in and out the same way
-            this._glide(x, 'u_cm', m, force);
+            x.c.uniform(x.ref, 'u_cm', m, { type: 'vec4' });
         } else if (w.type === 'bssky') {
             const m = [this.driveMode === 'sport' ? 1 : 0, this.driveVariant === 'plus' ? 1 : 0, 0, 0];
             const key = m.join('|');

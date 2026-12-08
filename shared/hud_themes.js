@@ -284,7 +284,7 @@ const THEMES = {
 // rev windows near the limit, cityOff an unlit window
 THEMES.city = Object.assign({}, THEMES.rs, { name: 'Batman', fg: [255, 211, 106, 255], dim: [150, 126, 70, 255], label: [200, 168, 90, 255],
     accent: [255, 211, 106, 255], arc: [255, 211, 106, 255], line: [255, 211, 106, 255], head: [255, 211, 106, 255], gear: [255, 211, 106, 255],
-    track: [24, 31, 50, 255], cityAmber: [255, 154, 31, 255], cityOff: [24, 31, 50, 255], glow: 0.35 });
+    track: [24, 31, 50, 255], cityAmber: [255, 154, 31, 255], cityOff: [24, 31, 50, 255], cityGlow: [255, 238, 178, 255], glow: 0.35 });
 // City HUD (layouts city / city_sport): the emblem's warm light, the numbers window yellow, the unit in brass
 (function () {
     const mk = (name, fg, glow) => Object.assign({}, THEMES.mario, { name, fg, dim: [150, 126, 70, 255], label: [210, 178, 100, 255], gold: fg, arc: fg,
