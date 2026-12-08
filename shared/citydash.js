@@ -32,7 +32,7 @@ const LIGHTS_Y = 380, LIGHTS_ROW = 1398;               // the room lights: panel
 const CAPE = [1316, 203, 378, 408];
 const AX = 1688, SPAN = 366.6;
 // the Waze window's searchlight: the lamp on the left skyscraper's crown, and the window's middle (the layout's mapWin)
-const LAMP = [352, 121], MAP_MID = [920, 350];
+const LAMP = [352, 121], MAP_MID = [960, 380];
 // the light in the sky: its centre, the emblem's radius, the beam's source, and the box Sport's glow is drawn in
 const SIG = { c: [792.56, 182.44], r: 68.64, src: [557.0, 471.04], box: [517, 0, 505, 501] };
 // the skyscrapers' window columns, sign panels and plaques (panel px; tools/bake_city_art.py paints the frames)
@@ -85,8 +85,8 @@ const SKY_FS = [
     '        float tw = 0.0;',
 ].concat(TOWER2.map((r) => '        tw = max(tw, step(' + f(r[0]) + ', p.x) * step(p.x, ' + f(r[2]) + ') * step(' + f(r[1]) + ', p.y) * step(p.y, ' + f(r[3]) + '));'), [
     '        float wg = pow(clamp(dist / ' + f(SPAN) + ', 0.0, 1.0), 1.4) * clamp(dist / 40.0, 0.0, 1.0);',
-    '        float w1 = mix(4.33, 7.4, sport);',
-    '        vec2 d = mix(swing(dist, wg, t * w1), swing(dist, wg, t * 12.5), u_cm.y);',
+    // fixed rates only, blended (a rate that changed with the mode or the speed would sweep the phase and spin the cape)
+    '        vec2 d = mix(mix(swing(dist, wg, t * 4.33), swing(dist, wg, t * 7.4), sport), swing(dist, wg, t * 12.5), u_cm.y);',
     '        vec2 s = q - d;',
     '        float inside = step(0.0, s.x) * step(0.0, s.y) * step(s.x, ' + f(CAPE[2]) + ') * step(s.y, ' + f(CAPE[3]) + ');',
     '        s = clamp(s, vec2(0.5), vec2(' + f(CAPE[2] - 0.5) + ', ' + f(CAPE[3] - 0.5) + '));',
@@ -94,12 +94,12 @@ const SKY_FS = [
     '        float a = tx(vec2(' + f(CAPE[2]) + ' + s.x, 990.0 + s.y)) * inside;',
     '        vec3 cc = ycc(tx(vec2(s.x, 990.0 + s.y)), tx(vec2(' + f(CAPE[2] * 2) + ' + sh.x, 990.0 + sh.y)),',
     '                      tx(vec2(' + f(CAPE[2] * 2.5) + ' + sh.x, 990.0 + sh.y)));',
-    '        cc *= 1.0 + 0.10 * wg * sin(dist / 62.0 - t * w1 + 1.2);',
+    '        cc *= 1.0 + 0.10 * wg * mix(sin(dist / 62.0 - t * 4.33 + 1.2), sin(dist / 62.0 - t * 7.4 + 1.2), sport);',
     '        col = mix(col, cc, a * (1.0 - tw));',
     '    }',
     // Sport: the light in the sky blazes
     '    vec2 gq = p - vec2(' + f(SIG.box[0]) + ', ' + f(SIG.box[1]) + ');',
-    '    if (sport > 0.5 && gq.x > 0.0 && gq.x < ' + f(SIG.box[2]) + ' && gq.y < ' + f(SIG.box[3]) + ') {',
+    '    if (sport > 0.01 && gq.x > 0.0 && gq.x < ' + f(SIG.box[2]) + ' && gq.y < ' + f(SIG.box[3]) + ') {',
     '        const float R = ' + f(SIG.r) + ';',
     '        vec2 g = p - vec2(' + f(SIG.c[0]) + ', ' + f(SIG.c[1]) + ');',
     '        float rr = length(g), ang = atan(g.y, g.x);',
@@ -118,7 +118,8 @@ const SKY_FS = [
     '        float a = clamp(halo + bloom + rays + rays2 + beam, 0.0, 0.95);',
     '        if (rr < R * 0.95) a = min(a, 0.22);',                 // the emblem stays readable
     '        a *= smoothstep(0.0, 70.0, gq.x) * smoothstep(0.0, 70.0, ' + f(SIG.box[2]) + ' - gq.x) * smoothstep(0.0, 40.0, ' + f(SIG.box[3]) + ' - gq.y);',
-    '        if (rr < R * 1.05 && py > 0.55) col = mix(col, vec3(1.0), 0.9);',   // the emblem's white ring lit up
+    '        a *= sport;',                                         // fades in and out with the mode (hud.js eases u_cm.x)
+    '        if (rr < R * 1.05 && py > 0.55) col = mix(col, vec3(1.0), 0.9 * sport);',   // the emblem's white ring lit up
     '        vec3 gc = mix(vec3(1.0, 0.925, 0.667), vec3(1.0, 1.0, 0.98), clamp(1.0 - rr / (R * 2.5), 0.0, 1.0));',
     '        col = mix(col, gc, a);',
     '    }',
