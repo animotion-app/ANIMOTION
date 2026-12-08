@@ -42,6 +42,8 @@ HUD_FONTS = [
     # Vector: now playing (any printable ASCII: a song's text is folded to it, hud.js mediaText)
     ('np_title', 'BarlowSemiCondensed-SemiBold.ttf', 22, ''.join(chr(i) for i in range(32, 127))),
     ('np_small', 'Barlow-Medium.ttf', 16, ''.join(chr(i) for i in range(32, 127))),
+    # Lyric HUD: the line being sung, big, and the next one (any printable ASCII: lyrics are folded to it, lyrics.js)
+    ('ly_big', 'BarlowSemiCondensed-SemiBold.ttf', 32, ''.join(chr(i) for i in range(32, 127))),
 ]
 # Cluster Themes, 1920x720 LCD. GT3: the race-dash look, Barlow Condensed.
 CLUSTER_FONTS = [
@@ -108,7 +110,7 @@ CLUSTER_FONTS = [
     ('b_gear', 'Outfit[wght].ttf', 32, DIGITS + 'PRNDSM-', 0, 'SemiBold'),
     ('b_scale', 'Outfit[wght].ttf', 20, DIGITS, 0, 'Medium'),
 ]
-FONTS = {'idrive_hud_widgets': HUD_FONTS, 'cluster_themes': CLUSTER_FONTS}
+FONTS = {'hudw': HUD_FONTS, 'hud': CLUSTER_FONTS}       # All-in-One's data folders: hud/ the cluster's, hudw/ the HUD's
 PAD = 2
 ATLAS_W = 1024
 
@@ -174,7 +176,7 @@ def bake(out, name, file, size, chars, stroke=0, weight=None, subs=None, tuck=''
 if __name__ == '__main__':
     import sys
     for app in sys.argv[1:] or sorted(FONTS):
-        out = os.path.join(APPS, app, 'hud', 'fonts')
+        out = os.path.join(APPS, 'custom_allinone', app, 'fonts')
         os.makedirs(out, exist_ok=True)
         print(app)
         for spec in FONTS[app]:

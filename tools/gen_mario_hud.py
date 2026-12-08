@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Generate apps/idrive_hud_widgets/hud/layouts/mario.json (the Mario HUD): a segmented rev bar, rpm and the gear.
+"""Generate apps/custom_allinone/hudw/layouts/mario.json (the Mario HUD): a segmented rev bar, rpm and the gear.
 BMW draws the speed and the limit sign itself (and in Sport its rev band): the engine's keep-out x 120..350, y 235..380 stays free. Everything sits inside the
 glass window (x 120, y 100, 485 x 278). Run after tools/bake_mario_font.py (font cell heights come from the fonts)."""
 import json, os
 HERE = os.path.dirname(os.path.abspath(__file__))
-APP = os.path.join(HERE, '..', 'apps', 'idrive_hud_widgets', 'hud')
+APP = os.path.join(HERE, '..', 'apps', 'custom_allinone', 'hudw')
 
 def cell(name):
     return json.load(open(os.path.join(APP, 'fonts', name + '.json')))['cellHeight']

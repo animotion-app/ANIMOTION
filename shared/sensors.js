@@ -25,7 +25,9 @@ T.kind = 'temp'; P.kind = 'pressure'; KW.kind = 'power';      // which units set
  * default) or no such setting (HUD Widgets) follows Units.
  */
 function imperial(get, kind) {
-    const v = kind === 'temp' ? get('tempUnits') : kind === 'pressure' ? get('pressureUnits') : kind === 'power' ? get('powerUnits') : null;
+    // temperatures: °C unless the "tempUnit" setting says °F (an app without the setting, the HUD, shows °C too)
+    if (kind === 'temp') return get('tempUnit') === 'f';
+    const v = kind === 'pressure' ? get('pressureUnits') : kind === 'power' ? get('powerUnits') : null;
     if (v === 'f' || v === 'psi' || v === 'hp') return true;
     if (v === 'c' || v === 'bar' || v === 'kw') return false;
     return get('units') === 'us';

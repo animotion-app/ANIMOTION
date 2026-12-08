@@ -6,4 +6,6 @@
  */
 const path = require('path');
 
-module.exports = require('./kit/pack').open(path.join(__dirname, 'hud'));
+// global.MGU_HUD_DATA: another data folder, for a second copy of the engine in the same app (Custom Clusters' HUD reads
+// hudw/, the HUD layouts; its main.js loads that copy of the modules with this set)
+module.exports = require('./kit/pack').open(path.join(__dirname, global.MGU_HUD_DATA || 'hud'));

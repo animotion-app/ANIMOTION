@@ -18,13 +18,13 @@ SHEET_ROWS = {1: 'ABCDEFGHIJK', 3: 'LMNOPQRSTU', 5: 'VWXYZ', 13: '0123456789'}
 DIGITS = '0123456789'
 # app, name, digit/capital height in px, characters
 FONTS = [
-    ('cluster_themes', 'mario_speed', 105, DIGITS),
-    ('cluster_themes', 'mario_speed_s', 64, DIGITS),
-    ('cluster_themes', 'mario_gear', 30, DIGITS + 'PRNDSM-'),
-    ('cluster_themes', 'mario_label', 20, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
-    ('idrive_hud_widgets', 'mario_gear', 70, DIGITS + 'PRND-'),
-    ('idrive_hud_widgets', 'mario_val', 26, DIGITS + ' -.'),
-    ('idrive_hud_widgets', 'mario_label', 16, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
+    ('hud', 'mario_speed', 105, DIGITS),
+    ('hud', 'mario_speed_s', 64, DIGITS),
+    ('hud', 'mario_gear', 30, DIGITS + 'PRNDSM-'),
+    ('hud', 'mario_label', 20, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
+    ('hudw', 'mario_gear', 70, DIGITS + 'PRND-'),
+    ('hudw', 'mario_val', 26, DIGITS + ' -.'),
+    ('hudw', 'mario_label', 16, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
 ]
 
 def sheet_bank():
@@ -92,7 +92,7 @@ def bake(bank, cap, chars):
 
 bank = sheet_bank()
 for app, name, cap, chars in FONTS:
-    d = os.path.join(APPS, app, 'hud', 'fonts')
+    d = os.path.join(APPS, 'custom_allinone', app, 'fonts')      # hud/ the cluster's, hudw/ the HUD's
     with open(os.path.join(d, name + '.json'), 'w') as f:
         json.dump(bake(bank, cap, chars), f, separators=(',', ':'))
     print(app, name, cap)

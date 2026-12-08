@@ -53,6 +53,14 @@ def shot(port, size, out):
         if os.path.exists(out):
             os.remove(out)           # a stale file would look like success
         try:
+            if os.environ.get('PW_SHOT'):
+                # Linux / no Chrome app: Playwright's Chromium (tools/shot_pw.js waits 9 s, then shoots)
+                subprocess.run(['node', os.environ['PW_SHOT'], 'http://127.0.0.1:%d/?only=1&backdrop=0&clean=1&car=0' % port,
+                                str(size[0]), str(size[1]), out], check=True, stdout=subprocess.DEVNULL, timeout=90)
+                lit = sum(Image.open(out).convert('L').point(lambda v: 255 if v > 40 else 0).histogram()[255:])
+                if lit >= 400:
+                    return
+                continue
             subprocess.run([CHROME, '--headless=new', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
                             '--virtual-time-budget=20000', '--hide-scrollbars', '--window-size=%d,%d' % size,
                             '--screenshot=' + out, 'http://localhost:%d/?only=1&backdrop=0&clean=1&car=0' % port],
@@ -93,6 +101,7 @@ def main():
             time.sleep(0.12)
     post(port, '/signals', {'mode': 'manual', 'values': SIGNALS})
     post(port, '/setting', {'key': 'byMode', 'value': False})
+    post(port, '/drive', {'value': 1})          # Sport: the rev bars and the Sport pictures show
     if 'nightDim' in defaults:       # the pictures show the day colours, whatever the time
         post(port, '/setting', {'key': 'nightDim', 'value': 'off'})
     if 'hudTheme' in defaults:       # HUD Widgets: the day colours too (Auto shot after sunset came out Night)

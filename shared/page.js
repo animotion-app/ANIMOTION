@@ -1,8 +1,9 @@
 'use strict';
 /**
  * page.js - the app's own centre-screen page (both apps), in place of BMW's plain settings list.
- * Look: design/settings-mock-v2.png (approved Nov 7 2026): near-black with a soft blue glow, a rail of
- * tabs on the left (icon, name, current value), glass cards, BMW blue for what is on.
+ * Look: an iPhone app in retro gaming colours (Dec 5 2026, the owner's ask): iOS's shapes (grouped rounded cards,
+ * a sidebar of tabs like the iPad's Settings with each icon in a coloured rounded square, pill chips, iOS switches,
+ * names cut to fit) on a deep purple-black with faint scanlines, neon pink for what is picked, gold headings.
  *
  * Drawn on the kit's canvas screen (kit/runtime/display.js): on the Store's renderer it fills the screen at
  * up to 60 fps and every tap or controller press lands on a target (cv.target); without the renderer the
@@ -25,21 +26,33 @@ const sensors = require('./sensors');
 const visible = require('./visible');
 const badges = require('./badges');
 const tz = require('./tz');
+const qr = require('./qr');
+const isNum = (v) => typeof v === 'number' && isFinite(v);
+/** A hue (0..359) as rgb 0..1 (oem_tint.js's; not required here: the HUD app has no oem_tint.js). */
+function hueRgb(h) { const f = (n) => { const k = (n + h / 60) % 6; return 1 - Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5), f(3), f(1)].map((v) => 0.15 + 0.85 * v); }
 
 const W = 1600, H = 520;
 const A = G.withAlpha;
 const C = {
-    bg: '#05070a', glow: '#0d1a2e', text: '#eef2f8', dim: '#8a96a8', label: '#6f7b8f', line: '#ffffff12',
-    blue: '#2b7fff', blueHi: '#5aa2ff', blueDeep: '#1c69d4', live: '#7fd3a0', off: '#c3cad6',
+    // retro arcade colours (the owner's ask, Dec 5 2026): deep purple-black, neon pink for what is picked, gold
+    // headings, arcade green for what is on and live
+    bg: '#0d0820', glow: '#2a1050', text: '#f4eeff', dim: '#a596cc', label: '#ffcc33', line: '#3b2f66',
+    blue: '#ff3fa4', blueHi: '#ff7ac4', blueDeep: '#d61f86', live: '#39ff88', off: '#e6dcff',
+    cell: '#1a1233', cell2: '#2a1f4d', green: '#2bd96b',
 };
 const RAIL = { x: 16, y: 54, w: 252, h: 66, gap: 8 };
-const RAIL7 = { x: 16, y: 54, w: 252, h: 58, gap: 6 };     // seven tabs or more: a little shorter, so they fit
+const RAIL7 = { x: 16, y: 54, w: 252, h: 58, gap: 6 };     // seven tabs: a little shorter, so they fit
+const RAIL8 = { x: 16, y: 54, w: 252, h: 54, gap: 5 };     // eight
+const RAIL9 = { x: 16, y: 54, w: 252, h: 49, gap: 4 };     // nine
 const CX = 300, CR = 1584, CW = CR - CX;
 const MODES = [['inComfort', 'Comfort'], ['inSport', 'Sport'], ['inEco', 'Eco Pro']];
 // a plug-in hybrid's own (Cluster Themes; shown once the car has sent a plug-in hybrid mode, or one is set)
 const PHEV_MODES = [['inHybrid', 'Hybrid'], ['inElectric', 'Electric']];
 const PHEV_KEY = { hybrid: 'inHybrid', electric: 'inElectric' };
 const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
+// each tab's icon sits in a rounded square of its own colour, like the iPhone's Settings
+const TILE = { look: '#ff9f0a', readouts: '#7b5cff', position: '#00c2d1', map: '#2bd96b', badge: '#ff3fa4', alerts: '#ff4545',
+    gmeter: '#b44dff', colours: '#b44dff', bmw: '#2f8cff', settings: '#6c5f99', phone: '#2bd96b', hud: '#ff7a1a', cluster: '#ff7a1a' };
 const TAB = {
     look: { icon: 'screen' },
     readouts: { name: 'Readouts', icon: 'lines' },
@@ -49,7 +62,12 @@ const TAB = {
     alerts: { name: 'Alerts', icon: 'alert' },
     gmeter: { name: 'G-meter', icon: 'gmeter' },
     colours: { name: 'Colours', icon: 'colour' },
+    bmw: { name: 'BMW colour', icon: 'colour' },
     settings: { name: 'Settings', icon: 'cog' },
+    phone: { name: 'Phone', icon: 'phone' },
+    // the all-in-one app (Dec 5 2026): the cluster's page and the HUD's page, each with a tab that opens the other
+    hud: { name: 'HUD', icon: 'screen' },
+    cluster: { name: 'Cluster', icon: 'screen' },
 };
 
 // the kit's own chrome (header, bar, Settings sheet) in BMW blue, to match the page
@@ -58,7 +76,7 @@ Object.assign(themes.THEMES.m_tricolour, { sel: C.blue, selText: '#ffffff', acce
 class Page {
     constructor(ctx, hud, cfg) {
         this.ctx = ctx; this.hud = hud; this.cfg = cfg;
-        this.tab = cfg.tabs[0];
+        this.tab = cfg.tabs.filter((t) => t !== 'hud' && t !== 'cluster')[0] || cfg.tabs[0];     // not the other page's tab
         this.picker = null;              // { key, title } while a list of choices is open over the page
         this.loop = null;
         this.slotLayout = null;          // Readouts: the layout whose slots are edited (null: the one showing)
@@ -70,6 +88,13 @@ class Page {
 
     start() {
         const ctx = this.ctx;
+        // the all-in-one app's second page (cfg.host: the first): drawn by the first one's loop while it is open
+        if (this.cfg.host) {
+            this.loop = { kick: () => this.cfg.host.kick() };
+            ctx.settings.onChange(() => this.kick());
+            this.hud.onStatus(() => this.kick());
+            return;
+        }
         this.loop = ctx.loop('MAIN', 10, () => this.render());
         ctx.settings.onChange(() => this.kick());
         ctx.onLayout(() => this.kick());
@@ -105,33 +130,53 @@ class Page {
         if (s.type === 'number' && WARN_KEYS.indexOf(k) >= 0) return warnText(k, v, sensors.imperial((x) => this.get(x), k === 'warnBoost' ? 'pressure' : 'temp'));
         if (k === 'timeZone') return tzText(v);
         if (k === 'tankLitres') return fmtInt(v) + ' L';
+        if (s.type === 'number' && s.labels && s.labels[String(v)] !== undefined) return s.labels[String(v)];
         if (s.type === 'number') return k === 'shiftBefore' ? (v ? fmtInt(v) + ' rpm before' : 'At the redline') : fmtInt(v) + ' rpm';
         return this.optLabel(k, v);
     }
     /** the layout showing now, else the one meant to (before cluster-render answers) */
     shownName() { return this.hud.activeName || this.hud._layoutName() || 'off'; }
-    /** the layouts a theme card can show (not the calibration ones) */
-    looks() { return ((this.item('inSport') || {}).options || []).map((o) => o[0]); }
+    /** the layouts a theme card can show (not the calibration ones), only the picked category's (BMW's own in all) */
+    looks() {
+        const all = ((this.item('inSport') || {}).options || []).map((o) => o[0]);
+        const cat = (this.cfg.look.cats || []).find((c) => c.id === this.lookCat);
+        return cat && cat.themes ? all.filter((v) => v === 'off' || cat.themes.indexOf(v) >= 0) : all;
+    }
+    /**
+     * The categories (cfg.look.cats: [{ id, name, themes }], the first without themes = all of them) as chips after the
+     * heading at (x, y's baseline); a tap shows only that category's cards. Returns where they end.
+     */
+    catChips(cv, x, y) {
+        const cats = this.cfg.look.cats || [];
+        if (!cats.length) return x;
+        if (!cats.some((c) => c.id === this.lookCat)) this.lookCat = cats[0].id;
+        cats.forEach((c) => { x += miniChip(cv, x, y - 19, c.name, c.id === this.lookCat, () => { this.lookCat = c.id; this.kick(); }, 'cat:' + c.id) + 8; });
+        return x;
+    }
     /**
      * A theme or layout picked on this page (key: hudLayout or a drive mode's). The cluster panel and the HUD
      * share one screen (screen.js): when the other app is drawing, ask first whether to turn it off; yes takes
      * the screen (the other app steps aside), Cancel changes nothing. Any pick here ends our own stepping aside.
      */
-    chooseLayout(key, v) {
+    chooseLayout(key, v, all) {
         const scr = this.hud.screen;
+        // all: a gallery tap while it changes with the drive mode sets Comfort, Sport and Eco together (flick between themes in one tap)
+        // the all-in-one HUD: a layout picked here wins over "HUD matches the cluster" (turned off)
+        if (this.item('follow') && this.get('follow') === true) this.set('follow', false);
+        const put = () => { this.set(key, v); if (all && key !== 'hudLayout') ['inComfort', 'inSport', 'inEco'].forEach((k) => { if (k !== key) this.set(k, v); }); };
         if (v === 'off' || !scr || !scr.otherOn()) {
             if (scr) scr.release();
-            this.set(key, v);
+            put();
             return;
         }
         const cluster = this.cfg.what === 'cluster';
         this.confirm = {
             title: scr.otherName + ' is on',
             lines: cluster
-                ? ['A cluster theme and the HUD can\'t show at the same time.', 'Turn HUD Widgets off so ' + this.layoutName(v) + ' shows?']
+                ? ['A cluster theme and the HUD can\'t show at the same time.', 'Turn the HUD off so ' + this.layoutName(v) + ' shows?']
                 : ['The HUD and a cluster theme can\'t show at the same time.', 'Turn the cluster theme off so ' + this.layoutName(v) + ' shows?'],
             yes: cluster ? 'Turn HUD off' : 'Turn theme off',
-            run: () => { scr.claim(); this.set(key, v); },
+            run: () => { scr.claim(); put(); },
         };
         this.kick();
     }
@@ -149,11 +194,14 @@ class Page {
 
     /* ---------- drawing ---------- */
     render() {
+        if (this.guest && this.guestOn) return this.guest.render();         // the all-in-one app's other page is open
         const cv = this.ctx.canvas(W, H);
         const bottom = G.pageBottom(cv);
         const h = bottom + 8;
         cv.clear(C.bg);
-        cv.gradientRect(0, 0, W, h, [[0, C.glow], [0.55, '#070a10'], [1, C.bg]]);
+        // a soft purple glow at the top and faint CRT scanlines
+        cv.gradientRect(0, 0, W, h, [[0, C.glow], [0.45, C.bg], [1, C.bg]]);
+        for (let sy = 0; sy < h; sy += 6) cv.fillRect(0, sy, W, 2, '#ffffff05');
         const on = this.hud.activeName && this.hud.activeName !== 'off';
         const dd = this.hud.car && this.hud.car.data(), demo = dd && dd.demo;
         G.frame(cv, this.theme(), [], -1, [
@@ -164,7 +212,7 @@ class Page {
         const target = cv.target;
         if (this.picker || this.confirm) cv.target = function () { return this; };
         this.rail(cv, bottom);
-        const body = { look: this.lookTab, readouts: this.readoutsTab, position: this.positionTab, map: this.mapTab, colours: this.coloursTab, badge: this.badgeTab, alerts: this.alertsTab, gmeter: this.gmeterTab, settings: this.settingsTab }[this.tab];
+        const body = { look: this.lookTab, readouts: this.readoutsTab, position: this.positionTab, map: this.mapTab, colours: this.coloursTab, bmw: this.bmwTab, badge: this.badgeTab, alerts: this.alertsTab, gmeter: this.gmeterTab, settings: this.settingsTab, phone: this.phoneTab }[this.tab];
         if (body) body.call(this, cv, bottom);
         this.demoButton(cv);
         cv.target = target;
@@ -172,7 +220,8 @@ class Page {
         if (this.confirm) this.drawConfirm(cv, bottom);
         return this.ctx.ui.image('MAIN_GFX', cv);
     }
-    theme() { return this.ctx.theme(); }
+    /** the kit's theme with the page's own colours, so the top bar matches (retro arcade) */
+    theme() { return Object.assign({}, this.ctx.theme(), { bg: C.bg, accent: C.blue, sel: C.blue, selText: '#ffffff', dim: C.dim }); }
 
     /**
      * "Play demo", top right on every tab: about a minute of a scripted drive on the real HUD / cluster
@@ -199,23 +248,26 @@ class Page {
     }
 
     rail(cv, bottom) {
-        cv.fillRect(RAIL.x + RAIL.w + 15, 50, 1, bottom - 56, C.line);
-        const R = this.cfg.tabs.length > 6 ? RAIL7 : RAIL, dy = (66 - R.h) / 2;
+        cv.roundRect(RAIL.x - 6, 48, RAIL.w + 12, bottom - 52, 16, C.cell);
+        const R = this.cfg.tabs.length > 8 ? RAIL9 : this.cfg.tabs.length > 7 ? RAIL8 : this.cfg.tabs.length > 6 ? RAIL7 : RAIL, dy = (66 - R.h) / 2;
         this.cfg.tabs.forEach((id, i) => {
             const x = R.x, y = R.y + i * (R.h + R.gap), w = R.w, h = R.h, sel = id === this.tab;
-            if (sel) {
-                cv.card(x, y, w, h, 12, [[0, A(C.blue, 0.30)], [1, A(C.blueDeep, 0.10)]]);
-                cv.strokeRoundRect(x, y, w, h, 12, 1, A(C.blueHi, 0.35));
-                cv.roundRect(x, y + 12, 4, h - 24, 2, C.blue);
-            }
-            icon(cv, (TAB[id] || {}).icon, x + 34, y + h / 2, sel ? C.text : C.dim);
-            cv.text(this.tabName(id), x + 64, y + 30 - dy, 21, sel ? '#ffffff' : C.text, { font: 'bold', literal: true });
-            cv.text(this.tabValue(id), x + 64, y + 53 - dy * 1.5, 15, sel ? A(C.blueHi, 0.95) : C.dim, { literal: true });
-            cv.target(x, y, w, h, () => { this.tab = id; this.picker = null; this.kick(); }, 'tab:' + id, 12);
+            if (sel) cv.roundRect(x, y, w, h, 12, C.blue);
+            // the icon in its coloured rounded square
+            const ts = Math.min(40, h - 12);
+            cv.roundRect(x + 12, y + (h - ts) / 2, ts, ts, ts * 0.24, TILE[id] || C.cell2);
+            icon(cv, (TAB[id] || {}).icon, x + 12 + ts / 2, y + h / 2, '#ffffff', ts / 44);
+            cv.text(fit(cv, this.tabName(id), 20, 'bold', w - ts - 36), x + ts + 24, y + 30 - dy, 20, '#ffffff', { font: 'bold', literal: true });
+            cv.text(fit(cv, this.tabValue(id), 14, null, w - ts - 36), x + ts + 24, y + 52 - dy * 1.5, 14, sel ? '#ffffffdd' : C.dim, { literal: true });
+            cv.target(x, y, w, h, () => {
+                if ((id === 'hud' || id === 'cluster') && this.cfg.pair) { this.picker = null; this.cfg.pair.go(); this.kick(); return; }
+                this.tab = id; this.picker = null; this.kick();
+            }, 'tab:' + id, 12);
         });
     }
     tabName(id) { return id === 'look' ? this.cfg.look.name : TAB[id].name; }
     tabValue(id) {
+        if ((id === 'hud' || id === 'cluster') && this.cfg.pair) return this.cfg.pair.value();
         if (id === 'look') return this.layoutName(this.shownName());
         if (id === 'readouts') { const l = this.editLayout(); return l ? this.layoutName(l) + ' · ' + this.hud.slotsOf(l).length + ' slots' : 'none here'; }
         if (id === 'position') {
@@ -227,6 +279,8 @@ class Page {
         if (id === 'alerts') { const n = WARN_KEYS.filter((k) => this.get(k) > 0).length; return n ? n + ' warning' + (n > 1 ? 's' : '') + ' on' : 'warnings off'; }
         if (id === 'gmeter') return this.optLabel('gRange', this.get('gRange')) + ' · trail ' + this.optLabel('gTrail', this.get('gTrail')).toLowerCase();
         if (id === 'colours') return this.valueText('hudTheme').replace(/ \(.*\)$/, '');
+        if (id === 'bmw') { const h = this.get('oemTint'); return isNum(h) && h >= 0 ? this.valueText('oemTint') : 'white (BMW\'s own)'; }
+        if (id === 'phone') return this.hud.relay ? (this.hud.relay.state === 'on' ? 'ready · scan to send' : this.hud.relay.state === 'offline' ? 'car offline' : 'connecting') : 'off';
         if (id === 'settings') return (this.get('units') === 'metric' ? 'km/h' : 'mph') + ' · ' + fmtInt(this.get('redline')) + ' rpm';
         return '';
     }
@@ -241,11 +295,12 @@ class Page {
     lookHero(cv, bottom) {
         const shown = this.shownName();
         label(cv, CX, 70, 'Now showing');
+        this.catChips(cv, CX + 140, 70);
         const pw = 523, ph = 196, px = CX, py = 82;
         this.picture(cv, shown, 'big', px, py, pw, ph);
         // right: name, tag line, the drive modes side by side
         const rx = px + pw + 28, rw = CR - rx;
-        cv.text(this.layoutName(shown), rx, py + 32, 34, '#ffffff', { font: 'bold', literal: true });
+        cv.text(fit(cv, this.layoutName(shown), 34, 'bold', rw), rx, py + 32, 34, '#ffffff', { font: 'bold', literal: true });
         cv.text(this.yieldNote() || this.tag(shown), rx, py + 58, 17, this.yieldNote() ? '#e0a340' : C.dim, { literal: true });
         const y = this.toggleRow(cv, rx, py + 72, rw, 'Change with the drive mode', 'byMode', 46);
         if (this.get('byMode') === true) {
@@ -259,11 +314,11 @@ class Page {
         looks.forEach((v, i) => {
             const x = CX + (i % cols) * (gw + gap), yy = gy + Math.floor(i / cols) * (gh + gap), sel = v === shown;
             glass(cv, x, yy, gw, gh, sel);
-            const ih = Math.min(gh - 34, (gw - 16) * 0.375), iw = ih / 0.375;
+            const ih = Math.min(gh - 50, (gw - 16) * 0.375), iw = ih / 0.375;
             this.picture(cv, v, 'small', x + (gw - iw) / 2, yy + 8, iw, ih);
-            cv.text(this.layoutName(v), x + 12, yy + gh - 10, 16, '#ffffff', { font: 'bold', literal: true });
-            cv.text(this.tag(v), x + gw - 12, yy + gh - 10, 13, C.dim, { align: 'right', literal: true });
-            cv.target(x, yy, gw, gh, () => this.chooseLayout(this.lookKey(), v), 'look:' + v, 16);
+            cv.text(fit(cv, this.layoutName(v), 16, 'bold', gw - 24), x + 12, yy + gh - 26, 16, '#ffffff', { font: 'bold', literal: true });
+            cv.text(fit(cv, this.tag(v), 13, null, gw - 24), x + 12, yy + gh - 9, 13, C.dim, { literal: true });
+            cv.target(x, yy, gw, gh, () => this.chooseLayout(this.lookKey(), v, true), 'look:' + v, 16);
         });
     }
 
@@ -283,28 +338,30 @@ class Page {
     /** HUD: a card per layout with its picture and the drive modes that show it, in two rows. */
     lookCards(cv, bottom) {
         const shown = this.shownName();
-        label(cv, CX, 70, this.yieldNote() || this.cfg.look.name + ' · tap a drive mode to give it that layout');
+        const yn = this.yieldNote();
+        label(cv, CX, 70, yn || this.cfg.look.name);
+        if (!yn) this.catChips(cv, CX + cv.textWidth(this.cfg.look.name.toUpperCase(), 14, { literal: true }) + 30, 70);
         const looks = this.looks(), cols = Math.max(5, Math.ceil(looks.length / 2)), gap = 12, y0 = 84;
         const cw = (CW - gap * (cols - 1)) / cols, ch = (bottom - y0 - 56 - 12 - gap) / 2;
         looks.forEach((v, i) => {
             const x = CX + (i % cols) * (cw + gap), y = y0 + Math.floor(i / cols) * (ch + gap), sel = v === shown;
             glass(cv, x, y, cw, ch, sel);
-            const ih = Math.min(ch - 82, (cw - 20) * 0.624), iw = ih / 0.624;
+            const ih = Math.min(ch - 98, (cw - 20) * 0.624), iw = ih / 0.624;
             this.picture(cv, v, 'big', x + (cw - iw) / 2, y + 10, iw, ih);
             const ty = y + 10 + ih + 22;
-            cv.text(v === 'off' ? 'Off' : this.layoutName(v), x + 12, ty, 17, '#ffffff', { font: 'bold', literal: true });
-            cv.text(this.tag(v), x + cw - 12, ty, 12, C.dim, { align: 'right', literal: true });
+            cv.text(fit(cv, v === 'off' ? 'Off' : this.layoutName(v), 17, 'bold', cw - 24), x + 12, ty, 17, '#ffffff', { font: 'bold', literal: true });
+            cv.text(fit(cv, this.tag(v), 13, null, cw - 24), x + 12, ty + 18, 13, C.dim, { literal: true });
             if (v === 'off') {
                 // the off switch: BMW's own HUD in every drive mode
                 cv.target(x, y, cw, ch, () => { this.set('byMode', false); this.chooseLayout('hudLayout', 'off'); }, 'look:off', 16);
-                cv.text(sel ? 'HUD is off' : 'Tap to turn the HUD off', x + 12, ty + 30, 14, sel ? C.blueHi : C.dim, { literal: true });
+                cv.text(sel ? 'HUD is off' : 'Tap to turn the HUD off', x + 12, ty + 42, 14, sel ? C.blueHi : C.dim, { literal: true });
                 return;
             }
-            cv.target(x, y, cw, ih + 20, () => this.chooseLayout(this.lookKey(), v), 'look:' + v, 16);
+            cv.target(x, y, cw, ih + 20, () => this.chooseLayout(this.lookKey(), v, true), 'look:' + v, 16);
             let cx = x + 12;
             MODES.forEach((m) => {
                 const lit = this.get(m[0]) === v;
-                cx += miniChip(cv, cx, ty + 12, m[1], lit, () => this.chooseLayout(m[0], lit ? 'off' : v), 'mode:' + v + ':' + m[0]) + 6;
+                cx += miniChip(cv, cx, ty + 28, m[1], lit, () => this.chooseLayout(m[0], lit ? 'off' : v), 'mode:' + v + ':' + m[0]) + 6;
             });
         });
         // under the cards: switching with the drive mode, and what shows when it doesn't
@@ -321,7 +378,7 @@ class Page {
         cv.roundRect(x, y, w, h, 10, '#000000');
         const p = name !== 'off' && previews.get(name, size);
         if (p) cv.image(p.id, x, y, w, h);
-        else cv.text(name === 'off' ? "BMW's own " + this.cfg.what : this.layoutName(name), x + w / 2, y + h / 2 + 7, 18, C.dim, { align: 'center', literal: true });
+        else cv.text(fit(cv, name === 'off' ? "BMW's own " + this.cfg.what : this.layoutName(name), 16, null, w - 16), x + w / 2, y + h / 2 + 6, 16, C.dim, { align: 'center', literal: true });
         cv.strokeRoundRect(x, y, w, h, 10, 1, '#ffffff10');
     }
 
@@ -452,6 +509,101 @@ class Page {
             'with cluster-render 0.8.2 or newer.',
             'Turning this off gives Waze its usual place back.',
         ]);
+    }
+
+    /* ---------- BMW colour (cluster) ---------- */
+    /** A colour wheel for BMW's own dash (oem_tint.js): 24 hues round a ring, the one picked in the middle, a preview. */
+    bmwTab(cv, bottom) {
+        label(cv, CX, 70, 'BMW\'s own dash in a colour');
+        const h = this.get('oemTint'), on = isNum(h) && h >= 0;
+        const rgb = (hue) => { const c = hueRgb(hue); return '#' + c.map((v) => ('0' + Math.round(v * 255).toString(16)).slice(-2)).join(''); };
+        const cx = CX + 220, cy = Math.min(320, (bottom + 84) / 2 + 10), R = 168;
+        // the ring: tap a hue
+        for (let i = 0; i < 24; i++) {
+            const hue = i * 15, a = (hue - 90) * Math.PI / 180, x = cx + R * Math.cos(a), y = cy + R * Math.sin(a), sel = on && h === hue;
+            if (sel) cv.circle(x, y, 33, '#ffffff');
+            cv.circle(x, y, sel ? 28 : 25, rgb(hue));
+            cv.target(x - 30, y - 30, 60, 60, () => { this.set('oemTint', hue); this.kick(); }, 'bmw:' + hue, 30);
+        }
+        // the middle: the colour picked, or BMW's white; tap it for white (off)
+        cv.circle(cx, cy, 96, A('#ffffff', 0.10));
+        cv.circle(cx, cy, 84, on ? rgb(h) : '#f2f4f7');
+        cv.text(on ? this.valueText('oemTint') : 'White', cx, cy - 2, 22, '#0b0e13', { align: 'center', font: 'bold', literal: true });
+        cv.text(on ? 'tap for white' : 'BMW\'s own', cx, cy + 24, 15, '#0b0e13', { align: 'center', literal: true });
+        cv.target(cx - 84, cy - 84, 168, 168, () => { this.set('oemTint', -1); this.kick(); }, 'bmw:off', 84);
+        // a preview of the dash: the two scales' outlines in the colour
+        const px = cx + R + 110, pw = CR - px, py = cy - 150;
+        glass(cv, px, py, pw, 300, false);
+        const col = on ? rgb(h) : '#f2f4f7', pcx = px + pw / 2;
+        cv.arc(pcx - pw * 0.24, py + 175, 96, 104, 200, 360, col);
+        cv.arc(pcx + pw * 0.24, py + 175, 96, 104, 180, 340, col);
+        cv.arc(pcx + pw * 0.24, py + 175, 108, 114, 180, 215, '#ff3b2f');
+        cv.text('0', pcx - pw * 0.24, py + 182, 34, '#ffffff', { align: 'center', font: 'bold', literal: true });
+        cv.text('P', pcx + pw * 0.24, py + 182, 34, '#ffffff', { align: 'center', font: 'bold', literal: true });
+        cv.text('preview', px + 16, py + 28, 15, C.dim, { literal: true });
+        const st = this.hud.tint ? this.hud.tint.info() : '';
+        const offNow = this.hud.activeName !== 'off';
+        note(cv, px, py + 330, [
+            offNow ? 'Shows when the theme is Off (BMW\'s own cluster) for the drive mode.' : (st || (on ? 'On BMW\'s own dash now.' : 'BMW\'s own white.')),
+            'The white lines, ticks and numbers take the colour; the needles,',
+            'the red zone and the warning lights keep theirs.',
+        ]);
+    }
+
+    /* ---------- Phone (cluster) ---------- */
+    /** The phone link's QR code (relay.js): a picture or clip for Showcase, from the phone. */
+    phoneTab(cv, bottom) {
+        const relay = this.hud.relay;
+        if (!relay) { note(cv, CX, 100, ['Not in this app.']); return; }
+        const url = relay.url();
+        if (!this.qrM || this.qrM.url !== url) { try { this.qrM = { url, m: qr.encode(url) }; this.qrM.runs = qr.runs(this.qrM.m); } catch (e) { this.qrM = { url, m: null }; } }
+        const m = this.qrM.m, side = Math.min(380, bottom - 90), x0 = CX + 10, y0 = 70;
+        cv.roundRect(x0, y0, side, side, 18, '#ffffff');
+        if (m) {
+            const s = (side - 32) / m.size, ox = x0 + 16, oy = y0 + 16;
+            this.qrM.runs.forEach(([x, y, n]) => cv.fillRect(ox + x * s, oy + y * s, n * s + 0.6, s + 0.6, '#000000'));
+        }
+        const rx = x0 + side + 40, rw = CR - rx;
+        label(cv, rx, 82, 'Send from your phone');
+        cv.text('Scan the code with your phone\'s camera', rx, 124, 24, C.text, { font: 'bold', literal: true });
+        const st = relay.state === 'on' ? ['The car is online: ready', C.live] : relay.state === 'offline' ? ['The car is offline: Store, Settings, Wi-Fi', '#e0a340']
+            : relay.state === 'error' ? ['Not connected: ' + relay.why, '#e0a340'] : ['Connecting...', C.dim];
+        glass(cv, rx, 146, rw, 46, false);
+        cv.circle(rx + 26, 169, 7, st[1]);
+        cv.text(st[0], rx + 46, 176, 18, st[1], { literal: true });
+        const hud = this.cfg.what !== 'cluster';
+        note(cv, rx, 226, [
+            hud ? 'The page it opens sends a picture or a video clip to the Showcase HUD layout.'
+                : 'The page it opens sends a picture or a video clip to the Showcase theme.',
+            'It goes through the internet, encrypted with a key only this car and the code have,',
+            'so the phone can be on any network. Only while parked; a clip plays only in Park.',
+        ]);
+        // what the car has, and Remove for each
+        const md = this.hud.shows;
+        const items = [['Picture', md && md.hasPicture(), () => md.clear('picture')], ['Video clip', md && md.hasClip(), () => md.clear('clip')]];
+        let iy = 316;
+        items.forEach(([name, has, rm], i) => {
+            const x = rx + i * 222, w = 210, h = 46;
+            glass(cv, x, iy, w, h, false);
+            cv.text(name, x + 14, iy + 20, 14, C.dim, { literal: true });
+            cv.text(has ? 'Remove' : 'none', x + 14, iy + 38, 17, has ? '#ff8a7a' : C.dim, { font: has ? 'bold' : 'label', literal: true });
+            if (has) cv.target(x, iy, w, h, () => { rm(); this.kick(); }, 'phone:rm' + i, 12);
+        });
+        const by = iy + 64, bw = 210, bh = 42;
+        glass(cv, rx, by, bw, bh, false);
+        cv.text('New QR code', rx + bw / 2, by + 27, 17, C.text, { align: 'center', font: 'bold', literal: true });
+        cv.target(rx, by, bw, bh, () => { relay.renew(); this.devShown = false; this.kick(); }, 'phone:renew', 14);
+        cv.text('A new QR code stops the old one working.', rx + bw + 20, by + 27, 15, C.dim, { literal: true });
+        // the developer code: the phone page's signal list download asks for it (hidden until tapped)
+        if (hud || !relay.devCode) return;
+        const dy = by + 58, dw = 300;
+        glass(cv, rx, dy, dw, bh, false);
+        cv.text('Developer code', rx + 14, dy + 17, 13, C.dim, { literal: true });
+        cv.text(this.devShown ? relay.devCode.slice(0, 3) + ' ' + relay.devCode.slice(3) : 'Tap to show', rx + 14, dy + 36, 18, this.devShown ? C.text : C.dim, { font: 'bold', literal: true });
+        cv.target(rx, dy, dw, bh, () => { this.devShown = !this.devShown; this.kick(); }, 'phone:dev', 14);
+        glass(cv, rx + dw + 12, dy, 150, bh, false);
+        cv.text('New', rx + dw + 87, dy + 27, 17, C.text, { align: 'center', font: 'bold', literal: true });
+        cv.target(rx + dw + 12, dy, 150, bh, () => { relay.newDevCode(); this.devShown = true; this.kick(); }, 'phone:devnew', 14);
     }
 
     /* ---------- Badge (cluster) ---------- */
@@ -625,7 +777,16 @@ class Page {
         const colW = (CW - 24) / 2, half = Math.ceil(keys.length / 2);
         // issue #8: the drive mode check (raw signal values, only the signals this app listens to: cfg.modeCheck)
         // under the right column while "Change with the drive mode" is on
-        const diag = this.hud.modeDiagLines ? this.hud.modeDiagLines(this.cfg.modeCheck || []) : [];
+        // the Button test's lines go at the top (under the right column they ran off the screen once the list grew)
+        const btn = this.hud.btnLines_ ? this.hud.btnLines_() : [];
+        const all = this.hud.modeDiagLines ? this.hud.modeDiagLines(this.cfg.modeCheck || []) : [];
+        const diag = all.slice(0, all.length - btn.length);
+        if (btn.length) {
+            const bx = CX + 120, bw = CR - 580 - bx;      // clear of Play demo and its note
+            cv.roundRect(bx - 10, 46, bw + 20, 36, 10, C.cell2);
+            cv.text(fit(cv, 'BUTTON TEST  ' + btn[1] + '   ' + btn[2], 14, 'bold', bw), bx, 61, 14, C.live, { font: 'bold', literal: true });
+            cv.text(fit(cv, btn[3], 13, null, bw), bx, 77, 13, C.text, { literal: true });
+        }
         // the page's room depends on the screen (bottom 512 without extra room below it): compact rows (46 high,
         // 52 apart) when the full ones, the drive mode check and the status line don't all fit, tight ones (40, 46)
         // when even those don't, and last one more row on the left with the rows 44 apart, so the check has room
@@ -665,15 +826,18 @@ class Page {
         h = h || 56;
         this.rowBox(cv, x, y, w, name, h);
         const on = this.get(key) === true, tx = x + w - 84, ty = y + h / 2 - 16;
-        cv.roundRect(tx, ty, 66, 32, 16, on ? C.blue : '#ffffff1f');
-        cv.circle(on ? tx + 50 : tx + 16, ty + 16, 12, on ? '#ffffff' : '#c9d1dc');
+        // the iOS switch: green when on, the white knob with a soft shadow
+        cv.roundRect(tx, ty, 62, 36, 18, on ? C.green : '#39393d');
+        cv.circle(on ? tx + 44 : tx + 18, ty + 19, 15, '#00000040');
+        cv.circle(on ? tx + 44 : tx + 18, ty + 18, 15, '#ffffff');
         cv.target(x, y, w, h, () => this.set(key, !on), 'set:' + key, 14);
         return y + h + (h < 56 ? 6 : 8);
     }
     pickRow(cv, x, y, w, name, key, fmt, h) {
         h = h || 56;
         const base = this.rowBox(cv, x, y, w, name, h);
-        const v = this.get(key), text = fmt ? fmt(v) : this.valueText(key);
+        const v = this.get(key), lw = cv.textWidth ? cv.textWidth(name, 19, { literal: true }) : 0;
+        const text = fit(cv, fmt ? fmt(v) : this.valueText(key), 19, 'bold', w - 76 - lw);      // never over the row's name
         cv.text(text, x + w - 40, base, 19, C.blueHi, { align: 'right', font: 'bold', literal: true });
         chevron(cv, x + w - 24, y + h / 2, C.dim);
         cv.target(x, y, w, h, () => { this.picker = { key, title: name, fmt }; this.kick(); }, 'set:' + key, 14);
@@ -755,20 +919,25 @@ function warnText(k, v, us) {
 /** a "timeZone" setting value as the row shows it (shared/tz.js) */
 function tzText(v) { return tz.name(v); }
 function fmtInt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
-function label(cv, x, y, s) { cv.text(s.toUpperCase(), x, y, 14, C.label, { font: 'bold', spacing: 2.4, literal: true }); }
+function label(cv, x, y, s) { cv.text(s.toUpperCase(), x, y, 14, C.label, { spacing: 0.8, literal: true }); }
 function note(cv, x, y, lines) { lines.forEach((s, i) => cv.text(s, x, y + i * 26, 17, C.dim, { literal: true })); }
+/** An iOS grouped cell: grey on black, rounded; the picked one ringed in iOS blue. */
 function glass(cv, x, y, w, h, sel) {
-    if (sel) {
-        cv.card(x, y, w, h, 16, [[0, A(C.blue, 0.16)], [1, A(C.blueDeep, 0.05)]]);
-        cv.strokeRoundRect(x, y, w, h, 16, 2, C.blue);
-    } else {
-        cv.card(x, y, w, h, 16, [[0, '#ffffff0b'], [1, '#ffffff04']]);
-        cv.strokeRoundRect(x, y, w, h, 16, 1, C.line);
-    }
+    cv.roundRect(x, y, w, h, 14, C.cell);
+    if (sel) cv.strokeRoundRect(x + 1, y + 1, w - 2, h - 2, 13, 2.5, C.blue);
+}
+/** s cut with an ellipsis to fit max px at this size (the cards' and the sidebar's names). */
+function fit(cv, s, size, font, max) {
+    s = String(s || '');
+    if (!cv.textWidth || max <= 0) return s;
+    const o = font ? { font, literal: true } : { literal: true };
+    if (cv.textWidth(s, size, o) <= max) return s;
+    while (s.length > 1 && cv.textWidth(s + '…', size, o) > max) s = s.slice(0, -1);
+    return s.replace(/\s+$/, '') + '…';
 }
 function chip(cv, x, y, text, on, run, key) {
     const w = cv.textWidth(text, 16, { font: 'bold', literal: true }) + 30, h = 36;
-    cv.roundRect(x, y, w, h, h / 2, on ? C.blue : '#ffffff12');
+    cv.roundRect(x, y, w, h, h / 2, on ? C.blue : C.cell2);
     cv.text(text, x + w / 2, y + 24, 16, on ? '#ffffff' : C.off, { align: 'center', font: 'bold', literal: true });
     cv.target(x, y, w, h, run, key, h / 2);
     return w;
@@ -776,13 +945,13 @@ function chip(cv, x, y, text, on, run, key) {
 /** A small chip (the HUD cards' drive modes). */
 function miniChip(cv, x, y, text, on, run, key) {
     const w = cv.textWidth(text, 13, { font: 'bold', literal: true }) + 18, h = 28;
-    cv.roundRect(x, y, w, h, h / 2, on ? C.blue : '#ffffff12');
+    cv.roundRect(x, y, w, h, h / 2, on ? C.blue : C.cell2);
     cv.text(text, x + w / 2, y + 19, 13, on ? '#ffffff' : C.off, { align: 'center', font: 'bold', literal: true });
     cv.target(x, y, w, h, run, key, h / 2);
     return w;
 }
 function stepBtn(cv, x, y, sign, live, run, key) {
-    cv.roundRect(x, y, 48, 38, 10, live ? '#ffffff14' : '#ffffff07');
+    cv.roundRect(x, y, 48, 38, 10, live ? C.cell2 : '#ffffff0a');
     const c = live ? C.text : '#ffffff30';
     cv.fillRect(x + 15, y + 18, 18, 2.5, c);
     if (sign === '+') cv.fillRect(x + 22.75, y + 10, 2.5, 18, c);
@@ -798,8 +967,7 @@ function dashed(cv, x, y, w, h, c) {
     for (let t = 0; t < h; t += d + g) { const l = Math.min(d, h - t); cv.fillRect(x, y + t, 2, l, c); cv.fillRect(x + w - 2, y + t, 2, l, c); }
 }
 function padBtn(cv, x, y, s, what, run, key) {
-    cv.card(x, y, s, s, 16, [[0, '#ffffff12'], [1, '#ffffff06']]);
-    cv.strokeRoundRect(x, y, s, s, 16, 1, C.line);
+    cv.roundRect(x, y, s, s, 16, C.cell2);
     const cx = x + s / 2, cy = y + s / 2, a = 13, c = '#ffffff';
     if (what === 'up') cv.quad([[cx, cy - a], [cx + a, cy + a * 0.7], [cx, cy + a * 0.7], [cx - a, cy + a * 0.7]], c);
     else if (what === 'down') cv.quad([[cx, cy + a], [cx - a, cy - a * 0.7], [cx, cy - a * 0.7], [cx + a, cy - a * 0.7]], c);
@@ -812,7 +980,19 @@ function chevron(cv, x, y, c) { cv.line(x - 4, y - 7, x + 3, y, 2.5, c); cv.line
 function check(cv, x, y, c) { cv.line(x - 9, y, x - 3, y + 6, 3, c); cv.line(x - 3, y + 6, x + 9, y - 7, 3, c); }
 
 /** Line icons for the rail, about 26 px, centred on (x, y). */
-function icon(cv, name, x, y, c) {
+function icon(cv, name, x, y, c, k) {
+    if (k && k !== 1) {
+        // drawn at about 26 px; scaled about (x, y) by wrapping the canvas calls (the kit's canvas has no transform)
+        const t = (px, py) => [x + (px - x) * k, y + (py - y) * k];
+        const z = Object.create(cv);
+        z.line = (a, b, cc, d, w, col) => { const p = t(a, b), q = t(cc, d); return cv.line(p[0], p[1], q[0], q[1], w * k, col); };
+        z.circle = (a, b, r, col) => { const p = t(a, b); return cv.circle(p[0], p[1], r * k, col); };
+        z.arc = (a, b, r0, r1, a0, a1, col) => { const p = t(a, b); return cv.arc(p[0], p[1], r0 * k, r1 * k, a0, a1, col); };
+        z.strokeRoundRect = (a, b, w, h, r, lw2, col) => { const p = t(a, b); return cv.strokeRoundRect(p[0], p[1], w * k, h * k, r * k, lw2 * k, col); };
+        z.polyline = (pts, w, col) => cv.polyline(pts.map((q) => t(q[0], q[1])), w * k, col);
+        z.quad = (pts, col) => cv.quad(pts.map((q) => t(q[0], q[1])), col);
+        return icon(z, name, x, y, c, 1);
+    }
     const lw = 2.2;
     if (name === 'screen') {
         cv.strokeRoundRect(x - 13, y - 10, 26, 17, 3, lw, c);
@@ -841,6 +1021,9 @@ function icon(cv, name, x, y, c) {
         cv.arc(x, y, 11, 13.2, 0, 360, c);
         cv.line(x - 8, y, x + 8, y, 1.4, c); cv.line(x, y - 8, x, y + 8, 1.4, c);
         cv.circle(x + 4.5, y - 4, 3.2, c);
+    } else if (name === 'phone') {
+        cv.strokeRoundRect(x - 8, y - 13, 16, 26, 4, lw, c);
+        cv.line(x - 3, y + 9, x + 3, y + 9, lw, c);
     } else if (name === 'cog') {
         cv.arc(x, y, 6.5, 9, 0, 360, c);
         for (let i = 0; i < 8; i++) {

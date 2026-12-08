@@ -1,0 +1,19 @@
+name = "animotion-activate"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Make the store first: npx wrangler kv namespace create LICENCES   (then paste its id below)
+[[kv_namespaces]]
+binding = "LICENCES"
+id = "PASTE_THE_KV_NAMESPACE_ID_HERE"
+
+[vars]
+APP_ID = "animotion"
+SHOP_NAME = "ANIMOTION"
+SHOP_URL = ""          # your Shopify product page, shown on the code page and the car's QR code
+PRODUCT_MATCH = ""     # optional: only orders with a line whose title or SKU contains this get a code
+
+# Secrets (never in this file):
+#   npx wrangler secret put ADMIN_KEY
+#   npx wrangler secret put SHOPIFY_WEBHOOK_SECRET
+#   optional email: npx wrangler secret put RESEND_API_KEY   and MAIL_FROM in [vars], e.g. "ANIMOTION <codes@yourdomain.com>"

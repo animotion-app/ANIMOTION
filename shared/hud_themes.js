@@ -128,7 +128,7 @@ const THEMES = {
         ink: [12, 12, 14, 255], accent: [41, 163, 255, 255], well: [0, 0, 0, 255], gear: [255, 255, 255, 255],
         gold: [255, 209, 64, 255], sky: [41, 163, 255, 255],
     },
-    // 992 GT3 RS (layout rs.json in Cluster Themes): five dials, yellow needles, white scales on black.
+    // the base the Game Boi, Beerus Space and Showcase themes build on (once the 992 GT3 RS theme's, removed Dec 2026)
     rs: {
         name: '992 GT3 RS',
         fg: [255, 255, 255, 255], dim: [150, 156, 164, 255], track: [255, 255, 255, 40], arc: [255, 204, 0, 255],
@@ -255,6 +255,37 @@ const THEMES = {
     },
 };
 // every theme: the shift-point red, used by "hot" (the gear and SHIFT at the shift point, the rev bar past it)
+// Game Boi (layout gb.json): ink on the LCD (fg, dim), white on the bezel (light), grey for POWER (soft), dark on the body (label)
+(function () {
+    const ink = [16, 24, 10, 255];
+    THEMES.gb = Object.assign({}, THEMES.rs, { name: 'Game Boi', fg: ink, dim: [85, 96, 58, 255], accent: ink, arc: ink, line: ink, head: ink, gear: ink, track: [163, 194, 61, 255], light: [245, 245, 245, 255], soft: [205, 205, 210, 255], label: [30, 30, 34, 255] });
+})();
+// Game Boi Charizard (layout gbc.json): as Game Boi, on the amber LCD in every drive mode
+(function () {
+    THEMES.gbc = Object.assign({}, THEMES.gb, { name: 'Game Boi Charizard', dim: [96, 66, 18, 255], track: [211, 150, 40, 255] });
+})();
+// Game Boi HUD (layouts gb / gb_sport in Custom HUDs): the cluster's LCD colours lit on the black HUD, lime for Comfort, amber for Sport
+(function () {
+    const mk = (name, fg, dim) => Object.assign({}, THEMES.mario, { name, fg, dim, gold: fg, arc: fg, line: fg, head: fg, gear: fg, accent: fg, track: dim.slice(0, 3).concat(96) });
+    THEMES.gb_hud = mk('Game Boi', [196, 232, 82, 255], [150, 182, 60, 255]);
+    THEMES.gb_hud_sport = mk('Game Boi', [255, 190, 70, 255], [205, 145, 45, 255]);
+    THEMES.gbc_hud = mk('Game Boi Charizard', [255, 190, 70, 255], [205, 145, 45, 255]);      // Game Boi Charizard: amber in every mode
+})();
+// Beerus Space (layout bs.json): the cartoon font's two tones, white fading to ice blue inside a blue outline in Comfort,
+// to pink inside a purple outline in Sport (text "sportColor2" / "sportOutline"); the glow in the outline colour
+(function () {
+    THEMES.bs = Object.assign({}, THEMES.rs, { name: 'Beerus Space', fg: [255, 255, 255, 255], dim: [158, 196, 255, 255], accent: [111, 208, 255, 255],
+        arc: [111, 208, 255, 255], line: [111, 208, 255, 255], head: [111, 208, 255, 255], gear: [255, 255, 255, 255], track: [34, 53, 90, 255],
+        bsFill2: [160, 220, 255, 255], bsLine: [30, 110, 230, 255], bsFill2S: [240, 160, 255, 255], bsLineS: [150, 40, 220, 255], glow: 0.45 });
+})();
+// Beerus Space HUD (layouts bs / bs_sport in Custom HUDs): the cluster's two-tone font lit on the HUD (white to ice blue in a blue
+// outline; Sport: to pink in purple); fg / dim colour the Sport rpm bar
+(function () {
+    const mk = (name, accent, dim, fill2, line) => Object.assign({}, THEMES.mario, { name, fg: accent, dim, gold: accent, arc: accent, line: accent, head: accent, gear: accent,
+        accent, track: dim.slice(0, 3).concat(96), bsFill: [255, 255, 255, 255], bsFill2: fill2, bsLine: line, glow: 0.45 });
+    THEMES.bs_hud = mk('Beerus Space', [111, 208, 255, 255], [60, 110, 170, 255], [160, 220, 255, 255], [40, 120, 240, 255]);
+    THEMES.bs_hud_sport = mk('Beerus Space', [215, 123, 255, 255], [120, 60, 160, 255], [240, 160, 255, 255], [160, 50, 230, 255]);
+})();
 Object.keys(THEMES).forEach((k) => { THEMES[k].hot = [255, 42, 42, 255]; });
 
 // Redline layout (after cauliflowermossgrape's Redline app): rev bar segments ramp rev.from -> rev.to up to
@@ -274,4 +305,22 @@ function color(theme, c) {
     return theme[c] || theme.fg;
 }
 
+// Showcase (layout sc.json): white numbers, a blue-grey for labels, the accent ice blue (red in Sport: "sportColor")
+(function () {
+    THEMES.sc = Object.assign({}, THEMES.rs, { name: 'Showcase', fg: [245, 248, 255, 255], dim: [128, 146, 178, 255], accent: [110, 196, 255, 255],
+        arc: [110, 196, 255, 255], line: [110, 196, 255, 255], head: [110, 196, 255, 255], gear: [245, 248, 255, 255], track: [30, 42, 66, 255], scRed: [255, 96, 80, 255] });
+    // one per colour of the scColor setting (showcase.js COLORS): the scale numbers and accents in it, Sport no different
+    const C = require('./showcase').COLORS;
+    Object.keys(C).forEach((k) => {
+        const c = C[k], dim = c.map((v) => Math.round(v * 0.62 + 40));
+        THEMES['sc_' + k] = Object.assign({}, THEMES.sc, { accent: c.concat(255), arc: c.concat(255), line: c.concat(255), head: c.concat(255), dim: dim.concat(255), scRed: c.concat(255) });
+    });
+})();
+// Showcase HUD (layout sc.json in Custom HUDs): white and a soft blue on the black HUD
+(function () {
+    THEMES.sc_hud = Object.assign({}, THEMES.mario, { name: 'Showcase', fg: [235, 245, 255, 255], dim: [140, 190, 240, 255], gold: [235, 245, 255, 255], arc: [110, 196, 255, 255],
+        line: [110, 196, 255, 255], head: [110, 196, 255, 255], gear: [235, 245, 255, 255], accent: [110, 196, 255, 255], track: [70, 110, 160, 96] });
+})();
+// Lyric HUD (layout lyrics.json in Custom HUDs): the line in white, the rest in a soft blue
+(function () { THEMES.ly_hud = Object.assign({}, THEMES.sc_hud, { name: 'Lyric HUD' }); })();
 module.exports = { THEMES, M_STRIPE, LIGHTS, VERDICT, color };

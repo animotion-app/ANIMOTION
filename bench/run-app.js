@@ -148,6 +148,11 @@ process.on('message', (m) => {
     } else if (m.t === 'set') press(m.key, m.value);
     else if (m.t === 'drive') drive = m.value;
     else if (m.t === 'shiftTest' && hud) hud.testShift();
+    // the BC button on the left stalk, as the car sends it (0x40 while held): POST /bc {"ms": 200} (a hold: 1200)
+    else if (m.t === 'bc') {
+        hu.feed('de.bmw.body.Light', 'IndicatorSteeringColumn', { operationColumnStalks: 64 });
+        setTimeout(() => hu.feed('de.bmw.body.Light', 'IndicatorSteeringColumn', { operationColumnStalks: 0 }), m.ms || 200);
+    }
     else if (m.t === 'nav') fakeNav.set(m.scenario);
     else if (m.t === 'demo' && hud) { if (m.play) log.info('bench: play demo ' + (hud.playDemo(m.at) ? 'started' : 'refused (' + hud.demoBlocked() + ')')); else hud.stopDemo(); }
 });

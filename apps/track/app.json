@@ -1,0 +1,199 @@
+{
+  "id": "track",
+  "title": "Track",
+  "description": "A track-day dash for the centre screen, as race cars have: a GPS lap timer (set the start/finish line where you are; lap times to a few hundredths, three sectors, a live delta against your best lap), tyre pressures and temperatures per corner with cold / ready / hot colours, the g-forces with their peaks, top speed, a 0-60 / 0-100 timer, oil and coolant. Laps are kept per track.",
+  "version": "0.1.0",
+  "internet": true,
+  "maxDiskUsage": 20971520,
+  "vendor": "custom",
+  "loggingId": "TRK1",
+  "autostart": false,
+  "iconGlyph": "TR",
+  "shared": [
+    "probe.js",
+    "nmea.js",
+    "laps.js",
+    "relay.js",
+    "qr.js"
+  ],
+  "signals": {
+    "de.bmw.infotainment.vehicle.CDS": {
+      "statusEngineSpeed2": "rs",
+      "statusEngineTemperature": "rs"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "statusGearboxDrive": "s",
+      "DataPowerTrain2": "s"
+    },
+    "de.bmw.infotainment.vehicle.CDS2": {
+      "statusLongitudinalAccelerationMassCenter": "rs",
+      "statusLateralAccelerationMassCenter": "rs"
+    },
+    "de.bmw.infotainment.vehicle.TPMS": {
+      "statusTyrePressure": "rs",
+      "statusTyreTemperature": "rs",
+      "statusTargetTyrePressure": "rs",
+      "_optional": "tyre pressures and temperatures"
+    },
+    "de.bmw.sensors.gnss.GnssPositioning": {
+      "_broadcasts": [
+        "positioning"
+      ],
+      "_optional": "GPS (NMEA) for the lap timer"
+    },
+    "de.bmw.infotainment.SatellitePositioning": {
+      "_broadcasts": [
+        "updatePosition"
+      ],
+      "_optional": "GPS (NMEA) for the lap timer"
+    },
+    "de.bmw.infotainment.navigation.PositioningCAN": {
+      "statusGpsPosition": "rs",
+      "gpsRawData": "rs",
+      "_optional": "GPS position (raw)"
+    },
+    "de.bmw.chassis.SpeedAcceleration": {
+      "YawSpeedVehicle": "s",
+      "LateralAccelerationCenterOfGravity": "s",
+      "_optional": "yaw rate"
+    },
+    "de.bmw.chassis.RollPitchRateAccelerationVerticalProvision": {
+      "_broadcasts": [
+        "pitchRateCog",
+        "rollRateCog"
+      ],
+      "_optional": "roll and pitch"
+    },
+    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
+      "_instances": "SystemFunctionsInternalTasuInst1",
+      "_methods": [
+        "sendTasuRequest"
+      ],
+      "_broadcasts": [
+        "sendTasuResponse"
+      ]
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "Track",
+      "buttons": [
+        [
+          "BTN_SETTINGS",
+          "All settings"
+        ]
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "units",
+      "label": "Units",
+      "type": "choice",
+      "default": "us",
+      "options": [
+        [
+          "us",
+          "mph"
+        ],
+        [
+          "metric",
+          "km/h"
+        ]
+      ]
+    },
+    {
+      "key": "tempUnit",
+      "label": "Temperature",
+      "type": "choice",
+      "default": "c",
+      "options": [
+        [
+          "c",
+          "°C"
+        ],
+        [
+          "f",
+          "°F"
+        ]
+      ]
+    },
+    {
+      "key": "tyreCold",
+      "label": "Tyres cold below",
+      "type": "number",
+      "unit": "°C",
+      "default": 25,
+      "steps": [
+        10,
+        15,
+        20,
+        25,
+        30,
+        35,
+        40
+      ]
+    },
+    {
+      "key": "tyreHot",
+      "label": "Tyres hot above",
+      "type": "number",
+      "unit": "°C",
+      "default": 70,
+      "steps": [
+        50,
+        55,
+        60,
+        65,
+        70,
+        75,
+        80,
+        90,
+        100
+      ]
+    },
+    {
+      "key": "redline",
+      "label": "Redline",
+      "type": "number",
+      "unit": "rpm",
+      "default": 7000,
+      "steps": [
+        5000,
+        5500,
+        6000,
+        6500,
+        7000,
+        7200,
+        7500,
+        8000
+      ]
+    },
+    {
+      "key": "demo",
+      "label": "Demo data",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Until the car answers"
+        ],
+        [
+          "on",
+          "On"
+        ],
+        [
+          "off",
+          "Off"
+        ]
+      ]
+    }
+  ],
+  "config": {}
+}

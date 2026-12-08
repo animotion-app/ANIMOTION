@@ -164,6 +164,20 @@
  *             Proven by Redline with CarPlay / Apple Maps only; Waze over CarPlay sends the car no turns.
  *             Any text or badge with "navHide": true is drawn empty while the nav widget shows a turn (a layout with no
  *             free corner puts the directions over something less needed then).
+ *   gbchud    the Game Boi Charizard HUD's parts (shared/gbcdash.js, layouts from tools/gen_gbc_hud.js): gbhud's box or rpm
+ *             bar, melting ("melt" 0..1, "partH": the part's height; the layer's extra height is room for the drips).
+ *   gbcheat / gbcpic  effect layers, the Game Boi Charizard theme (shared/gbcdash.js, layout from tools/gen_gbc_cluster.js),
+ *             over a gbdash console ("lcd": "amber" keeps its LCD amber, "carBySpeed": true places the car by the speed):
+ *             the heat (Sport: glow, red-hot frame, the screen and buttons drip, the car melts near the dragon; Comfort: the
+ *             window's edge glows, small drips), and a picture window per drive mode (an RGBA art, like gbpic) with a pixel
+ *             tail fire ("fire": its box, "cell": px, "lines": 1 for heat lines). Both on the clock below.
+ *   bssky / bsaura / bsplanet  effect layers, the Beerus Space theme (shared/bsdash.js, layout from tools/gen_bs_cluster.js):
+ *             the living space background (the drive mode's picture, R8 assets from tools/bake_bs_art.py, kept per
+ *             connection and dropped when another theme shows), Sport's fire round Beerus (bsaura, shown in Sport only),
+ *             and a dial planet ("planet": "speed" | "rpm": ring gauge, moon, rings, fuel / oil bar). On the clock below,
+ *             at 60 Hz for these.
+ * Text "outline" (a two-tone font with a fill atlas, hud_text.js): the glyph in that role, its fill in "color" / "color2";
+ *   "sportOutline" / "sportColor" / "sportColor2": the roles while the car is in Sport.
  * Any image widget: "own": true gives it its own image layer instead of a place in a packed sheet (above).
  * Any widget: "conn": 0..3 puts its layer (or its sheet) on that connection to cluster-render. The 8-layer limit
  *   is per connection, so a second socket from the same app gets another 8 (DukeAPenguin saw 28 layers over four
@@ -284,7 +298,18 @@ const smartTemps = require('./smart_temps');        // "showWhen": "abnormal", t
 const hudHoliday = require('./hud_holiday');
 const DemoShow = require('./demo_script');
 const hudData = require('./hud_data');
-const RS = require('./rs');                         // the 992 GT3 RS theme's dial layer (rsdash)
+const GB = require('./gbdash');                     // the Game Boi theme's console (gbdash) and picture windows (gbpic)
+const GBC = require('./gbcdash');                   // Game Boi Charizard: the console with the heat (gbcdash), the dragons (gbcpic)
+const BS = require('./bsdash');                     // the Beerus Space theme's sky (bssky) and dial planets (bsplanet)
+const SC = require('./showcase');                    // the Showcase theme: the driver's picture or clip in the cluster
+// the cluster app's own (the HUD app's package may not hold them: loaded only if there, never at the cost of the app)
+const optional = (m) => { try { return require(m); } catch (e) { return {}; } };
+const { OemPicture } = optional('./oem_picture');   // that picture in the middle of BMW's own dash (theme off)
+const { OemTint } = optional('./oem_tint');         // BMW's own dash in a colour (theme off, the BMW colour wheel)
+const { PopupWatch } = require('./popup_watch');
+const { Relay } = require('./relay');               // the phone link: pictures and clips through ntfy.sh, end to end encrypted
+const { Lyrics } = require('./lyrics');             // timed lyrics for the song playing (the Lyric HUD), from LRCLIB
+const qr = require('./qr');    // BMW's pop-ups: a window through the theme while one shows
 const Mario = require('./mario');                   // the Mario theme's widgets (mariobar, mariosky, mariogl, mariogr, artimg, marioghost)
 const Garland = require('./garland');               // the holiday light string (widget type "garland")
 const DEMO_AMBER = [255, 176, 40];      // the DEMO tag's colour
@@ -298,8 +323,105 @@ const CLAIM_MS = 1000;
 
 const BOOST_SCALE = { factor: 0.01, offset: 0, invalid: 255 }; // see header comment
 // the widget types drawn as pixels (image layers, packed into sheets unless "own": true); the rest are shaders
-const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true };
+const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true, scpic: true };
 const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true };   // effects that take u_time from the renderer's clock
+// Room for the car's messages ("msgRoom", on by default, cluster only): BMW shows its pop-ups (seatbelt, doors, Check Control)
+// at the bottom centre of the cluster, over the top of its strip. The app gets no signal when one shows, so every layer
+// leaves that area see-through all the time: an effect's shader is wrapped so it fades to nothing there, an image layer's
+// pixels are faded there as they are sent. A rounded box in cluster px (x, y, w, h, corner radius), fading over MSG_FEATHER px
+// round it. Measured off photos of the X3's popups (Dec 4 2026): the panel from about y 614, about 380 px wide.
+// "msgRoom": 'soft' (the default) keeps the theme there at MSG_SOFT of its opacity, so it still reads as one picture and a
+// pop-up shows through it; 'clear' fades it out altogether; 'off' draws over the area as before (car photos Dec 4 2026: the
+// clear cut-out showed BMW's dark strip panel as a notch in every theme).
+const MSG_ROOM = [700, 600, 520, 120, 24], MSG_FEATHER = 64, MSG_SOFT = 0.88;
+let msgFloor = 0;                // the opacity left inside the box: set by _msgOn from the setting
+/** The see-through factor (0 inside the box .. 1 clear of it) at cluster px (px, py). */
+function msgFactor(px, py) {
+    const [x, y, w, h, r] = MSG_ROOM;
+    const qx = Math.abs(px - (x + w / 2)) - (w / 2 - r), qy = Math.abs(py - (y + h / 2)) - (h / 2 - r);
+    const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+    const f = d <= 0 ? 0 : d >= MSG_FEATHER ? 1 : d / MSG_FEATHER;
+    return msgFloor + (1 - msgFloor) * f * f * (3 - 2 * f);
+}
+/** A layer at (lx, ly) of w x h reaches the message area (with its fade). */
+function msgTouches(lx, ly, w, h) {
+    const [x, y, mw, mh] = MSG_ROOM, f = MSG_FEATHER;
+    return lx < x + mw + f && lx + w > x - f && ly < y + mh + f && ly + h > y - f;
+}
+const glf = (v) => (Math.round(v * 100) / 100).toFixed(2);
+/**
+ * An effect's shader with the message area cut out: its main() renamed and a new one that calls it, then fades the colour
+ * (alpha and colour together: right for premultiplied and plain blending alike) to nothing over the area, at the layer's
+ * own px (v_uv x its size, from the layer's top left). Constants only, no uniform to send. null when the shader has no
+ * v_uv or main() to wrap (left as it is).
+ */
+function msgShader(fs, lx, ly, w, h) {
+    const re = /void\s+main\s*\(\s*(?:void)?\s*\)/;
+    if (!re.test(fs) || !/varying\s+(?:highp\s+|mediump\s+)?vec2\s+v_uv\s*;/.test(fs) || /msg_main/.test(fs)) return null;
+    const [x, y, mw, mh, r] = MSG_ROOM;
+    const cx = x + mw / 2 - lx, cy = y + mh / 2 - ly;
+    return fs.replace(re, 'void msg_main()') + '\nvoid main() {\n    msg_main();\n' +
+        '    vec2 msgp = v_uv * vec2(' + glf(w) + ', ' + glf(h) + ');\n' +
+        '    vec2 msgq = abs(msgp - vec2(' + glf(cx) + ', ' + glf(cy) + ')) - vec2(' + glf(mw / 2 - r) + ', ' + glf(mh / 2 - r) + ');\n' +
+        '    float msgd = length(max(msgq, 0.0)) + min(max(msgq.x, msgq.y), 0.0) - ' + glf(r) + ';\n' +
+        '    gl_FragColor *= mix(' + glf(msgFloor) + ', 1.0, smoothstep(0.0, ' + glf(MSG_FEATHER) + ', msgd));\n}\n';
+}
+/**
+ * A theme's Waze window (layout "mapWin", Dec 5 2026): the effect fs of a widget with "mapWin": true at (lx, ly), w x h,
+ * made see-through inside a rounded window that hud.js animates (uniform u_wzw: x, y, w, h in panel px, w 0 = none;
+ * its corner radius in u_wzc.w) with a ring round it (u_wzc: rgb 0..1, the ring's width in px from u_wzr.x). The map is
+ * hosted under the connection's lowest layer (that widget's), so it shows through. Null when fs can't take it.
+ */
+function winShader(fs, lx, ly, w, h) {
+    const re = /void\s+main\s*\(\s*(?:void)?\s*\)/;
+    if (!re.test(fs) || !/varying\s+(?:highp\s+|mediump\s+)?vec2\s+v_uv\s*;/.test(fs) || /wz_main/.test(fs)) return null;
+    return fs.replace(re, 'void wz_main()') + '\nuniform vec4 u_wzw;\nuniform vec4 u_wzc;\nvoid main() {\n    wz_main();\n' +
+        '    if (u_wzw.z > 0.5) {\n' +
+        '        vec2 wzp = v_uv * vec2(' + glf(w) + ', ' + glf(h) + ') + vec2(' + glf(lx) + ', ' + glf(ly) + ');\n' +
+        '        float wzr = min(u_wzc.w, 0.5 * min(u_wzw.z, u_wzw.w));\n' +
+        '        vec2 wzq = abs(wzp - (u_wzw.xy + 0.5 * u_wzw.zw)) - (0.5 * u_wzw.zw - vec2(wzr));\n' +
+        '        float wzd = length(max(wzq, 0.0)) + min(max(wzq.x, wzq.y), 0.0) - wzr;\n' +
+        '        gl_FragColor *= clamp(wzd + 0.5, 0.0, 1.0);\n' +
+        '        float wzk = clamp(wzd + 0.5, 0.0, 1.0) * clamp(5.5 - wzd, 0.0, 1.0);\n' +
+        '        gl_FragColor = mix(gl_FragColor, vec4(u_wzc.rgb, 1.0), wzk);\n' +
+        '    }\n}\n';
+}
+/**
+ * Image pixels on their way to a layer at (ox, oy) (cluster px), faded over the message area: rects in the layer's px with
+ * their rows packed one after another in buf (null: the whole w x h layer). A copy when anything changes, so the caller's
+ * buffer (kept to find what changed next time) stays as painted.
+ */
+function msgPixels(buf, rects, ox, oy, lw, lh) {
+    const rs = rects && rects.length ? rects : [{ x: 0, y: 0, w: lw, h: lh }];
+    const [mx, my, mw, mh] = MSG_ROOM, f = MSG_FEATHER;
+    let out = null, off = 0;
+    rs.forEach((r) => {
+        const x0 = Math.max(r.x, mx - f - ox), x1 = Math.min(r.x + r.w, mx + mw + f - ox);
+        const y0 = Math.max(r.y, my - f - oy), y1 = Math.min(r.y + r.h, my + mh + f - oy);
+        if (x0 < x1 && y0 < y1) {
+            if (!out) out = Buffer.from(buf);
+            for (let yy = y0; yy < y1; yy++) {
+                for (let xx = x0; xx < x1; xx++) {
+                    const k = msgFactor(xx + ox + 0.5, yy + oy + 0.5);
+                    if (k >= 1) continue;
+                    const i = off + ((yy - r.y) * r.w + (xx - r.x)) * 4;
+                    if (k <= 0) { out[i] = 0; out[i + 1] = 0; out[i + 2] = 0; out[i + 3] = 0; }
+                    else { out[i] = Math.round(out[i] * k); out[i + 1] = Math.round(out[i + 1] * k); out[i + 2] = Math.round(out[i + 2] * k); out[i + 3] = Math.round(out[i + 3] * k); }
+                }
+            }
+        }
+        off += r.w * r.h * 4;
+    });
+    return out || buf;
+}
+const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
+// the Game Boi consoles that widen for the Waze window (u_e.x / u_gbm.z: px each way, hud.js mapShift)
+const GB_CONSOLES = { gbdash: true, gbcdash: true, gbcheat: true };
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
+const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
+const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
+const GUARD_CALM_MS = 60000;   // a theme up this long starts its count again
 const STATUS_ASK_MS = 2000;      // after a rebuild: ask cluster-render for its own status text
 // an image layer is "stalled" until its first pixels reach cluster-render, which after a rebuild takes a second or two
 // through the upload budget: normal. Only one still stalled this long is logged as a problem (and its recovery)
@@ -316,6 +438,17 @@ const TICK_MS = 50;              // 20 Hz: shift bar and gauges
 const TEXT_MS = 200;             // text re-draws at most 5 times a second (what BMW's own readouts do)
 const TARGET_SIZES = { hud: [800, 480], panel: [1920, 720] };
 const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
+const BC_HOLD_MS = 800;          // BC held this long: the next theme instead (a short press opens the theme's Waze window)
+// HUD layouts that swap with their Sport version by themselves (picking either one for any mode: the rev bar in Sport only)
+const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbc: 'gbc_sport', bs: 'bs_sport' };
+// Custom Clusters' own HUD (config.mergedHud, Dec 5 2026): with "HUD matches the cluster" on, the HUD layout that goes
+// with the cluster theme picked now (its Sport twin swaps in by itself)
+const FOLLOW = { off: 'off', mario: 'mario', gb: 'gb', gbc: 'gbc', bs: 'bs' };
+// the all-in-one app (config.merged: the cluster and the HUD in one app) says what it draws here about every second,
+// one file per target; Custom Clusters and Custom HUDs (config.yieldToMerged) step aside on that target while it is
+// fresh and on, so two apps never draw on the cluster or the HUD at once
+const MERGED_DIR = process.env.SCREEN_DIR || '/dev/shm/bimmer-lab';
+const MERGED_FRESH_MS = 5000;
 // a plug-in hybrid's eDrive mode (issue #31; the idea from FDX100's KurdBimmer Themes): its own theme when the driver
 // picked one ("In Hybrid" / "In Electric", Cluster Themes), else the drive mode's
 const PHEV_KEY = { hybrid: 'inHybrid', electric: 'inElectric' };
@@ -531,6 +664,7 @@ class HudApp {
         this.layoutTheme = null;         // the active layout's own theme, if it has one
         this.layouts = new Layouts(ctx.dataDir, this.log, this.size);
         this.widgets = new Map();        // widget.id -> { w, ref, sheet | null, last, lastPaint }
+        this.bsFs = new Map();           // Beerus Space widget id -> the shader it was made with (a level of bsdash.js shaderAt)
         this.sheets = [];                // the packed image layers: { ref, klass, z, x, y, w, h, members, buf }
         this.boostFes = null; this.boostFesAt = 0;    // bar, from the sport display signal
         this.boostDme = null; this.boostDmeAt = 0;    // bar, from the engine unit (fallback)
@@ -551,6 +685,13 @@ class HudApp {
         this.driveRaw = null;            // a drive mode value the car sent that we don't know (shown in the status)
         this.driveVariant = null;        // 'plus' (Sport+ / Comfort+ / Eco Pro+), 'individual', 'adaptive' (Comfort), or null
         this.drivePhev = null;           // a plug-in hybrid's 'hybrid' / 'electric' (phevSlotOf), else null
+        // the last drive mode, from the previous drive: the first layout is then the right one for it, not the default one
+        // that is dropped and drawn again when the car says the mode (the car's own report still wins)
+        this.modeFile = path.join(ctx.dataDir || '.', 'last_mode.json');
+        try {
+            const m = JSON.parse(fs.readFileSync(this.modeFile, 'utf8'));
+            if (m && MODE_KEY[m.mode]) { this.driveMode = m.mode; this.driveVariant = m.variant || null; this.drivePhev = m.phev || null; }
+        } catch (e) { /* none yet */ }
         this.phevSeen = false;           // the car sent a plug-in hybrid mode: the page shows In Hybrid / In Electric
         this.carUnits = { press: null, temp: null, psiSeen: false };   // the car's display units, for the TPMS values
         this.program = null;             // 'S' / 'M' from the MDrive gearbox display, else null (D)
@@ -576,6 +717,45 @@ class HudApp {
         this.diagAt = {};                // when each busy candidate (Engine, Sport2: boost rides on it) was last looked at
 
         this.slotsFile = path.join(ctx.dataDir || '.', 'slots.json');
+        this.shows = new SC.MediaStore(ctx.dataDir, this.log, SC.TARGETS[this.target === 'hud' ? 'hud' : 'cluster']);
+        // "Picture on BMW's own dash": with the theme off, the same picture or clip on the map target, under BMW's gauges
+        this.oem = this.target === 'panel' && OemPicture && ctx.settings.item('oemPicture') ? new OemPicture({
+            id: ctx.spec.id, socketPath: this.socketPath, log: this.log, shows: this.shows, fps: SC.CLIP_FPS,
+            wanted: () => this.setting('oemPicture') === true && this.activeName === 'off' && !this.vehHeld && !this.guardHit && !this._wazeOnMap(),
+            parked: () => this._parkedNow(),
+            overMap: () => this.setting('oemOverMap') === true,
+        }) : null;
+        this.tint = this.target === 'panel' && OemTint && ctx.settings.item('oemTint') ? new OemTint({
+            id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
+            hue: () => { const v = this.setting('oemTint'); return isNum(v) ? v : -1; },
+            wanted: () => this.activeName === 'off' && !this.vehHeld && !this.guardHit,
+            values: () => {
+                const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), red = this.setting('redline') || 7000;
+                const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw;
+                const fuel = this._raw('fuel'), oil = this._raw('oil');
+                return [isNum(kmh) ? (us ? kmh * 0.621371 / 200 : kmh / 300) : 0, isNum(rpm) ? rpm / 8000 : 0, red / 8000,
+                    isNum(fuel) ? fuel / 100 : -1, isNum(oil) ? (oil - 50) / 100 : -1];
+            },
+        }) : null;
+        this.lyrics = new Lyrics({ dataDir: ctx.dataDir, log: this.log, host: process.env.MGU_LYRICS_HOST || undefined, insecure: !!process.env.MGU_LYRICS_HOST });
+        // the phone link (relay.js): the phone page on GitHub Pages sends through ntfy.sh, the car follows it (needs the internet)
+        this.relay = this.target === 'panel' || this.target === 'hud' ? new Relay({ dataDir: ctx.dataDir, log: this.log, take: (kind, buf, h) => this._relayTake(kind, buf, h), target: this.target === 'hud' ? 'hud' : 'cluster',
+            host: process.env.MGU_RELAY_HOST || undefined, insecure: !!process.env.MGU_RELAY_HOST, pageUrl: process.env.MGU_RELAY_PAGE || undefined }) : null;
+        // "msgRoom" Auto: the theme opens a real window (cluster-render's cut-out) while the cluster shows one of BMW's pop-ups
+        this.popupWatch = this.target === 'panel' ? new PopupWatch({
+            ask: () => { if (this.client.ready) this.client.status(); },
+            cut: (on) => this._msgCut(on),
+            log: this.log, dataDir: ctx.dataDir,
+            enabled: () => this._msgMode() === 'auto' && this.client.ready && this.client.cuts === true,
+        }) : null;
+        // Theme guard: a theme after which the cluster went down twice within GUARD_MS of showing is turned off (BMW's own
+        // cluster shows) until it is picked again or the app is updated; kept in <data>/theme_guard.json
+        this.guardFile = path.join(ctx.dataDir || '.', 'theme_guard.json');
+        this.guardBlocked = {}; this.guardStrikes = {}; this.guardShown = null;
+        try {
+            const g = JSON.parse(fs.readFileSync(this.guardFile, 'utf8'));
+            Object.keys(g || {}).forEach((k) => { if (g[k] === ((ctx.spec && ctx.spec.version) || '')) this.guardBlocked[k] = g[k]; });
+        } catch (e) { /* none yet */ }
         this.slotPicks = {};             // { layout: { slot id: sensor id } }: the readout slots' picks (page.js Readouts)
         try { this.slotPicks = JSON.parse(fs.readFileSync(this.slotsFile, 'utf8')) || {}; } catch (e) { /* none yet */ }
         this.layoutSlots = [];           // the active layout's "slots"
@@ -609,6 +789,7 @@ class HudApp {
         ctx.settings.onChange((key) => {
             // a theme or layout picked anywhere (the page asks first, the kit's All settings list doesn't): no longer stepping aside
             if (['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric', 'byMode'].indexOf(key) >= 0 && this.screen.yielded) this.screen.release();
+            if (['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric'].indexOf(key) >= 0 && this.guardBlocked[this.setting(key)]) this._guardClear(this.setting(key));
             if (PLACE_KEYS.indexOf(key) >= 0) this._guard('place', () => this._place());
             else if (LIVE_KEYS.indexOf(key) >= 0) this.widgets.forEach((x) => { x.last = null; });
             else if (key === 'autoStart') { /* read by main.js at the next start only */ }
@@ -705,6 +886,52 @@ class HudApp {
         return half < inner ? Math.asin(half / inner) : 0;
     }
     _cameraOn() { return this.target === 'panel' && !!this.ctx.settings.item('cameraNotch') && this.setting('cameraNotch') === true; }
+    /** The message area is kept see-through (MSG_ROOM): the cluster, the setting on (and in this app's list). */
+    /**
+     * Theme guard: the target shown (a theme on the cluster since now), or gone ('unavailable': the cluster's display
+     * service went away; 'disconnected': cluster-render itself). Gone within GUARD_MS of a theme showing counts against
+     * that theme, twice turns it off. Not while the car is switching off.
+     */
+    _guardTarget(state) {
+        const now = Date.now(), name = this.activeName;
+        if (state === 'shown') {
+            if (name && name !== 'off') {
+                if (this.guardShown && this.guardShown.name === name && now - this.guardShown.at > GUARD_CALM_MS) this.guardStrikes[name] = 0;
+                this.guardShown = { name, at: now };
+            }
+            return;
+        }
+        if (state !== 'unavailable' && state !== 'disconnected') return;
+        const g = this.guardShown;
+        this.guardShown = null;
+        if (!g || now - g.at > GUARD_MS || this.vstate.hold() || this.vehHeld) return;
+        const n = this.guardStrikes[g.name] = (this.guardStrikes[g.name] || 0) + 1;
+        this.log.warn('theme guard: the cluster went down ' + ((now - g.at) / 1000).toFixed(1) + ' s after ' + g.name + ' showed (' + n + ' of 2)');
+        if (n < 2) return;
+        this.guardBlocked[g.name] = (this.ctx.spec && this.ctx.spec.version) || '';
+        this.guardStrikes[g.name] = 0;
+        try { fs.writeFileSync(this.guardFile, JSON.stringify(this.guardBlocked)); } catch (e) { /* read-only: for this run only */ }
+        this.log.warn('theme guard: ' + g.name + ' turned off, BMW\'s own cluster shows; pick the theme again (or update the app) to try it again');
+        this._rebuild();
+    }
+    _guardClear(name) {
+        delete this.guardBlocked[name]; this.guardStrikes[name] = 0;
+        try { fs.writeFileSync(this.guardFile, JSON.stringify(this.guardBlocked)); } catch (e) { /* read-only */ }
+        this.log.info('theme guard: ' + name + ' picked again, trying it');
+    }
+    _msgOn() {
+        const v = this._msgMode();
+        msgFloor = v === 'clear' ? 0 : MSG_SOFT;
+        return v === 'soft' || v === 'clear' || v === 'auto';
+    }
+    /** The "msgRoom" setting on the cluster: auto, soft, clear or off. */
+    _msgMode() { return this.target === 'panel' && this.ctx.settings.item('msgRoom') ? this.setting('msgRoom') : 'off'; }
+    /** cluster-render's cut-out over the message area (every app's layers, PROTOCOL.md "Cut-outs"): on while a pop-up shows. */
+    _msgCut(on) {
+        const [x, y, w, h] = MSG_ROOM;
+        this.client.cutout('panel', on ? { x, y, w, h } : null, 7);
+        this._statusSoon();
+    }
 
     _scale() {
         if (!this.ctx.settings.item('hudScale')) return 1;
@@ -733,7 +960,7 @@ class HudApp {
     /** A setting's value, or its default when the saved value isn't one the schema allows. */
     setting(key) {
         // "mapUp": not saved, the Waze map is showing inside the theme now (the setting on, waze.js says so)
-        if (key === 'mapUp') return !!(this.waze && this.waze.up && this.ctx.settings.get('mapInTheme') === true);
+        if (key === 'mapUp') return !!(this.waze && this.waze.up && this._mapWanted());
         // "ribScale": not saved, the Ribbon's scale numbers to show: thousands on the bar, "c" while the camera dip is on
         if (key === 'ribScale') return String(this._barMax() / 1000) + (this._cameraOn() ? 'c' : '');
         const s = this.ctx.settings.item(key);
@@ -792,6 +1019,18 @@ class HudApp {
                     // for the shift grades (as Redline): D / S (the gearbox shifts: AUTO) or M, null while the car hasn't said
                     this.gradeMode = PROGRAMS[raw] || (raw === 0 || /^D/i.test(String(raw)) ? 'D' : null);
                 },
+            },
+            // the Button test (finding the BC button on the stalk): the stalks' and the wheel's raw values (the unit's catalog:
+            // de.bmw.body.Light IndicatorSteeringColumn.operationColumnStalks, de.bmw.body.Wiper wiperSteeringColumn)
+            'de.bmw.body.Light': {
+                IndicatorSteeringColumn: (v) => { this._btn('Stalk L', v); this._bc('L', v); },
+                IndicatorSteeringColumnComplete: (v) => { this._btn('Stalk L+', v); this._bc('L+', v); },
+            },
+            'de.bmw.body.Wiper': { wiperSteeringColumn: (v) => this._btn('Stalk R', v, ['aliveWiperSwitch']) },
+            'de.bmw.infotainment.controlelements.SteeringWheelPushButton': {
+                statusSpecialFunctionButton: (v) => this._btn('Wheel *', v),
+                statusSpecialFunctionButton2: (v) => this._btn('Wheel *2', v),
+                operationSteerWheelFAV: (v) => this._btn('Wheel FAV', v),
             },
             // outside temperature: raw * 0.5 - 40 deg C, 255 = none (car_vitals, MIT)
             'de.bmw.infrastructure.EnvironmentalInformation': {
@@ -883,6 +1122,7 @@ class HudApp {
         });
         c.on('disconnected', () => {
             this.log.warn('cluster-render disconnected' + tag + ', client will retry');
+            if (ci === 0) this._guardTarget('disconnected');
             if (ci === this.hostCi && this.waze) this.waze.hostState(null);
             this._status();
         });
@@ -922,18 +1162,31 @@ class HudApp {
         c.on('target', (name, state, holder, reason) => {
             if (name !== this.target) return;
             this.targetState = { state, holder, reason };
+            if (ci === 0) this._guardTarget(state);
             this.log.info('target ' + name + tag + ' ' + state + (holder ? ' (holder ' + holder + ')' : '') + (reason ? ': ' + reason : ''));
             this._statusSoon();
         });
-        c.on('refused', (op, ref, reason) => {
+        c.on('refused', (op, ref, reason, line) => {
             const w = this._widgetOf(ci, ref);
-            this.log.warn('refused ' + op + ' on ' + ref + tag + (w ? ' (' + w + ')' : '') + ': ' + reason);
+            this.log.warn('refused ' + op + ' on ' + ref + tag + (w ? ' (' + w + ')' : '') + ': ' + reason + (line ? ' [' + line + ']' : ''));
+            if (op === 'drop' && /no such layer/.test(String(reason))) return;      // a layer the service had refused anyway
+            if ((op === 'animate' || op === 'value') && this.bsClk && this.bsClk.size && this.bsSvcClock !== false) {
+                // the service won't run Beerus Space's clock: hud.js sends it instead (built again)
+                this.bsSvcClock = false;
+                this.log.warn('Beerus Space: the service refused its clock (' + reason + '); sending it from here');
+                this.bsClk.clear();
+                if (!this.bsRebuildT) this.bsRebuildT = setTimeout(() => { this.bsRebuildT = null; this._rebuild(); }, 400);
+                return;
+            }
+            if (this._gbcRefused(w, op, reason, ci)) { this._statusSoon(); return; }
+            if (this._bsRefused(w, op, reason, line, ci)) { this._statusSoon(); return; }
             if (!this.refused) this.refused = (w || op) + ': ' + reason;   // the first one, until the next rebuild
             this._statusSoon();
         });
         c.on('budget', (capKb, maxKb, reason) => this.log.info('budget' + tag + ' ' + capKb + '/' + maxKb + ' kb/s (' + reason + ')'));
         c.on('status', (text) => {
-            this.log.info('cluster-render status: ' + text);
+            if (ci === 0 && this.popupWatch && this.popupWatch.expecting()) this._guard('pop-up watch', () => this.popupWatch.onStatus(text));
+            else this.log.info('cluster-render status: ' + text);
             this._stallsFromStatus(text);
             const ids = sceneIdsOf(text);
             if (!ids) return;
@@ -972,6 +1225,8 @@ class HudApp {
         this.started = true;
         this.clients.forEach((c) => c.connect());
         this.tickTimer = setInterval(() => this._guard('tick', () => this._tick()), TICK_MS);
+        if (this.oem) this._guard('oem picture', () => this.oem.start());
+        if (this.tint) this._guard('bmw colour', () => this.tint.start());
         // Auto theme: check for sunrise / sunset once a minute; the status line too
         this.themeTimer = setInterval(() => this._guard('theme check', () => {
             if (this._themeName() !== this.themeName || this._nightDim() !== this.nightOn || this._hudHoliday() !== (this.hudHoliday || null) ||
@@ -980,17 +1235,100 @@ class HudApp {
             if (this.client.ready) this.client.status();      // the scene ids (scenesApart) can change: guard, update
         }), 60000);
         this.statusTimer = setInterval(() => this._guard('status', () => this._status()), 5000);
+        if (this.popupWatch) this.popupWatch.start();
+        if (this.relay) this._guard('relay', () => this.relay.start());
         if (this.target === 'hud') this.claimTimer = setInterval(() => this._guard('hud claim', () => this._hudClaim()), CLAIM_MS);
+        if (this.config.merged || this.config.yieldToMerged) { this._mergedBeat(); this.mergedTimer = setInterval(() => this._guard('all-in-one', () => this._mergedBeat()), CLAIM_MS); }
         this._status();
         this._startDme();
         if (this.waze) { this.waze.start(); this._wazeWant(); }
         this.screen.start();
     }
 
-    /** Waze's map on the panel only while the setting is on and the theme shown has a map window. */
+    /** The Waze map is wanted: "Show Waze map inside the theme" on, or the Waze view up (a BC press). */
+    _mapWanted() { return this.ctx.settings.get('mapInTheme') === true || this.wazeView === true; }
+
+    /** A "mapWin" theme opens its window (Game Boi: the console widens first): the BC button opened it, or "Show Waze map
+     *  inside the theme" is on and Maps on cluster has a map to show. */
+    _mapGoal() {
+        if (this.wazeView === true) return true;
+        const st = this.waze && this.waze.st;
+        return this.ctx.settings.get('mapInTheme') === true && !!st && /^(showing|starting|frozen)$/.test(st.state);
+    }
+
+    /**
+     * Every clock tick and tick: a "mapWin" layout's Waze window. Opening, the console widens first (Game Boi: "shift" px
+     * each way over extMs, the layers marked "mapSide" sliding with it, those marked "mapHide" gone), then the window grows
+     * from its middle over winMs once the map is there; closing, the window shuts first, then the console narrows. The
+     * map stays hosted until the window has shut (so it doesn't vanish mid-animation).
+     */
+    _mapStep(force) {
+        const cfg = this.mapWinCfg;
+        if (!cfg) return;
+        const now = Date.now(), dt = Math.min(120, Math.max(0, now - (this.mapStepAt || now)));
+        this.mapStepAt = now;
+        const want = this._mapGoal(), up = this.setting('mapUp') === true, shift = cfg.shift || 0;
+        if (this.mapExt === undefined) { this.mapExt = 0; this.mapWinF = 0; }
+        const extGoal = !shift ? 1 : want || this.mapWinF > 0 ? 1 : 0;
+        const winGoal = want && up && this.mapExt >= 1 ? 1 : 0;
+        const toward = (v, g, ms) => g > v ? Math.min(g, v + dt / ms) : Math.max(g, v - dt / ms);
+        const wasWin = this.mapWinF;
+        this.mapWinF = toward(this.mapWinF, winGoal, cfg.winMs || 450);
+        if (!shift) this.mapExt = 1;            // nothing to widen: the window opens straight away
+        else if (!(extGoal === 0 && this.mapWinF > 0)) this.mapExt = toward(this.mapExt, extGoal, cfg.extMs || 700);
+        if (wasWin > 0 && this.mapWinF === 0 && !this._mapWanted()) this._wazeWant();      // shut: the map can go home now
+        const ease = (v) => v * v * (3 - 2 * v);
+        const sh = shift ? Math.round(shift * ease(this.mapExt)) : 0;
+        if (sh !== this.mapShift || force) {
+            this.mapShift = sh;
+            this._mapMovers().forEach((m) => {
+                const vis = !m.hide || sh < shift * 0.15;
+                const o = { x: m.x + m.side * sh };
+                if (m.hide) o.visible = vis ? 1 : 0;
+                m.c.set(m.ref, o);
+            });
+            this.widgets.forEach((x) => { if (x.c && x.ref && GB_CONSOLES[x.w.type]) this._guard('widget ' + x.w.id, () => this._update(x, now, false)); });
+        }
+        const f = ease(this.mapWinF), R = cfg.rect;
+        const ww = Math.round(R[2] * f), wh = Math.round(R[3] * f);
+        const win = ww > 1 && wh > 1 ? [R[0] + Math.round((R[2] - ww) / 2), R[1] + Math.round((R[3] - wh) / 2), ww, wh] : [0, 0, 0, 0];
+        const role = this.driveMode === 'sport' && cfg.ringSport ? cfg.ringSport : cfg.ring;
+        const rc = Array.isArray(role) ? role : color(this.theme, role || 'fg');
+        const ring = [rc[0] / 255, rc[1] / 255, rc[2] / 255, cfg.radius || 18];
+        const key = win.join(',') + '|' + ring.join(',');
+        if (key === this.mapWinSent && !force) return;
+        this.mapWinSent = key;
+        this.widgets.forEach((x) => {
+            if (!x.c || !x.ref || x.sheet || !x.w.mapWin || !x.wz) return;
+            x.c.uniform(x.ref, 'u_wzw', win, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_wzc', ring, { type: 'vec4' });
+        });
+    }
+
+    /** The layers that slide as the console widens: { c, ref, x, side, hide }, own layers and sheets whose members agree. */
+    _mapMovers() {
+        if (this.mapMoversList) return this.mapMoversList;
+        const out = [];
+        this.widgets.forEach((x) => {
+            if (x.sheet || !x.c || !x.ref || !x.w.mapSide) return;
+            out.push({ c: x.c, ref: x.ref, x: x.w.x, side: x.w.mapSide, hide: x.w.mapHide === true });
+        });
+        (this.sheets || []).forEach((sh) => {
+            if (!sh.ref || !sh.members.length) return;
+            // the members that say agree (one added by the app itself, the demo tag, says nothing and goes along)
+            const said = sh.members.filter((w) => w.mapSide), side = said.length ? said[0].mapSide : 0;
+            if (!side || !said.every((w) => w.mapSide === side)) return;
+            out.push({ c: sh.c, ref: sh.ref, x: sh.x, side, hide: said.every((w) => w.mapHide === true) });
+        });
+        this.mapMoversList = out;
+        this.log.info('waze window: ' + out.length + ' layers slide (' + out.map((m) => m.x + (m.side > 0 ? '+' : '-') + (m.hide ? 'h' : '')).join(' ') + ')');
+        return out;
+    }
+
+    /** Waze's map on the panel only while the setting is on (or the Waze view is up) and the theme shown has a map window. */
     _wazeWant() {
         if (!this.waze) return;
-        const on = !!(this.started && this.setting('mapInTheme') === true && this.mapLayout);
+        const on = !!(this.started && (this._mapWanted() || (this.mapWinCfg && this.mapWinF > 0)) && this.mapLayout);
         this.waze.want(on);
         this._mapHost(on ? this.mapRect : null);
     }
@@ -1001,11 +1339,12 @@ class HudApp {
      * window, 1:1, or scaled down to fit the map where the window is bigger, centred where it was. Null under 64x32.
      */
     _mapHostRect(layout) {
-        const w = layout.widgets.find((x) => x.holeWhen === 'mapUp' && Array.isArray(x.hole) && x.hole.length === 4 && x.hole.every(isNum));
-        if (!w) return null;
-        const inset = isNum(w.holeInset) ? w.holeInset : 6;
-        const r = { conn: this._connOf(w), x: Math.round(w.hole[0] + inset), y: Math.round(w.hole[1] + inset),
-            w: Math.round(w.hole[2] - 2 * inset), h: Math.round(w.hole[3] - 2 * inset) };
+        const mw = layout.mapWin && Array.isArray(layout.mapWin.rect) && layout.mapWin.rect.length === 4 && layout.mapWin.rect.every(isNum) ? layout.mapWin : null;
+        const w = mw ? null : layout.widgets.find((x) => x.holeWhen === 'mapUp' && Array.isArray(x.hole) && x.hole.length === 4 && x.hole.every(isNum));
+        if (!w && !mw) return null;
+        const inset = mw ? 0 : isNum(w.holeInset) ? w.holeInset : 6, hole = mw ? mw.rect : w.hole;
+        const r = { conn: mw ? (mw.conn || 0) : this._connOf(w), x: Math.round(hole[0] + inset), y: Math.round(hole[1] + inset),
+            w: Math.round(hole[2] - 2 * inset), h: Math.round(hole[3] - 2 * inset) };
         if (r.w < 64 || r.h < 32) return null;
         const k = Math.max(1, r.w / MAP_SLOT[2], r.h / MAP_SLOT[3]);
         r.src_w = Math.min(MAP_SLOT[2], Math.round(r.w / k));
@@ -1101,11 +1440,17 @@ class HudApp {
         clearInterval(this.themeTimer);
         clearInterval(this.statusTimer);
         clearInterval(this.dmeTimer);
-        clearInterval(this.claimTimer);
+        clearInterval(this.claimTimer); clearInterval(this.mergedTimer);
         clearTimeout(this.statusAskT);
+        clearTimeout(this.modeT);
+        clearInterval(this.scTimer); this.scTimer = null;
         clearTimeout(this.diagTimer); this.diagTimer = null;
         this.vstate.stop();
+        if (this.oem) this._guard('oem picture stop', () => this.oem.stop());
+        if (this.tint) this._guard('bmw colour stop', () => this.tint.stop());
         this.stallTimers.forEach((t) => clearTimeout(t)); this.stallTimers.clear();
+        if (this.popupWatch) this._guard('pop-up watch stop', () => this.popupWatch.stop());
+        if (this.relay) this._guard('relay stop', () => this.relay.stop());
         if (this.waze) this._guard('waze stop', () => this.waze.stop());
         if (this.directions) this._guard('directions stop', () => this.directions.stop());
         this._guard('screen stop', () => this.screen.stop());
@@ -1206,11 +1551,20 @@ class HudApp {
      * follow (a service whose hello has values), else each ghost's own uniform.
      */
     _marioClock() {
+        this._mapStep();
         if (!this.marioT0) this.marioT0 = Date.now();
-        const t = Math.round((Date.now() - this.marioT0) / 10) / 100, sent = new Set();
+        // ms steps (not 10 ms: at Beerus Space's 60 Hz that would step unevenly and judder). When the head unit was busy and
+        // a tick came late, the clock doesn't jump to the real time (everything would skip forward): it runs at most 1.5x
+        // a tick ahead per tick and so catches up over the next few frames; after a long gap (2 s) it jumps.
+        const real = (Date.now() - this.marioT0) / 1000, step = (this.marioClockMs || 33) / 1000;
+        if (this.marioTs === undefined || real - this.marioTs > 2 || real < this.marioTs) this.marioTs = real;
+        else this.marioTs += Math.min(real - this.marioTs, step * 1.5);
+        const t = Math.round(this.marioTs * 1000) / 1000, sent = new Set();
         this.widgets.forEach((x) => {
-            if (x.w.type !== 'marioghost' || !x.c || !x.ref) return;
+            if (!CLOCK_TYPES[x.w.type] || !x.c || !x.ref) return;
             const v = this.marioClk && this.marioClk.get(x.ci);
+            if (BS_TYPES[x.w.type] && (this.bsFs.get(x.w.id) || '').indexOf('u_clock') < 0) return;      // a Beerus level without the clock
+            if (BS_TYPES[x.w.type] && this.bsClk && this.bsClk.has(x.ci)) return;                         // the service runs its clock
             if (v) { if (!sent.has(x.ci)) { sent.add(x.ci); x.c.setValue(v, [t]); } } else x.c.uniform(x.ref, 'u_clock', [t]);
         });
     }
@@ -1221,6 +1575,106 @@ class HudApp {
         if (x.panic === p) return;
         x.panic = p;
         x.c.uniform(x.ref, 'u_ctl', [p, x.w.seed || 0, x.w.size, x.w.wobble ? 1 : 0], { type: 'vec4' });
+    }
+
+    /** The level (0 = full) Beerus Space's layer type runs at on this car (bsdash.js shaderAt), remembered in
+     *  <data>/bs_levels.json for the full shaders it was found with (a new version of them starts again at 0). */
+    _bsLevel(type) {
+        if (!this.bsLevels) {
+            const sig = String(BS.bssky.length) + '.' + BS.bsaura.length + '.' + BS.bsplanet.length;
+            this.bsLevelFile = path.join(this.ctx.dataDir || '.', 'bs_levels.json');
+            let saved = null;
+            try { saved = JSON.parse(fs.readFileSync(this.bsLevelFile, 'utf8')); } catch (e) { /* none yet */ }
+            this.bsLevels = saved && saved.sig === sig && saved.levels ? saved.levels : {};
+            this.bsWhy = saved && saved.sig === sig && saved.why ? saved.why : {};
+            this.bsSig = sig;
+        }
+        return this.bsLevels[type] || 0;
+    }
+
+    /** A Beerus Space layer refused (the car: "effect did not compile"): its type steps down a level and the layout is built
+     *  again; the car's reason (and its compiler's line) goes on the status line. True when it was one. */
+    /** Game Boi Charizard's console: true once the car refused the warped one (gbcdash), so the theme shows Game Boi's plain
+     *  console with the heat on a layer over it instead. Kept in <data>/gbc_safe.json until gbcdash's shader changes. */
+    _gbcSafe() {
+        if (this.gbcSafeV === undefined) {
+            this.gbcSafeFile = path.join(this.ctx.dataDir || '.', 'gbc_safe.json');
+            this.gbcSig = String(GBC.gbcdash.length) + ':' + GBC.gbcdash.split('').reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 7);
+            let j = null;
+            try { j = JSON.parse(fs.readFileSync(this.gbcSafeFile, 'utf8')); } catch (e) { /* none yet */ }
+            this.gbcSafeV = !!(j && j.sig === this.gbcSig && j.safe);
+        }
+        return this.gbcSafeV;
+    }
+    /** A refusal of the warped console: switch to the plain one (once), say why, and build again. */
+    _gbcRefused(id, op, reason, ci) {
+        if (op === 'drop' || op === 'uniform' || op === 'bind' || op === 'link' || this._gbcSafe()) return false;
+        let hit = false;
+        this.widgets.forEach((y) => {
+            if (y.w.type !== 'gbcdash') return;
+            const st = this.layerStates.get(y.ci + ':' + y.ref);
+            if (y.w.id === id || (!id && /compile/i.test(String(reason)) && y.ci === ci && !(st && st.state === 'shown'))) hit = true;
+        });
+        if (!hit) return false;
+        this.gbcSafeV = true;
+        try { fs.writeFileSync(this.gbcSafeFile, JSON.stringify({ sig: this.gbcSig, safe: true, why: op + ': ' + reason })); } catch (e) { /* read-only */ }
+        this.log.warn('Game Boi Charizard: the warped console was refused (' + reason + '); using the plain console with the heat over it');
+        if (!this.bsRebuildT) this.bsRebuildT = setTimeout(() => { this.bsRebuildT = null; this._rebuild(); }, 400);
+        return true;
+    }
+
+    _bsRefused(id, op, reason, line, ci) {
+        if (op === 'drop' || op === 'uniform' || op === 'bind' || op === 'link') return false;
+        const x = id && this.widgets.get(id);
+        let types = x && BS_TYPES[x.w.type] ? [x.w.type] : [];
+        // the service's refusal may not name the layer (Dec 3 2026: "refused layer: effect did not compile" with no widget):
+        // then every Beerus layer on that connection not drawn yet is taken as refused
+        if (!x && /compile/i.test(String(reason))) {
+            this.widgets.forEach((y) => {
+                const st = this.layerStates.get(y.ci + ':' + y.ref);
+                if (BS_TYPES[y.w.type] && y.ci === ci && !(st && st.state === 'shown') && types.indexOf(y.w.type) < 0) types.push(y.w.type);
+            });
+        }
+        if (!types.length) return false;
+        types.forEach((type) => this._bsStepDown(type, op, reason, line));
+        return true;
+    }
+
+    _bsStepDown(type, op, reason, line) {
+        const lvl = this._bsLevel(type);
+        if (this.bsStepped && this.bsStepped[type] === this.buildSeq) return;      // once per type per build
+        this.bsStepped = this.bsStepped || {};
+        this.bsStepped[type] = this.buildSeq;
+        this.bsWhy[type] = 'L' + lvl + ' ' + op + ': ' + reason + (line ? ' (' + String(line).slice(0, 140) + ')' : '');
+        if (lvl < BS.MAX_LEVEL[type]) this.bsLevels[type] = lvl + 1;
+        try { fs.writeFileSync(this.bsLevelFile, JSON.stringify({ sig: this.bsSig, levels: this.bsLevels, why: this.bsWhy })); } catch (e) { /* read-only */ }
+        this.log.warn('Beerus Space ' + type + ' refused at level ' + lvl + (lvl < BS.MAX_LEVEL[type] ? ', trying level ' + (lvl + 1) : '') + ': ' + reason + (line ? ' [' + line + ']' : ''));
+        if (lvl < BS.MAX_LEVEL[type] && !this.bsRebuildT) this.bsRebuildT = setTimeout(() => { this.bsRebuildT = null; this._rebuild(); }, 400);
+    }
+
+    /** What the Beerus Space layers run at here, for the status line: "Beerus sky L0 fire L0 planets L1 (planets: L0 layer: ...)" */
+    _bsNote() {
+        if (!this.widgets || ![...this.widgets.values()].some((x) => BS_TYPES[x.w.type]) && !(this.bsLevels && Object.keys(this.bsLevels).length)) return '';
+        this._bsLevel('bssky');
+        const n = (t) => 'L' + (this.bsLevels[t] || 0);
+        const why = Object.keys(this.bsWhy || {}).map((t) => t.replace('bs', '') + ' ' + this.bsWhy[t]).join('; ');
+        const clock = this.bsClk && this.bsClk.size ? ', clock on the cluster' : this.bsSvcClock === false ? ', clock from the head unit' : '';
+        return ', Beerus sky ' + n('bssky') + ' fire ' + n('bsaura') + ' planets ' + n('bsplanet') + clock + (why ? ' (' + why + ')' : '');
+    }
+
+    /** A Beerus Space picture or mask (hud/art/<name>.json, R8 or RGBA, tools/bake_bs_art.py) as an asset, kept per connection
+     *  and art across rebuilds (the client re-sends it after a reconnect). Null if missing or refused. */
+    _bsAsset(x, name) {
+        if (!this.bsTex) this.bsTex = new Map();
+        const key = x.ci + ':' + name;
+        if (this.bsTex.has(key)) return this.bsTex.get(key);
+        const a = BS.art(hudData, name);
+        if (!a) { this.log.warn('widget "' + x.w.id + '": art "' + name + '" missing'); return null; }
+        const ref = x.c.asset({ target: this.target, format: a.fmt, w: a.w, h: a.h, sampling: 'bilinear' });
+        if (!ref) { this.log.warn('widget "' + x.w.id + '": asset "' + name + '" refused'); return null; }
+        x.c.pixels(ref, null, a.buf);
+        this.bsTex.set(key, ref);
+        return ref;
     }
 
     _gEnvAsset(x) {
@@ -1262,11 +1716,32 @@ class HudApp {
     _layoutName() {
         if (this.screen && this.screen.yielded) return 'off';
         if (this.claimBy) return 'off';
+        if (this.mergedYield) return 'off';             // the all-in-one app draws this target (config.yieldToMerged)
         if (this.vstate.hold()) return 'off';           // the switch-off guard (_vehKeep keeps what is up at 8)
         return this._chosenName();
     }
     /** The layout the driver picked for now, before anything that makes us step aside. */
     _chosenName() {
+        const n = this._pickedName();
+        if (n && n !== 'off' && this.guardBlocked[n]) { this.guardHit = n; return 'off'; }
+        this.guardHit = null;
+        return n;
+    }
+    /** The layout the settings pick for now; a HUD layout with a Sport twin (SPORT_TWIN) swaps by itself: the Sport one
+     *  while the car is in Sport, the plain one otherwise, whichever of the two is picked for the mode. */
+    _pickedName() {
+        const n = this._settingName();
+        if (this.target !== 'hud' || !this.driveMode) return n;
+        if (this.driveMode === 'sport') return SPORT_TWIN[n] || n;
+        const back = Object.keys(SPORT_TWIN).filter((k) => SPORT_TWIN[k] === n)[0];      // out of Sport: the plain one
+        return back || n;
+    }
+    _settingName() {
+        if (this.config.merged && this.target === 'hud' && this.setting('on') === false) return 'off';   // "HUD from this app" off
+        if (this.follow && this.setting('follow') === true) {                             // "HUD matches the cluster"
+            const m = FOLLOW[this.follow()];
+            if (m !== undefined) return m;
+        }
         if (this.setting('byMode') === true && this.drivePhev) {
             const v = this.setting(PHEV_KEY[this.drivePhev]);
             if (v && v !== 'same') return v;
@@ -1292,6 +1767,33 @@ class HudApp {
         }
         const want = this._chosenName();
         HudClaim.standing(CLAIM_ID, !!(want && want !== 'off'));
+    }
+
+    /**
+     * Every second, with config.merged or config.yieldToMerged: the all-in-one app writes whether it draws this target
+     * (MERGED_DIR/allinone-<target>.json); Custom Clusters / Custom HUDs read it and step aside while it does.
+     */
+    _mergedBeat() {
+        const file = path.join(MERGED_DIR, 'allinone-' + this.target + '.json');
+        if (this.config.merged) {
+            const n = this._pickedName(), on = !!(n && n !== 'off');
+            if (on || this.mergedSaid) {
+                this.mergedSaid = on;
+                try { fs.mkdirSync(MERGED_DIR); } catch (e) { /* there */ }
+                try { fs.writeFileSync(file, JSON.stringify({ on, at: Date.now() })); } catch (e) { /* no /dev/shm: nothing to tell */ }
+            }
+            return;
+        }
+        let yieldNow = false;
+        try {
+            const b = JSON.parse(fs.readFileSync(file, 'utf8')), now = Date.now();
+            yieldNow = b.on === true && now - b.at < MERGED_FRESH_MS && now >= b.at - 1000;
+        } catch (e) { /* no all-in-one app */ }
+        if (yieldNow !== !!this.mergedYield) {
+            this.mergedYield = yieldNow;
+            this.log.info(yieldNow ? 'the all-in-one app draws the ' + this.label + ': stepping aside' : 'the all-in-one app let go: drawing again');
+            this._rebuild();
+        }
     }
 
     /**
@@ -1373,7 +1875,7 @@ class HudApp {
         if (ts && (ts.state === 'waiting' || ts.state === 'parked') && ts.holder) {
             return ts.holder === 'foreign' ? ', waiting: another app has this display' : ', waiting: BMW is using this display';
         }
-        const refused = this.refused ? ', refused ' + this.refused : '';
+        const refused = (this.refused ? ', refused ' + this.refused : '') + this._bsNote();
         const refs = this._layerRefs();
         if (!refs.length) return refused;
         let shown = 0, why = null, whyN = 0;
@@ -1400,7 +1902,8 @@ class HudApp {
         if (this.activeName === 'off' && this.vehHeld) return this.label + ' paused: the car is off or switching on / off (vehicle state ' + this.vstate.text() + '); it comes back when the car is on';
         if (this.activeName === 'off' && this.claimBy) return this.label + ' off: ' + this.claimBy.charAt(0).toUpperCase() + this.claimBy.slice(1) + ' has the HUD; it comes back when that app lets go';
         if (this.activeName === 'off' && this.screen.yielded) return this.label + ' off: ' + this.screen.otherName + ' has the screen, pick one here to take it back';
-        if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows';
+        if (this.activeName === 'off' && this.guardHit) return this.label + ' off: ' + this._layoutLabel(this.guardHit) + " made the cluster restart twice, so BMW's own " + what + ' shows; pick another theme and back to try it again';
+        if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows' + (this.oem && this.oem.info() ? '; ' + this.oem.info() : '') + (this.tint && this.tint.info() ? '; ' + this.tint.info() : '');
         const name = this._layoutLabel(this.activeName);
         const d = this.car.data();
         const demo = d.demoShow ? ', playing the demo' : d.demo ? ', demo data' : '';
@@ -1408,7 +1911,9 @@ class HudApp {
         const conns = this._connCount();
         const layers = ', ' + this._layerCount(this._layerRefs().length) + (conns > 1 ? ' on ' + conns + ' connections' : '')
             + (this.pixelBytes ? ', ' + mib(this.pixelBytes) + ' of 16 MiB pixels' : '');
-        if (this.layoutTheme) return this.label + ' on' + mode + ': ' + name + ' theme' + layers + demo + drawn;
+        const pop = this.popupWatch && this._msgMode() === 'auto' ? (this.client.cuts ? ', ' + this.popupWatch.info() : ', pop-up windows need cluster-render 0.8.19 or newer') : '';
+        const link = this.relay && this.activeName === 'sc' ? ', ' + this.relay.info() : '';
+        if (this.layoutTheme) return this.label + ' on' + mode + ': ' + name + ' theme' + layers + demo + drawn + pop + link;
         const theme = THEMES[this.themeName] ? THEMES[this.themeName].name : this.themeName;
         const auto = this.setting('hudTheme') === 'auto' ? ' (Auto)' : '';
         return this.label + ' on' + mode + ': ' + name + ' layout, ' + theme + ' theme' + auto + layers + demo + drawn;
@@ -1416,7 +1921,7 @@ class HudApp {
 
     _status() {
         // the Waze map's state rides along while that setting is on (and redraws the page's Map tab when it changes)
-        const s = this.statusText() + (this.waze && this.setting('mapInTheme') === true ? '; Waze: ' + this.waze.info().text : '');
+        const s = this.statusText() + (this.waze && this._mapWanted() ? '; Waze: ' + this.waze.info().text : '');
         const d = this.modeDiagLines().join('\n');
         if (s === this.lastStatus && d === this.lastDiag) return;
         this.lastStatus = s; this.lastDiag = d;
@@ -1436,7 +1941,11 @@ class HudApp {
         if (m === this.driveMode && variant === this.driveVariant && phev === this.drivePhev) return;
         this.log.info('drive mode ' + MODE_NAME[m] + (variant ? ' ' + variant : '') + (phev ? ' (' + phev + ')' : '') + ' (' + raw + ')');
         this.driveMode = m; this.driveVariant = variant; this.drivePhev = phev;
-        if (this._layoutName() !== this.activeName) this._rebuild(); else this._status();
+        try { fs.writeFileSync(this.modeFile, JSON.stringify({ mode: m, variant: variant || null, phev: phev || null })); } catch (e) { /* read-only: no memory */ }
+        // the theme follows once the mode has held MODE_HOLD_MS, so stepping through the modes doesn't flick through themes
+        clearTimeout(this.modeT);
+        if (this._layoutName() === this.activeName) { this._status(); return; }
+        this.modeT = setTimeout(() => this._guard('drive mode', () => { this.modeT = null; if (this._layoutName() !== this.activeName) this._rebuild(); }), this.activeName ? MODE_HOLD_MS : 0);
     }
 
     _diag(name, v, drop) {
@@ -1461,17 +1970,127 @@ class HudApp {
         } catch (e) { /* a diagnostic never stops the app */ }
     }
     /**
+     * The Button test: a signal's raw value (without its counters: drop), kept for the Settings tab and every change logged
+     * (the app log and <data>/buttons.log, 2000 lines at most) while the buttonTest setting is on.
+     */
+    /**
+     * The BC button on the left stalk (found with the Button test, Dec 5 2026): IndicatorSteeringColumn(Complete) goes
+     * 0 -> 64 (0x40) while it is held (either signal counts; the press is down while either says so). A short press
+     * opens or closes the theme's Waze window (wazeView, not saved); held BC_HOLD_MS the cluster steps to the next theme in
+     * "Theme" (Off, BMW's own cluster, included), in the setting that picks the theme now (the drive mode's own when
+     * "Change with SPORT / COMFORT" is on and that mode has one); the window stays open or shut. Setting "bcThemes".
+     */
+    _bc(sig, v) {
+        let n = v;
+        if (v && typeof v === 'object') n = Object.keys(v).map((k) => v[k]).filter((x) => typeof x === 'number')[0];
+        if (typeof n !== 'number' || this.target !== 'panel') return;
+        if (!this.bcSig) this.bcSig = {};
+        const was = Object.keys(this.bcSig).some((k) => this.bcSig[k]);
+        this.bcSig[sig] = (n & 0x40) !== 0;
+        const down = Object.keys(this.bcSig).some((k) => this.bcSig[k]);
+        if (down === was) return;
+        const now = Date.now();
+        if (down) {
+            if (this.bcUpAt && now - this.bcUpAt < 150) { this.bcDownAt = this.bcDownAt || now; return; }   // a bounce
+            this.bcDownAt = now; this.bcHeld = false;
+            clearTimeout(this.bcTimer);
+            this.bcTimer = setTimeout(() => this._guard('BC hold', () => { this.bcHeld = true; this._bcTheme(); }), BC_HOLD_MS);
+            return;
+        }
+        this.bcUpAt = now;
+        clearTimeout(this.bcTimer);
+        if (!this.bcHeld && this.bcDownAt && now - this.bcDownAt < BC_HOLD_MS) this._guard('BC press', () => this._bcWaze());
+        this.bcDownAt = 0;
+    }
+    /** A short BC press: the theme's Waze window opens or closes (Mario: its own window; every theme of ours has one). */
+    _bcWaze() {
+        if (this.ctx.settings.item('bcThemes') && this.setting('bcThemes') === false) return;
+        if (!this.waze) { this.log.info('BC button: no Waze here'); return; }
+        this.wazeView = this.wazeView !== true;
+        this.log.info('BC button: Waze window ' + (this.wazeView ? 'open' : 'closed') + (this.mapLayout ? '' : ' (this theme has no window)'));
+        if (this.screen && this.screen.yielded) this.screen.release();
+        this._wazeWant();
+        this._mapStep();
+        this._status();
+    }
+    /** BC held: the next theme (the Waze window stays open or shut). */
+    _bcTheme() {
+        if (this.ctx.settings.item('bcThemes') && this.setting('bcThemes') === false) return;
+        const key = this._bcKey(), item = this.ctx.settings.item('hudLayout');
+        const opts = ((item && item.options) || []).map((o) => o[0]);
+        if (!opts.length) return;
+        const cur = this._settingName(), next = opts[(opts.indexOf(cur) + 1) % opts.length];
+        this.log.info('BC button held: theme ' + cur + ' -> ' + next + ' (' + key + ')');
+        this.ctx.settings.set(key, next);       // rebuilds (settings.onChange)
+    }
+    /** The setting that picks the theme now (as _settingName reads them). */
+    _bcKey() {
+        if (this.setting('byMode') === true && this.drivePhev) {
+            const v = this.setting(PHEV_KEY[this.drivePhev]);
+            if (v && v !== 'same') return PHEV_KEY[this.drivePhev];
+        }
+        if (this.setting('byMode') === true && this.driveMode && MODE_KEY[this.driveMode] && this.setting(MODE_KEY[this.driveMode])) return MODE_KEY[this.driveMode];
+        return 'hudLayout';
+    }
+    _btn(name, v, drop) {
+        try {
+            let o = v;
+            if (v && typeof v === 'object') { o = {}; Object.keys(v).forEach((k) => { if (!drop || drop.indexOf(k) < 0) o[k] = v[k]; }); }
+            const vals = o && typeof o === 'object' ? Object.keys(o).map((k) => o[k]) : [o];
+            const t = vals.map((x) => typeof x === 'number' ? x + ' (0x' + x.toString(16) + ')' : String(JSON.stringify(x)).replace(/"/g, '')).join(' ');
+            if (!this.btnVals) { this.btnVals = {}; this.btnLast = ''; this.btnLines = 0; }
+            const was = this.btnVals[name];
+            if (was === t) return;
+            this.btnVals[name] = t;
+            if (this.setting('buttonTest') !== true) return;
+            const line = name + ': ' + (was === undefined ? '' : was + ' -> ') + t;
+            this.btnLast = new Date().toTimeString().slice(0, 8) + '  ' + line;
+            this.log.info('button test ' + line + '  ' + String(JSON.stringify(v)).slice(0, 160));
+            if (this.btnLines++ < 2000) { try { fs.appendFileSync(path.join(this.ctx.dataDir || '.', 'buttons.log'), new Date().toISOString() + ' ' + line + '  ' + JSON.stringify(v) + '\n'); } catch (e) { /* no room */ } }
+            if (!this.diagTimer) this.diagTimer = setTimeout(() => { this.diagTimer = null; try { this._status(); } catch (e) { /* next status */ } }, 300);
+        } catch (e) { /* a diagnostic never stops the app */ }
+    }
+    btnLines_() {
+        if (this.setting('buttonTest') !== true) return [];
+        const v = this.btnVals || {};
+        return ['Button test: press the BC button, watch what changes',
+            'Stalk L  ' + (v['Stalk L'] || '--') + '   Stalk R  ' + (v['Stalk R'] || '--'),
+            'Wheel  ' + ['Wheel *', 'Wheel *2', 'Wheel FAV'].map((k) => v[k] || '--').join(' / '),
+            'Last: ' + ((this.btnLast) || 'nothing yet')];
+    }
+    /**
      * The drive mode check's lines for the Settings tab (one per signal), [] while byMode is off. names: the
      * candidates the app listens to (its app.json; main.js gives them to the page), so none shows "--" for ever.
      */
     modeDiagLines(names) {
-        if (this.setting('byMode') !== true) return [];
-        return (names || ['HMI', 'MDrive', 'Engine', 'Sport2']).map((n, i) => (i ? '' : 'Drive mode check: ') + n + '  ' + (this.modeDiag[n] || '--'));
+        const btn = this.btnLines_ ? this.btnLines_() : [];
+        const media = this._mediaDiag();
+        if (this.setting('byMode') !== true) return media.concat(btn);
+        return (names || ['HMI', 'MDrive', 'Engine', 'Sport2']).map((n, i) => (i ? '' : 'Drive mode check: ') + n + '  ' + (this.modeDiag[n] || '--')).concat(media, btn);
+    }
+    /** The Lyric HUD's check (on the page while it is picked): the song as the car sends it, its length and place, the lookup. */
+    _mediaDiag() {
+        if (this.target !== 'hud' || this._chosenName() !== 'lyrics') return [];
+        const m = this.media, r = (m && m.raw) || [];
+        const mmss = (t) => (t > 0 ? Math.floor(t / 60) + ':' + ('0' + Math.floor(t % 60)).slice(-2) : '--');
+        const ly = this.lyrics || {};
+        return [
+            'Song check: 1 "' + (r[0] || '') + '" (type ' + r[1] + ')',
+            '2 "' + (r[2] || '') + '" (type ' + r[3] + ')' + (r[4] ? '  rows "' + r[4] + '"' : ''),
+            'Read as "' + ((m && m.title) || '') + '" by ' + ((m && m.artist) || '?') + ' · ' + mmss(m && m.total) + ' at ' + mmss(this._mediaElapsed()),
+            'Lyrics: ' + (ly.state || 'none'),
+            ly.note || '',
+        ];
     }
 
 /* ---------------- theme, units, values ---------------- */
 
     _themeName() {
+        if (this.layoutTheme === 'sc') {
+            // Showcase: one theme per colour (the scColor setting; 'mode' keeps the drive mode's, the plain sc theme)
+            const k = 'sc_' + this._scColorName();
+            return THEMES[k] ? k : 'sc';
+        }
         if (this.layoutTheme) {
             // a theme with holiday editions (Ribbon): "<theme>_<holiday>" while the "holiday" setting picks one
             const base = THEMES[this.layoutTheme];
@@ -1860,12 +2479,17 @@ class HudApp {
             case 'runState': return this.runs.word();
             case 'runLabel': return us ? '0-60 MPH' : '0-100 KM/H';
             case 'warm': { const o = this._raw('oil'); return isNum(o) ? (o < 80 ? 'WARMING UP' : 'ENGINE WARM') : ''; }
+            case 'scLine1': return !this.shows || this.shows.hasPicture() ? '' : this.shows.hasClip() ? (this._parkedNow() ? '' : this.target === 'hud' ? 'VIDEO PLAYS IN PARK' : 'YOUR VIDEO PLAYS IN PARK') : this.target === 'hud' ? 'ADD A PICTURE OR VIDEO' : 'SCAN WITH YOUR PHONE';
+            case 'scLine2': return this.shows && (this.shows.hasPicture() || this.shows.hasClip()) ? '' : this.target === 'hud' ? 'Phone tab, centre screen' : 'to send a picture or a video';
+            case 'scLine3': return this.shows && (this.shows.hasPicture() || this.shows.hasClip()) || !this.relay ? '' : this.relay.state === 'on' ? 'The car is online' : this.relay.state === 'offline' ? 'Get the car online first' : 'Connecting...';
             case 'badgeRs': return badges.text(this.setting('badge'), false) || '992 GT3 RS';   // the model name alone (X3 M), the theme's own name without one
             case 'badge': return badges.text(this.setting('badge'), this.setting('badgeBMW') === true);
             case 'speed': { const v = this._raw('speed'); return fix(isNum(v) ? (us ? v * 0.621371 : v) : v, 0); }
             case 'speedMph': { const v = this._raw('speed'); return fix(isNum(v) ? v * 0.621371 : v, 0); }   // always mph, whatever the Units setting
             case 'u:speed': return us ? 'MPH' : 'KM/H';
             case 'mediaTitle': return this._mediaOn() ? this.media.title : '';
+            // the Lyric HUD: the line being sung (wrapped over two rows), the next one, and what is going on without one
+            case 'lyric1': case 'lyric2': case 'lyricNext': case 'lyricInfo': case 'lyricSong': return this._lyricText(tok);
             case 'mediaTitleCaps': return this._mediaOn() ? String(this.media.title).toUpperCase().replace(/[^A-Z0-9-]+/g, ' ').replace(/ +/g, ' ').trim() : '';
             case 'mediaLeftCaps': { const e = this._mediaElapsed(); if (e === null) return ''; const t = Math.max(0, Math.floor(this.media.total - e)); return '-' + Math.floor(t / 60) + ' ' + ('0' + (t % 60)).slice(-2); }   // the Mario font has no colon
             case 'mediaLineCaps': { if (!this._mediaOn()) return ''; const m = this.media; return [m.artist, m.title].filter(Boolean).join(' - ').toUpperCase().replace(/[^A-Z0-9-]+/g, ' ').replace(/ +/g, ' ').trim(); }   // ARTIST - SONG
@@ -1875,6 +2499,7 @@ class HudApp {
             case 'speed2': { const v = this._raw('speed'); return fix(isNum(v) ? (us ? v : v * 0.621371) : v, 0); }   // the other unit
             case 'u:speed2Lc': return us ? 'km/h' : 'mph';
             case 'u:speed2': return us ? 'KM/H' : 'MPH';
+            case 'oilC': { const v = this._raw('oil'); return fix(v, 0); }          // always °C (Game Boi)
             case 'oil': case 'coolant': { const v = this._raw(tok); return fix(isNum(v) ? (usT ? v * 9 / 5 + 32 : v) : v, 0); }
             case 'boost': { const v = this._raw('boost'); return usP ? fix(isNum(v) ? v * 14.5038 : v, 1) : fix(v, 2); }
             case 'u:boost': return usP ? 'PSI' : 'BAR';
@@ -1949,6 +2574,22 @@ class HudApp {
                 const g = isNum(d.gear) && d.gear > 0 ? String(d.gear) : '';
                 return this.driveMode === 'sport' && this.driveVariant === 'plus' && g ? g : (d.stage === 'D' || g ? 'D' : '-');
             }
+            case 'gearSport': {      // P / R / N; the gear number in Sport (and in manual, M), D otherwise
+                const d = this.car.data();
+                if (d.stage === 'P' || d.stage === 'R' || d.stage === 'N') return d.stage;
+                const g = isNum(d.gear) && d.gear > 0 ? String(d.gear) : '';
+                return (this.driveMode === 'sport' || this._program(d) === 'M') && g ? g : (d.stage || g ? 'D' : '-');
+            }
+            case 'wazeInfo': {       // the Waze view's line while the map isn't in its window: what Maps on cluster says
+                const t = this.waze ? this.waze.info().text : 'Maps on cluster isn\'t running';
+                return String(t).toUpperCase().replace(/[^ -~°]/g, '');
+            }
+            case 'gearManual': {     // P / R / N, D while the gearbox shifts itself, the gear number in manual (M)
+                const d = this.car.data();
+                if (d.stage === 'P' || d.stage === 'R' || d.stage === 'N') return d.stage;
+                const g = isNum(d.gear) && d.gear > 0 ? String(d.gear) : '';
+                return this._program(d) === 'M' && g ? g : (d.stage || g ? 'D' : '-');
+            }
             case 'gearInD': {        // the gear number while driving, else nothing (the M "2D")
                 const d = this.car.data();
                 return (d.stage === 'D' || (!d.stage && isNum(d.gear))) && isNum(d.gear) && d.gear > 0 ? String(d.gear) : '';
@@ -1973,6 +2614,7 @@ class HudApp {
                 return ((h % 12) || 12) + ':' + pad2(m);
             }
             default:
+                if (tok.indexOf('lin:') === 0) { const i = Number(tok.slice(4)); return isNum(i) ? String(i * (us ? 20 : 30)) : ''; }   // Showcase's even scale: 0..200 mph, 0..300 km/h
                 if (tok.indexOf('spd:') === 0) { const v = SPEED_SCALE[us ? 'us' : 'metric'][Number(tok.slice(4))]; return v === undefined ? '' : String(v); }   // speed scale labels
                 if (tok.indexOf('temp:') === 0) { const c = Number(tok.slice(5)); return isNum(c) ? String(usT ? Math.round((c * 9 / 5 + 32) / 10) * 10 : Math.round(c)) : '--'; }   // gauge labels: °F to the 10
                 if (tok.indexOf('setup:') === 0) { const s = this._setup(); return s ? s[tok.slice(6)] || '' : '--'; }
@@ -2038,6 +2680,8 @@ class HudApp {
         this._layerRefs().forEach((r) => r.c.drop(r.ref));
         this.placed = [];
         this.widgets.clear();
+        this.bsFs.clear();
+        this.buildSeq = (this.buildSeq || 0) + 1;
         this.navShown = false;           // the nav widget shows a turn ("navHide" texts are empty then)
         this.sheets = [];
         this.pixelBytes = 0;
@@ -2048,9 +2692,11 @@ class HudApp {
         this.car.setRedline(this.setting('redline'));
         const name = this._layoutName();
         this.activeName = name;
+        if (this.onShown) this._guard('shown', () => this.onShown(name));        // Custom Clusters: its HUD follows
         this.holidayAt = this._holidayNow();     // the light string's holiday (garland.js); the minute timer rebuilds when it changes
         this.mapLayout = false;
         this.mapRect = null;
+        this.mapWinCfg = null;
         this.mapShown = this.setting('mapUp');
         if (name === 'off') {
             this._wazeWant();
@@ -2066,13 +2712,26 @@ class HudApp {
             return;
         }
         this.problem = null;
-        this.mapLayout = layout.widgets.some((w) => w.holeWhen === 'mapUp');
+        this.mapWinCfg = this.target === 'panel' && layout.mapWin && Array.isArray(layout.mapWin.rect) ? layout.mapWin : null;
+        this.mapMoversList = null; this.mapWinSent = null; this.mapShift = undefined;
+        this.mapLayout = !!this.mapWinCfg || layout.widgets.some((w) => w.holeWhen === 'mapUp');
         this.mapRect = this.mapLayout ? this._mapHostRect(layout) : null;
-        // "mapLive" holds only while nothing else changes with the map (a widget toggled on mapUp needs the rebuild)
-        this.mapLive = layout.mapLive === true && !layout.widgets.some((w) => typeof w.toggle === 'string' && w.toggle.indexOf('mapUp') >= 0);
+        // "mapLive" holds only while nothing else changes with the map (a widget toggled on mapUp needs the rebuild); a
+        // "mapWin" layout's window is always opened and closed live (_mapStep)
+        this.mapLive = (layout.mapLive === true || !!this.mapWinCfg) && !layout.widgets.some((w) => typeof w.toggle === 'string' && w.toggle.indexOf('mapUp') >= 0);
         this._wazeWant();
         this.layoutSlots = layout.slots || [];
         this.layoutTheme = layout.theme && THEMES[layout.theme] ? layout.theme : null;
+        // leaving Beerus Space: its pictures go (4.7 MiB of the service's pixel memory, which every app shares)
+        if (this.bsTex && this.bsTex.size && !layout.widgets.some((w) => BS_TYPES[w.type])) {
+            this.bsTex.forEach((ref, k) => this._guard('drop art', () => this._clientAt(Number(k.split(':')[0])).drop(ref)));
+            this.bsTex.clear();
+        }
+        // and its service-run clock stops (dropping the value ends its animation and links)
+        if (this.bsClk && this.bsClk.size && !layout.widgets.some((w) => BS_TYPES[w.type])) {
+            this.bsClk.forEach((e, ci) => this._guard('drop clock', () => this._clientAt(Number(ci)).drop(e.v)));
+            this.bsClk.clear();
+        }
         this.themeName = this._themeName();
         this.theme = THEMES[this.themeName] || THEMES.classic;
         this.hudHoliday = this._hudHoliday();      // the HUD's holiday colours (hud_holiday.js), null for none
@@ -2224,8 +2883,9 @@ class HudApp {
         s.buf = Buffer.alloc(s.w * s.h * 4, 0);
         this.sheets.push(s);
         s.members.forEach((w) => this._guard('widget ' + w.id, () => this._create(w, s)));
-        const buf = s.buf;
+        let buf = s.buf;
         s.buf = null;                    // from here on _blit sends dirty rects
+        if (this._msgOn() && msgTouches(s.x, s.y, s.w, s.h)) buf = msgPixels(buf, null, s.x, s.y, s.w, s.h);
         c.pixels(ref, null, buf);
     }
 
@@ -2236,11 +2896,12 @@ class HudApp {
      */
     _blit(x, rects, buf) {
         const w = x.w, s = x.sheet;
-        if (!s) { x.c.pixels(x.ref, rects, buf); return; }
+        const msg = this._msgOn();
+        if (!s) { x.c.pixels(x.ref, rects, msg && msgTouches(w.x, w.y, w.w, w.h) ? msgPixels(buf, rects, w.x, w.y, w.w, w.h) : buf); return; }
         const rs = rects && rects.length ? rects : [{ x: 0, y: 0, w: w.w, h: w.h }];
         const dx = w.x - s.x, dy = w.y - s.y;
         const moved = rs.map((r) => ({ x: r.x + dx, y: r.y + dy, w: r.w, h: r.h }));
-        if (!s.buf) { s.c.pixels(s.ref, moved, buf); return; }
+        if (!s.buf) { s.c.pixels(s.ref, moved, msg && msgTouches(s.x, s.y, s.w, s.h) ? msgPixels(buf, moved, s.x, s.y, s.w, s.h) : buf); return; }
         let off = 0;
         moved.forEach((r) => {
             for (let y = 0; y < r.h; y++) {
@@ -2266,6 +2927,7 @@ class HudApp {
     _toggleOn(t) {
         const not = t.charAt(0) === '!';
         const k = not ? t.slice(1) : t, eq = k.indexOf('=');
+        if (k === 'gbcSafe') return not ? !this._gbcSafe() : this._gbcSafe();      // Game Boi Charizard's plain console (below)
         const on = eq > 0 ? String(this.setting(k.slice(0, eq))) === k.slice(eq + 1) : this.setting(k) !== false;
         return not ? !on : on;
     }
@@ -2278,11 +2940,29 @@ class HudApp {
             c = this._clientAt(this._connOf(w));
             const base = { target: this.target, klass: w.class || 'content', z: w.z || 0, x: w.x, y: w.y, w: w.w, h: w.h };
             if (IMAGE_TYPES[w.type]) ref = c.image(Object.assign({ iw: w.w, ih: w.h }, w.type === 'nav' ? this._navImage(w) : null, base));
-            else ref = c.effect(Object.assign({ fs: w.type === 'swatch' ? calibration.SWATCH : shaders[w.type] }, base, TIME_TYPES[w.type] ? { time: true, blend: w.type === 'mariosky' ? undefined : 'premultiplied' } : null));
+            else if (w.type === 'scvideo') ref = c.video(Object.assign({ vw: this.shows.vw, vh: this.shows.vh, fps: SC.CLIP_FPS, stall_ms: 0, visible: 0 }, base));
+            else {
+                // Beerus Space: the shader at the level the car compiles (_bsRefused steps a refused one down); none: no layer
+                let fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : shaders[w.type];
+                if (!fs) { this.log.info('widget "' + w.id + '": left out at Beerus level ' + this._bsLevel(w.type)); return; }
+                let wz = false;
+                if (w.mapWin && this.mapWinCfg) {
+                    const cut = winShader(fs, w.x, w.y, w.w, w.h);
+                    if (cut) { fs = cut; wz = true; } else this.log.warn('widget "' + w.id + '": its shader could not take the Waze window');
+                }
+                w.wzOn = wz;
+                if (this._msgOn() && msgTouches(w.x, w.y, w.w, w.h)) {
+                    const cut = msgShader(fs, w.x, w.y, w.w, w.h);
+                    if (cut) fs = cut; else this.log.warn('widget "' + w.id + '": its shader could not leave room for the car\'s messages');
+                }
+                ref = c.effect(Object.assign({ fs }, base, TIME_TYPES[w.type] ? { time: true, blend: w.type === 'mariosky' ? undefined : 'premultiplied' } : null));
+                if (ref) this.bsFs.set(w.id, fs);
+            }
             if (!ref) { this.log.warn('widget "' + w.id + '": layer refused'); return; }
             this.placed.push({ c, ref, x: w.x, y: w.y, w: w.w, h: w.h });
         }
-        const x = { w, ref, c, ci: sheet ? sheet.ci : this._connOf(w), sheet: sheet || null, last: null, lastPaint: 0, px: null };
+        const x = { w, ref, c, ci: sheet ? sheet.ci : this._connOf(w), sheet: sheet || null, last: null, lastPaint: 0, px: null, wz: !sheet && w.wzOn === true };
+        if (x.wz) { c.uniform(ref, 'u_wzw', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_wzc', [0, 0, 0, 18], { type: 'vec4' }); }
         this.widgets.set(w.id, x);
         const t = this.theme;
         if (w.type === 'atext') {
@@ -2302,6 +2982,11 @@ class HudApp {
         else if (w.type === 'nav') this._navCreate(x);
         else if (w.type === 'garland') { x.tw = new Garland.Twinkle(w); this._blit(x, null, Garland.paint(w, x.tw.lvl, null)); }
         else if (w.type === 'icon') this._blit(x, null, paintIcon(w.icon, w.w, w.h, color(t, w.color || 'fg')));
+        else if (w.type === 'scpic') this._scPicPaint(x);
+        else if (w.type === 'scframe') {
+            c.uniform(ref, 'u_scsize', [w.w, w.h]);
+            c.uniform(ref, 'u_scaux', [0, 0, 0, 0], { type: 'vec4' });
+        } else if (w.type === 'scvideo') this._scPlayer();
         else if (w.type === 'artimg') { const a = Mario.artRgba(hudData, w.art); if (a) this._blit(x, null, a.rgba); else this.log.warn('widget "' + w.id + '": art "' + w.art + '" missing'); }
         else if (w.type === 'sdash') {
             c.uniform(ref, 'u_size', [w.w, w.h]);
@@ -2460,13 +3145,152 @@ class HudApp {
         } else if (w.type === 'mariosky') {
             c.uniform(ref, 'u_hole', this._hole(w), { type: 'vec4' });
             c.uniform(ref, 'u_holeR', [this._holeRadius(w)]);
-        } else if (w.type === 'rsdash') {
-            c.uniform(ref, 'u_d', [0, 0, 50, 0], { type: 'vec4' });
-            c.uniform(ref, 'u_e', [7000, 200, 0, 0], { type: 'vec4' });
-            c.uniform(ref, 'u_b', [0, 0, 0, 0], { type: 'vec4' });
-            c.uniform(ref, 'u_f', [0, 0, 0, 0], { type: 'vec4' });
-            c.uniform(ref, 'u_hole', this._hole(w), { type: 'vec4' });
-            c.uniform(ref, 'u_holeR', [this._holeRadius(w)]);
+        } else if (w.type === 'gbdash') {
+            c.uniform(ref, 'u_d', [0, 0, 0, 0], { type: 'vec4' });
+            c.uniform(ref, 'u_e', [0, 0, 0, 0], { type: 'vec4' });
+            x.lcd = null;
+            x.carX = 0;
+        } else if (w.type === 'gbcdash' || w.type === 'gbcheat' || w.type === 'gbcpic' || w.type === 'gbchud') {
+            if (w.type === 'gbchud') {
+                // the Game Boi HUD's part, melting: the layer is the part plus room under it for the drips (partH: the part)
+                const bar = w.part === 'bar', fg = color(t, 'fg'), dim = color(t, 'dim');
+                c.uniform(ref, 'u_size', [w.w, w.h]);
+                c.uniform(ref, 'u_c', [fg[0] / 255, fg[1] / 255, fg[2] / 255, 1], { type: 'vec4' });
+                c.uniform(ref, 'u_dim', [dim[0] / 255, dim[1] / 255, dim[2] / 255, 0.35], { type: 'vec4' });
+                c.uniform(ref, 'u_bar', [w.segments || 20, w.gap || 6, w.frame || 4, typeof w.melt === 'number' ? w.melt : 1], { type: 'vec4' });
+                c.uniform(ref, 'u_gbm', [w.partH || w.h, 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_d', [0, 7000, 0, bar ? 1 : 0], { type: 'vec4' });
+            } else if (w.type === 'gbcdash') {
+                const lcd = GBC.LCD;      // amber in every drive mode
+                c.uniform(ref, 'u_d', [0, 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_e', [0, 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_gbm', [0, 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_lcd', [lcd[0][0] / 255, lcd[0][1] / 255, lcd[0][2] / 255, 1], { type: 'vec4' });
+                c.uniform(ref, 'u_off', [lcd[1][0] / 255, lcd[1][1] / 255, lcd[1][2] / 255, 1], { type: 'vec4' });
+                x.carX = 0;
+            } else if (w.type === 'gbcheat') {
+                const lcd = GBC.LCD;
+                c.uniform(ref, 'u_size', [w.w, w.h, w.x, w.y], { type: 'vec4' });
+                c.uniform(ref, 'u_gbm', [0, 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_lcd', [lcd[0][0] / 255, lcd[0][1] / 255, lcd[0][2] / 255, 1], { type: 'vec4' });
+            } else {
+                // the dragon is an RGBA asset, kept across rebuilds (one per connection and art), as gbpic's picture
+                if (!this.gbTex) this.gbTex = new Map();
+                const tk = x.ci + ':' + w.art;
+                let tex = this.gbTex.get(tk), art = Mario.artRgba(hudData, w.art);
+                if (!tex && art) {
+                    tex = c.asset({ target: this.target, w: art.w, h: art.h, sampling: 'bilinear' });
+                    if (tex) { c.pixels(tex, null, art.rgba); this.gbTex.set(tk, tex); }
+                }
+                if (!tex || !art) this.log.warn('widget "' + w.id + '": art "' + w.art + '" missing; no picture');
+                else { c.bind(ref, 'u_tex', tex); c.uniform(ref, 'u_art', [art.w, art.h]); }
+                c.uniform(ref, 'u_size', [w.w, w.h, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_pic', w.pic || [0, 0, w.w, w.h], { type: 'vec4' });
+                c.uniform(ref, 'u_fire', w.fire || [0, 0, 1, 1], { type: 'vec4' });
+                c.uniform(ref, 'u_fx', [w.cell || 4, w.lines ? 1 : 0, 0, 0], { type: 'vec4' });
+                c.uniform(ref, 'u_s', [w.mode === 'sport' ? 1 : 0, 0]);
+                x.shown = null;
+                x.revs = null;
+            }
+            // the clock: the Mario ghosts' (a value shared per connection, else a uniform), about 30 times a second
+            c.uniform(ref, 'u_clock', [0]);
+            if (c.values) {
+                if (!this.marioClk) this.marioClk = new Map();
+                let cv = this.marioClk.get(x.ci);
+                if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
+                if (cv) c.link(ref, 'u_clock', cv);
+            }
+            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33); }
+        } else if (w.type === 'gbhud') {
+            const bar = w.part === 'bar', fg = color(t, 'fg'), dim = color(t, 'dim');
+            c.uniform(ref, 'u_size', [w.w, w.h]);
+            c.uniform(ref, 'u_c', [fg[0] / 255, fg[1] / 255, fg[2] / 255, 1], { type: 'vec4' });
+            c.uniform(ref, 'u_dim', [dim[0] / 255, dim[1] / 255, dim[2] / 255, 0.35], { type: 'vec4' });
+            c.uniform(ref, 'u_bar', [w.segments || 20, w.gap || 6, w.frame || 4]);
+            c.uniform(ref, 'u_d', [0, 7000, 0, bar ? 1 : 0], { type: 'vec4' });
+        } else if (w.type === 'gbpic') {
+            // the picture is an RGBA asset, kept across rebuilds (one per connection and art)
+            if (!this.gbTex) this.gbTex = new Map();
+            const tk = x.ci + ':' + w.art;
+            let tex = this.gbTex.get(tk), art = Mario.artRgba(hudData, w.art);
+            if (!tex && art) {
+                tex = c.asset({ target: this.target, w: art.w, h: art.h, sampling: 'bilinear' });
+                if (tex) { c.pixels(tex, null, art.rgba); this.gbTex.set(tk, tex); }
+            }
+            if (!tex || !art) this.log.warn('widget "' + w.id + '": art "' + w.art + '" missing; no picture');
+            else { c.bind(ref, 'u_tex', tex); c.uniform(ref, 'u_art', [art.w, art.h]); }
+            c.uniform(ref, 'u_size', [w.w, w.h, 0, 0], { type: 'vec4' });
+            c.uniform(ref, 'u_pic', w.pic || [0, 0, w.w, w.h], { type: 'vec4' });
+            c.uniform(ref, 'u_s', [w.mode === 'sport' ? 1 : 0, 0]);
+            x.shown = null;
+            x.hard = 0;
+            // its clock: the Mario ghosts' (a value shared per connection, else a uniform), sent about 30 times a second
+            c.uniform(ref, 'u_clock', [0]);
+            if (c.values) {
+                if (!this.marioClk) this.marioClk = new Map();
+                let cv = this.marioClk.get(x.ci);
+                if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
+                if (cv) c.link(ref, 'u_clock', cv);
+            }
+            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33); }
+        } else if (w.type === 'bssky' || w.type === 'bsaura' || w.type === 'bsplanet') {
+            // a simpler level may not declare every uniform or the sampler: only what its shader has is sent
+            const fs = this.bsFs.get(w.id) || '', has = (u) => fs.indexOf(u) >= 0;
+            c = { uniform: (r, u, v, o) => { if (has(u)) x.c.uniform(r, u, v, o); }, bind: (r, u, a) => { if (has(u)) x.c.bind(r, u, a); },
+                link: (r, u, v) => { if (has(u)) x.c.link(r, u, v); }, value: (o) => x.c.value(o), values: x.c.values };
+            // the pictures and masks are assets, kept across rebuilds (one per connection and art)
+            const bind = (u, art) => { if (!has(u)) return; const a = this._bsAsset(x, art); if (a) c.bind(ref, u, a); };
+            // one atlas per layer: the car compiles an effect only with one sampler
+            if (w.type === 'bssky') {
+                bind('u_bstex', 'bs-sky');
+                c.uniform(ref, 'u_bsmode', [0, 0, 0, 0], { type: 'vec4' });
+            } else if (w.type === 'bsaura') {
+                bind('u_bstex', 'bs-sky');
+                const wf = [];
+                BS.layout.WISPS.forEach((p) => wf.push(p[0], p[1]));
+                c.uniform(ref, 'u_bswisp', wf, { type: 'vec4' });
+                x.shown = null;
+            } else {
+                bind('u_bstex', 'bs-pl');
+                const o = BS.layout.ORBIT[w.planet] || BS.layout.ORBIT.rpm;
+                c.uniform(ref, 'u_bsorb', [o[0], o[1], o[2], o[3]], { type: 'vec4' });
+                c.uniform(ref, 'u_bsamb', BS.COLORS.amber, { type: 'vec4' });
+                c.uniform(ref, 'u_bsred', BS.COLORS.red, { type: 'vec4' });
+            }
+            x.last = null;
+            // the clock: as the Mario ghosts' (a value shared per connection, else a uniform), sent from here 60 times a
+            // second. Setting "Beerus Space motion: on the cluster (test)": a shared value the SERVICE animates (0 to 60 s,
+            // looping, linear) instead, which would move on every frame drawn. 1.6.4 made that the default with an hour-long
+            // key and the car accepted it but never moved it (Dec 4 2026: animations stopped), so it is a test for now, with a
+            // one-minute key; the motions' periods are not all whole divisors of a minute yet, so some jump once a minute.
+            c.uniform(ref, 'u_clock', [0]);
+            let svcClock = false;
+            const wantSvc = this.setting('bsClock') === 'cluster';
+            if (!wantSvc && this.bsClk && this.bsClk.size) {
+                this.bsClk.forEach((e, ci) => this._guard('drop clock', () => this._clientAt(Number(ci)).drop(e.v)));
+                this.bsClk.clear();
+            }
+            if (wantSvc && c.values && this.bsSvcClock !== false) {
+                if (!this.bsClk) this.bsClk = new Map();
+                let e = this.bsClk.get(x.ci);
+                if (!e) {
+                    const v = x.c.value({ target: this.target, type: 'float', v: 0 });
+                    const anim = v ? x.c.animate(v, { property: 'value', keys: [[0, 0], [60000, 60]], loop: true, interp: 'linear' }) : 0;
+                    if (v && anim) { e = { v, anim }; this.bsClk.set(x.ci, e); }
+                }
+                if (e) { c.link(ref, 'u_clock', e.v); svcClock = true; }
+            }
+            if (!svcClock) {
+                if (c.values) {
+                    if (!this.marioClk) this.marioClk = new Map();
+                    let cv = this.marioClk.get(x.ci);
+                    if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
+                    if (cv) c.link(ref, 'u_clock', cv);
+                }
+                if (this.marioClockTimer && this.marioClockMs !== 16) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }
+                if (!this.marioClockTimer) { this.marioClockMs = 16; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 16); }
+            }
+            c = x.c;
         } else if (w.type === 'mariogl' || w.type === 'mariogr') {
             c.uniform(ref, 'u_d', [0, 0, 50, -1], { type: 'vec4' });
             c.uniform(ref, 'u_f', [0, 0, 0, 0], { type: 'vec4' });
@@ -2498,7 +3322,7 @@ class HudApp {
                 if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
                 if (cv) c.link(ref, 'u_clock', cv);
             }
-            if (!this.marioClockTimer) this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33);
+            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33); }
             c.uniform(ref, 'u_poof', [x.poofSent]);
         } else if (w.type === 'mariotrack') {
             c.uniform(ref, 'u_size', [w.w, w.h, 0, 0], { type: 'vec4' });
@@ -2725,16 +3549,45 @@ class HudApp {
                 const rows = String(v.threeRowText).split(/[\r\n]+/).map(mediaText).filter(Boolean);
                 title = rows[0] || ''; artist = rows[1] || '';
             }
-            if (title !== m.title || artist !== m.artist) { m.elapsed = 0; m.total = 0; m.moved = 0; }
-            m.title = title; m.artist = artist;
+            // what the car sent, for the Lyric HUD's check on the page (_mediaDiag)
+            m.raw = [mediaText(v.firstLineText), v.firstLineType, mediaText(v.secondLineText), v.secondLineType, v.threeRowText ? mediaText(String(v.threeRowText).replace(/[\r\n]+/g, ' / ')) : ''];
+            if (title !== m.title || artist !== m.artist) {
+                if (title) this.log.info('media: now "' + title + '" by ' + (artist || '?') + ' (lines: ' + JSON.stringify(m.raw.slice(0, 4)) + (m.raw[4] ? ', rows ' + m.raw[4] : '') + ', track ' + v.trackId + ')');
+                // a new song: its progress may already have come (the head unit sends either first); kept when it is this track's
+                const same = m.progTrack !== undefined && v.trackId !== undefined && String(m.progTrack) === String(v.trackId);
+                if (!same) { m.elapsed = 0; m.total = 0; m.moved = 0; }
+                m.since = Date.now();
+            }
+            m.title = title; m.artist = artist; m.track = v.trackId;
         } else {
             const e = Number(v.elapsed), t = Number(v.total);
             if (!isFinite(e) || !isFinite(t) || v.hasProgress === false) { m.total = 0; return; }
             // milliseconds or seconds: a track over ~3 hours in seconds is unlikely, so a big total is ms
             const k = t > 10800 ? 1000 : 1;
             if (e / k !== m.elapsed) m.moved = Date.now();
-            m.elapsed = e / k; m.total = t / k; m.at = Date.now();
+            m.elapsed = e / k; m.total = t / k; m.at = Date.now(); m.progTrack = v.trackId;
         }
+    }
+
+    /** The Lyric HUD's texts (lyrics.js): looked up once per song, the line for the song's position now. */
+    _lyricText(tok) {
+        const on = this._mediaOn(), m = this.media;
+        if (!on) { this.lyrics.song('', '', 0); return tok === 'lyricInfo' ? 'NOTHING PLAYING' : ''; }
+        // the song's length picks the right version of it: wait for it (5 s at most: some sources never send one)
+        if (m.total > 0 || Date.now() - (m.since || 0) > 5000) this.lyrics.song(m.title, m.artist, m.total || 0);
+        if (tok === 'lyricSong') { const t = (m.title + (m.artist ? '  -  ' + m.artist : '')).replace(/[^\x20-\x7e]/g, ''); return t.length > 44 ? t.slice(0, 41) + '...' : t; }
+        const a = this.lyrics.at(this._mediaElapsed());
+        if (tok === 'lyricInfo') {
+            return { synced: '', looking: 'LOOKING UP THE LYRICS', missing: 'NO TIMED LYRICS FOR THIS SONG', instrumental: 'INSTRUMENTAL',
+                offline: 'NO INTERNET FOR LYRICS', none: '' }[a.state] || '';
+        }
+        if (tok === 'lyricNext') return a.next.length > 34 ? a.next.slice(0, 31) + '...' : a.next;
+        // the line in up to two rows of about LYRIC_ROW characters, split at a word
+        const words = String(a.line || (a.state === 'synced' && !a.line ? '' : '')).split(' ');
+        let r1 = '', r2 = '';
+        words.forEach((w) => { if (!r2 && (r1 + ' ' + w).trim().length <= LYRIC_ROW) r1 = (r1 + ' ' + w).trim(); else r2 = (r2 + ' ' + w).trim(); });
+        if (r2.length > LYRIC_ROW) r2 = r2.slice(0, LYRIC_ROW - 3) + '...';
+        return tok === 'lyric1' ? r1 : r2;
     }
 
     /** Something is playing that has a title (the music panel shows it; "showWhen": "media"). */
@@ -2748,6 +3601,93 @@ class HudApp {
         return Math.min(m.total, m.elapsed + run);
     }
 
+    /** Showcase's colour (rgb 0..255): the "scColor" setting's, or the drive mode's with 'mode'. */
+    _scColor() {
+        return SC.COLORS[this._scColorName()];
+    }
+    /** Showcase's colour by name: the setting's, or with 'mode' the drive mode's (blue, green in Eco Pro, red in Sport). */
+    _scColorName() {
+        const c = this.ctx.settings.item('scColor') ? this.setting('scColor') : 'mode';
+        if (SC.COLORS[c]) return c;
+        return this.driveMode === 'sport' ? 'red' : this.driveMode === 'eco' ? 'green' : 'blue';
+    }
+    /** Showcase: the picture (SC.PW x SC.PH at the widget's size), or nothing (transparent: the frame's dark window) without one. */
+    _scPicPaint(x) {
+        x.mediaV = this._scKey();
+        const w = x.w, ok = this.shows.hasPicture() && w.w === this.shows.pw && w.h === this.shows.ph;
+        if (ok) { this._blit(x, null, this.shows.pic); return; }
+        // no picture: the window dark and opaque (the cluster's own dials would show through a see-through one), and
+        // without a clip either the phone link's QR code on its left
+        const buf = Buffer.alloc(w.w * w.h * 4);
+        for (let i = 0; i < buf.length; i += 4) { buf[i] = 4; buf[i + 1] = 6; buf[i + 2] = 14; buf[i + 3] = 255; }
+        const code = !this.shows.hasClip() && this.target === 'panel' ? this._qrRgba(SC.QR[2]) : null;
+        if (code) {
+            const [qx, qy, qs] = SC.QR;
+            for (let y = 0; y < qs; y++) code.copy(buf, ((qy + y) * w.w + qx) * 4, y * qs * 4, (y + 1) * qs * 4);
+        }
+        this._blit(x, null, buf);
+    }
+    /** What the Showcase picture layer shows: redrawn when it changes. */
+    _scKey() { return this.shows.version + '|' + (this.relay ? this.relay.url() : ''); }
+    /** The phone link's QR code, px x px RGBA (null without the link), kept for the address. */
+    _qrRgba(px) {
+        if (!this.relay) return null;
+        const url = this.relay.url(), k = url + '|' + px;
+        if (this.qrCache && this.qrCache.k === k) return this.qrCache.buf;
+        let buf = null;
+        try { buf = qr.rgba(qr.encode(url), px); } catch (e) { this.log.warn('QR code: ' + e.message); }
+        this.qrCache = { k, buf };
+        return buf;
+    }
+    /**
+     * The phone link brought an upload (relay.js): kept, or the reason it wasn't (shown on the phone). A clip comes as a
+     * file's path, ours to keep or remove.
+     */
+    _relayTake(kind, buf, h) {
+        const gone = () => { if (typeof buf === 'string') { try { fs.unlinkSync(buf); } catch (e) { /* gone */ } } };
+        if (kind !== 'clear' && !this._parkedSlow()) { gone(); return 'Only while the car is parked'; }
+        if (kind === 'pic') return this.shows.savePicture(buf) ? null : 'The picture is the wrong size: update the phone page';
+        if (kind === 'clip') { if (typeof buf !== 'string') return 'Broken clip'; return this.shows.takeClip(buf) ? null : 'The clip is the wrong size: update the phone page'; }
+        if (kind === 'clear') {
+            // the phone's Remove buttons: the picture or the clip
+            const what = h && h.what;
+            if (what === 'pic' || what === 'clip') { this.shows.clear(what === 'pic' ? 'picture' : 'clip'); return null; }
+            return 'Nothing to remove';
+        }
+        gone();
+        return 'This car does not know "' + kind + '": update Custom Clusters';
+    }
+    /** Waze on Cluster's map showing on its own slot (the middle of BMW's dash): the picture there keeps out of its way. */
+    _wazeOnMap() {
+        const st = this.waze && this.waze.st;
+        return !!(st && (st.state === 'showing' || st.state === 'starting') && (st.target || 'map') === 'map' && !st.hosted);
+    }
+    /** The car in Park (or, with no gear known, standing still): the clip plays. */
+    _parkedNow() {
+        const d = this.car.data(), v = this._raw('speed');
+        if (d.demo === true) return true;
+        if (d.stage) return d.stage === 'P';
+        return isNum(v) && v < 1;
+    }
+    /** Slow enough to send a picture or clip from the phone (5 km/h at most). */
+    _parkedSlow() { const v = this._raw('speed'); return this.car.data().demo === true || !isNum(v) || v < 5; }
+    /** The clip's player: the next frame CLIP_FPS times a second to every shown scvideo layer; stops itself once there is none. */
+    _scPlayer() {
+        if (this.scTimer) return;
+        this.scBuf = this.scBuf || Buffer.alloc(this.shows.fb);
+        this.scTimer = setInterval(() => this._guard('clip', () => {
+            let any = false;
+            this.widgets.forEach((x) => {
+                if (x.w.type !== 'scvideo') return;
+                any = true;
+                if (!x.shown || !x.c.ready) return;
+                const i = x.frameI || 0;
+                if (this.shows.readFrame(i, this.scBuf)) x.c.frame(x.ref, this.scBuf, i + 1);
+                x.frameI = (i + 1) % Math.max(1, this.shows.frames);
+            });
+            if (!any) { clearInterval(this.scTimer); this.scTimer = null; }
+        }), Math.round(1000 / SC.CLIP_FPS));
+    }
     /** "showWhen": "media" / "!media" (the music panel or what shows instead), "mapUp" / "!mapUp": empty otherwise. */
     _shownNow(w) {
         const sw = w.showWhen;
@@ -2755,6 +3695,8 @@ class HudApp {
         if (sw === '!media') return !this._mediaOn();
         if (sw === 'mapUp') return this.setting('mapUp') === true;
         if (sw === '!mapUp') return this.setting('mapUp') !== true;
+        // a "mapWin" theme opened by BC whose map isn't there yet (Game Boi: the widened console says what Waze is doing)
+        if (sw === 'wazeWait') return this.wazeView === true && this.setting('mapUp') !== true && this.mapExt >= 1;
         return true;
     }
 
@@ -2770,6 +3712,7 @@ class HudApp {
 
     _tick() {
         const now = Date.now();
+        this._mapStep();
         this._marioTick();
         this._smoothRpm(now);
         this._cueTick(now);
@@ -2829,7 +3772,10 @@ class HudApp {
         else if (w.type === 'text') {
             if (!force && now - x.lastPaint < (w.rate || TEXT_MS)) return;
             let s = (w.navHide && this.navShown) || smartTemps.hidden(this, w) || !this._shownNow(w) ? '' : this._resolve(w.text);   // nav turn showing / "showWhen"
-            let role = w.color || 'fg';
+            // "sportColor" / "sportColor2" / "sportOutline": the roles to use while the car is in Sport (Beerus Space: blue in
+            // Comfort, purple in Sport)
+            const sportNow = this.driveMode === 'sport';
+            let role = (sportNow && w.sportColor) || w.color || 'fg';
             if (w.colorBy === 'verdict' && this.score.last) role = VERDICT[this.score.last.verdict] || role;
             if (w.near && this._nearMark(w.near[0]) === w.near[1]) role = w.nearColor || 'fg';
             // a readout slot goes red / blue at the shift point only while it shows engine speed or the shift point
@@ -2860,7 +3806,7 @@ class HudApp {
                     }), 33);
                 } else { wide = 0; x.scrollText = null; }
             } else x.scrollText = null;
-            const key = s + '|' + role + '|' + scrollX;
+            const key = s + '|' + role + '|' + scrollX + (w.outline ? '|' + sportNow : '');
             if (!force && key === x.last) return;
             x.last = key; x.lastPaint = now;
             if (wide) {
@@ -2890,8 +3836,10 @@ class HudApp {
             }
             const buf = textRaster.drawText(w.w, w.h, s, {
                 font, offsetY, color: color(this.theme, role), align: w.align, spacing: w.spacing,
-                color2: w.color2 && role !== 'hot' ? color(this.theme, w.color2) : null,
+                color2: w.color2 && role !== 'hot' ? color(this.theme, (sportNow && w.sportColor2) || w.color2) : null,
                 glow: w.glow ? this.theme.glow : 0,
+                // a two-tone font (alpha2): the glyph's outline in this role, its fill in role / color2
+                outline: w.outline ? color(this.theme, (sportNow && w.sportOutline) || w.outline) : null,
             });
             this._blitDiff(x, buf);
         } else if (w.type === 'badge') {
@@ -3027,23 +3975,156 @@ class HudApp {
             x.c.uniform(x.ref, 'u_rpm', [vals[1]]);
             x.c.uniform(x.ref, 'u_fuel', [vals[2]]);
             x.c.uniform(x.ref, 'u_oil', [vals[3]]);
-        } else if (w.type === 'rsdash') {
-            const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm');
-            const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cool = this._raw('coolant'), fuel = this._raw('fuel'), oil = this._raw('oil');
-            const boost = this._raw('boost'), red = this.setting('redline') || 7000;
-            const q = (v, k) => Math.round(v * k) / k, cl = (v) => Math.min(1, Math.max(0, v));
-            const sh = isNum(kmh) ? (us ? kmh * 0.621371 : kmh) : 0;
-            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0;
-            const d = [q(sh * (us ? 1 : 0.621371), 4), isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(cool) ? q(cool, 2) : 50, isNum(fuel) ? q(cl(fuel / 100), 100) : 0];
-            const e = [red, us ? 200 : 320, q(sh, 4), flash];
-            const b = [d[3], isNum(oil) ? q(cl((oil - 60) / 70), 100) : 0, isNum(cool) ? q(cl((cool - 60) / 60), 100) : 0, isNum(boost) ? q(cl(boost / 1.5), 100) : 0];
-            const key = d.join('|') + '|' + e.join('|') + '|' + b.join('|');
+        } else if (w.type === 'scpic') {
+            if (this._scKey() !== x.mediaV) this._scPicPaint(x);
+        } else if (w.type === 'scframe') {
+            const a = this._scColor();
+            const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), red = this.setting('redline') || 7000;
+            const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));
+            const spd = isNum(kmh) ? (us ? kmh * 0.621371 / 200 : kmh / 300) : 0;
+            const b = [Math.round(cl(spd) * 400) / 400, isNum(rpm) ? Math.round(cl(rpm / 8000) * 400) / 400 : 0, cl(red / 8000), this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0];
+            // the small scales: fuel (0..1 of the tank) and oil (50..150 C)
+            const fuel = this._raw('fuel'), oil = this._raw('oil');
+            const aux = [isNum(fuel) ? Math.round(cl(fuel / 100) * 100) / 100 : 0, isNum(oil) ? Math.round(cl((oil - 50) / 100) * 100) / 100 : 0, 0, 0];
+            const key = a.join(',') + '|' + b.join(',') + '|' + aux.join(',');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_sccol', [a[0] / 255, a[1] / 255, a[2] / 255, 1], { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_scbar', b, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_scaux', aux, { type: 'vec4' });
+        } else if (w.type === 'scvideo') {
+            const on = this.shows.hasClip() && this._parkedNow();
+            if (x.shown !== on || force) { x.shown = on; x.c.set(x.ref, { visible: on ? 1 : 0 }); if (on) x.frameI = 0; }
+        } else if (w.type === 'gbdash') {
+            const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
+            const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));
+            const now = Date.now(), dt = x.t0 ? Math.min(0.5, (now - x.t0) / 1000) : 0;
+            x.t0 = now;
+            // the car drives along the road, faster the faster we go (1.6 px per km/h per second), and stops where it is
+            const travel = GB.layout.G.CAR.travel;
+            if (w.carBySpeed) {
+                // Game Boi Charizard: the car sits where the speed puts it (0 mph left, 120 mph and up by the window), easing there
+                const goal = travel * Math.min(1, Math.max(0, (isNum(kmh) ? Math.max(0, kmh) * 0.621371 : 0) / 120));
+                x.carX = (x.carX || 0) + (goal - (x.carX || 0)) * Math.min(1, dt * 3);
+                this.gbCarX = x.carX;
+            } else x.carX = ((x.carX || 0) + (isNum(kmh) ? Math.max(0, Math.min(kmh, 250)) * 1.6 : 0) * dt) % travel;
+            // the LCD: lime, amber in Sport ("lcd": a fixed one)
+            const lcd = GB.LCDS[w.lcd && GB.LCDS[w.lcd] ? w.lcd : this.driveMode === 'sport' ? 'amber' : 'lime'];
+            if (x.lcd !== lcd || force) {
+                x.lcd = lcd;
+                x.c.uniform(x.ref, 'u_lcd', [lcd[0][0] / 255, lcd[0][1] / 255, lcd[0][2] / 255, 1], { type: 'vec4' });
+                x.c.uniform(x.ref, 'u_off', [lcd[1][0] / 255, lcd[1][1] / 255, lcd[1][2] / 255, 1], { type: 'vec4' });
+            }
+            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0, blink = Math.floor(now / 160) % 2;
+            const wo = this.setting('warnOil'), oilHot = isNum(oil) && wo > 0 && oil > wo && blink ? 1 : 0;      // the Oil temperature warning setting (0: off)
+            const fuelLow = isNum(fuel) && fuel < 0.15 && blink ? 1 : 0;
+            const d = [isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(oil) ? Math.round(cl((oil - 50) / 100) * 100) / 100 : 0, isNum(fuel) ? Math.round(cl(fuel) * 100) / 100 : 0, Math.round(x.carX)];
+            const e = [this.mapShift || 0, flash, oilHot, fuelLow];      // x: the console widened for Waze (px each way)
+            const key = d.join('|') + '|' + e.join('|');
             if (!force && key === x.last) return;
             x.last = key;
             x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
             x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
-            x.c.uniform(x.ref, 'u_b', b, { type: 'vec4' });
-            x.c.uniform(x.ref, 'u_f', [b[2], 0, 0, 0], { type: 'vec4' });
+        } else if (w.type === 'gbcdash') {
+            const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil'), red = this.setting('redline') || 7000;
+            const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, cl = (v) => Math.min(1, Math.max(0, v));
+            const now = Date.now(), dt = x.t0 ? Math.min(0.5, (now - x.t0) / 1000) : 0;
+            x.t0 = now;
+            // the car sits where the speed puts it (0 mph at the left, 120 mph and up next to the window), easing there
+            const travel = GB.layout.G.CAR.travel, mph = isNum(kmh) ? Math.max(0, kmh) * 0.621371 : 0;
+            x.carX = (x.carX || 0) + (travel * cl(mph / 120) - (x.carX || 0)) * Math.min(1, dt * 3);
+            this.gbCarX = x.carX;
+            const sport = this.driveMode === 'sport' ? 1 : 0;
+            const melt = sport * cl((x.carX / travel - 0.6) / 0.4);       // the car melts over the last 40 % of the road
+            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0, blink = Math.floor(now / 160) % 2;
+            const wo = this.setting('warnOil'), oilHot = isNum(oil) && wo > 0 && oil > wo && blink ? 1 : 0;
+            const fuelLow = isNum(fuel) && fuel < 0.15 && blink ? 1 : 0;
+            const d = [isNum(rpm) ? Math.round(rpm / 10) * 10 : 0, isNum(oil) ? Math.round(cl((oil - 50) / 100) * 100) / 100 : 0, isNum(fuel) ? Math.round(cl(fuel) * 100) / 100 : 0, Math.round(x.carX)];
+            const e = [0, flash, oilHot, fuelLow];
+            const m = [sport, Math.round(melt * 50) / 50, this.mapShift || 0, 0];      // z: the console widened for Waze
+            const key = d.join('|') + '|' + e.join('|') + '|' + m.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_e', e, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_gbm', m, { type: 'vec4' });
+        } else if (w.type === 'gbcheat') {
+            // the car's place comes from the console (gbdash, carBySpeed); it melts over the last 40 % of the road in Sport
+            const travel = GB.layout.G.CAR.travel, carX = isNum(this.gbCarX) ? this.gbCarX : 0;
+            const sport = this.driveMode === 'sport' ? 1 : 0, cl = (v) => Math.min(1, Math.max(0, v));
+            const m = [sport, Math.round(sport * cl((carX / travel - 0.6) / 0.4) * 50) / 50, Math.round(carX), this.mapShift || 0];
+            const key = m.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_gbm', m, { type: 'vec4' });
+        } else if (w.type === 'gbchud') {
+            if (w.part !== 'bar') return;
+            const rpmRaw = this._raw('rpm'), rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, red = this.setting('redline') || 7000;
+            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0;
+            const d = [isNum(rpm) ? Math.round(rpm / 20) * 20 : 0, red - 500, flash, 1];
+            const key = d.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
+        } else if (w.type === 'gbcpic') {
+            // Small D in Comfort and Eco Pro (and before the car says), Big D in Sport; the fire flickers faster with the revs
+            const on = (w.mode === 'sport') === (this.driveMode === 'sport');
+            if (x.shown !== on) { x.shown = on; x.c.set(x.ref, { visible: on }); }
+            const rpm = this._raw('rpm'), revs = isNum(rpm) ? Math.round(Math.min(1, Math.max(0, (rpm - 1000) / 5500)) * 10) / 10 : 0;
+            if (revs !== x.revs || force) { x.revs = revs; x.c.uniform(x.ref, 'u_s', [w.mode === 'sport' ? 1 : 0, revs]); }
+        } else if (w.type === 'gbhud') {
+            if (w.part !== 'bar') return;
+            const rpmRaw = this._raw('rpm'), rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw, red = this.setting('redline') || 7000;
+            const flash = this.flash && isNum(rpmRaw) && rpmRaw >= red - 300 ? 1 : 0;
+            const d = [isNum(rpm) ? Math.round(rpm / 20) * 20 : 0, red - 500, flash, 1];
+            const key = d.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
+        } else if (w.type === 'gbpic') {
+            // Comfort's picture in Comfort and Eco Pro (and before the car says), Sport's in Sport
+            const on = (w.mode === 'sport') === (this.driveMode === 'sport');
+            if (x.shown !== on) { x.shown = on; x.c.set(x.ref, { visible: on }); }
+            const rpm = this._raw('rpm'), hard = isNum(rpm) && rpm > 6000 ? 1 : this.driveVariant === 'plus' ? 0.6 : 0;      // shake: Sport, harder in Sport Plus, hardest past 6000 rpm
+            if (hard !== x.hard || force) { x.hard = hard; x.c.uniform(x.ref, 'u_s', [w.mode === 'sport' ? 1 : 0, hard]); }
+        } else if (w.type === 'bssky') {
+            const m = [this.driveMode === 'sport' ? 1 : 0, this.driveVariant === 'plus' ? 1 : 0, 0, 0];
+            const key = m.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_bsmode', m, { type: 'vec4' });
+        } else if (w.type === 'bsaura') {
+            const on = this.driveMode === 'sport';       // the fire burns in Sport only
+            if (x.shown !== on || force) { x.shown = on; x.c.set(x.ref, { visible: on }); }
+        } else if (w.type === 'bsplanet') {
+            const sport = this.driveMode === 'sport', pal = BS.palette(w.planet, sport), cl = (v) => Math.min(1, Math.max(0, v));
+            const kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw;
+            const blink = Math.floor(now / 400) % 2;
+            let v, z, b;
+            if (w.planet === 'speed') {
+                const us = this.setting('units') === 'us', fuel = this._raw('fuel');
+                v = [isNum(kmh) ? Math.round(cl(us ? kmh * 0.621371 / 200 : kmh / 320) * 440) / 440 : 0,
+                    isNum(fuel) ? Math.round(cl(fuel) * 100) / 100 : 0, isNum(fuel) && fuel < 0.15 && blink ? 1 : 0, 0];
+                z = [0, 0, 0, 0]; b = isNum(fuel) && fuel < 0.15 ? [0, 1, 0, 0] : [2, 2, 0, 0];      // under 15 %: the whole bar red
+            } else {
+                const oil = this._raw('oil'), wo = this.setting('warnOil');
+                v = [isNum(rpm) ? Math.round(cl(rpm / 8000) * 440) / 440 : 0, isNum(oil) ? Math.round(cl((oil - 50) / 100) * 100) / 100 : 0,
+                    isNum(oil) && wo > 0 && oil > wo && blink ? 1 : 0, 0];
+                z = [6500 / 8000, 7200 / 8000, 7200 / 8000, 0]; b = [0.8, 1, 0, 0];                      // 130 C and over: those segments red
+            }
+            const p = [(sport ? 2 : 0) + (w.planet === 'speed' ? 0 : 1), w.planet === 'speed' ? 1 : 0, sport && isNum(rpmRaw) && rpmRaw > 6000 ? 1 : 0, BS.layout.ORBIT[w.planet][4]];
+            const key = v.join('|') + '|' + p.join('|') + '|' + b.join('|') + '|' + sport;
+            if (!force && key === x.last) return;
+            const fs = this.bsFs.get(w.id) || '', U = (u, val) => { if (fs.indexOf(u) >= 0) x.c.uniform(x.ref, u, val, { type: 'vec4' }); };
+            if (force || x.sport !== sport || x.last === null) {
+                x.sport = sport;
+                ['lit', 'trk', 'halo', 'mlt', 'mdk', 'r0', 'r1'].forEach((k) => U('u_bs' + k, pal[k]));
+                U('u_bszone', z);
+            }
+            U('u_bsbar', b);
+            x.last = key;
+            U('u_bsval', v);
+            U('u_bsplan', p);
         } else if (w.type === 'mariogl' || w.type === 'mariogr') {
             const sp = this._raw('speed'), rpm = this._raw('rpm'), cool = this._raw('coolant'), fuel = this._raw('fuel');
             const panic = this._marioPanic() ? 1 : 0, sport = this.driveMode === 'sport' ? 1 : 0;

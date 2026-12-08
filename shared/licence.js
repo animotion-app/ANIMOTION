@@ -1,0 +1,189 @@
+'use strict';
+/**
+ * ANIMOTION's licence (server/activation/): one code, one car. The first time, the app reads the car's VIN, sends it with
+ * the code the driver types to the activation server (through the internet the Store gives the app, as lyrics.js), and
+ * keeps the signed licence it gets back in <data>/licence.json. From then on the licence is checked here with the public
+ * key built into the app (licence_config.js): no internet needed. A licence for another car (a copied file) is refused
+ * once the car's VIN is known. Never throws.
+ *
+ *   const L = new Licence({ dataDir, log, signals });
+ *   L.state            'off' (no server set up: licence check off) | 'ok' | 'need' (show the activation screen)
+ *   L.vin, L.code, L.why, L.busy
+ *   L.activate(code, done)   done(err | null)
+ *   L.onChange(fn)
+ *
+ *   verifyLicence({ licence, sig }, pem, { app, vin }) -> { ok, why, data }   (exported for the tests)
+ *
+ * Plain Node 8 (the car's 8.16.2).
+ */
+const fs = require('fs');
+const path = require('path');
+const https = require('https');
+const crypto = require('crypto');
+const dns = require('dns');
+const CFG = require('./licence_config');
+
+const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
+const VIN_ECUS = [0x40, 0x12, 0x60, 0x63];       // body (BDC), engine (DME), instrument cluster, head unit: any one will do
+const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+function verifyLicence(lic, pem, want) {
+    try {
+        if (!lic || typeof lic.licence !== 'string' || typeof lic.sig !== 'string') return { ok: false, why: 'no licence' };
+        const bytes = Buffer.from(lic.licence, 'base64'), sig = Buffer.from(lic.sig, 'base64');
+        const v = crypto.createVerify('SHA256');
+        v.update(bytes);
+        if (!v.verify(pem, sig)) return { ok: false, why: 'licence signature is wrong' };
+        const data = JSON.parse(bytes.toString('utf8'));
+        if (data.v !== 1 || data.app !== want.app) return { ok: false, why: 'licence is for another app' };
+        if (want.vin && data.vin !== want.vin) return { ok: false, why: 'licence is for another car', data };
+        return { ok: true, data };
+    } catch (e) {
+        return { ok: false, why: 'licence unreadable: ' + (e && e.message || e) };
+    }
+}
+/** What the driver typed -> ANIM-XXXX-XXXX, or null. */
+function cleanCode(s) {
+    let t = String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (t.length === 12 && t.indexOf('ANIM') === 0) t = t.slice(4);
+    if (t.length !== 8 || t.split('').some((c) => ALPHABET.indexOf(c) < 0)) return null;
+    return 'ANIM-' + t.slice(0, 4) + '-' + t.slice(4);
+}
+
+class Licence {
+    constructor(opts) {
+        this.o = opts || {}; this.log = this.o.log || { info() {}, error() {} };
+        this.file = path.join(this.o.dataDir || '.', 'licence.json');
+        this.vinFile = path.join(this.o.dataDir || '.', 'licence_vin.json');
+        this.cfg = Object.assign({}, CFG, this.o.cfg || {});
+        this.listeners = [];
+        this.vin = null; this.code = null; this.why = ''; this.busy = false;
+        this.state = this.cfg.HOST && this.cfg.PUBLIC_KEY ? 'need' : 'off';
+        if (this.state === 'off') return;
+        try { const j = JSON.parse(fs.readFileSync(this.vinFile, 'utf8')); if (VIN_RE.test(j.vin)) this.vin = j.vin; } catch (e) { /* not yet */ }
+        this._check();
+        this._readVin();
+    }
+    onChange(fn) { this.listeners.push(fn); }
+    _changed() { this.listeners.forEach((fn) => { try { fn(this.state); } catch (e) { /* a listener's own */ } }); }
+
+    /** The kept licence, checked against the car (once its VIN is known). */
+    _check() {
+        let lic = null;
+        try { lic = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { /* none */ }
+        const was = this.state;
+        if (!lic) { this.state = 'need'; } else {
+            const r = verifyLicence(lic, this.cfg.PUBLIC_KEY, { app: this.cfg.APP, vin: this.vin });
+            this.state = r.ok ? 'ok' : 'need';
+            if (r.ok) this.code = r.data.code;
+            else { this.why = r.why; this.log.info('licence: ' + r.why); }
+        }
+        if (this.state !== was) this._changed();
+    }
+
+    /** The VIN (UDS 22 F190) from the first unit that answers, over the kit's read-only link; kept in <data>. */
+    _readVin(tries) {
+        tries = tries || 0;
+        let link;
+        try {
+            const { ReadOnlyDiag } = require('./kit/readonly-diag');
+            link = new ReadOnlyDiag(this.o.signals, this.log, { silentAfter: Infinity });
+        } catch (e) { this.log.info('licence: no diagnostic link (' + (e && e.message || e) + ')'); return; }
+        (async () => {
+            await link.init();
+            for (const ecu of VIN_ECUS) {
+                let u = null;
+                try { u = await link.read(ecu, 0xF190); } catch (e) { /* next unit */ }
+                if (u && u[0] === 0x62 && u.length >= 20) {
+                    const vin = Buffer.from(u.slice(3, 20)).toString('latin1').toUpperCase();
+                    if (VIN_RE.test(vin)) return vin;
+                }
+            }
+            return null;
+        })().then((vin) => {
+            if (vin) {
+                const changed = vin !== this.vin;
+                this.vin = vin;
+                if (changed) { try { fs.writeFileSync(this.vinFile, JSON.stringify({ vin })); } catch (e) { /* read-only */ } }
+                this.log.info('licence: car ' + vin.slice(0, 3) + '...' + vin.slice(-6));
+                this._check();
+                this._changed();
+            } else if (tries < 5) {
+                setTimeout(() => this._readVin(tries + 1), 10000 * (tries + 1));      // units asleep at start: ask again
+            } else { this.why = 'the car\'s VIN could not be read'; this._changed(); }
+        }).catch((e) => { this.log.info('licence: VIN read failed: ' + (e && e.message || e)); if (tries < 5) setTimeout(() => this._readVin(tries + 1), 15000); });
+    }
+
+    /** Names resolved through the Store's uplink lease (the head unit's own DNS doesn't reach the internet). */
+    _lookup() {
+        const servers = (() => {
+            for (const f of [path.join(this.o.dataDir || '.', 'uplink.json'), '/run/mgu-uplink/lease.json']) {
+                try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); if (j && Array.isArray(j.dns) && j.dns.length) return j.dns; } catch (e) { /* next */ }
+            }
+            return null;
+        })();
+        if (!servers || !dns.Resolver) return undefined;
+        const r = new dns.Resolver();
+        try { r.setServers(servers); } catch (e) { return undefined; }
+        return (host, o, cb) => {
+            if (typeof o === 'function') { cb = o; o = {}; }
+            r.resolve4(host, (err, a) => { if (err || !a || !a.length) cb(err || new Error('no address')); else if (o && o.all) cb(null, a.map((x) => ({ address: x, family: 4 }))); else cb(null, a[0], 4); });
+        };
+    }
+    _post(p, body, cb, lenient) {
+        const data = Buffer.from(JSON.stringify(body));
+        const [h, port] = this.cfg.HOST.split(':');
+        const o = { method: 'POST', host: h, port: port ? +port : undefined, path: p, timeout: 20000, lookup: this.o.insecure ? undefined : this._lookup(),
+            headers: { 'Content-Type': 'application/json', 'Content-Length': data.length, 'User-Agent': 'animotion/1' } };
+        // the car's clock can be wrong (a certificate "not yet valid"): the answer is signed, so it is still checked below
+        if (lenient) o.rejectUnauthorized = false;
+        let done = false;
+        const fin = (e, st, b) => { if (!done) { done = true; cb(e, st, b); } };
+        const req = (this.o.insecure ? require('http') : https).request(o, (res) => {
+            const chunks = [];
+            res.on('data', (c) => chunks.push(c));
+            res.on('end', () => fin(null, res.statusCode, Buffer.concat(chunks).toString('utf8')));
+        });
+        req.on('timeout', () => req.abort());
+        req.on('error', (e) => {
+            if (!lenient && /CERT_NOT_YET_VALID|CERT_HAS_EXPIRED/.test(e.code || '')) { done = true; this._post(p, body, cb, true); return; }
+            fin(e);
+        });
+        req.end(data);
+    }
+
+    /** Send the code and the VIN; keep the licence that comes back. done(null) on success, done(message) otherwise. */
+    activate(typed, done) {
+        done = done || function () {};
+        const code = cleanCode(typed);
+        if (!code) { this.why = 'That is not a full code (ANIM-XXXX-XXXX)'; this._changed(); return done(this.why); }
+        if (!this.vin) { this.why = 'Reading the car\'s VIN... try again in a moment'; this._changed(); this._readVin(); return done(this.why); }
+        if (this.busy) return done('busy');
+        this.busy = true; this.why = 'Activating...'; this._changed();
+        this._post('/v1/activate', { code, vin: this.vin, app: this.cfg.APP }, (err, st, text) => {
+            this.busy = false;
+            let j = null;
+            try { j = JSON.parse(text); } catch (e) { /* not JSON */ }
+            if (err) this.why = 'Offline: connect the car to Wi-Fi in the Store, then try again';
+            else if (st !== 200 || !j || !j.licence) this.why = (j && j.error) || ('The server answered ' + st);
+            else {
+                const r = verifyLicence(j, this.cfg.PUBLIC_KEY, { app: this.cfg.APP, vin: this.vin });
+                if (!r.ok) this.why = 'The answer could not be checked (' + r.why + ')';
+                else {
+                    try { fs.writeFileSync(this.file, JSON.stringify({ licence: j.licence, sig: j.sig })); } catch (e) { this.log.error('licence: not kept: ' + e.message); }
+                    this.why = ''; this.code = code; this.state = 'ok';
+                    this.log.info('licence: activated with ' + code);
+                    this._changed();
+                    return done(null);
+                }
+            }
+            this.log.info('licence: activation failed: ' + this.why);
+            this._changed();
+            done(this.why);
+        });
+    }
+    /** Where to get a code: the shop, else the server's own page. */
+    shopUrl() { return this.cfg.SHOP_URL || (this.cfg.HOST ? 'https://' + this.cfg.HOST + '/' : ''); }
+}
+
+module.exports = { Licence, verifyLicence, cleanCode, ALPHABET };

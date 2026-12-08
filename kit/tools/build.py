@@ -537,6 +537,9 @@ def build(app_id, language='en'):
     # impl.background runs then, without screens (from the upstream MGU App Kit)
     if spec.get('autostart'):
         pkg['mguAppStartType'] = 'autostart'
+    # app.json "internet": the app gets the internet through the Store's mgu-uplink (its docs/PUBLISHING.md, "Internet")
+    if spec.get('internet'):
+        pkg['mguInternet'] = True
     json.dump(pkg, open(os.path.join(src, 'package.json'), 'w', encoding='utf-8', newline='\n'), indent=2)
     json.dump(manifest, open(os.path.join(src, 'manifest.json'), 'w', encoding='utf-8', newline='\n'), indent=2)
     shutil.copy(os.path.join(KIT, 'platform', 'permissions.json'), os.path.join(src, 'permissions.json'))
@@ -573,6 +576,16 @@ def build(app_id, language='en'):
             # a committed pack (e.g. dtc_scanner/dtc_db.pack); a local folder of the same name replaces it
             shutil.copy(os.path.join(adir, f), os.path.join(src, 'javascript', f))
             print('  %s (committed)' % f)
+    # bimmer-lab addition: app.json "packs" {name: "apps/<app>/<folder>"} ships another app's data folder as <name>.pack
+    # (the all-in-one app: the cluster's hud/ and the HUD's as hudw/), without a copy in the repo
+    for name, rel in spec.get('packs', {}).items():
+        sp = os.path.join(ROOT, rel)
+        if not os.path.isdir(sp) or os.path.basename(name) != name:
+            raise SystemExit('%s: app.json "packs" %r -> %r is not a folder in the repo' % (app_id, name, rel))
+        if os.path.isdir(os.path.join(adir, name)):
+            continue
+        raw, size, _ = pack_data.pack(sp, os.path.join(src, 'javascript', name + '.pack'))
+        print('  %s/ (from %s): %.1f MB packed to %.2f MB' % (name, rel, raw / 1e6, size / 1e6))
     # kit runtime
     if app_id == 'dtc_scanner' and language in ('zh-CN', 'ru'):
         module = 'build_diagnostic_zh' if language == 'zh-CN' else 'build_diagnostic_ru'
@@ -716,6 +729,17 @@ def main():
     ids = args.apps or sorted(d for d in os.listdir(APPS) if os.path.exists(os.path.join(APPS, d, 'app.json')))
     for i in ids:
         build(i, args.language)
+    # the car runs Node 8.16.2: warn (never fail) when the build uses anything newer; only off the car (a PC build),
+    # where tools/node8_check.js is (the Store builds on the head unit, which is Node 8 itself)
+    import subprocess
+    check = os.path.join(ROOT, 'tools', 'node8_check.js')
+    if os.path.isfile(check) and not os.path.isfile('/etc/oap/someip/someip-interfaces.json'):
+        try:
+            r = subprocess.run(['node', check] + ids, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+            out = r.stdout.decode('utf-8', 'replace').strip()
+            print(('WARNING: ' if r.returncode else '') + out)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
 
 if __name__ == '__main__':

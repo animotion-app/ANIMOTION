@@ -4,7 +4,7 @@
  *
  *   node bench/server.js [app_id]   then open http://localhost:8078
  *
- * app_id: idrive_hud_widgets (the default, the 800x480 HUD) or cluster_themes (the 1920x720 cluster).
+ * app_id: custom_allinone (the default, ANIMOTION: the cluster and the HUD; the page draws the 1920x720 cluster) or another app's id.
  * The page draws the target the app's app.json config.target names.
  * The service's limits are modelled: 8 layers per connection (BENCH_LAYER_CAP=8; off by default), 32 across every
  * connection and 16 MiB of pixel memory with each image counted twice (both always on; see bench/README.md).
@@ -63,7 +63,7 @@ const TOTAL_ASSETS = 32, ASSETS_PER_CLIENT = 16;   // CompositorLimits assets / 
 const mib = (b) => (b / 1048576).toFixed(1) + ' MiB';
 const SOCK = path.join(os.tmpdir(), 'hud-bench-' + process.pid + '.sock');
 const ROOT = path.join(__dirname, '..');
-const APP_ID = process.argv[2] || process.env.BENCH_APP || 'idrive_hud_widgets';
+const APP_ID = process.argv[2] || process.env.BENCH_APP || 'custom_allinone';
 const APP_DIR = path.join(ROOT, 'apps', APP_ID);
 if (!fs.existsSync(path.join(APP_DIR, 'app.json'))) { console.error('no app ' + APP_ID + ' under apps/'); process.exit(2); }
 const DATA_DIR = path.join(__dirname, '.data', APP_ID);   // the app's data/ on the bench (settings.json, layouts/)
@@ -146,7 +146,7 @@ function sceneMeta() {
     return Array.from(layers.values()).map((l) => ({
         key: l.key, conn: l.conn, ref: l.ref, app: l.app, kind: l.kind, target: l.target,
         class: l.class, z: l.z, x: l.x, y: l.y, w: l.w, h: l.h, visible: l.visible, opacity: l.opacity,
-        sx: l.sx, sy: l.sy, px: l.px, py: l.py, rotate: l.rotate,
+        sx: l.sx, sy: l.sy, px: l.px, py: l.py, rotate: l.rotate, blend: l.blend,
         exclusive: l.exclusive, iw: l.iw, ih: l.ih, fs: l.fs, time: l.time, uniforms: l.uniforms, binds: l.binds, format: l.format,
         state: l.state, reason: l.reason, warnings: l.kind === 'asset' ? [] : layerWarnings(l),
     }));
@@ -249,7 +249,7 @@ const renderServer = net.createServer((sock) => {
             st.app = m.app || '?';
             if (m.proto !== 1) bad('hello proto ' + m.proto + ', service speaks 1');
             log('info', 'renderer: hello from ' + st.app + ' (proto ' + m.proto + ')');
-            writeEv(sock, Object.assign({ ev: 'hello', backend: 'bench', targets: Object.keys(TARGETS).join(',') }, HOST_LAYERS ? { host_layers: 1 } : {}));
+            writeEv(sock, Object.assign({ ev: 'hello', backend: 'bench', targets: Object.keys(TARGETS).join(','), render_state: 1 }, HOST_LAYERS ? { host_layers: 1 } : {}));
             return;
         }
         if (!st.hello) return bad(m.op + ' before hello');
@@ -272,7 +272,7 @@ const renderServer = net.createServer((sock) => {
                     exclusive: m.exclusive || 0, uniforms: {}, state: 'shown', reason: '',
                 };
                 // scale / rotation about the pivot (PROTOCOL.md: sx, sy default 1; px, py default the rect's centre)
-                ['sx', 'sy', 'px', 'py', 'rotate'].forEach((k) => { if (m[k] !== undefined) nl[k] = m[k]; });
+                ['sx', 'sy', 'px', 'py', 'rotate', 'blend'].forEach((k) => { if (m[k] !== undefined) nl[k] = m[k]; });
                 // The layer cap: count this connection's live layers that got a slot; past the cap, the
                 // layer is registered (so set/uniform/frames on it stay valid) but waits and is not drawn.
                 if (layerCap > 0) {
@@ -291,6 +291,10 @@ const renderServer = net.createServer((sock) => {
                     nl.iw = m.iw; nl.ih = m.ih; nl.bpp = 4;
                     if (!(m.iw > 0 && m.ih > 0 && m.iw <= 1920 && m.ih <= 720)) return refuse('layer', m.ref, 'image iw/ih out of range');
                     nl.image = Buffer.alloc(m.iw * m.ih * 4);
+                } else if (m.kind === 'video') {
+                    // drawn as an image of its frame's size: each 4:2:0 frame turned into RGBA here (full-range BT.601, as cluster-render's shader)
+                    nl.vw = m.vw || 1088; nl.vh = m.vh || 480; nl.iw = nl.vw; nl.ih = nl.vh; nl.bpp = 4;
+                    nl.image = Buffer.alloc(nl.vw * nl.vh * 4);
                 } else if (m.kind === 'effect') {
                     if (!m.fs) return refuse('layer', m.ref, 'effect without fs');
                     nl.fs = m.fs; nl.time = !!m.time; nl.binds = {};
@@ -412,6 +416,21 @@ const renderServer = net.createServer((sock) => {
         const n = body.readUInt16LE(12);
         const l = layers.get(conn + ':' + ref);
         if (!l) return bad('frame for unknown ref ' + ref);
+        if (l.kind === 'video') {
+            const W = l.vw, H = l.vh, yuv = body.slice(14 + n * 8), out = l.image;
+            if (yuv.length !== W * H * 3 / 2) return bad('video frame for ref ' + ref + ' is ' + yuv.length + ' bytes, needs ' + W * H * 3 / 2);
+            const cl = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
+            for (let y = 0; y < H; y++) {
+                const cr = W * H + (y >> 1) * W;
+                for (let x = 0; x < W; x++) {
+                    const Y = yuv[y * W + x], u = yuv[cr + (x >> 1)] - 128, v = yuv[cr + W / 2 + (x >> 1)] - 128, i = (y * W + x) * 4;
+                    out[i] = cl(Y + 1.402 * v); out[i + 1] = cl(Y - 0.344136 * u - 0.714136 * v); out[i + 2] = cl(Y + 1.772 * u); out[i + 3] = 255;
+                }
+            }
+            l.sentWhole = true;
+            sendPixels(l);
+            return;
+        }
         if (l.kind !== 'image' && l.kind !== 'asset') return bad('frame for a ' + l.kind + ' layer (ref ' + ref + ')');
         const head = 14 + n * 8, bpp = l.bpp || 4;
         const px = body.slice(head);
@@ -533,6 +552,11 @@ const web = http.createServer(async (req, res) => {
     const host = (req.headers.host || '').split(':')[0];
     if (host !== 'localhost' && host !== '127.0.0.1') { res.writeHead(403); return res.end(); }
     const url = req.url.split('?')[0];
+    // BENCH_BACKDROP=<png>: a picture of the real cluster (1920 x 660) to stand in for BMW's own gauges (?photo=1)
+    if (req.method === 'GET' && url === '/backdrop.png' && process.env.BENCH_BACKDROP) {
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+        return fs.createReadStream(process.env.BENCH_BACKDROP).pipe(res);
+    }
     if (req.method === 'GET' && url === '/') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         return fs.createReadStream(path.join(__dirname, 'page.html')).pipe(res);
@@ -607,6 +631,14 @@ const web = http.createServer(async (req, res) => {
             send(helloMsg());
             restartApp('layer cap set to ' + (n || 'unlimited') + ', the app registers its layers again');
         }
+        res.writeHead(204); return res.end();
+    }
+    if (req.method === 'POST' && url === '/bc') {
+        // a BC button press on the left stalk (run-app.js feeds IndicatorSteeringColumn 0x40 for "ms")
+        const b = await body(req);
+        if (!child) { res.writeHead(409); return res.end('app not running'); }
+        child.send({ t: 'bc', ms: b.ms || 200 });
+        log('info', 'bench: BC ' + (b.ms || 200) + ' ms');
         res.writeHead(204); return res.end();
     }
     if (req.method === 'POST' && url === '/setting') {
