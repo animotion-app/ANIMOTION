@@ -12,6 +12,8 @@
  * window's frame glows red-hot and drips over the screen's edge, the screen drips onto the bezel, the bezel onto the body,
  * and the A and B buttons drip; in Comfort and Eco Pro only a few small drips at the window's corner.
  *
+ * Game Boi Goku (screens_tab.js): the same console, silver in Comfort and Eco Pro, blue in Sport (palettes silver / blue).
+ *
  * draw(cv, d, o): d = car.data(); o = { palette, us, tempF, redline, media, fuel, now, charizard, sport }. Returns the tap areas.
  */
 const Pocket = require('./pocket');
@@ -24,6 +26,8 @@ const BODY = { body: '#d8d8d4', shadow: '#9c9c98', pad: '#2f2f35', bezel: '#4b4b
 const PALETTES = {
     lime:  ['#bada4c', '#a3c23d', '#5d7a1c', '#10180a'],
     amber: ['#f2b23a', '#d39628', '#8b5a1d', '#10180a'],
+    silver: ['#b2bab6', '#98a09d', '#56606a', '#10161c'],       // Game Boi Goku in Comfort (the cluster's grey LCD)
+    blue: ['#66baff', '#4e9ce2', '#1f4f86', '#081426'],         // Game Boi Goku in Sport (the cluster's blue LCD)
     green: Pocket.PALETTES.green, ice: Pocket.PALETTES.ice, mono: Pocket.PALETTES.mono,
 };
 const G = {
