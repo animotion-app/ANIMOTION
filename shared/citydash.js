@@ -19,17 +19,20 @@
  * One sampler (u_ctex). Atlas rows (R8, 1920 wide): 0..659 the picture's brightness, 660..989 its colour (Cb | Cr, half
  * size), 990.. the cape box: its brightness, its alpha, its Cb and Cr (half size), side by side. Under the moving part of
  * the cape the picture is filled in (the sky and city behind it), so the cape can swing off it.
- * citysky uniforms: u_ctex, u_clock, u_cm (sport 0/1, speed 0..1, revs 0..1, 0)
+ * citysky uniforms: u_ctex, u_clock, u_cm (sport 0/1, speed 0..1, revs 0..1, 0), u_cb (the Waze searchlight 0..1, the window 0..1, 0, 0)
  * citywin:          u_size, u_value 0..1, u_seg (segments, gap px, columns, column gap px), u_at (amber from, red from),
  *                   u_lit u_amb u_red u_off (rgba 0..1)
  */
 
 const LW = 1920, LH = 660;
-const AT_H = 1398;                                     // the atlas height (tools/bake_city_art.py)
+const AT_H = 1678;                                     // the atlas height (tools/bake_city_art.py)
+const LIGHTS_Y = 380, LIGHTS_ROW = 1398;               // the room lights: panel rows from 380 are atlas rows from 1398
 // the cape: its box on the panel (x, y, w, h) and the shoulder line (x): nothing right of it moves; the wave grows over
 // SPAN px to the tips (tools/bake_city_art.py CAPE, AX, SPAN)
 const CAPE = [1316, 203, 378, 408];
 const AX = 1688, SPAN = 366.6;
+// the Waze window's searchlight: the lamp on the left skyscraper's crown, and the window's middle (the layout's mapWin)
+const LAMP = [352, 121], MAP_MID = [920, 350];
 // the light in the sky: its centre, the emblem's radius, the beam's source, and the box Sport's glow is drawn in
 const SIG = { c: [792.56, 182.44], r: 68.64, src: [557.0, 471.04], box: [517, 0, 505, 501] };
 // the skyscrapers' window columns, sign panels and plaques (panel px; tools/bake_city_art.py paints the frames)
@@ -49,7 +52,7 @@ const f = (n) => (+n).toFixed(4);
 
 const SKY_FS = [
     'precision highp float;',
-    'uniform sampler2D u_ctex;', 'uniform float u_clock;', 'uniform vec4 u_cm;',
+    'uniform sampler2D u_ctex;', 'uniform float u_clock;', 'uniform vec4 u_cm;', 'uniform vec4 u_cb;',
     'varying vec2 v_uv;',
     'float tx(vec2 px) { return texture2D(u_ctex, px / vec2(' + f(LW) + ', ' + f(AT_H) + ')).r; }',
     'vec3 ycc(float y, float cb, float cr) { cb -= 0.5; cr -= 0.5; return vec3(y + 1.402 * cr, y - 0.344136 * cb - 0.714136 * cr, y + 1.772 * cb); }',
@@ -63,6 +66,16 @@ const SKY_FS = [
     '    vec2 h = clamp(p * 0.5, vec2(0.5), vec2(959.5, 329.5));',
     '    float py = tx(p);',
     '    vec3 col = ycc(py, tx(vec2(h.x, 660.0 + h.y)), tx(vec2(960.0 + h.x, 660.0 + h.y)));',
+    // room lights in the buildings behind switch on and off, each window on its own few seconds (its id from the atlas)
+    '    if (p.y >= ' + f(LIGHTS_Y) + ') {',
+    '        float wid = floor(tx(vec2(p.x, ' + f(LIGHTS_ROW - LIGHTS_Y) + ' + p.y)) * 255.0 + 0.5);',
+    '        if (wid > 0.5) {',
+    '            float per = 3.0 + mod(wid, 7.0);',
+    '            float on = step(0.45, fract(sin(wid * 12.9898 + floor((t + wid * 1.37) / per) * 78.233) * 43758.5453));',
+    '            vec3 lit = vec3(0.86, 0.74, 0.40) * (0.93 + 0.07 * sin(t * 6.0 + wid));',
+    '            col = mix(vec3(0.05, 0.06, 0.10), lit, on);',
+    '        }',
+    '    }',
     // the cape: the picture inside its box, swung by the wave and laid over the filled-in sky
     '    vec2 q = p - vec2(' + f(CAPE[0]) + ', ' + f(CAPE[1]) + ');',
     '    if (q.x > 0.0 && q.y > 0.0 && q.x < ' + f(CAPE[2]) + ' && q.y < ' + f(CAPE[3]) + ') {',
@@ -107,6 +120,19 @@ const SKY_FS = [
     '        vec3 gc = mix(vec3(1.0, 0.925, 0.667), vec3(1.0, 1.0, 0.98), clamp(1.0 - rr / (R * 2.5), 0.0, 1.0));',
     '        col = mix(col, gc, a);',
     '    }',
+    // the Waze window opening (u_cb.x 0..1, then the window grows: u_cb.y): the searchlight on the left skyscraper lights,
+    // its beam reaches out to the middle and a spot of light swells there for the window to open in; closing, it goes back
+    '    if (u_cb.x > 0.001) {',
+    '        vec2 S = vec2(' + f(LAMP[0]) + ', ' + f(LAMP[1]) + '), C = vec2(' + f(MAP_MID[0]) + ', ' + f(MAP_MID[1]) + ');',
+    '        vec2 v = mix(S, C, min(1.0, u_cb.x * 1.25)) - S;',
+    '        float L2 = max(dot(v, v), 1.0), bu = dot(p - S, v) / L2, bt = clamp(bu, 0.0, 1.0);',
+    '        float bd = length(p - S - bt * v);',
+    '        float beam = exp(-pow(bd / (5.0 + bt * sqrt(L2) * 0.15), 2.0)) * step(0.0, bu) * 0.6;',
+    '        float spot = exp(-pow(length(p - C) / (20.0 + 150.0 * u_cb.x), 2.0)) * smoothstep(0.7, 1.0, u_cb.x) * 0.55 * (1.0 - u_cb.y);',
+    '        float lamp = exp(-length(p - S) / 6.0);',
+    '        float a = clamp((beam + spot) * mix(1.0, 0.6, u_cb.y) + lamp, 0.0, 0.95) * min(1.0, u_cb.x * 4.0);',
+    '        col = mix(col, vec3(1.0, 0.94, 0.72), a);',
+    '    }',
     '    gl_FragColor = vec4(col, 1.0);',
     '}',
 ]).join('\n');
@@ -137,4 +163,4 @@ const WIN_FS = [
     '}',
 ].join('\n');
 
-module.exports = { citysky: SKY_FS, citywin: WIN_FS, layout: { LW, LH, CAPE, AX, SPAN, SIG, WIN, PANEL, TOWER2 } };
+module.exports = { citysky: SKY_FS, citywin: WIN_FS, layout: { LW, LH, CAPE, AX, SPAN, SIG, WIN, PANEL, TOWER2, LAMP, MAP_MID } };

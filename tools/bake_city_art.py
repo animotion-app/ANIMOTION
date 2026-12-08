@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Bake the City cluster's art and fonts (shared/citydash.js draws them):
 
-  apps/custom_allinone/hud/art/city-sky.json  R8 1920 x 1398: the panel picture's brightness (1920 x 660), its colour
-                                              (Cb | Cr, 960 x 330 each), and the cape box (378 x 408): its brightness,
-                                              its alpha, its Cb and Cr (half size), side by side from row 990
+  apps/custom_allinone/hud/art/city-sky.json  R8 1920 x 1678: the panel picture's brightness (1920 x 660), its colour
+                                              (Cb | Cr, 960 x 330 each), the cape box (378 x 408): its brightness, its
+                                              alpha, its Cb and Cr (half size), side by side from row 990, and from row 1398
+                                              the room lights that switch on and off (panel rows 380..659: a window id a pixel)
   apps/custom_allinone/hud/fonts/ct_*.json    the font traced from the owner's font sheet (art-src/city/glyphs.json:
                                               polygons, cap height 1), single-tone
   apps/custom_allinone/art/city-screen-y/-c   the centre screen's picture (shared/city_screen.js): the panel picture with the
@@ -42,7 +43,7 @@ S, OX, OY = 0.78, 440, -50           # the owner's picture -> panel px
 CAPE = (1316, 203, 378, 408)         # shared/citydash.js CAPE
 TOWER2 = [(1600, 500, 1694, 660), (1614, 476, 1680, 500), (1632, 456, 1662, 476), (1640, 420, 1654, 456)]   # citydash TOWER2
 AX_FULL = 1600                       # the shoulders in the picture's px: nothing right of them moves
-AT_H = 1398
+AT_H = 1678                          # shared/citydash.js AT_H
 rng = random.Random(7)
 
 orig = Image.open(os.path.join(SRC, 'city.png')).convert('RGB')
@@ -253,6 +254,40 @@ def towers(img):
     return Image.alpha_composite(img, g).convert('RGB')
 
 
+# ------------------------------------------------------------------------------------------------- the room lights
+WIN_Y0, WIN_Y1 = 380, 660            # the band of the panel the switching windows sit in (atlas rows 1398..)
+
+
+def window_ids(bg):
+    """The windows that switch on and off (shared/citydash.js): each one's pixels hold its id (1..255), 0 elsewhere. The
+    picture's own lit windows (so they go dark now and then too) and new ones on the dark buildings in front, never on the
+    skyscrapers, the cape or the light's beam."""
+    a = np.asarray(bg).astype(np.float32) / 255
+    lum = a.mean(2)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    keep = np.ones((H, W), bool)
+    keep[:, 150:500] = False; keep[:, 1590:] = False; keep[200:615, 1300:1700] = False
+    keep[:WIN_Y0] = False
+    keep[:480, 480:820] = False                              # the beam
+    rng2 = np.random.default_rng(5)
+    ids = [int(i) for i in rng2.permutation(np.arange(1, 256))]
+    out = np.zeros((H, W), np.uint8)
+    k = 0
+    lab, _ = ndi.label((r > 0.45) & (g > 0.38) & (b < 0.45) & (r - b > 0.15) & keep)
+    for ys, xs in ndi.find_objects(lab):
+        area = (ys.stop - ys.start) * (xs.stop - xs.start)
+        if area < 6 or area > 150: continue
+        out[max(0, ys.start - 1):ys.stop + 1, max(0, xs.start - 1):xs.stop + 1] = ids[k % 255]; k += 1
+    dark = (lum < 0.075) & keep
+    for y in range(430, 640, 22):
+        for x in range(0, 1600, 17):
+            x0 = x + int(rng2.integers(0, 4)); y0 = y + int(rng2.integers(0, 3))
+            if dark[y0 - 4:y0 + 14, max(0, x0 - 4):x0 + 10].all() and rng2.random() < 0.45:
+                out[y0:y0 + 9, x0:x0 + 6] = ids[k % 255]; k += 1
+    print('room lights: %d windows' % k)
+    return out[WIN_Y0:WIN_Y1]
+
+
 # ------------------------------------------------------------------------------------------------- the atlas
 def ycc(rgb):
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
@@ -297,6 +332,7 @@ def bake_sky(bg):
     A[r0:r0 + ch, cw:2 * cw] = plane(alpha, cw, ch)
     A[r0:r0 + ch // 2, 2 * cw:2 * cw + cw // 2] = plane(cb, cw // 2, ch // 2)
     A[r0:r0 + ch // 2, 2 * cw + cw // 2:3 * cw] = plane(cr, cw // 2, ch // 2)
+    A[1398:1398 + WIN_Y1 - WIN_Y0] = window_ids(bg)
     save_art('city-sky', W, AT_H, A.tobytes(), 'r8')
     if PREVIEW:
         Image.fromarray(plate).save(os.path.join(PREVIEW, 'city-plate.png'))

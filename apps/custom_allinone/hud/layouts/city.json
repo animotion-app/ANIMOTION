@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "name": "City",
+  "name": "Batman",
   "theme": "city",
   "packWaste": 3,
   "mapWin": {
@@ -11,7 +11,9 @@
       440
     ],
     "conn": 0,
-    "winMs": 450,
+    "shift": 1,
+    "extMs": 900,
+    "winMs": 500,
     "radius": 18,
     "ring": "fg"
   },
