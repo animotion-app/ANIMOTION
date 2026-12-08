@@ -75,6 +75,8 @@ class ReadOnlyDiag {
     }
 
     async init() { await LINKS.get(this).init(); return this; }
+    /** Drop the link (see Diag.close): no more requests, and the head unit stops sending us every TASU reply. */
+    close() { this.gen++; return LINKS.get(this).close(); }
     get ready() { return !!LINKS.get(this).p; }
     get available() { return LINKS.get(this).available; }
     get error() { return LINKS.get(this).error; }

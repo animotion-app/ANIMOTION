@@ -6,8 +6,11 @@ class TFont:
     def __init__(self, path, track=0.16):
         self.g = json.load(open(path)); self.track = track
 
+    def adv(self, c):
+        return self.g[c]['adv'] if c in self.g else 0.45          # a space (or a missing glyph)
+
     def width(self, s, cap):
-        return sum(self.g[c]['adv'] * cap for c in s) + self.track * cap * (len(s) - 1)
+        return sum(self.adv(c) * cap for c in s) + self.track * cap * (len(s) - 1)
 
     def draw(self, img, xy, s, cap, fill, anchor='ls', ss=4):
         """Draw onto RGBA/RGB image. anchor: l/m/r + t/s (top / baseline)."""
@@ -22,6 +25,9 @@ class TFont:
         d = ImageDraw.Draw(layer)
         cx = pad
         for c in s:
+            if c not in self.g:
+                cx += self.adv(c) * cap + self.track * cap
+                continue
             gl = self.g[c]
             # fill outers first, then holes
             for cont, hole in sorted(zip(gl['contours'], gl['holes']), key=lambda t: t[1]):

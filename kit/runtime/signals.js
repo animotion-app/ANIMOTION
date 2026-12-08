@@ -158,10 +158,15 @@ function on(p, name, fn, log) {
     return nativeTick(() => p.subscribe({ name, onReceive: (v) => { try { fn(v); } catch (e) { if (log) log.warn(name + ': ' + e); } } }));
 }
 
+/** Shut a proxy from proxy() down: its subscriptions stop and the native side drops it (on the same tick chain as the rest). */
+function release(p) {
+    return nativeTick(() => (p && p.shutdown ? p.shutdown() : null)).catch(() => {});
+}
+
 /** Availability of a proxy's provider; fn(bool) on every change. */
 function onAvailable(p, fn) {
     return nativeTick(() => { try { return p.subscribeToAvailability((a) => fn(!!a)); } catch (e) { return null; } })
         .then(() => { if (p.isAvailable && p.isAvailable()) fn(true); });
 }
 
-module.exports = { watch, proxy, call, set, on, onAvailable, loadConfig, hasNative: () => !!someip };
+module.exports = { watch, proxy, call, set, on, onAvailable, release, loadConfig, hasNative: () => !!someip };

@@ -108,6 +108,9 @@ class Licence {
             }
             return null;
         })().then((vin) => {
+            // the link has done its job: drop it, so the head unit stops handing this app every TASU reply on the bus for
+            // the rest of the drive (Dec 8 2026: the speedo lagged from the version that switched activation on)
+            link.close();
             if (vin) {
                 const changed = vin !== this.vin;
                 this.vin = vin;
@@ -118,7 +121,7 @@ class Licence {
             } else if (tries < 5) {
                 setTimeout(() => this._readVin(tries + 1), 10000 * (tries + 1));      // units asleep at start: ask again
             } else { this.why = 'the car\'s VIN could not be read'; this._changed(); }
-        }).catch((e) => { this.log.info('licence: VIN read failed: ' + (e && e.message || e)); if (tries < 5) setTimeout(() => this._readVin(tries + 1), 15000); });
+        }).catch((e) => { link.close(); this.log.info('licence: VIN read failed: ' + (e && e.message || e)); if (tries < 5) setTimeout(() => this._readVin(tries + 1), 15000); });
     }
 
     /** Names resolved through the Store's uplink lease (the head unit's own DNS doesn't reach the internet). */
