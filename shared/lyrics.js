@@ -18,7 +18,7 @@ const path = require('path');
 const https = require('https');
 const crypto = require('crypto');
 const dns = require('dns');
-const { URL } = require('url');            // (Node 8: no global URL)
+const urlParse = require('url').parse;     // (the car's Node 8)
 
 const HOST = 'lrclib.net';
 const UA = 'custom-clusters/1.0 (https://github.com/abbas03aa-dev/mgu-custom-clusters)';
@@ -108,8 +108,8 @@ class Lyrics {
     /** Musixmatch's tracking pixel, called once each time its lyrics show (its terms). */
     _pixel(url) {
         try {
-            const u = new URL(url);
-            const req = https.get({ host: u.hostname, path: u.pathname + u.search, lookup: this._lookup(), timeout: 10000, headers: { 'User-Agent': UA } }, (res) => res.resume());
+            const u = urlParse(url);
+            const req = https.get({ host: u.hostname, path: u.path, lookup: this._lookup(), timeout: 10000, headers: { 'User-Agent': UA } }, (res) => res.resume());
             req.on('timeout', () => req.abort()); req.on('error', () => {});
         } catch (e) { /* a bad url: skip */ }
     }
