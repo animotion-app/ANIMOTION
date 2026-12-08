@@ -3317,7 +3317,8 @@ class HudApp {
             c.uniform(ref, 'u_cm', [0, 0, 0, 0], { type: 'vec4' });
             c.uniform(ref, 'u_cb', [0, 0, 0, 0], { type: 'vec4' });
             x.last = null; x.cb = null;
-            // the clock: the Mario ghosts' (a value shared per connection, else a uniform), about 30 times a second
+            // the clock: the Mario ghosts' (a value shared per connection, else a uniform), 60 times a second as Beerus Space's
+            // (the owner, Dec 8 2026: at 30 the cape and the light in Sport looked choppy)
             c.uniform(ref, 'u_clock', [0]);
             if (c.values) {
                 if (!this.marioClk) this.marioClk = new Map();
@@ -3325,7 +3326,8 @@ class HudApp {
                 if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
                 if (cv) c.link(ref, 'u_clock', cv);
             }
-            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33); }
+            if (this.marioClockTimer && this.marioClockMs !== 16) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }
+            if (!this.marioClockTimer) { this.marioClockMs = 16; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 16); }
         } else if (w.type === 'citywin') {
             const v4c = (k) => { const q = color(t, k); return [q[0] / 255, q[1] / 255, q[2] / 255, (isNum(q[3]) ? q[3] : 255) / 255]; };
             c.uniform(ref, 'u_size', [w.w, w.h]);
@@ -4242,7 +4244,9 @@ class HudApp {
             const key = m.join('|');
             if (!force && key === x.last) return;
             x.last = key;
-            x.c.uniform(x.ref, 'u_cm', m, { type: 'vec4' });
+            // glided (as the gauges): the cape's speed blend and the light's revs blend change smoothly, never in 5 % steps
+            // that made the cape and the pulse jump (Dec 8 2026); Sport's light fades in and out the same way
+            this._glide(x, 'u_cm', m, force);
         } else if (w.type === 'bssky') {
             const m = [this.driveMode === 'sport' ? 1 : 0, this.driveVariant === 'plus' ? 1 : 0, 0, 0];
             const key = m.join('|');
