@@ -10,8 +10,8 @@ id = "f37582d308c34fe19c292a65f7d2aa8d"
 [vars]
 APP_ID = "animotion"
 SHOP_NAME = "ANIMOTION"
-SHOP_URL = ""          # your Shopify product page, shown on the code page and the car's QR code
-PRODUCT_MATCH = ""     # optional: only orders with a line whose title or SKU contains this get a code
+SHOP_URL = "https://animotionapp.co.uk/#pricing"   # the website's buy section, shown on the code page
+PRODUCT_MATCH = "ANIMOTION"   # optional: only orders with a line whose title or SKU contains this get a code
 
 # Secrets (never in this file):
 #   npx wrangler secret put ADMIN_KEY
