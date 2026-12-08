@@ -54,7 +54,9 @@ Bump the app's version and release. From that version on every car shows the act
 
 ## Managing codes
 
-All admin calls need `Authorization: Bearer <ADMIN_KEY>`.
+Easiest: open `https://animotion-activate.abbas-03-aa.workers.dev/admin` (works on a phone), type the admin key, and make, list, free or switch off codes.
+
+Or with curl. All admin calls need `Authorization: Bearer <ADMIN_KEY>`.
 
 ```sh
 W=https://animotion-activate.<you>.workers.dev; K=your-admin-key
