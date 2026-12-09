@@ -633,18 +633,8 @@ class Page {
         const by = iy + 64, bw = 210, bh = 42;
         glass(cv, rx, by, bw, bh, false);
         cv.text('New QR code', rx + bw / 2, by + 27, 17, C.text, { align: 'center', font: 'bold', literal: true });
-        cv.target(rx, by, bw, bh, () => { relay.renew(); this.devShown = false; this.kick(); }, 'phone:renew', 14);
+        cv.target(rx, by, bw, bh, () => { relay.renew(); this.kick(); }, 'phone:renew', 14);
         cv.text('A new QR code stops the old one working.', rx + bw + 20, by + 27, 15, C.dim, { literal: true });
-        // the developer code: the phone page's signal list download asks for it (hidden until tapped)
-        if (hud || !relay.devCode) return;
-        const dy = by + 58, dw = 300;
-        glass(cv, rx, dy, dw, bh, false);
-        cv.text('Developer code', rx + 14, dy + 17, 13, C.dim, { literal: true });
-        cv.text(this.devShown ? relay.devCode.slice(0, 3) + ' ' + relay.devCode.slice(3) : 'Tap to show', rx + 14, dy + 36, 18, this.devShown ? C.text : C.dim, { font: 'bold', literal: true });
-        cv.target(rx, dy, dw, bh, () => { this.devShown = !this.devShown; this.kick(); }, 'phone:dev', 14);
-        glass(cv, rx + dw + 12, dy, 150, bh, false);
-        cv.text('New', rx + dw + 87, dy + 27, 17, C.text, { align: 'center', font: 'bold', literal: true });
-        cv.target(rx + dw + 12, dy, 150, bh, () => { relay.newDevCode(); this.devShown = true; this.kick(); }, 'phone:devnew', 14);
     }
 
     /* ---------- Badge (cluster) ---------- */
