@@ -31,6 +31,7 @@ const TICK_MS = 16;
 // per theme (the layout's key); anything else: the iris in the theme's accent
 const LOOKS = {
     city: { style: 'searchlight', color: [1.0, 0.82, 0.45], weather: { rect: [0, 0, 1920, 660], z: 1 } },
+    spider: { style: 'web', color: [0.92, 0.95, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1 } },
     mario: { style: 'ghosts', color: [1.0, 1.0, 1.0], weather: { rect: [0, 0, 1920, 660], z: 25 } },
     bs: { style: 'warp', color: [0.72, 0.36, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1, color: [0.75, 0.6, 1.0] } },
     gb: { style: 'boot', color: [0.61, 0.74, 0.06], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.06, 0.22, 0.06] } },
@@ -73,6 +74,24 @@ void main() {
     if (a < 0.003) { gl_FragColor = vec4(0.0); return; }
     vec3 night = vec3(0.012, 0.016, 0.04) + vec3(0.02, 0.03, 0.07) * (1.0 - v_uv.y);
     gl_FragColor = vec4(mix(night * cover, u_col.rgb, glow / a), a);
+}`,
+    // SpiderMan: a web spreads out from the middle over the dark city (spokes, then rings), and the city opens inside it
+    web: `
+void main() {
+    vec2 p = v_uv * vec2(${W}.0, ${CH}.0);
+    float ph = u_ph.x;
+    vec2 d = p - vec2(960.0, 330.0);
+    float r = length(d), ang = atan(d.y, d.x);
+    float grow = smoothstep(0.0, 0.5, ph) * 1150.0;
+    float spoke = exp(-pow(abs(fract(ang * 1.90986 + 0.5) - 0.5) * r * 0.5236 / 1.6, 2.0));
+    float ring = exp(-pow(abs(fract(r / 46.0 + 0.5) - 0.5) * 46.0 / 1.4, 2.0)) * step(r, grow * 0.92);
+    float web = max(spoke, ring) * step(r, grow) * step(0.002, ph) * (1.0 - smoothstep(0.82, 1.0, ph));
+    float open = pow(smoothstep(0.4, 1.0, ph), 1.4) * 1150.0;
+    float cover = smoothstep(open - 30.0, open + 30.0, r);
+    float a = max(cover, web);
+    if (a < 0.003) { gl_FragColor = vec4(0.0); return; }
+    vec3 night = vec3(0.02, 0.025, 0.07) + vec3(0.03, 0.04, 0.10) * (1.0 - v_uv.y);
+    gl_FragColor = vec4(mix(night * cover, u_col.rgb, web / a), a);
 }`,
     // Mario: three ghosts fly across the night and wipe it away behind them, a wavy edge following them
     ghosts: `
