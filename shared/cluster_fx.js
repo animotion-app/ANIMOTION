@@ -1,0 +1,383 @@
+'use strict';
+/**
+ * cluster_fx.js - the cluster themes' welcome and goodbye animations and the weather in the theme (ANIMOTION 1.7.0).
+ *
+ * Its own connection to cluster-render (<app id>_fx, as oem_tint.js has), so it costs none of a theme's 8 layers per
+ * connection, and two effect layers at most, each only while it is needed:
+ *
+ *   - the curtain (class overlay, z 90, 1920x660: above the theme, clear of BMW's bottom strip and its gear letter): it
+ *     covers the theme while the theme's layers are made, then opens in the theme's own style (the welcome), or closes
+ *     over it when the car is put in Park after a drive (the goodbye). u_ph: x 0 covered .. 1 open, y seconds since it
+ *     started. Dropped once open, so nothing is drawn while the theme runs.
+ *   - the weather (class content, at the z the theme gives it: over its backdrop, under its gauges and numbers): rain,
+ *     a storm, snow, fog, shooting stars on a clear night or a sunset glow. u_wx: x strength, y slant (with the speed),
+ *     z the lightning flash, w the pixel size (the Game Boi window). Made again only when the kind changes.
+ *
+ * Styles (look().style): 'searchlight' (Batman), 'ghosts' (Mario), 'warp' (Beerus Space), 'boot' (the Game Boi
+ * consoles: a CRT powering on and off), and 'iris' for any other theme (a ring of the theme's colour). A layout may
+ * carry its own: "intro": { "style", "color" } and "weather": { "rect": [x, y, w, h], "z", "pixel", "color" }.
+ *
+ * The clock is ours (16 ms while something moves): the renderer's u_time didn't move effects on the car (mario.js).
+ * No new layer while the car switches on or off: the owner's wanted() says so, and while it is false the connection is
+ * closed (vehicle_state.js). Plain Node 8 (the car's 8.16.2). Never throws out of its methods.
+ */
+const { ClusterRender } = require('./cluster_render_client');
+
+const W = 1920, CH = 660;                 // the curtain: the panel above BMW's bottom strip
+const OPEN_MS = 2600, CLOSE_MS = 2200;    // welcome, goodbye
+const SHUT_MS = 12000;                    // a goodbye that isn't followed by the car switching off opens again
+const TICK_MS = 16;
+
+// per theme (the layout's key); anything else: the iris in the theme's accent
+const LOOKS = {
+    city: { style: 'searchlight', color: [1.0, 0.82, 0.45], weather: { rect: [0, 0, 1920, 660], z: 1 } },
+    mario: { style: 'ghosts', color: [1.0, 1.0, 1.0], weather: { rect: [0, 0, 1920, 660], z: 25 } },
+    bs: { style: 'warp', color: [0.72, 0.36, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1, color: [0.75, 0.6, 1.0] } },
+    gb: { style: 'boot', color: [0.61, 0.74, 0.06], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.06, 0.22, 0.06] } },
+    gbc: { style: 'boot', color: [1.0, 0.69, 0.13], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.32, 0.12, 0.03] } },
+    gbb: { style: 'boot', color: [0.4, 0.73, 1.0], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.06, 0.14, 0.32] } },
+};
+const DEFAULT_LOOK = { style: 'iris', color: [0.55, 0.75, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1 } };
+
+const HEAD = `precision highp float;
+varying vec2 v_uv;
+uniform vec4 u_ph;
+uniform vec4 u_col;
+float h1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+`;
+// each style: covered (0..1) and the colour of what shows, at p (px) for phase ph and time t
+const CURTAIN = {
+    iris: `
+void main() {
+    vec2 p = v_uv * vec2(${W}.0, ${CH}.0);
+    float ph = u_ph.x, d = length(p - vec2(960.0, 330.0)), r = ph * ph * 1150.0;
+    float cover = smoothstep(r - 24.0, r + 24.0, d);
+    float ring = exp(-pow((d - r) / 16.0, 2.0)) * step(0.002, ph) * (1.0 - ph * 0.7);
+    float a = max(cover, ring);
+    if (a < 0.003) { gl_FragColor = vec4(0.0); return; }
+    gl_FragColor = vec4(u_col.rgb * ring / a, a);
+}`,
+    // Batman: the left skyscraper's searchlight sweeps across the dark city and uncovers it behind its beam
+    searchlight: `
+void main() {
+    vec2 p = v_uv * vec2(${W}.0, ${CH}.0);
+    float ph = u_ph.x;
+    vec2 L = vec2(352.0, 121.0), d = p - L;
+    float ang = degrees(atan(d.y, d.x)), dist = length(d);
+    float sweep = mix(-85.0, 165.0, smoothstep(0.0, 0.78, ph));
+    float cover = smoothstep(sweep - 3.0, sweep + 3.0, ang) * (1.0 - smoothstep(0.72, 1.0, ph));
+    float beam = exp(-pow((ang - sweep) / 3.2, 2.0)) * exp(-dist / 1400.0) * step(0.002, ph) * (1.0 - smoothstep(0.8, 1.0, ph));
+    float lamp = exp(-dist / 26.0) * step(0.002, ph) * (1.0 - smoothstep(0.85, 1.0, ph));
+    float glow = clamp(beam + lamp, 0.0, 1.0);
+    float a = max(cover, glow);
+    if (a < 0.003) { gl_FragColor = vec4(0.0); return; }
+    vec3 night = vec3(0.012, 0.016, 0.04) + vec3(0.02, 0.03, 0.07) * (1.0 - v_uv.y);
+    gl_FragColor = vec4(mix(night * cover, u_col.rgb, glow / a), a);
+}`,
+    // Mario: three ghosts fly across the night and wipe it away behind them, a wavy edge following them
+    ghosts: `
+float ghost(vec2 p, vec2 c, float t) {
+    vec2 q = p - c;
+    float body = smoothstep(40.0, 37.0, length(q * vec2(1.0, 0.9)));
+    float skirt = step(0.0, q.y) * step(abs(q.x), 38.0) * step(q.y, 30.0 + 8.0 * sin(q.x * 0.25 + t * 9.0));
+    return max(body * step(q.y, 4.0), skirt * smoothstep(40.0, 30.0, abs(q.x)));
+}
+float eye(vec2 p, vec2 c) { return smoothstep(8.0, 6.0, length(p - c)); }
+void main() {
+    vec2 p = v_uv * vec2(${W}.0, ${CH}.0);
+    float ph = u_ph.x, t = u_ph.y;
+    float edge = ph * 2400.0 - 240.0 + 46.0 * sin(p.y * 0.018 + t * 3.0);
+    float cover = smoothstep(edge - 18.0, edge + 18.0, p.x);
+    vec3 sky = mix(vec3(0.03, 0.06, 0.18), vec3(0.01, 0.02, 0.07), v_uv.y);
+    float st = step(0.9975, h1(floor(p / 3.0))) * (0.5 + 0.5 * sin(t * 4.0 + h1(floor(p / 3.0) + 3.0) * 30.0));
+    vec3 col = sky + vec3(st);
+    float g = 0.0, e = 0.0;
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        vec2 c = vec2(edge + 40.0 - fi * 120.0, 150.0 + fi * 170.0 + 26.0 * sin(t * 5.0 + fi * 2.0));
+        float gi = ghost(p, c, t + fi);
+        g = max(g, gi);
+        e = max(e, (eye(p, c + vec2(-12.0, -8.0)) + eye(p, c + vec2(14.0, -8.0))) * gi);
+    }
+    g *= step(0.002, ph) * (1.0 - smoothstep(0.92, 1.0, ph));
+    float a = max(cover, g);
+    if (a < 0.003) { gl_FragColor = vec4(0.0); return; }
+    vec3 gc = mix(u_col.rgb, vec3(0.05, 0.05, 0.12), e);
+    gl_FragColor = vec4(mix(col, gc, g / a), a);
+}`,
+    // Beerus Space: stars stream out from the middle (a jump to light speed), a purple flash, space opens from the centre
+    warp: `
+void main() {
+    vec2 p = v_uv * vec2(${W}.0, ${CH}.0);
+    float ph = u_ph.x, t = u_ph.y;
+    vec2 d = p - vec2(960.0, 330.0);
+    float r = length(d), ang = atan(d.y, d.x);
+    float k = floor((ang + 3.14159) * 60.0), hk = h1(vec2(k, 7.0));
+    float head = fract(hk + t * (0.9 + hk)) * 1300.0, len = 40.0 + 260.0 * smoothstep(0.0, 0.5, ph);
+    float streak = step(0.55, hk) * smoothstep(len, 0.0, head - r) * step(r, head) * smoothstep(0.0, 120.0, r);
+    float open = pow(smoothstep(0.35, 1.0, ph), 1.5) * 1150.0;
+    float cover = smoothstep(open - 30.0, open + 30.0, r);
+    float flash = exp(-pow((ph - 0.42) / 0.07, 2.0)) * 0.85;
+    float edge = exp(-pow((r - open) / 22.0, 2.0)) * step(0.36, ph) * (1.0 - ph);
+    vec3 bg = vec3(0.04, 0.0, 0.08) + vec3(0.25, 0.08, 0.4) * exp(-r / 500.0);
+    vec3 col = bg + vec3(0.85, 0.8, 1.0) * streak + u_col.rgb * flash;
+    float a = max(cover, max(edge, flash));
+    if (a < 0.003) { gl_FragColor = vec4(0.0); return; }
+    gl_FragColor = vec4(mix(col, u_col.rgb, clamp(edge / a, 0.0, 1.0)), a);
+}`,
+    // the Game Boi consoles: a CRT powering on (a line, then the picture opens up and down), off the other way
+    boot: `
+void main() {
+    vec2 p = v_uv * vec2(${W}.0, ${CH}.0);
+    float ph = u_ph.x;
+    float dy = abs(p.y - 330.0), dx = abs(p.x - 960.0);
+    float wide = smoothstep(0.0, 0.3, ph) * 980.0;
+    float tall = smoothstep(0.3, 0.8, ph) * 345.0;
+    float lineOn = step(dx, wide) * step(ph, 0.995);
+    float band = 1.0 - smoothstep(tall - 3.0, tall + 3.0, dy);
+    float cover = 1.0 - band * step(0.3, ph) * lineOn;
+    float edgeL = exp(-pow((dy - tall) / 3.0, 2.0)) * lineOn * (1.0 - smoothstep(0.8, 1.0, ph));
+    float scan = band * step(0.3, ph) * (1.0 - smoothstep(0.8, 1.0, ph)) * 0.35 * step(0.5, fract(p.y / 4.0));
+    float a = max(cover, max(edgeL, scan));
+    if (ph >= 0.999 || a < 0.003) { gl_FragColor = vec4(0.0); return; }
+    vec3 col = u_col.rgb * max(edgeL, scan) / a;
+    gl_FragColor = vec4(col, a);
+}`,
+};
+
+const WX_HEAD = `precision highp float;
+varying vec2 v_uv;
+uniform vec4 u_wx;
+uniform vec4 u_wt;
+uniform vec4 u_wc;
+float h1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+`;
+const pxOf = (W2, H2) => `vec2 pxAt() { vec2 p = v_uv * vec2(${W2}.0, ${H2}.0); return u_wx.w > 0.0 ? floor(p / u_wx.w) * u_wx.w : p; }`;
+// weather kinds: a(p) the cover, the colour u_wc
+const WEATHER = {
+    rain: `
+void main() {
+    vec2 p = pxAt();
+    float t = u_wt.x, a = 0.0;
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i), sc = 1.0 + fi * 0.7;
+        vec2 q = p / sc;
+        q.x += q.y * (0.18 + u_wx.y);
+        q.y -= t * (1100.0 - fi * 200.0) / sc;
+        vec2 cell = vec2(16.0, 90.0), id = floor(q / cell), f = fract(q / cell);
+        float r = h1(id + fi * 17.0);
+        float on = step(1.0 - (0.18 + 0.32 * u_wx.x), r);
+        float x = abs(f.x - (0.15 + 0.7 * fract(r * 13.0))) * cell.x;
+        float lw = max(1.4, u_wx.w * 0.55);
+        a += on * smoothstep(lw, lw * 0.15, x) * smoothstep(0.0, 0.5, f.y) * smoothstep(1.0, 0.7, f.y) * (0.5 - fi * 0.12) * (u_wx.w > 0.0 ? 1.25 : 1.0);
+    }
+    float fl = u_wx.z;
+    a = clamp(a + fl * 0.55, 0.0, 1.0);
+    if (a < 0.003) { gl_FragColor = vec4(0.0); return; }
+    gl_FragColor = vec4(mix(u_wc.rgb, vec3(1.0), fl), a);
+}`,
+    snow: `
+void main() {
+    vec2 p = pxAt();
+    float t = u_wt.x, a = 0.0;
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i), sc = 1.0 + fi * 0.8;
+        vec2 q = p / sc;
+        q.y -= t * (60.0 + fi * 25.0);
+        q.x += sin(q.y * 0.02 + t + fi) * 18.0 + q.y * u_wx.y * 0.5;
+        vec2 cell = vec2(46.0), id = floor(q / cell), f = fract(q / cell) - 0.5;
+        float r = h1(id + fi * 31.0);
+        float on = step(1.0 - (0.25 + 0.45 * u_wx.x), r);
+        vec2 c = vec2(fract(r * 7.0), fract(r * 11.0)) - 0.5;
+        float s = (2.2 - fi * 0.5) * max(1.0, u_wx.w * 0.6) / cell.x;
+        a += on * smoothstep(s, s * 0.3, length(f - c * 0.6)) * (0.85 - fi * 0.2);
+    }
+    a = clamp(a, 0.0, 1.0);
+    if (a < 0.003) { gl_FragColor = vec4(0.0); return; }
+    gl_FragColor = vec4(u_wc.rgb, a);
+}`,
+    fog: `
+float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h1(i), h1(i + vec2(1.0, 0.0)), f.x), mix(h1(i + vec2(0.0, 1.0)), h1(i + 1.0), f.x), f.y); }
+void main() {
+    vec2 p = pxAt();
+    float t = u_wt.x;
+    float n = n2(p / 260.0 + vec2(t * 0.05, 0.0)) * 0.65 + n2(p / 110.0 - vec2(t * 0.09, 0.0)) * 0.35;
+    float a = n * smoothstep(0.2, 1.0, v_uv.y) * (0.25 + 0.3 * u_wx.x);
+    if (a < 0.003) { gl_FragColor = vec4(0.0); return; }
+    gl_FragColor = vec4(u_wc.rgb, a);
+}`,
+    // a clear night: now and then a shooting star across the top of the sky
+    stars: `
+void main() {
+    vec2 p = pxAt(), S = vec2(SW, SH);
+    float t = u_wt.x, a = 0.0;
+    for (int i = 0; i < 2; i++) {
+        float fi = float(i), per = 7.0 + fi * 4.0, k = floor((t + fi * 3.0) / per), f = fract((t + fi * 3.0) / per);
+        float r = h1(vec2(k, fi));
+        vec2 s0 = vec2(S.x * (0.15 + 0.7 * r), S.y * (0.05 + 0.25 * fract(r * 7.0)));
+        vec2 dir = normalize(vec2(fract(r * 3.0) > 0.5 ? 1.0 : -1.0, 0.45));
+        float life = smoothstep(0.0, 0.03, f) * (1.0 - smoothstep(0.08, 0.14, f));
+        vec2 head = s0 + dir * f * 3600.0;
+        vec2 d = p - head;
+        float along = dot(d, -dir), side = abs(dot(d, vec2(-dir.y, dir.x)));
+        a += life * step(0.0, along) * smoothstep(220.0, 0.0, along) * smoothstep(2.2, 0.0, side);
+    }
+    a = clamp(a, 0.0, 1.0);
+    if (a < 0.003) { gl_FragColor = vec4(0.0); return; }
+    gl_FragColor = vec4(u_wc.rgb, a);
+}`,
+    // sunrise / sunset: a warm glow low in the sky
+    dusk: `
+void main() {
+    float a = smoothstep(0.25, 1.0, v_uv.y) * (0.12 + 0.16 * u_wx.x) * (0.9 + 0.1 * sin(u_wt.x * 0.3));
+    gl_FragColor = vec4(mix(vec3(1.0, 0.45, 0.25), vec3(1.0, 0.7, 0.35), v_uv.y), a);
+}`,
+};
+const WX_COLOR = { rain: [0.72, 0.82, 1.0], snow: [1.0, 1.0, 1.0], fog: [0.75, 0.8, 0.9], stars: [1.0, 0.97, 0.88], dusk: [1.0, 0.6, 0.3] };
+const MOVING = { rain: true, snow: true, stars: true, fog: true };
+
+function curtainFs(style) { return HEAD + (CURTAIN[style] || CURTAIN.iris); }
+function weatherFs(kind, w, h) {
+    const body = (WEATHER[kind] || WEATHER.rain).replace('vec2(SW, SH)', 'vec2(' + w + '.0, ' + h + '.0)');
+    return WX_HEAD + pxOf(w, h) + '\n' + body;
+}
+/** A theme's look: the layout's own "intro" / "weather" first, then LOOKS by its key, then the default. */
+function lookOf(key, layout) {
+    const base = LOOKS[key] || DEFAULT_LOOK, L = layout || {};
+    const intro = L.intro && typeof L.intro === 'object' ? L.intro : {}, wx = L.weather && typeof L.weather === 'object' ? L.weather : {};
+    return {
+        style: CURTAIN[intro.style] ? intro.style : base.style,
+        color: Array.isArray(intro.color) && intro.color.length >= 3 ? intro.color : base.color,
+        weather: Object.assign({}, base.weather, wx),
+    };
+}
+const ease = (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
+
+class ClusterFx {
+    /**
+     * o: id, socketPath, log, wanted() (a theme of ours shows and the car is on), look() ({ key, layout } of the theme),
+     * weather() ({ kind, strength } or null: none now), speed() (km/h or null).
+     */
+    constructor(o) {
+        this.o = o; this.log = o.log;
+        this.c = null; this.curRef = 0; this.wxRef = 0; this.wxKind = ''; this.wxKey = '';
+        this.mode = 'idle';            // idle | covered | opening | closing | shut
+        this.ph = 1; this.t0 = 0; this.from = 1; this.to = 1; this.dur = 1; this.shutAt = 0;
+        this.timer = null; this.flash = 0; this.nextFlash = 0;
+        this.sync = this.sync.bind(this);
+        this.syncT = setInterval(() => this._guard(this.sync), 500);
+    }
+    _guard(f) { try { f.call(this); } catch (e) { this.log.warn('fx: ' + (e && e.stack || e)); } }
+    stop() { clearInterval(this.syncT); this.syncT = null; this._off(); }
+
+    /* ---- the curtain ---- */
+    /** Cover the theme now (its layers are about to be made): the welcome opens it. */
+    cover() { this._guard(() => { this.mode = 'covered'; this.ph = 0; this.t0 = Date.now(); this.sync(); }); }
+    /** The welcome: open (from covered, or straight away from where it is). */
+    welcome() { this._guard(() => this._run(this.mode === 'idle' ? 0 : this.ph, 1, OPEN_MS, 'opening')); }
+    /** The goodbye: close over the theme, and hold it shut (SHUT_MS at most, then the welcome again). */
+    goodbye() { this._guard(() => this._run(this.mode === 'idle' ? 1 : this.ph, 0, CLOSE_MS, 'closing')); }
+    shut() { return this.mode === 'shut' || this.mode === 'closing'; }
+    busy() { return this.mode !== 'idle'; }
+    _run(from, to, ms, mode) {
+        this.from = from; this.to = to; this.dur = ms; this.t0 = Date.now(); this.mode = mode; this.ph = from;
+        this.log.info('fx: ' + (mode === 'opening' ? 'welcome' : 'goodbye') + ' (' + this._look().style + ')');
+        this.sync(); this._clock();
+    }
+
+    /* ---- the clock: the curtain while it moves, the weather while it does ---- */
+    _clock() {
+        if (this.timer) return;
+        this.timer = setInterval(() => this._guard(this._tick), TICK_MS);
+    }
+    _tick() {
+        const now = Date.now();
+        let moving = false;
+        if (this.mode === 'opening' || this.mode === 'closing') {
+            const f = Math.min(1, (now - this.t0) / this.dur);
+            this.ph = this.from + (this.to - this.from) * ease(f);
+            if (f >= 1) {
+                if (this.mode === 'opening') { this.mode = 'idle'; this.ph = 1; this._dropCurtain(); } else { this.mode = 'shut'; this.ph = 0; this.shutAt = now; }
+            } else moving = true;
+            this._sendCurtain(now);
+        } else if (this.mode === 'shut' && now - this.shutAt > SHUT_MS) this.welcome();
+        else if (this.mode === 'covered' && now - this.t0 > 8000) this.welcome();     // the theme never said it was up
+        if (this.wxRef && this.c && this.c.ready) {
+            if (this.wxKind === 'rain' && this.wxStorm) this._lightning(now);
+            const sp = this.o.speed(), slant = typeof sp === 'number' && isFinite(sp) ? Math.min(1, Math.max(0, sp) / 160) * 0.55 : 0;
+            this.c.uniform(this.wxRef, 'u_wt', [((now - this.t0w) / 1000) % 3600, 0, 0, 0], { type: 'vec4' });
+            const k = [this.wxStrength.toFixed(2), slant.toFixed(3), this.flash.toFixed(2)].join(',');
+            if (k !== this.wxSent) { this.wxSent = k; this.c.uniform(this.wxRef, 'u_wx', [this.wxStrength, slant, this.flash, this.wxPixel], { type: 'vec4' }); }
+            if (MOVING[this.wxKind] || this.flash > 0) moving = true;
+        }
+        if (!moving && this.mode !== 'shut' && this.mode !== 'covered') { clearInterval(this.timer); this.timer = null; }
+    }
+    _lightning(now) {
+        if (!this.nextFlash) this.nextFlash = now + 4000 + Math.random() * 8000;
+        if (now >= this.nextFlash) { this.flashAt = now; this.nextFlash = now + 6000 + Math.random() * 10000; }
+        const e = this.flashAt ? now - this.flashAt : 1e9;
+        // a double flicker: 0-90 ms, then 160-330 ms
+        this.flash = e < 90 ? 1 : e < 160 ? 0.15 : e < 330 ? 0.8 * (1 - (e - 160) / 170) : 0;
+    }
+
+    /* ---- the connection and its layers ---- */
+    _look() { const l = this.o.look() || {}; return lookOf(l.key, l.layout); }
+    sync() {
+        const want = this.o.wanted();
+        if (!want) { if (this.c) this._off(); if (this.mode !== 'idle') { this.mode = 'idle'; this.ph = 1; } return; }
+        const wx = this.o.weather(), needCurtain = this.mode !== 'idle';
+        if (!needCurtain && !wx) { if (this.c) this._off(); return; }
+        if (!this.c) {
+            this.c = new ClusterRender(this.o.id + '_fx', this.o.socketPath);
+            this.c.on('ready', () => { this.curRef = 0; this.wxRef = 0; this.wxKey = ''; this._guard(this.sync); });
+            this.c.on('disconnected', () => { this.curRef = 0; this.wxRef = 0; this.wxKey = ''; });
+            this.c.connect();
+            return;
+        }
+        if (!this.c.ready) return;
+        const look = this._look();
+        // the curtain
+        if (needCurtain && !this.curRef) {
+            this.curRef = this.c.effect({ target: 'panel', klass: 'overlay', z: 90, x: 0, y: 0, w: W, h: CH, fs: curtainFs(look.style) });
+            if (!this.curRef) this.log.warn('fx: the curtain was refused');
+            else { this.c.uniform(this.curRef, 'u_col', [look.color[0], look.color[1], look.color[2], 1], { type: 'vec4' }); this._sendCurtain(Date.now()); }
+            this._clock();
+        } else if (!needCurtain && this.curRef) this._dropCurtain();
+        // the weather: made again when its kind or place changes
+        const key = wx ? [wx.kind, look.weather.rect.join(','), look.weather.z, look.weather.pixel || 0].join('|') : '';
+        if (key !== this.wxKey) {
+            if (this.wxRef) { this.c.drop(this.wxRef); this.wxRef = 0; }
+            this.wxKey = key;
+            if (wx) {
+                const r = look.weather.rect;
+                this.wxRef = this.c.effect({ target: 'panel', klass: look.weather.klass || 'content', z: look.weather.z, x: r[0], y: r[1], w: r[2], h: r[3], fs: weatherFs(wx.kind, r[2], r[3]) });
+                if (!this.wxRef) { this.log.warn('fx: the weather layer was refused'); return; }
+                this.wxKind = wx.kind; this.wxStorm = !!wx.storm; this.wxPixel = look.weather.pixel || 0; this.t0w = Date.now(); this.wxSent = '';
+                this.wxStrength = typeof wx.strength === 'number' ? wx.strength : 0.6;
+                const col = look.weather.color && wx.kind !== 'dusk' ? look.weather.color : WX_COLOR[wx.kind] || [1, 1, 1];
+                this.c.uniform(this.wxRef, 'u_wc', [col[0], col[1], col[2], 1], { type: 'vec4' });
+                this.c.uniform(this.wxRef, 'u_wx', [this.wxStrength, 0, 0, this.wxPixel], { type: 'vec4' });
+                this.c.uniform(this.wxRef, 'u_wt', [0, 0, 0, 0], { type: 'vec4' });
+                this.log.info('fx: weather ' + wx.kind + (wx.storm ? ' (storm)' : '') + ' at ' + r.join(',') + ' z ' + look.weather.z);
+                this._clock();
+            }
+        } else if (wx && this.wxRef && typeof wx.strength === 'number') this.wxStrength = wx.strength;
+    }
+    _sendCurtain(now) {
+        if (!this.curRef || !this.c || !this.c.ready) return;
+        this.c.uniform(this.curRef, 'u_ph', [this.ph, (now - this.t0) / 1000, this.to > this.from ? 1 : -1, 0], { type: 'vec4' });
+    }
+    _dropCurtain() { if (this.curRef && this.c) { try { this.c.drop(this.curRef); } catch (e) { /* gone */ } } this.curRef = 0; }
+    _off() {
+        if (this.c) { try { this.c.close(); } catch (e) { /* gone */ } }
+        this.c = null; this.curRef = 0; this.wxRef = 0; this.wxKey = '';
+    }
+    info() {
+        if (this.mode === 'opening') return 'welcome';
+        if (this.mode === 'closing' || this.mode === 'shut') return 'goodbye';
+        return this.wxRef ? 'weather: ' + this.wxKind + (this.wxStorm ? ' (storm)' : '') : '';
+    }
+}
+
+module.exports = { ClusterFx, lookOf, curtainFs, weatherFs, LOOKS, CURTAIN, WEATHER };

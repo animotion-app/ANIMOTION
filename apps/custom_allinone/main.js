@@ -150,16 +150,16 @@ mgu.run({
 function openPage(ctx, e, host) {
     const page = new Page(ctx, e.cluster, {
         title: ctx.spec.title, what: 'cluster', host: host || undefined,
-        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', bs: 'space · planet dials', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport' } },
+        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', bs: 'space · planet dials', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport' } },
         tabs: ['look', 'hud', 'screens', 'bmw', 'map', 'phone', 'settings'],
-        settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'nightDim', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'holiday', 'demo'],
+        settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'holiday', 'demo'],
         screens: new Screens(ctx, e.cluster),
         pair: { go: () => { page.guestOn = true; }, value: () => (hudPage ? hudPage.layoutName(hudPage.shownName()) : 'not running') + (e.hud && e.hctx.settings.get('follow') ? ' · follows' : '') },
     });
     // the HUD's page: drawn by the cluster page's loop while open; its Cluster tab goes back
     const hudPage = e.hud ? new H.Page(Object.assign(Object.create(ctx), { settings: e.hctx.settings }), e.hud, {
         title: ctx.spec.title, what: 'HUD', host: page,
-        look: { name: 'HUD layouts', style: 'cards', cats: CATS, tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', bs: 'space · rpm bar in Sport', city: 'emblem · speed and gear', spider: 'swinging man · speed and gear', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
+        look: { name: 'HUD layouts', style: 'cards', cats: CATS, tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', gbb: 'silver · rpm bar in Sport', bs: 'space · rpm bar in Sport', city: 'emblem · speed and gear', spider: 'spider logo · speed and gear', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
         tabs: ['cluster', 'look', 'position', 'colours', 'phone', 'settings'],
         settings: ['on', 'follow', 'navDirections', 'lyricShift'],
         modeCheck: ['HMI', 'MDrive', 'Sport2'],

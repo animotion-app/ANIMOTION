@@ -37,7 +37,7 @@
       "y": 95,
       "w": 260,
       "h": 260,
-      "conn": 0
+      "conn": 2
     },
     {
       "id": "art_trees",
@@ -256,8 +256,8 @@
       "align": "center",
       "spacing": -4,
       "showWhen": "!mapUp",
-      "conn": 0,
-      "rate": 100
+      "rate": 100,
+      "conn": 0
     },
     {
       "id": "speed_map",
@@ -273,8 +273,8 @@
       "align": "center",
       "spacing": -3,
       "showWhen": "mapUp",
-      "conn": 1,
-      "rate": 100
+      "rate": 100,
+      "conn": 1
     },
     {
       "id": "speed_map_unit",

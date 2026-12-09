@@ -315,6 +315,8 @@ const SC = require('./showcase');                    // the Showcase theme: the 
 const optional = (m) => { try { return require(m); } catch (e) { return {}; } };
 const { OemPicture } = optional('./oem_picture');   // that picture in the middle of BMW's own dash (theme off)
 const { OemTint, hueRgb } = optional('./oem_tint');         // BMW's own dash in a colour (theme off, the BMW colour wheel)
+const { ClusterFx } = optional('./cluster_fx');             // the themes' welcome and goodbye, the weather in the theme (1.7.0)
+const { Weather } = optional('./weather');                  // the weather where the car is (MET Norway)
 const { PopupWatch } = require('./popup_watch');
 const { Relay } = require('./relay');               // the phone link: pictures and clips through ntfy.sh, end to end encrypted
 const { Lyrics } = require('./lyrics');             // timed lyrics for the song playing (the Lyric HUD), from LRCLIB
@@ -758,6 +760,22 @@ class HudApp {
                     isNum(fuel) ? fuel / 100 : -1, isNum(oil) ? (oil - 50) / 100 : -1];
             },
         }) : null;
+        // the welcome and goodbye animations and the weather in the theme (cluster_fx.js: its own connection, its own layers)
+        this.weatherSrc = this.target === 'panel' && Weather && ctx.settings.item('weather') ? new Weather({
+            dataDir: ctx.dataDir, log: this.log, ua: 'ANIMOTION/' + ((ctx.spec && ctx.spec.version) || '1') + ' (https://animotionapp.co.uk)',
+            place: () => this._sunPlace(), host: process.env.MGU_WEATHER_HOST || undefined,
+        }) : null;
+        this.fx = this.target === 'panel' && ClusterFx && (ctx.settings.item('intro') || ctx.settings.item('weather')) ? new ClusterFx({
+            id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
+            wanted: () => this._fxWanted(),
+            look: () => ({ key: this.activeName, layout: this.fxLayout }),
+            weather: () => this._fxWeather(),
+            speed: () => this._raw('speed'),
+        }) : null;
+        this.fxWelcome = true;           // the next theme built opens with the welcome (the app's start, the car back on, out of Park)
+        this.fxDrove = false;            // over 10 km/h since the last goodbye: putting it in Park says goodbye
+        this.fxParkSince = 0; this.fxParked = false; this.fxLayout = null;
+        if (this.fx) this.fxT = setInterval(() => this._guard('fx', () => this._fxTick()), 250);
         // Musixmatch through the activation server (its host from licence_config.js; none while activation is off)
         let mxmHost = '';
         try { mxmHost = require('./licence_config').HOST || ''; } catch (e) { /* not in this package */ }
@@ -765,6 +783,7 @@ class HudApp {
             mxmHost: process.env.MGU_LYRICS_MXM_HOST || mxmHost });
         // the phone link (relay.js): the phone page on GitHub Pages sends through ntfy.sh, the car follows it (needs the internet)
         this.relay = this.target === 'panel' || this.target === 'hud' ? new Relay({ dataDir: ctx.dataDir, log: this.log, take: (kind, buf, h) => this._relayTake(kind, buf, h), target: this.target === 'hud' ? 'hud' : 'cluster',
+            files: this.target === 'panel' ? { log: [path.join(ctx.dataDir || '.', ctx.spec.id + '.log.1'), path.join(ctx.dataDir || '.', ctx.spec.id + '.log')] } : undefined,
             host: process.env.MGU_RELAY_HOST || undefined, insecure: !!process.env.MGU_RELAY_HOST, pageUrl: process.env.MGU_RELAY_PAGE || undefined }) : null;
         // "msgRoom" Auto: the theme opens a real window (cluster-render's cut-out) while the cluster shows one of BMW's pop-ups
         this.popupWatch = this.target === 'panel' ? new PopupWatch({
@@ -818,6 +837,8 @@ class HudApp {
             if (PLACE_KEYS.indexOf(key) >= 0) this._guard('place', () => this._place());
             else if (LIVE_KEYS.indexOf(key) >= 0) this.widgets.forEach((x) => { x.last = null; });
             else if (key === 'autoStart') { /* read by main.js at the next start only */ }
+            else if (key === 'intro') { if (this.setting('intro') !== false) this._guard('welcome', () => this.fxPreview()); }
+            else if (key === 'weather') { if (this.fx) this._guard('weather', () => this.fx.sync()); }
             else if (key !== 'demo') this._rebuild(); else this._status();
         });
     }
@@ -1854,7 +1875,7 @@ class HudApp {
     /** The vehicle state changed: drop at switch-off, build again once it is back to normal. */
     _vehicleState() {
         if (this.vstate.drop()) this._rebuild();
-        else if (!this.vstate.hold() && (this.vehHeld || this.vehPending)) this._rebuild();
+        else if (!this.vstate.hold() && (this.vehHeld || this.vehPending)) { if (this.vehHeld) this.fxWelcome = true; this._rebuild(); }
         else this._status();
     }
 
@@ -1944,6 +1965,7 @@ class HudApp {
         if (this.activeName === 'off' && this.screen.yielded) return this.label + ' off: ' + this.screen.otherName + ' has the screen, pick one here to take it back';
         if (this.activeName === 'off' && this.guardHit) return this.label + ' off: ' + this._layoutLabel(this.guardHit) + " made the cluster restart twice, so BMW's own " + what + ' shows; pick another theme and back to try it again';
         if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows' + (this.oem && this.oem.info() ? '; ' + this.oem.info() : '') + (this.tint && this.tint.info() ? '; ' + this.tint.info() : '');
+        const fxNote = this.fx && this.fx.info() ? '; ' + this.fx.info() : '';
         const name = this._layoutLabel(this.activeName);
         const d = this.car.data();
         const demo = d.demoShow ? ', playing the demo' : d.demo ? ', demo data' : '';
@@ -1953,7 +1975,7 @@ class HudApp {
             + (this.pixelBytes ? ', ' + mib(this.pixelBytes) + ' of 16 MiB pixels' : '');
         const pop = this.popupWatch && this._msgMode() === 'auto' ? (this.client.cuts ? ', ' + this.popupWatch.info() : ', pop-up windows need cluster-render 0.8.19 or newer') : '';
         const link = this.relay && this.activeName === 'sc' ? ', ' + this.relay.info() : '';
-        if (this.layoutTheme) return this.label + ' on' + mode + ': ' + name + ' theme' + layers + demo + drawn + pop + link;
+        if (this.layoutTheme) return this.label + ' on' + mode + ': ' + name + ' theme' + layers + demo + drawn + pop + link + fxNote;
         const theme = THEMES[this.themeName] ? THEMES[this.themeName].name : this.themeName;
         const auto = this.setting('hudTheme') === 'auto' ? ' (Auto)' : '';
         return this.label + ' on' + mode + ': ' + name + ' layout, ' + theme + ' theme' + auto + layers + demo + drawn;
@@ -2019,11 +2041,14 @@ class HudApp {
      * opens or closes the theme's Waze window (wazeView, not saved); held BC_HOLD_MS the cluster steps to the next theme in
      * "Theme" (Off, BMW's own cluster, included), in the setting that picks the theme now (the drive mode's own when
      * "Change with SPORT / COMFORT" is on and that mode has one); the window stays open or shut. Setting "bcThemes".
+     * On BMW's own cluster BC is left to BMW: neither a press nor a hold does anything here.
      */
     _bc(sig, v) {
         let n = v;
         if (v && typeof v === 'object') n = Object.keys(v).map((k) => v[k]).filter((x) => typeof x === 'number')[0];
         if (typeof n !== 'number' || this.target !== 'panel') return;
+        // BMW's own cluster (with or without its colour or picture): BC does what BMW's does, nothing of ours (the owner, Dec 9 2026)
+        if (this.activeName === 'off') { this.bcSig = {}; clearTimeout(this.bcTimer); this.bcDownAt = 0; return; }
         if (!this.bcSig) this.bcSig = {};
         const was = Object.keys(this.bcSig).some((k) => this.bcSig[k]);
         this.bcSig[sig] = (n & 0x40) !== 0;
@@ -2795,6 +2820,12 @@ class HudApp {
             return;
         }
         this.problem = null;
+        this.fxLayout = layout;
+        if (this.fx && this.fxWelcome) {
+            // the welcome: the curtain covers the theme while its layers are made, then opens in the theme's style
+            this.fxWelcome = false;
+            if (this.setting('intro') !== false) { this.fx.cover(); clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => this._guard('welcome', () => this.fx.welcome()), 900); }
+        }
         this.mapWinCfg = this.target === 'panel' && layout.mapWin && Array.isArray(layout.mapWin.rect) ? layout.mapWin : null;
         this.mapMoversList = null; this.mapWinSent = null; this.mapShift = undefined;
         this.mapLayout = !!this.mapWinCfg || layout.widgets.some((w) => w.holeWhen === 'mapUp');
@@ -2891,8 +2922,12 @@ class HudApp {
         // layout (drawn empty until the show plays), so pressing Play changes one small image and rebuilds nothing;
         // the calibration layouts only get it while the show plays (there it would cost a layer)
         if (this.demo && (this.demo.playing() || !CAL_LAYOUTS[name])) {
-            const tag = DemoShow.tagWidget(this.target, shown, (l) => { const p = this._plan(l, Math.floor(area / SHEET_AREA_FRAC), waste); return { over: over(p), layers: p.length, px: p.reduce((a, e) => a + (e.kind === 'sheet' ? e.w * e.h : 0), 0) }; });
-            if (tag) shown.push(tag);
+            const cost = (l) => { const p = this._plan(l, Math.floor(area / SHEET_AREA_FRAC), waste); return { over: over(p), layers: p.length, px: p.reduce((a, e) => a + (e.kind === 'sheet' ? e.w * e.h : 0), 0) }; };
+            const tag = DemoShow.tagWidget(this.target, shown, cost);
+            // never at the theme's cost: a tag that would take a connection past cluster-render's 8 layers is left out (Mario's
+            // first connection holds 8: the tag made it 9 and the service refused one of the theme's own layers, Dec 8 2026)
+            if (tag && (!cost(shown.concat([tag])).over || cost(shown).over)) shown.push(tag);
+            else if (tag) this.log.info('layout "' + name + '": no room for the DEMO tag (it would need a 9th layer on a connection)');
         }
         let maxPx = Math.floor(area / SHEET_AREA_FRAC), plan = this._plan(shown, maxPx, waste);
         while (over(plan) && (maxPx !== Infinity || waste !== Infinity)) {
@@ -3801,6 +3836,12 @@ class HudApp {
      */
     _relayTake(kind, buf, h) {
         const gone = () => { if (typeof buf === 'string') { try { fs.unlinkSync(buf); } catch (e) { /* gone */ } } };
+        if (kind === 'loc') {
+            // the phone page's Weather button: where the phone is, for the weather in the theme ({ lat, lon } as JSON)
+            let j = null;
+            try { j = JSON.parse(Buffer.isBuffer(buf) ? buf.toString('utf8') : ''); } catch (e) { /* not JSON */ }
+            return j && this.fxPlace(Number(j.lat), Number(j.lon)) ? null : 'The car could not keep the location';
+        }
         if (kind !== 'clear' && !this._parkedSlow()) { gone(); return 'Only while the car is parked'; }
         if (kind === 'pic') return this.shows.savePicture(buf) ? null : 'The picture is the wrong size: update the phone page';
         if (kind === 'clip') { if (typeof buf !== 'string') return 'Broken clip'; return this.shows.takeClip(buf) ? null : 'The clip is the wrong size: update the phone page'; }
@@ -3819,6 +3860,57 @@ class HudApp {
         return !!(st && (st.state === 'showing' || st.state === 'starting') && (st.target || 'map') === 'map' && !st.hosted);
     }
     /** The car in Park (or, with no gear known, standing still): the clip plays. */
+    /* ---------------- the welcome and goodbye, the weather in the theme (cluster_fx.js) ---------------- */
+
+    /** One of our themes shows on the cluster and the car is on: the fx connection may have layers. */
+    _fxWanted() {
+        return this.target === 'panel' && !!this.activeName && this.activeName !== 'off' && !this.vehHeld && !this.vstate.hold() && !this.guardHit
+            && !(this.screen && this.screen.yielded) && this.client.ready;
+    }
+    /** The weather to show now: the "weather" setting's preview, else the weather where the car is (and the sun). */
+    _fxWeather() {
+        const set = this.ctx.settings.item('weather') ? this.setting('weather') : 'off';
+        if (!set || set === 'off') return null;
+        if (set === 'storm') return { kind: 'rain', storm: true, strength: 1 };
+        if (set !== 'auto') return { kind: set, strength: set === 'stars' || set === 'dusk' ? 1 : 0.75 };
+        const w = this.weatherSrc ? this.weatherSrc.now() : null;
+        if (w && (w.kind === 'rain' || w.kind === 'snow')) return { kind: w.kind, storm: w.storm, strength: w.strength };
+        if (w && w.storm) return { kind: 'rain', storm: true, strength: 0.6 };
+        if (w && w.kind === 'fog') return { kind: 'fog', strength: 0.7 };
+        // dry: the sun by the place (sun.js): a glow round sunrise and sunset, shooting stars on a clear night
+        const p = this.weatherSrc && this.weatherSrc.where();
+        const pl = p ? [p.lat, p.lon] : this._sunPlace(), now = Date.now();
+        for (const off of [-1, 0, 1]) {
+            const t = sun.sunTimes(now + off * 86400000, pl[0], pl[1]);
+            if (t && (Math.abs(now - t.sunrise) < 40 * 60000 || Math.abs(now - t.sunset) < 40 * 60000)) return { kind: 'dusk', strength: 1 };
+        }
+        if (w && w.kind === 'clear' && sun.isNight(now, pl[0], pl[1])) return { kind: 'stars', strength: 1 };
+        return null;
+    }
+    /** Every 250 ms: the goodbye when the car is put in Park after a drive, the welcome again when it is driven off. */
+    _fxTick() {
+        const d = this.car.data(), v = this._raw('speed');
+        if (isNum(v) && v > 10 && !d.demo) this.fxDrove = true;
+        const inP = d.stage === 'P' && !d.demo && (!isNum(v) || v < 1);
+        if (inP && this.fxDrove && !this.fxParked && this._fxWanted() && this.setting('intro') !== false && !this.fx.busy()) {
+            if (!this.fxParkSince) this.fxParkSince = Date.now();
+            else if (Date.now() - this.fxParkSince > 1000) { this.fxParked = true; this.fxDrove = false; this.fx.goodbye(); }
+        } else if (!inP) this.fxParkSince = 0;
+        if (this.fxParked && !inP) { this.fxParked = false; if (this.fx.shut()) this.fx.welcome(); }
+        if (this.fxParked && !this.fx.shut()) this.fxParked = false;      // it opened again by itself (SHUT_MS)
+        this._fxWxCheck = (this._fxWxCheck || 0) + 1;
+        if (this._fxWxCheck % 40 === 0) this.fx.sync();                  // the weather, every 10 s
+    }
+    /** "intro" switched on: the welcome plays, so it can be seen. */
+    fxPreview() { if (this.fx && this._fxWanted()) { this.fx.cover(); clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => this._guard('welcome', () => this.fx.welcome()), 400); } }
+    /** The phone page sent where it is (its Weather button). */
+    fxPlace(lat, lon) {
+        if (this.weatherSrc) return this.weatherSrc.setPlace(lat, lon);
+        // the HUD's link: kept where the cluster's weather reads it (the same data folder)
+        if (!isNum(lat) || !isNum(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return false;
+        try { fs.writeFileSync(path.join(this.ctx.dataDir || '.', 'location.json'), JSON.stringify({ lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100, at: Date.now() })); return true; } catch (e) { return false; }
+    }
+
     _parkedNow() {
         const d = this.car.data(), v = this._raw('speed');
         if (d.demo === true) return true;
