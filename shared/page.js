@@ -184,6 +184,8 @@ class Page {
     }
     /** what the Look tab says while the other app has the screen, else null */
     yieldNote() {
+        // a car without this screen (hud.js _carScreens): said on the Themes / HUD layouts tab instead of the tag line
+        if (this.hud.noTarget) return this.cfg.what === 'cluster' ? 'Needs BMW\'s 12.3-inch digital cluster: not on this car' : 'This car has no head-up display';
         const scr = this.hud.screen;
         return scr && scr.yielded ? 'Off · ' + scr.otherName + ' has the screen · pick one to take it back' : null;
     }
