@@ -605,9 +605,26 @@ class Page {
 
     /* ---------- Phone (cluster) ---------- */
     /** The phone link's QR code (relay.js): a picture or clip for Showcase, from the phone. */
+    /**
+     * The phone links this page can show: its own (the cluster's or the HUD's), and on the all-in-one app's page also the
+     * HUD's (its guest page) and the centre screen's (Screens), so all three QR codes are on one tab (the owner, Dec 9
+     * 2026: there was no way to send to the HUD). [{ id, name, relay, shows, start }]
+     */
+    phoneLinks() {
+        const out = [{ id: 'own', name: this.cfg.what === 'cluster' ? 'Cluster' : 'HUD', relay: this.hud.relay, shows: this.hud.shows }];
+        if (this.cfg.what === 'cluster' && this.guest && this.guest.hud && this.guest.hud.relay) out.push({ id: 'hud', name: 'HUD', relay: this.guest.hud.relay, shows: this.guest.hud.shows });
+        const sc = this.cfg.screens;
+        if (sc) out.push({ id: 'screen', name: 'Centre screen', get relay() { return sc.relay; }, get shows() { return sc.shows; }, start: () => sc.startRelay() });
+        return out.filter((l) => l.relay || l.start);
+    }
+
     phoneTab(cv, bottom) {
-        const relay = this.hud.relay;
-        if (!relay) { note(cv, CX, 100, ['Not in this app.']); return; }
+        const links = this.phoneLinks();
+        if (!links.length) { note(cv, CX, 100, ['Not in this app.']); return; }
+        const L = links.find((l) => l.id === this.phoneT) || links[0];
+        if (!L.relay && L.start) L.start();
+        const relay = L.relay;
+        if (!relay) { note(cv, CX, 100, ['Starting the phone link...']); return; }
         const url = relay.url();
         if (!this.qrM || this.qrM.url !== url) { try { this.qrM = { url, m: qr.encode(url) }; this.qrM.runs = qr.runs(this.qrM.m); } catch (e) { this.qrM = { url, m: null }; } }
         const m = this.qrM.m, side = Math.min(380, bottom - 90), x0 = CX + 10, y0 = 70;
@@ -617,22 +634,22 @@ class Page {
             this.qrM.runs.forEach(([x, y, n]) => cv.fillRect(ox + x * s, oy + y * s, n * s + 0.6, s + 0.6, '#000000'));
         }
         const rx = x0 + side + 40, rw = CR - rx;
-        label(cv, rx, 82, 'Send from your phone');
+        label(cv, rx, 82, 'Send from your phone to');
+        if (links.length > 1) { let cx = rx + cv.textWidth('SEND FROM YOUR PHONE TO', 14, { literal: true }) + 20; links.forEach((l) => { cx += miniChip(cv, cx, 82 - 19, l.name, l === L, () => { this.phoneT = l.id; this.kick(); }, 'phone:t:' + l.id) + 8; }); }
         cv.text('Scan the code with your phone\'s camera', rx, 124, 24, C.text, { font: 'bold', literal: true });
         const st = relay.state === 'on' ? ['The car is online: ready', C.live] : relay.state === 'offline' ? ['The car is offline: Store, Settings, Wi-Fi', '#e0a340']
             : relay.state === 'error' ? ['Not connected: ' + relay.why, '#e0a340'] : ['Connecting...', C.dim];
         glass(cv, rx, 146, rw, 46, false);
         cv.circle(rx + 26, 169, 7, st[1]);
         cv.text(st[0], rx + 46, 176, 18, st[1], { literal: true });
-        const hud = this.cfg.what !== 'cluster';
+        const where = L.id === 'screen' ? 'the centre screen\'s Showcase design (Screens tab).' : L.name === 'HUD' ? 'the HUD: pick the Showcase layout on the HUD tab.' : 'the cluster: it shows on BMW\'s own dash, with the theme off.';
         note(cv, rx, 226, [
-            hud ? 'The page it opens sends a picture or a video clip to the Showcase HUD layout.'
-                : 'The page it opens sends a picture or a video clip to the Showcase theme.',
+            'The page it opens sends a picture or a video clip to ' + where,
             'It goes through the internet, encrypted with a key only this car and the code have,',
-            'so the phone can be on any network. Only while parked; a clip plays only in Park.',
+            'so the phone can be on any network. A clip plays only in Park.',
         ]);
         // what the car has, and Remove for each
-        const md = this.hud.shows;
+        const md = L.shows;
         const items = [['Picture', md && md.hasPicture(), () => md.clear('picture')], ['Video clip', md && md.hasClip(), () => md.clear('clip')]];
         let iy = 316;
         items.forEach(([name, has, rm], i) => {
