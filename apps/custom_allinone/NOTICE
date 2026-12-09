@@ -1,7 +1,8 @@
 ANIMOTION - third-party notices
 ===============================
 
-The app's own code is MIT, Copyright (c) 2026 bimmer-lab (LICENSE in the repository).
+The app's own code, art and designs: Copyright (c) 2026 ANIMOTION, all rights reserved (the ANIMOTION Licence,
+LICENSE in the repository). The parts listed below keep their own licences.
 Besides its own code, the app ships with:
 
 1. cauliflowermossgrape's MGU App Kit (kit/ in the package): MIT,
