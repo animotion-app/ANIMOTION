@@ -2839,6 +2839,14 @@ class HudApp {
     _rebuildInner() {
         if (!this.client.ready) return; // the 'ready' handler calls us again
         if (this._vehKeep()) return;
+        // another theme (picked, BC held, the drive mode's): the welcome covers the change, so the old theme's layers go
+        // and the new one's are made under the curtain, then it opens in the new theme's style (the owner, Dec 9 2026:
+        // smoother than watching the cluster load). Covered before the old layers are dropped.
+        const next = this._layoutName();
+        if (this.fx && this.target === 'panel' && this.activeName && next !== this.activeName && next !== 'off' && this.setting('intro') !== false) {
+            this.fxWelcome = true;
+            this._guard('cover', () => this.fx.cover());
+        }
         this._layerRefs().forEach((r) => r.c.drop(r.ref));
         this.placed = [];
         this.widgets.clear();
@@ -3942,17 +3950,8 @@ class HudApp {
         if (w && w.kind === 'clear' && sun.isNight(now, pl[0], pl[1])) return { kind: 'stars', strength: 1 };
         return null;
     }
-    /** Every 250 ms: the goodbye when the car is put in Park after a drive, the welcome again when it is driven off. */
+    /** Every 250 ms: the weather (the goodbye in Park is gone: the owner, Dec 9 2026). */
     _fxTick() {
-        const d = this.car.data(), v = this._raw('speed');
-        if (isNum(v) && v > 10 && !d.demo) this.fxDrove = true;
-        const inP = d.stage === 'P' && !d.demo && (!isNum(v) || v < 1);
-        if (inP && this.fxDrove && !this.fxParked && this._fxWanted() && this.setting('intro') !== false && !this.fx.busy()) {
-            if (!this.fxParkSince) this.fxParkSince = Date.now();
-            else if (Date.now() - this.fxParkSince > 1000) { this.fxParked = true; this.fxDrove = false; this.fx.goodbye(); }
-        } else if (!inP) this.fxParkSince = 0;
-        if (this.fxParked && !inP) { this.fxParked = false; if (this.fx.shut()) this.fx.welcome(); }
-        if (this.fxParked && !this.fx.shut()) this.fxParked = false;      // it opened again by itself (SHUT_MS)
         this._fxWxCheck = (this._fxWxCheck || 0) + 1;
         if (this._fxWxCheck % 40 === 0) this.fx.sync();                  // the weather, every 10 s
     }
