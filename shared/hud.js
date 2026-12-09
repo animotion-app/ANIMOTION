@@ -777,6 +777,9 @@ class HudApp {
             look: () => ({ key: this.activeName, layout: this.fxLayout }),
             weather: () => this._fxWeather(),
             speed: () => this._raw('speed'),
+            // the weather moves with the theme's clock while it runs (_marioClock calls fx.frame), else at its rate
+            driven: () => !!this.marioClockTimer && this._level(this.activeName) < 2 && Date.now() - (this.clkSent || 0) < 500,
+            period: () => ({ smooth: 16, low: 50 }[this.setting('animRate')] || 33),
         }) : null;
         this.fxWelcome = true;           // the next theme built opens with the welcome (the app's start, the car back on, out of Park)
         this.fxDrove = false;            // over 10 km/h since the last goodbye: putting it in Park says goodbye
@@ -864,6 +867,12 @@ class HudApp {
             else if (key === 'autoStart') { /* read by main.js at the next start only */ }
             else if (key === 'intro') { if (this.setting('intro') !== false) this._guard('welcome', () => this.fxPreview()); }
             else if (key === 'weather') { if (this.fx) this._guard('weather', () => this.fx.sync()); }
+            else if (key === 'animRate') {
+                // the clock's timer at the new rate (made again by the rebuild), and the weather's
+                if (this.marioClockTimer) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }
+                if (this.fx && this.fx.timer) { clearInterval(this.fx.timer); this.fx.timer = null; this.fx._clock(); }
+                this._rebuild();
+            }
             else if (key !== 'demo') this._rebuild(); else this._status();
         });
     }
@@ -995,6 +1004,12 @@ class HudApp {
         try { fs.writeFileSync(this.liveFile, JSON.stringify({ name, target: this.target, at: Date.now() })); } catch (e) { /* read-only */ }
         this.liveT = setTimeout(() => { try { fs.unlinkSync(this.liveFile); } catch (e) { /* none */ } }, GUARD_MS);
     }
+    /** The theme clock's timer: base ms (the theme's own: 16 or 33), slowed to the chosen rate (Lighter 33, Low power or
+     *  the light level 50), so the app isn't woken 60 times a second only to skip ticks. */
+    _clockEvery(base) {
+        const r = this.setting('animRate'), lvl = this._level(this._layoutName());
+        return Math.max(base, r === 'low' || lvl === 1 ? 50 : r === 'smooth' ? 0 : 33);
+    }
     /** This theme's level here (0 full, 1 light, 2 still). */
     _level(name) { const v = this.levels[name]; return v === 1 || v === 2 ? v : 0; }
     /**
@@ -1014,6 +1029,7 @@ class HudApp {
             this.log.warn('theme guard: ' + name + ' crashed even without animation: turned off, BMW\'s own cluster shows until it is picked again');
         }
         try { fs.writeFileSync(this.levelFile, JSON.stringify({ v: ver, levels: this.levels })); } catch (e) { /* read-only */ }
+        if (this.marioClockTimer) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }    // made again at the level's rate
         if (!startup) this._status();
     }
 
@@ -1693,7 +1709,6 @@ class HudApp {
      * follow (a service whose hello has values), else each ghost's own uniform.
      */
     _marioClock() {
-        this._mapStep();
         if (!this.marioT0) this.marioT0 = Date.now();
         // how evenly the clock really runs (the head unit's event loop): logged with the speed readings (_speedSample)
         const nowMs = Date.now(), cg = this.clkGap || (this.clkGap = { last: 0, n: 0, sum: 0, max: 0 });
@@ -1708,6 +1723,7 @@ class HudApp {
         const period = Math.max(rate === 'low' || lvl === 1 ? 50 : rate === 'smooth' ? 0 : 33, 0);
         if (lvl < 2 && period > (this.marioClockMs || 33) && nowMs - (this.clkSent || 0) < period - 6) return;
         this.clkSent = nowMs;
+        this._mapStep();                 // the Waze window's opening, at the clock's rate (was every 16 ms tick)
         if (cg.last) { const gap = nowMs - cg.last; cg.n++; cg.sum += gap; cg.max = Math.max(cg.max, gap); }
         cg.last = nowMs;
         const light = period > 0;
@@ -1731,6 +1747,7 @@ class HudApp {
             if (BS_TYPES[x.w.type] && this.bsClk && this.bsClk.has(x.ci)) return;                         // the service runs its clock
             if (v) { if (!sent.has(x.ci)) { sent.add(x.ci); x.c.setValue(v, [t]); } } else x.c.uniform(x.ref, 'u_clock', [t]);
         });
+        if (this.fx && lvl < 2) this.fx.frame();          // the weather in the same frame as the theme (cluster_fx.js frame)
     }
 
     /** The ghosts move in their shader (u_time); only the panic switch is sent, and only when it changes. */
@@ -2114,11 +2131,12 @@ class HudApp {
             this.log.info('car screens (cluster-render): ' + line);
             try { fs.writeFileSync(path.join(this.ctx.dataDir || '.', 'car_screens_' + this.target + '.json'), JSON.stringify({ targets: t, at: Date.now() })); } catch (e) { /* read-only */ }
         }
+        // logged only: on the owner's own X3 (which has the digital cluster) cluster-render's list didn't name "panel" the
+        // way the bench does, and 1.9.10 switched his cluster off as if the car had none (Dec 9 2026). Nothing is turned
+        // off from this list; a car without the screen shows that by its target never coming up.
         const want = this.target === 'panel' ? 'panel' : 'hud';
-        const none = names.length && names.indexOf(want) < 0;
-        const why = none ? (want === 'panel' ? 'this car has no digital cluster that apps can draw on (cluster themes need BMW\'s 12.3-inch digital cluster, Live Cockpit Professional)'
-            : 'this car has no head-up display that apps can draw on') : null;
-        if (why !== this.noTarget) { this.noTarget = why; if (why) this.log.warn(this.label + ': ' + why); this._status(); }
+        if (names.length && names.indexOf(want) < 0) this.log.info('car screens: "' + want + '" not in cluster-render\'s list (' + line + '); drawing anyway');
+        if (this.noTarget) { this.noTarget = null; this._status(); }
     }
 
     _status() {
@@ -3488,7 +3506,7 @@ class HudApp {
                 if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
                 if (cv) c.link(ref, 'u_clock', cv);
             }
-            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33); }
+            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
         } else if (w.type === 'gbhud') {
             const bar = w.part === 'bar', fg = color(t, 'fg'), dim = color(t, 'dim');
             c.uniform(ref, 'u_size', [w.w, w.h]);
@@ -3522,7 +3540,7 @@ class HudApp {
                 if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
                 if (cv) c.link(ref, 'u_clock', cv);
             }
-            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33); }
+            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
         } else if (SKY_TYPES[w.type]) {
             // Batman's picture, or SpiderMan's city or its man (each its own atlas, kept per connection)
             const a = this._bsAsset(x, SKY_TYPES[w.type]);
@@ -3540,7 +3558,7 @@ class HudApp {
                 if (cv) c.link(ref, 'u_clock', cv);
             }
             if (this.marioClockTimer && this.marioClockMs !== 16) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }
-            if (!this.marioClockTimer) { this.marioClockMs = 16; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 16); }
+            if (!this.marioClockTimer) { this.marioClockMs = 16; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(16)); }
         } else if (w.type === 'citywin') {
             const v4c = (k) => { const q = color(t, k); return [q[0] / 255, q[1] / 255, q[2] / 255, (isNum(q[3]) ? q[3] : 255) / 255]; };
             c.uniform(ref, 'u_size', [w.w, w.h]);
@@ -3606,7 +3624,7 @@ class HudApp {
                     if (cv) c.link(ref, 'u_clock', cv);
                 }
                 if (this.marioClockTimer && this.marioClockMs !== 16) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }
-                if (!this.marioClockTimer) { this.marioClockMs = 16; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 16); }
+                if (!this.marioClockTimer) { this.marioClockMs = 16; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(16)); }
             }
             c = x.c;
         } else if (w.type === 'mariogl' || w.type === 'mariogr') {
@@ -3640,7 +3658,7 @@ class HudApp {
                 if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
                 if (cv) c.link(ref, 'u_clock', cv);
             }
-            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33); }
+            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
             c.uniform(ref, 'u_poof', [x.poofSent]);
         } else if (w.type === 'mariotrack') {
             c.uniform(ref, 'u_size', [w.w, w.h, 0, 0], { type: 'vec4' });

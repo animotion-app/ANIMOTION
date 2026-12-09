@@ -111,6 +111,8 @@ class Page {
     item(k) { return this.ctx.settings.item(k); }
     optLabel(k, v) {
         const s = this.item(k), o = s && (s.options || []).find((x) => x[0] === v);
+        // Units names the temperature the Temperature setting picks (the owner, Dec 9 2026: "mph, °C, psi", not °F)
+        if (o && k === 'units' && this.item('tempUnit')) return o[1].replace(/°[CF]/, this.get('tempUnit') === 'f' ? '°F' : '°C');
         return o ? o[1] : String(v);
     }
     /** a layout's short name: "Off (BMW's own cluster)" -> "BMW's own" */
@@ -982,7 +984,7 @@ class Page {
         opts.forEach((o, i) => {
             const ry = y + 60 + i * rh, sel = o[0] === v;
             if (sel) cv.roundRect(x + 12, ry, w - 24, rh - 6, 12, A(C.blue, 0.35));
-            const text = p.fmt ? p.fmt(o[0]) : o[1] !== null ? o[1] : fmtInt(o[0]) + ' rpm';
+            const text = p.fmt ? p.fmt(o[0]) : o[1] !== null ? this.optLabel(p.key, o[0]) : fmtInt(o[0]) + ' rpm';
             cv.text(text, x + 30, ry + 34, 20, sel ? '#ffffff' : C.text, { font: sel ? 'bold' : 'label', literal: true });
             if (sel) check(cv, x + w - 50, ry + 26, '#ffffff');
             cv.target(x + 12, ry, w - 24, rh - 6, () => {

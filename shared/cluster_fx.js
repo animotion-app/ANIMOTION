@@ -308,7 +308,22 @@ class ClusterFx {
     /* ---- the clock: the curtain while it moves, the weather while it does ---- */
     _clock() {
         if (this.timer) return;
-        this.timer = setInterval(() => this._guard(this._tick), TICK_MS);
+        // as often as the theme's animation goes (o.period: 16, 33 or 50 ms; "Theme animation"), not always 60 a second
+        const ms = Math.max(TICK_MS, (this.o.period && this.o.period()) || TICK_MS);
+        this.timer = setInterval(() => this._guard(this._tick), ms);
+    }
+    /**
+     * The theme's clock just went out (hud.js _marioClock): the weather moves in the same frame, so cluster-render draws
+     * the two together instead of the weather's own ticks adding frames between the theme's (Dec 9 2026: rain made it
+     * about 90 redraws a second, 60 of them the weather's). Its own timer then only runs the curtain.
+     */
+    frame() { this._guard(() => { if (this.wxRef && this.c && this.c.ready) this._wxStep(Date.now()); }); }
+    _wxStep(now) {
+        if (this.wxKind === 'rain' && this.wxStorm) this._lightning(now);
+        const sp = this.o.speed(), slant = typeof sp === 'number' && isFinite(sp) ? Math.min(1, Math.max(0, sp) / 160) * 0.55 : 0;
+        this.c.uniform(this.wxRef, 'u_wt', [((now - this.t0w) / 1000) % 3600, 0, 0, 0], { type: 'vec4' });
+        const k = [this.wxStrength.toFixed(2), slant.toFixed(3), this.flash.toFixed(2)].join(',');
+        if (k !== this.wxSent) { this.wxSent = k; this.c.uniform(this.wxRef, 'u_wx', [this.wxStrength, slant, this.flash, this.wxPixel], { type: 'vec4' }); }
     }
     _tick() {
         const now = Date.now();
@@ -322,12 +337,9 @@ class ClusterFx {
             this._sendCurtain(now);
         } else if (this.mode === 'shut' && now - this.shutAt > SHUT_MS) this.welcome();
         else if (this.mode === 'covered' && now - this.t0 > 8000) this.welcome();     // the theme never said it was up
-        if (this.wxRef && this.c && this.c.ready) {
-            if (this.wxKind === 'rain' && this.wxStorm) this._lightning(now);
-            const sp = this.o.speed(), slant = typeof sp === 'number' && isFinite(sp) ? Math.min(1, Math.max(0, sp) / 160) * 0.55 : 0;
-            this.c.uniform(this.wxRef, 'u_wt', [((now - this.t0w) / 1000) % 3600, 0, 0, 0], { type: 'vec4' });
-            const k = [this.wxStrength.toFixed(2), slant.toFixed(3), this.flash.toFixed(2)].join(',');
-            if (k !== this.wxSent) { this.wxSent = k; this.c.uniform(this.wxRef, 'u_wx', [this.wxStrength, slant, this.flash, this.wxPixel], { type: 'vec4' }); }
+        // the weather on this timer only while the theme's clock isn't driving it (o.driven: a theme at still, or none)
+        if (this.wxRef && this.c && this.c.ready && !(this.o.driven && this.o.driven())) {
+            this._wxStep(now);
             if (MOVING[this.wxKind] || this.flash > 0) moving = true;
         }
         if (!moving && this.mode !== 'shut' && this.mode !== 'covered') { clearInterval(this.timer); this.timer = null; }
@@ -382,6 +394,8 @@ class ClusterFx {
                 this._clock();
             }
         } else if (wx && this.wxRef && typeof wx.strength === 'number') this.wxStrength = wx.strength;
+        // the theme's clock stopped driving the weather (still, or rebuilt): its own timer again
+        if (this.wxRef && MOVING[this.wxKind] && !(this.o.driven && this.o.driven())) this._clock();
     }
     _sendCurtain(now) {
         if (!this.curRef || !this.c || !this.c.ready) return;
