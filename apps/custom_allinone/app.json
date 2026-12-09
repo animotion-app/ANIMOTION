@@ -62,7 +62,9 @@
     "beerus_screen.js",
     "mario_screen.js",
     "city_screen.js",
-    "showcase_screen.js"
+    "showcase_screen.js",
+    "cluster_fx.js",
+    "weather.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {
@@ -753,6 +755,52 @@
         [
           "july4",
           "Fourth of July"
+        ]
+      ]
+    },
+    {
+      "key": "intro",
+      "label": "Welcome and goodbye animations",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "weather",
+      "label": "Weather in the theme",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Auto (the weather where you are)"
+        ],
+        [
+          "off",
+          "Off"
+        ],
+        [
+          "rain",
+          "Rain (preview)"
+        ],
+        [
+          "storm",
+          "Storm (preview)"
+        ],
+        [
+          "snow",
+          "Snow (preview)"
+        ],
+        [
+          "fog",
+          "Fog (preview)"
+        ],
+        [
+          "stars",
+          "Clear night: shooting stars (preview)"
+        ],
+        [
+          "dusk",
+          "Sunset glow (preview)"
         ]
       ]
     },

@@ -152,7 +152,7 @@ function openPage(ctx, e, host) {
         title: ctx.spec.title, what: 'cluster', host: host || undefined,
         look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', bs: 'space · planet dials', city: 'night city · skyscraper gauges' } },
         tabs: ['look', 'hud', 'screens', 'bmw', 'map', 'phone', 'settings'],
-        settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'nightDim', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'holiday', 'demo'],
+        settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'holiday', 'demo'],
         screens: new Screens(ctx, e.cluster),
         pair: { go: () => { page.guestOn = true; }, value: () => (hudPage ? hudPage.layoutName(hudPage.shownName()) : 'not running') + (e.hud && e.hctx.settings.get('follow') ? ' · follows' : '') },
     });

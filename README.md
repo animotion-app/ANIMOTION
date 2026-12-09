@@ -21,6 +21,8 @@ ANIMOTION replaces your BMW's instrument cluster with living, animated themes: g
 
 - **Change with the drive mode:** a different theme in Comfort, Sport and Eco Pro if you like.
 - **BC button:** a short press opens a **Waze map window** inside the theme; a long hold steps to the next theme. On BMW's own cluster, BC is left to BMW.
+- **Welcome and goodbye:** each theme opens with its own animation when the car starts: Batman's searchlight sweeps the city into view, Mario's ghosts fly across and wipe the night away, Beerus Space jumps to light speed, and the Game Boi consoles power on like an old screen. Put the car in Park after a drive and it says goodbye the other way. Any new theme gets a ring that opens in its colour.
+- **The weather where you are:** rain, a storm with lightning, snow, fog, shooting stars on a clear night and a warm glow at sunrise and sunset, drawn into the theme behind its gauges (pixel weather in the Game Boi window). The rain slants as you speed up. Send your phone's location once from the phone page for your own weather. Weather data from [MET Norway](https://api.met.no/) (CC BY 4.0).
 - **BMW's own cluster, your way:** keep BMW's dials but in one of 24 colours, or with **your own picture** on the dash (it can replace BMW's map).
 
 **HUD** (the windshield head-up display): a matching layout for every theme, with a rev bar added in Sport. It follows the cluster theme by itself. Also:

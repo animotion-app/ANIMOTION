@@ -39,6 +39,9 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 <label>Length <span id="vlt">10</span> s</label><input id="vl" type="range" min="1" max="10" step="0.5" value="10">
 <button class="go" id="vsend">Make the clip and send it</button><button class="go rm" data-rm="clip">Remove the clip from the car</button></div>
 
+<div class="card hide" id="wxcard"><h2>Weather in the theme</h2><div class="dim">The cluster themes show the weather where you are: rain, snow, fog, a storm, shooting stars on a clear night. Send your phone's location once so it's your weather (the car keeps it, rounded to about a kilometre; nothing else is shared). Weather data: MET Norway (CC BY 4.0).</div>
+<button class="go" id="wxsend">Use this phone's location for the weather</button></div>
+
 <div class="card hide" id="devcard"><h2>For the developer</h2><p class="dim" id="devtext">Downloads what the car has: its signal list, or what an app recorded. The car must be on and online. It needs the developer code, on the car's screen (tap "Developer code").</p>
 <input id="devcode" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="Developer code (6 digits)" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0d1118;color:inherit;font:inherit;font-size:20px;letter-spacing:4px;margin:8px 0">
 <div id="devbtns"></div></div>
@@ -215,7 +218,7 @@ function send(kind, bytes, extra) {
       }
       return one();
     }).then(function () { say('Sent. Waiting for the car...', 'dim'); prog(0.95); return waitDone(key, id, since); });
-  }).then(function () { prog(1); var where = SIZES[TARGET].name; say(kind === 'clear' ? 'Removed from the ' + where + '.' : kind === 'clip' ? 'Done: the clip plays on the ' + where + ' in Park.' : 'Done: it is on the ' + where + '.', 'ok'); },
+  }).then(function () { prog(1); var where = SIZES[TARGET].name; say(kind === 'loc' ? 'Done: the car shows the weather where you are.' : kind === 'clear' ? 'Removed from the ' + where + '.' : kind === 'clip' ? 'Done: the clip plays on the ' + where + ' in Park.' : 'Done: it is on the ' + where + '.', 'ok'); },
     function (e) { prog(null); say(e.message || String(e), 'bad'); }).then(function () { busy(false); });
 }
 function getCatalog(file, saveAs, btn) {
@@ -245,6 +248,14 @@ function getCatalog(file, saveAs, btn) {
   var b = document.createElement('button'); b.className = 'go'; b.textContent = f[1];
   b.onclick = function () { getCatalog(f[0], f[2], b); }; $('devbtns').appendChild(b);
 });
+$('wxsend').onclick = function () {
+  if (!navigator.geolocation) return say('This browser cannot tell where the phone is', 'bad');
+  say('Asking the phone where it is...', 'dim');
+  navigator.geolocation.getCurrentPosition(function (pos) {
+    var r2 = function (v) { return Math.round(v * 100) / 100; };
+    send('loc', new TextEncoder().encode(JSON.stringify({ lat: r2(pos.coords.latitude), lon: r2(pos.coords.longitude) })));
+  }, function (e) { say(e.code === 1 ? 'Location not allowed: allow it for this page in the browser settings' : 'The phone could not find where it is', 'bad'); }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+};
 $('psend').onclick = function () { var px = picPixels(); if (!px) return say('Pick a picture first', 'bad'); send('pic', px); };
 $('vsend').onclick = function () { if (!vid.src || !vid.duration) return say('Pick a video first', 'bad'); busy(true);
   makeClip().then(function (c) { return send('clip', c.bytes, { frames: c.frames }); }); };
@@ -252,6 +263,7 @@ $('vsend').onclick = function () { if (!vid.src || !vid.duration) return say('Pi
 if (!link) $('nolink').classList.remove('hide'); else {
   $('app').classList.remove('hide'); $('who').textContent = 'Linked to your car\'s ' + SIZES[TARGET].name + ' · ' + link.topic.slice(2, 8);
   if (SIZES[TARGET].files) $('devcard').classList.remove('hide');
+  if (TARGET === 'cluster' || TARGET === 'hud') $('wxcard').classList.remove('hide');
   if (SIZES[TARGET].data) {   // no pictures for this app: only the developer card
     ['t-pic', 't-clip'].forEach(function (i) { $(i).classList.add('hide'); });
     Array.prototype.forEach.call(document.querySelectorAll('#app > .tabs'), function (t) { t.classList.add('hide'); });
