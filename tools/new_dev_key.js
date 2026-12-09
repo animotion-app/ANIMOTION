@@ -11,7 +11,7 @@ const crypto = require('crypto');
 const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const grp = () => Array.from(crypto.randomBytes(5)).map((b) => A[b % 32]).join('');
 const key = 'ANX-' + [grp(), grp(), grp(), grp(), grp()].join('-');
-const salt = crypto.randomBytes(16), ITER = 50000;
+const salt = crypto.randomBytes(16), ITER = 200000;
 const hash = crypto.pbkdf2Sync(key, salt, ITER, 32, 'sha256');
 const file = path.join(__dirname, '..', 'shared', 'dev_key.js');
 const src = fs.readFileSync(file, 'utf8').replace(/module\.exports = \{[^}]*\};/, "module.exports = { SALT: '" + salt.toString('hex') + "', HASH: '" + hash.toString('hex') + "', ITER: " + ITER + ' };');

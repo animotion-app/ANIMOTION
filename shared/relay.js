@@ -65,7 +65,7 @@ class Relay {
     }
     /** Is this the owner's admin key (shared/dev_key.js holds only its PBKDF2 check)? */
     _isAdminKey(key) {
-        if (typeof key !== 'string' || key.length < 10 || key.length > 64 || !DevKey.HASH) return false;
+        if (typeof key !== 'string' || key.trim().length < 6 || key.length > 64 || !DevKey.HASH) return false;
         const want = Buffer.from(DevKey.HASH, 'hex');
         const got = crypto.pbkdf2Sync(key.trim().toUpperCase(), Buffer.from(DevKey.SALT, 'hex'), DevKey.ITER, want.length, 'sha256');
         return crypto.timingSafeEqual(got, want);
