@@ -1,21 +1,55 @@
-MIT License
+ANIMOTION Licence
 
-Copyright (c) 2026 bimmer-lab
+Copyright (c) 2026 ANIMOTION. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This repository holds ANIMOTION, a paid app pack for BMW iDrive 7 (MGU) head units, sold at
+https://animotionapp.co.uk. Its source is public only so that the MGU Store can build it on the car. Being
+able to read it does not give you any right to use it beyond what this licence says.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. What you may do
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+   If you have bought ANIMOTION and hold a valid activation code, you may install ANIMOTION through the MGU
+   Store from this repository and use it on the one car that code is activated on.
+
+2. What you may not do
+
+   Except where section 4 says otherwise, you may not, without written permission from ANIMOTION:
+
+   a. copy, publish, share or redistribute this repository, the app, or any part of them (including forks,
+      mirrors and re-uploads, whole or in part);
+   b. sell, sublicense, rent or lend them, or include them in another product or app;
+   c. remove, disable, bypass or weaken the activation or licence checks, or help anyone else to do so;
+   d. modify the app, or make apps, themes or designs derived from it;
+   e. use the art, pictures, fonts traced for ANIMOTION, theme designs, names or logos outside the app;
+   f. use this repository to train, fine-tune or evaluate AI models, or have an AI tool reproduce or rework it
+      into another product.
+
+3. No warranty, your own risk
+
+   ANIMOTION is provided "as is", without warranty of any kind. You install and use it at your own risk. It
+   only draws on the car's screens, but it runs on systems BMW did not make for it: back up your car's system
+   before installing. To the extent the law allows, ANIMOTION is not liable for any damage, loss or cost
+   arising from installing or using it.
+
+4. Third-party parts
+
+   Some parts of this repository were written by others and stay under their own licences, which this licence
+   does not change. They are listed, with their licences, in apps/custom_allinone/NOTICE, kit/LICENSE and in
+   the notices at the top of the files concerned, among them:
+
+   - the MGU App Kit (kit/) and the parts ported from its Redline app: MIT, Copyright (c) 2026
+     cauliflowermossgrape and contributors;
+   - shared/cluster_render_client.js: Mozilla Public License 2.0, Copyright (C) 2026 Robert Nisipeanu;
+   - tools/shader_budget.js (in part): MIT, Copyright (c) 2026 James Zhao and bimmer-lab;
+   - the Barlow, Michroma, Orbitron, DSEG7 Classic and Outfit typefaces: SIL Open Font License 1.1.
+
+   Your rights to those parts come from their own licences.
+
+5. Earlier versions
+
+   Versions of this repository published before this licence was added came with the MIT licence. This
+   licence applies to this version and every later one.
+
+6. Contact
+
+   For permissions or questions: https://animotionapp.co.uk

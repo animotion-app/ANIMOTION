@@ -65,7 +65,7 @@ ANIMOTION replaces Custom Clusters, Custom HUDs and Custom Screens (and the olde
   - **Screens tab**: the centre-screen designs, live from the car with its vitals and a music player: **Beerus Space** (the Beerus Space cluster's planets and Beerus, blue in Comfort, purple in Sport), **Batman** (the cluster's skyscraper gauges and a music player; the light blazes in Sport), **Mario** (the night sky, moon and tree line, drifting ghosts that panic past the redline, the speed and gear in the Super Mario font), **Game Boi**, **Game Boi Charizard** (amber, melting from the heat), **Pocket Dash** and **Showcase** (your picture across the screen, or a clip in Park, sent from the phone by its QR code). A tap on a design opens it across the screen; **Menu** (top left, or START on the Game Boi consoles) comes back, and a sideways swipe steps through them. They were the separate Custom Screens app until Dec 8 2026.
   - **HUD auto-switching**: picking a HUD layout yourself turns "HUD: Match the cluster theme" off, but only until the app next starts: each start turns it back on.
 
-Built on the MGU app kit and the open-source cluster / HUD engine of `bimmer-lab/apps` (GPL-3.0; see LICENSE and each app's NOTICE). The art and fonts are the owner's own.
+**Licence:** ANIMOTION is a paid app: all rights reserved under the ANIMOTION Licence (LICENSE). Installing it needs an activation code from animotionapp.co.uk; copying, redistributing, modifying or bypassing the activation is not allowed. Built on the MGU app kit (MIT) and other third-party parts that keep their own licences (apps/custom_allinone/NOTICE). The art and designs are ANIMOTION's own.
 
 
 ## The phone page
