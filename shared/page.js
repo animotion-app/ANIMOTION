@@ -327,18 +327,29 @@ class Page {
     }
 
     /* ---------- Screens (ANIMOTION's centre-screen designs, screens_tab.js) ---------- */
-    /** The design picked last, big, with Open and its LCD colours; every design below. A tap opens one across the screen. */
+    /** The designs in the category picked (the same chips as the Themes and HUD layouts tabs). */
+    screenDesigns() {
+        const list = this.cfg.screens.designs, cat = (this.cfg.look.cats || []).find((c) => c.id === this.lookCat);
+        if (!cat || !cat.themes) return list;
+        return list.filter((d) => d.always || d.cat === cat.id || (d.theme && cat.themes.indexOf(d.theme) >= 0));
+    }
+    /**
+     * Laid out as the Themes tab (the owner, Dec 9 2026: the same layout, card size and filters as the cluster and HUD):
+     * the design picked last, big, with Open and its LCD colours beside it; the category's designs below in two rows of
+     * the theme cards' size. A tap on a card opens that design across the screen.
+     */
     screensTab(cv, bottom) {
         const sc = this.cfg.screens;
         if (!sc) return;
         const cur = sc.current(), info = sc.info(cur);
-        label(cv, CX, 70, 'On the centre screen');
+        label(cv, CX, 70, 'Now showing');
+        this.catChips(cv, CX + 140, 70);
         const pw = 523, ph = 196, px = CX, py = 82;
         swatch(cv, info, px, py, pw, ph, 34, true);
         cv.target(px, py, pw, ph, () => sc.show(), 'screens:big', 16);
         const rx = px + pw + 28, rw = CR - rx;
         cv.text(fit(cv, info.name, 34, 'bold', rw), rx, py + 32, 34, '#ffffff', { font: 'bold', literal: true });
-        cv.text(info.tag, rx, py + 58, 17, C.dim, { literal: true });
+        cv.text(fit(cv, info.tag, 17, null, rw), rx, py + 58, 17, C.dim, { literal: true });
         // Open: the design across the whole screen (Menu, top left, comes back here)
         const bw = 260, bh = 52, by = py + 76;
         cv.roundRect(rx, by, bw, bh, bh / 2, C.blue);
@@ -350,16 +361,17 @@ class Page {
             let x = rx;
             sc.palettes(cur).forEach((p) => { x += miniChip(cv, x, by + bh + 44, this.optLabel('screenPalette', p).replace(/ LCD$/, ''), this.get('screenPalette') === p, () => this.set('screenPalette', p), 'screens:pal:' + p) + 8; });
         } else note(cv, rx, by + bh + 36, ['Swipe sideways or tap the design pill', 'on the screen for the next design.']);
-        // every design: a tap opens it
-        const list = sc.designs, cols = list.length, gap = 12, gy = py + ph + 16;
-        const gw = (CW - gap * (cols - 1)) / cols, gh = bottom - gy - 4;
+        // the gallery: as lookHero's cards (the same columns, size and picture shape)
+        const list = this.screenDesigns(), cols = Math.max(5, Math.ceil(list.length / 2)), gap = 12, gy = py + ph + 16;
+        const gw = (CW - gap * (cols - 1)) / cols, gh = (bottom - gy - 4 - gap) / 2;
         list.forEach((d, i) => {
-            const x = CX + i * (gw + gap), sel = d.id === cur;
-            glass(cv, x, gy, gw, gh, sel);
-            swatch(cv, d, x + 8, gy + 8, gw - 16, gh - 60, 15, false);
-            cv.text(fit(cv, d.name, 16, 'bold', gw - 24), x + 12, gy + gh - 28, 16, '#ffffff', { font: 'bold', literal: true });
-            cv.text(fit(cv, d.tag, 13, null, gw - 24), x + 12, gy + gh - 10, 13, C.dim, { literal: true });
-            cv.target(x, gy, gw, gh, () => sc.show(d.id), 'screens:' + d.id, 16);
+            const x = CX + (i % cols) * (gw + gap), yy = gy + Math.floor(i / cols) * (gh + gap), sel = d.id === cur;
+            glass(cv, x, yy, gw, gh, sel);
+            const ih = Math.min(gh - 50, (gw - 16) * 0.375), iw = ih / 0.375;
+            swatch(cv, d, x + (gw - iw) / 2, yy + 8, iw, ih, 15, false);
+            cv.text(fit(cv, d.name, 16, 'bold', gw - 24), x + 12, yy + gh - 26, 16, '#ffffff', { font: 'bold', literal: true });
+            cv.text(fit(cv, d.tag, 13, null, gw - 24), x + 12, yy + gh - 9, 13, C.dim, { literal: true });
+            cv.target(x, yy, gw, gh, () => sc.show(d.id), 'screens:' + d.id, 16);
         });
     }
 
