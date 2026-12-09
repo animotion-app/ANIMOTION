@@ -82,7 +82,11 @@ class Screens {
     take(kind, buf, h) {
         const gone = () => { if (typeof buf === 'string') { try { fs.unlinkSync(buf); } catch (e) { /* gone */ } } };
         if (kind === 'clear') { if (h && (h.what === 'pic' || h.what === 'clip')) this.shows.clear(h.what === 'pic' ? 'picture' : 'clip'); this.kick(); return null; }
-        if (!this.slow()) { gone(); return 'Only while the car is parked'; }
+        if (!this.slow()) {
+            const d = this.data() || {};
+            this.ctx.log.info('screens: phone upload refused: speed ' + d.speed + ' km/h, gear ' + (d.stage || 'not known'));
+            gone(); return 'Only while the car is parked: put it in P';
+        }
         let ok = false;
         if (kind === 'pic') ok = this.shows.savePicture(buf);
         else if (kind === 'clip' && typeof buf === 'string') ok = this.shows.takeClip(buf);
@@ -93,7 +97,12 @@ class Screens {
 
     data() { const c = this.cluster && this.cluster.car; return c ? c.data() : null; }
     parked() { const d = this.data(); if (d && d.demo === true) return true; if (d && d.stage) return d.stage === 'P'; return !!d && typeof d.speed === 'number' && d.speed < 1; }
-    slow() { const d = this.data(); return !d || d.demo === true || typeof d.speed !== 'number' || d.speed < 5; }
+    /** Stopped enough to take a picture or clip: the cluster engine's own check (hud.js _parkedSlow: in P, under 5 km/h,
+     *  or a slow speed that hasn't changed for 4 s), so the centre screen's QR code takes them when the cluster's does. */
+    slow() {
+        if (this.cluster && this.cluster._parkedSlow) return this.cluster._parkedSlow();
+        const d = this.data(); return !d || d.demo === true || d.stage === 'P' || typeof d.speed !== 'number' || d.speed < 5;
+    }
     /** Now playing as the designs want it (pocket.js Media.now), from the cluster engine's media state. */
     media(now, demo) {
         const m = this.cluster && this.cluster.media;
