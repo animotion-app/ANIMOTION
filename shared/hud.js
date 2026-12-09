@@ -181,7 +181,7 @@
  *             (one R8 asset from tools/bake_city_art.py, kept per connection and dropped when another theme shows; on the
  *             clock below), and a skyscraper's lit windows ("signal", "min", "max" like meter; "cols", "colGap",
  *             "segments", "gap", "at": amber from, red from as fractions).
- *   spidersky / spiderfig  effect layers, the SpiderMan theme (shared/spiderdash.js, layout from tools/gen_spider_cluster.js):
+ *   spidersky  effect layer, the SpiderMan theme (shared/spiderdash.js, layout from tools/gen_spider_cluster.js):
  *             the owner's sunset city, at night in Sport (moon, stars, lit and flashing windows), aircraft lights blinking,
  *             and the swinging man with his web lines rippling in the wind (one R8 asset from tools/bake_spider_art.py, kept
  *             per connection and dropped when another theme shows; on the clock below). Its gauges are citywin columns.
@@ -433,8 +433,8 @@ const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
 // the Game Boi consoles that widen for the Waze window (u_e.x / u_gbm.z: px each way, hud.js mapShift)
 const GB_CONSOLES = { gbdash: true, gbcdash: true, gbcheat: true };
 // the picture themes' effect layers and the atlas each one samples (Batman, SpiderMan): u_cm, u_cb and the clock as citysky
-const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky', spiderfig: 'spider-fig' };
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, spiderfig: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky' };
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
@@ -1342,7 +1342,7 @@ class HudApp {
         }
         const f = ease(this.mapWinF), R = cfg.rect;
         // Batman (citysky): its searchlight plays the widening part ("shift": 1 gives the layout that phase), then the window;
-        // SpiderMan (spidersky, spiderfig) the same way: the man's web shot, then the window
+        // SpiderMan (spidersky) the same way: the man's web shot, then the window
         const cb = [Math.round(ease(this.mapExt) * 100) / 100, Math.round(f * 100) / 100, 0, 0], cbk = cb.join(',');
         this.widgets.forEach((x) => {
             if (!SKY_TYPES[x.w.type] || !x.c || !x.ref || x.cb === cbk) return;
@@ -2843,7 +2843,6 @@ class HudApp {
             if (layout.widgets.some((w) => BS_TYPES[w.type])) { keep['bs-sky'] = true; keep['bs-pl'] = true; }
             if (layout.widgets.some((w) => w.type === 'citysky')) keep['city-sky'] = true;
             if (layout.widgets.some((w) => w.type === 'spidersky')) keep['spider-sky'] = true;
-            if (layout.widgets.some((w) => w.type === 'spiderfig')) keep['spider-fig'] = true;
             Array.from(this.bsTex.keys()).forEach((k) => {
                 const ref = this.bsTex.get(k), name = k.slice(k.indexOf(':') + 1);
                 if (keep[name]) return;

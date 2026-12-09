@@ -32,17 +32,6 @@
       "mapWin": true
     },
     {
-      "id": "man",
-      "type": "spiderfig",
-      "class": "content",
-      "z": 3,
-      "x": 580,
-      "y": 150,
-      "w": 630,
-      "h": 478,
-      "conn": 1
-    },
-    {
       "id": "speed_win",
       "type": "citywin",
       "class": "content",
