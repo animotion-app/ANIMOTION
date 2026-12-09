@@ -42,7 +42,7 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 <div class="card hide" id="wxcard"><h2>Weather in the theme</h2><div class="dim">The cluster themes show the weather where you are: rain, snow, fog, a storm, shooting stars on a clear night. Send your phone's location once so it's your weather (the car keeps it, rounded to about a kilometre; nothing else is shared). Weather data: MET Norway (CC BY 4.0).</div>
 <button class="go" id="wxsend">Use this phone's location for the weather</button></div>
 
-<div class="card hide" id="devcard"><h2>For the developer</h2><p class="dim" id="devtext">Downloads what the car has: its signal list, or what an app recorded. The car must be on and online. Only for the app's developer: it needs the admin code.</p>
+<div class="card hide" id="devcard"><h2>Logs and signal list</h2><p class="dim" id="devtext">Downloads what the car has: its signal list, or what an app recorded. The car must be on and online. Only for the app's developer: it needs the admin code.</p>
 <input id="devcode" type="password" inputmode="numeric" autocomplete="off" maxlength="64" spellcheck="false" placeholder="Admin code" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0d1118;color:inherit;font:inherit;font-size:20px;letter-spacing:1px;margin:8px 0">
 <div id="devbtns"></div></div>
 
@@ -262,9 +262,9 @@ $('vsend').onclick = function () { if (!vid.src || !vid.duration) return say('Pi
 
 if (!link) $('nolink').classList.remove('hide'); else {
   $('app').classList.remove('hide'); $('who').textContent = 'Linked to your car\'s ' + SIZES[TARGET].name + ' · ' + link.topic.slice(2, 8);
-  // the developer card: behind a small "Developer" link at the bottom (it needs the owner's admin key); apps that take
-  // no pictures show it straight away
-  if (SIZES[TARGET].files) { if (SIZES[TARGET].data) $('devcard').classList.remove('hide'); else $('devlink').classList.remove('hide'); }
+  // the developer card, always shown (the owner, Dec 9 2026: the hidden "Developer" link never showed, it came after
+  // this script); the download asks for the admin code
+  if (SIZES[TARGET].files) $('devcard').classList.remove('hide');
   if (TARGET === 'cluster' || TARGET === 'hud') $('wxcard').classList.remove('hide');
   if (SIZES[TARGET].data) {   // no pictures for this app: only the developer card
     ['t-pic', 't-clip'].forEach(function (i) { $(i).classList.add('hide'); });
@@ -276,5 +276,4 @@ if (!link) $('nolink').classList.remove('hide'); else {
 Array.prototype.forEach.call(document.querySelectorAll('.rm'), function (b) { b.onclick = function () { send('clear', new Uint8Array(0), { what: b.dataset.rm }); }; });
 if (!window.crypto || !crypto.subtle) { say('This browser can not encrypt: open the page in Safari or Chrome', 'bad'); busy(true); }
 </script>
-<p class="hide" id="devlink" style="text-align:center;margin:28px 0 12px"><a href="#" style="color:#5aa0ff;font-size:16px;text-decoration:underline" onclick="document.getElementById('devcard').classList.remove('hide');this.parentNode.classList.add('hide');document.getElementById('devcard').scrollIntoView({behavior:'smooth'});return false">Developer: logs and signal list</a></p>
 </body></html>
