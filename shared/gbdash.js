@@ -188,58 +188,9 @@ const DASH_FS = [
 const PIC_FS = [
     'precision highp float;',
     'uniform sampler2D u_tex;', 'uniform vec2 u_art;', 'uniform float u_clock;', 'uniform vec2 u_s;', 'uniform vec4 u_pic;', 'uniform vec4 u_size;',
-    'uniform float u_fx;', 'uniform vec2 u_hair;',
     'varying vec2 v_uv;',
     'const vec3 INK = ' + v3(INK) + ';',
 ].concat(COMMON, rowFn('zCore', zCore), rowFn('zEdge', zEdge), rowFn('boltInk', boltInk), rowFn('boltFill', boltFill), [
-    'float hsh(float x) { return fract(sin(x * 12.9898) * 43758.5453); }',
-    'vec4 tap(vec2 uv) { return (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) ? texture2D(u_tex, uv) : vec4(0.0); }',
-    // Game Boi Goku (u_fx 1, the owner's Studio idea): the picture bops, its hair moves (sway, stronger at speed / revs); in
-    // Sport the hair also flickers up like flames, blue flames rise round it and pixel sparks drift up. u_s.y: energy 0..1
-    // (speed in Comfort, revs in Sport); u_hair: where the hair is fully hair / no longer hair (0..1 down the picture)
-    'vec4 saiyan(vec2 p, float t) {',
-    '    float sport = u_s.x, en = u_s.y;',
-    '    float bobA = mix(3.0, 5.0, sport), bobW = mix(2.618, 7.0, sport);',
-    '    vec2 q = p - vec2(0.0, bobA - bobA * cos(t * bobW));',
-    '    vec2 cen = u_pic.xy + 0.5 * u_pic.zw;',
-    '    float sc = min(u_pic.z / u_art.x, u_pic.w / u_art.y);',
-    '    vec2 dim = u_art * sc;',
-    '    vec2 uv = (q - (cen - 0.5 * dim)) / dim;',
-    '    float hw = (1.0 - smoothstep(u_hair.x, u_hair.y, uv.y)) * step(-0.25, uv.y);',
-    // hair physics: a sway that grows toward the tips (the top), two waves so it never looks like a plain wobble
-    '    float wave = sin(t * (2.2 + 3.0 * sport) + uv.y * 9.0) + 0.5 * sin(t * (3.7 + 4.0 * sport) + uv.y * 17.0 + 1.3);',
-    '    vec2 suv = uv + vec2((1.5 + 2.5 * en + 2.0 * sport) * hw * hw * wave / dim.x, 0.0);',
-    // flame hair (Sport): each pixel column of the hair licks upward in turn
-    '    suv.y += sport * hw * (2.0 + 4.0 * en) * (0.5 + 0.5 * sin(t * 11.0 + floor(uv.x * 24.0) * 1.7)) / dim.y;',
-    '    vec4 tx = tap(suv);',
-    '    vec4 o = vec4(tx.rgb * tx.a, tx.a);',
-    '    if (sport < 0.5) return o;',
-    // the flame aura: where the picture is see-through just above the hair (and the shoulders), blue flames rise from it
-    '    vec2 pq = floor(q / 3.0) * 3.0 + 1.5;',
-    '    vec2 fuv = (pq - (cen - 0.5 * dim)) / dim;',
-    '    float a = 0.0;',
-    '    for (int i = 1; i <= 6; i++) {',
-    '        float fi = float(i);',
-    '        vec2 s2 = fuv + vec2(sin(t * 6.0 + fi * 1.9 + fuv.y * 30.0) * 2.5 / dim.x, fi * 6.0 / dim.y);',
-    '        a = max(a, tap(s2).a * (1.0 - fi / 7.0));',
-    '    }',
-    '    float hr = 1.0 - smoothstep(u_hair.y, u_hair.y + 0.18, fuv.y);',
-    '    float n = 0.55 + 0.45 * sin(t * 13.0 + fuv.x * 40.0 + fuv.y * 25.0);',
-    '    float flame = min(1.0, a * hr * n * (1.0 - tx.a) * (1.1 + 0.5 * en));',
-    '    vec3 fc = mix(vec3(0.04, 0.22, 0.70), vec3(0.92, 0.99, 1.0), smoothstep(0.35, 0.9, a * n));',   // navy edges, white-hot core: shows on the blue LCD
-    '    o += vec4(fc, 1.0) * flame * (1.0 - o.a);',
-    // pixel sparks drifting up through the window, faster with the revs
-    '    for (int i = 0; i < 14; i++) {',
-    '        float fi = float(i);',
-    '        float ph = fract(t * (0.25 + 0.35 * hsh(fi * 3.1)) * (0.7 + 0.8 * en) + hsh(fi * 7.7));',
-    '        vec2 sp = vec2(u_pic.x + hsh(fi * 1.3) * u_pic.z + sin(t * 2.0 + fi) * 6.0, u_pic.y + u_pic.w * (1.05 - ph * 1.15));',
-    '        float k = 2.0 + 2.0 * step(0.6, hsh(fi * 5.3));',
-    '        float on = step(max(abs(pq.x - sp.x), abs(pq.y - sp.y)), k) * sin(ph * 3.1416);',
-    '        vec3 col = mod(fi, 3.0) < 1.0 ? vec3(1.0, 1.0, 1.0) : vec3(0.35, 0.80, 1.0);',
-    '        o = mix(o, vec4(col, 1.0), on);',
-    '    }',
-    '    return o;',
-    '}',
     // a pixel Z at o (top-left), k px a cell: 2 ink, 1 light outline, 0 none
     'float zAt(vec2 p, vec2 o, float k) {',
     '    vec2 q = floor((p - o) / k);',
@@ -257,7 +208,6 @@ const PIC_FS = [
     'void main() {',
     '    vec2 p = v_uv * u_size.xy;',
     '    float t = u_clock, sport = u_s.x;',
-    '    if (u_fx > 0.5) { gl_FragColor = saiyan(p, t); return; }',
     // the picture moves: Comfort bobs (6 px, 2.4 s), Sport shakes (3 px, harder and tilting past 6000 rpm)
     '    float amp = 4.0 + 8.0 * u_s.y;',
     '    vec2 sh = sport * amp * vec2(sin(t * 47.0) * 0.8 + sin(t * 83.0) * 0.4, sin(t * 59.0 + 1.3) * 0.7 + sin(t * 97.0) * 0.3);',
@@ -270,8 +220,7 @@ const PIC_FS = [
     '    float sc = min(u_pic.z / u_art.x, u_pic.w / u_art.y);',
     '    vec2 dim = u_art * sc;',
     '    vec2 uv = (q - (cen - 0.5 * dim)) / dim;',
-    '    vec4 tx = vec4(0.0);',
-    '    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) tx = texture2D(u_tex, uv);',
+    '    vec4 tx = texture2D(u_tex, clamp(uv, 0.0, 1.0)) * step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);',   // one straight read
     '    vec4 o = vec4(tx.rgb * tx.a, tx.a);',
     '    if (sport < 0.5) {',
     // three Zs take turns floating up from the head and fading
@@ -288,17 +237,51 @@ const PIC_FS = [
     '        }',
     '    } else {',
     // five bolts flicker round the picture
-    '        for (int i = 0; i < 5; i++) {',
-    '            float fi = float(i);',
-    '            vec3 b = i == 0 ? vec3(8.0, 10.0, 7.0) : i == 1 ? vec3(192.0, 34.0, 7.0) : i == 2 ? vec3(20.0, 240.0, 5.0) : i == 3 ? vec3(186.0, 260.0, 7.0) : vec3(102.0, 6.0, 5.0);',
-    '            float on = flick(t + fi * 0.37, 0.45 + 0.12 * fi, fi + 1.0);',
-    '            float kk = floor((t + fi * 0.37) / (0.45 + 0.12 * fi) * 10.0);',
-    '            b.xy += vec2(fract(sin(kk * 7.13 + fi) * 91.7), fract(sin(kk * 3.71 + fi) * 57.3)) * 16.0 - 8.0;',
-    '            b.z += step(0.5, fract(sin(kk * 1.93 + fi) * 31.1));',
+    // five bolts flicker round the picture (written out, no loop)
+    '        {',
+    '            vec3 b = vec3(8.0, 10.0, 7.0);',
+    '            float on = flick(t + 0.00, 0.45, 1.0);',
+    '            float kk = floor((t + 0.00) / 0.45 * 10.0);',
+    '            b.xy += vec2(fract(sin(kk * 7.13 + 0.0) * 91.7), fract(sin(kk * 3.71 + 0.0) * 57.3)) * 16.0 - 8.0;',
+    '            b.z += step(0.5, fract(sin(kk * 1.93 + 0.0) * 31.1));',
     '            float v = boltAt(p, b.xy, b.z);',
-    '            vec3 fill = mod(fi, 2.0) < 0.5 ? vec3(1.0, 0.886, 0.235) : vec3(1.0, 1.0, 0.941);',
-    '            vec3 bc = v > 1.5 ? INK : fill;',
-    '            o = mix(o, vec4(bc, 1.0), step(0.5, v) * on);',
+    '            o = mix(o, vec4(mix(vec3(1.0, 0.886, 0.235), INK, step(1.5, v)), 1.0), step(0.5, v) * on);',
+    '        }',
+    '        {',
+    '            vec3 b = vec3(192.0, 34.0, 7.0);',
+    '            float on = flick(t + 0.37, 0.57, 2.0);',
+    '            float kk = floor((t + 0.37) / 0.57 * 10.0);',
+    '            b.xy += vec2(fract(sin(kk * 7.13 + 1.0) * 91.7), fract(sin(kk * 3.71 + 1.0) * 57.3)) * 16.0 - 8.0;',
+    '            b.z += step(0.5, fract(sin(kk * 1.93 + 1.0) * 31.1));',
+    '            float v = boltAt(p, b.xy, b.z);',
+    '            o = mix(o, vec4(mix(vec3(1.0, 1.0, 0.941), INK, step(1.5, v)), 1.0), step(0.5, v) * on);',
+    '        }',
+    '        {',
+    '            vec3 b = vec3(20.0, 240.0, 5.0);',
+    '            float on = flick(t + 0.74, 0.69, 3.0);',
+    '            float kk = floor((t + 0.74) / 0.69 * 10.0);',
+    '            b.xy += vec2(fract(sin(kk * 7.13 + 2.0) * 91.7), fract(sin(kk * 3.71 + 2.0) * 57.3)) * 16.0 - 8.0;',
+    '            b.z += step(0.5, fract(sin(kk * 1.93 + 2.0) * 31.1));',
+    '            float v = boltAt(p, b.xy, b.z);',
+    '            o = mix(o, vec4(mix(vec3(1.0, 0.886, 0.235), INK, step(1.5, v)), 1.0), step(0.5, v) * on);',
+    '        }',
+    '        {',
+    '            vec3 b = vec3(186.0, 260.0, 7.0);',
+    '            float on = flick(t + 1.11, 0.81, 4.0);',
+    '            float kk = floor((t + 1.11) / 0.81 * 10.0);',
+    '            b.xy += vec2(fract(sin(kk * 7.13 + 3.0) * 91.7), fract(sin(kk * 3.71 + 3.0) * 57.3)) * 16.0 - 8.0;',
+    '            b.z += step(0.5, fract(sin(kk * 1.93 + 3.0) * 31.1));',
+    '            float v = boltAt(p, b.xy, b.z);',
+    '            o = mix(o, vec4(mix(vec3(1.0, 1.0, 0.941), INK, step(1.5, v)), 1.0), step(0.5, v) * on);',
+    '        }',
+    '        {',
+    '            vec3 b = vec3(102.0, 6.0, 5.0);',
+    '            float on = flick(t + 1.48, 0.93, 5.0);',
+    '            float kk = floor((t + 1.48) / 0.93 * 10.0);',
+    '            b.xy += vec2(fract(sin(kk * 7.13 + 4.0) * 91.7), fract(sin(kk * 3.71 + 4.0) * 57.3)) * 16.0 - 8.0;',
+    '            b.z += step(0.5, fract(sin(kk * 1.93 + 4.0) * 31.1));',
+    '            float v = boltAt(p, b.xy, b.z);',
+    '            o = mix(o, vec4(mix(vec3(1.0, 0.886, 0.235), INK, step(1.5, v)), 1.0), step(0.5, v) * on);',
     '        }',
     // the frame flashes red (over the ink frame drawn by gbdash)
     '        float fr = sdBox(p, 0.5 * u_size.xy, 0.5 * u_size.xy, 12.0);',
@@ -308,6 +291,58 @@ const PIC_FS = [
     '    gl_FragColor = o;',
     '}',
 ]).join('\n');
+
+// Game Boi Goku's picture window (gbgoku; was gbpic's u_fx path). Its texture is the art over a flame mask the app makes
+// when the theme is built (hud.js gbAura: the art's alpha smeared upward, weighted, in the lower half), so each pixel
+// reads the texture exactly twice, straight, outside any loop or branch: Pikachu and Goku were the only themes that read a
+// texture inside loops (the flame aura, six reads) and the only ones that crashed a friend's cluster (Dec 9 2026).
+const GOKU_FS = [
+    'precision highp float;',
+    'uniform sampler2D u_tex;', 'uniform vec2 u_art;', 'uniform float u_clock;', 'uniform vec2 u_s;', 'uniform vec4 u_pic;', 'uniform vec4 u_size;',
+    'uniform vec2 u_hair;',
+    'varying vec2 v_uv;',
+    'float hsh(float x) { return fract(sin(x * 12.9898) * 43758.5453); }',
+    'float inside(vec2 uv) { return step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0); }',
+    'void main() {',
+    '    vec2 p = v_uv * u_size.xy;',
+    '    float t = u_clock, sport = u_s.x, en = u_s.y;',
+    '    float bobA = mix(3.0, 5.0, sport), bobW = mix(2.618, 7.0, sport);',
+    '    vec2 q = p - vec2(0.0, bobA - bobA * cos(t * bobW));',
+    '    vec2 cen = u_pic.xy + 0.5 * u_pic.zw;',
+    '    float sc = min(u_pic.z / u_art.x, u_pic.w / u_art.y);',
+    '    vec2 dim = u_art * sc;',
+    '    vec2 uv = (q - (cen - 0.5 * dim)) / dim;',
+    '    float hw = (1.0 - smoothstep(u_hair.x, u_hair.y, uv.y)) * step(-0.25, uv.y);',
+    '    float wave = sin(t * (2.2 + 3.0 * sport) + uv.y * 9.0) + 0.5 * sin(t * (3.7 + 4.0 * sport) + uv.y * 17.0 + 1.3);',
+    '    vec2 suv = uv + vec2((1.5 + 2.5 * en + 2.0 * sport) * hw * hw * wave / dim.x, 0.0);',
+    '    suv.y += sport * hw * (2.0 + 4.0 * en) * (0.5 + 0.5 * sin(t * 11.0 + floor(uv.x * 24.0) * 1.7)) / dim.y;',
+    // read 1: the art (top half of the texture)
+    '    vec4 tx = texture2D(u_tex, vec2(clamp(suv.x, 0.0, 1.0), clamp(suv.y, 0.0, 1.0) * 0.5)) * inside(suv);',
+    '    vec4 o = vec4(tx.rgb * tx.a, tx.a);',
+    // the flame aura (Sport): read 2, the baked mask (bottom half), at the 3 px pixel grid, swaying
+    '    vec2 pq = floor(q / 3.0) * 3.0 + 1.5;',
+    '    vec2 fuv = (pq - (cen - 0.5 * dim)) / dim;',
+    '    fuv.x += sin(t * 6.0 + fuv.y * 30.0) * 2.5 / dim.x;',
+    '    float a = texture2D(u_tex, vec2(clamp(fuv.x, 0.0, 1.0), 0.5 + clamp(fuv.y, 0.0, 1.0) * 0.5)).a * inside(fuv);',
+    '    float hr = 1.0 - smoothstep(u_hair.y, u_hair.y + 0.18, fuv.y);',
+    '    float n = 0.55 + 0.45 * sin(t * 13.0 + fuv.x * 40.0 + fuv.y * 25.0);',
+    '    float flame = sport * min(1.0, a * hr * n * (1.0 - tx.a) * (1.1 + 0.5 * en));',
+    '    vec3 fc = mix(vec3(0.04, 0.22, 0.70), vec3(0.92, 0.99, 1.0), smoothstep(0.35, 0.9, a * n));',
+    '    o += vec4(fc, 1.0) * flame * (1.0 - o.a);',
+    // pixel sparks drifting up (no texture)
+    '    for (int i = 0; i < 14; i++) {',
+    '        float fi = float(i);',
+    '        float ph = fract(t * (0.25 + 0.35 * hsh(fi * 3.1)) * (0.7 + 0.8 * en) + hsh(fi * 7.7));',
+    '        vec2 sp = vec2(u_pic.x + hsh(fi * 1.3) * u_pic.z + sin(t * 2.0 + fi) * 6.0, u_pic.y + u_pic.w * (1.05 - ph * 1.15));',
+    '        float k = 2.0 + 2.0 * step(0.6, hsh(fi * 5.3));',
+    '        float on = sport * step(max(abs(pq.x - sp.x), abs(pq.y - sp.y)), k) * sin(ph * 3.1416);',
+    '        vec3 col = mix(vec3(0.35, 0.80, 1.0), vec3(1.0), step(mod(fi, 3.0), 0.5));',
+    '        o = mix(o, vec4(col, 1.0), on);',
+    '    }',
+    '    gl_FragColor = o;',
+    '}',
+].join('\n');
+
 
 // The Game Boi HUD (Custom HUDs, layouts gb / gb_sport): one effect per part, in the theme's LCD colour on the black HUD.
 //   gbhud  part 0: the gear box (a frame); part 1: the rpm bar (segments like the cluster's: lit in the LCD colour, the
@@ -342,4 +377,4 @@ const HUD_FS = [
 // HUD geometry (800 x 480 target; only x 120..680, y 100..380 shows, and BMW draws its speed at x 120..350, y 235..380)
 const HUD = { BOX: [360, 236, 500, 360, 4], BAR: [140, 150, 520, 36, 20], SPEED: [510, 680] };
 
-module.exports = { gbdash: DASH_FS, gbpic: PIC_FS, gbhud: HUD_FS, LCDS, widen, layout: { LW, LH, G, PIC, HUD, DX, BX, MAP } };
+module.exports = { gbdash: DASH_FS, gbpic: PIC_FS, gbgoku: GOKU_FS, gbhud: HUD_FS, LCDS, widen, layout: { LW, LH, G, PIC, HUD, DX, BX, MAP } };

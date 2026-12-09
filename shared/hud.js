@@ -987,6 +987,28 @@ class HudApp {
         try { fs.writeFileSync(this.liveFile, JSON.stringify({ name, target: this.target, at: Date.now() })); } catch (e) { /* read-only */ }
         this.liveT = setTimeout(() => { try { fs.unlinkSync(this.liveFile); } catch (e) { /* none */ } }, GUARD_MS);
     }
+    /**
+     * Game Boi Goku's texture: the art (w x h) over a flame mask (w x h) in one RGBA image w x 2h. The mask is the art's
+     * alpha smeared upward six times, 6 layer px apart and fainter each time, what GOKU_FS used to work out with six texture
+     * reads in a loop every frame. Made once per art (kept with the texture).
+     */
+    _gbAura(art, w) {
+        const W = art.w, H = art.h, src = art.rgba, out = Buffer.alloc(W * H * 2 * 4);
+        src.copy(out, 0, 0, W * H * 4);
+        const pic = w.pic || [0, 0, w.w, w.h], sc = Math.min(pic[2] / W, pic[3] / H);
+        for (let y = 0; y < H; y++) {
+            for (let x = 0; x < W; x++) {
+                let a = 0;
+                for (let i = 1; i <= 6; i++) {
+                    const yy = y + Math.round(i * 6 / sc);
+                    if (yy < H) a = Math.max(a, src[(yy * W + x) * 4 + 3] / 255 * (1 - i / 7));
+                }
+                const o = ((H + y) * W + x) * 4;
+                out[o] = out[o + 1] = out[o + 2] = 255; out[o + 3] = Math.round(a * 255);
+            }
+        }
+        return { w: W, h: H * 2, rgba: out };
+    }
     _guardClear(name) {
         if (this.guardCrash === name) this.guardCrash = null;
         delete this.guardBlocked[name]; this.guardStrikes[name] = 0;
@@ -3166,7 +3188,7 @@ class HudApp {
             else if (w.type === 'scvideo') ref = c.video(Object.assign({ vw: this.shows.vw, vh: this.shows.vh, fps: SC.CLIP_FPS, stall_ms: 0, visible: 0 }, base));
             else {
                 // Beerus Space: the shader at the level the car compiles (_bsRefused steps a refused one down); none: no layer
-                let fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : shaders[w.type];
+                let fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : w.type === 'gbpic' && w.fx === 'saiyan' ? GB.gbgoku : shaders[w.type];
                 if (!fs) { this.log.info('widget "' + w.id + '": left out at Beerus level ' + this._bsLevel(w.type)); return; }
                 let wz = false;
                 if (w.mapWin && this.mapWinCfg) {
@@ -3435,18 +3457,18 @@ class HudApp {
         } else if (w.type === 'gbpic') {
             // the picture is an RGBA asset, kept across rebuilds (one per connection and art)
             if (!this.gbTex) this.gbTex = new Map();
-            const tk = x.ci + ':' + w.art;
+            const goku = w.fx === 'saiyan', tk = x.ci + ':' + w.art + (goku ? ':aura' : '');
             let tex = this.gbTex.get(tk), art = Mario.artRgba(hudData, w.art);
+            if (art && goku) art = this._gbAura(art, w);       // the art over its baked flame mask (gbdash.js GOKU_FS)
             if (!tex && art) {
                 tex = c.asset({ target: this.target, w: art.w, h: art.h, sampling: 'bilinear' });
                 if (tex) { c.pixels(tex, null, art.rgba); this.gbTex.set(tk, tex); }
             }
             if (!tex || !art) this.log.warn('widget "' + w.id + '": art "' + w.art + '" missing; no picture');
-            else { c.bind(ref, 'u_tex', tex); c.uniform(ref, 'u_art', [art.w, art.h]); }
+            else { c.bind(ref, 'u_tex', tex); c.uniform(ref, 'u_art', [art.w, goku ? art.h / 2 : art.h]); }
             c.uniform(ref, 'u_size', [w.w, w.h, 0, 0], { type: 'vec4' });
             c.uniform(ref, 'u_pic', w.pic || [0, 0, w.w, w.h], { type: 'vec4' });
-            c.uniform(ref, 'u_fx', [w.fx === 'saiyan' ? 1 : 0]);
-            c.uniform(ref, 'u_hair', w.hair || [0.22, 0.38]);
+            if (goku) c.uniform(ref, 'u_hair', w.hair || [0.22, 0.38]);
             c.uniform(ref, 'u_s', [w.mode === 'sport' ? 1 : 0, 0]);
             x.shown = null;
             x.hard = 0;
