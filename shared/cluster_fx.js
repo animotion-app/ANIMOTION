@@ -294,7 +294,14 @@ class ClusterFx {
     /** Cover the theme now (its layers are about to be made): the welcome opens it. */
     cover() { this._guard(() => { this.mode = 'covered'; this.ph = 0; this.t0 = Date.now(); this.sync(); }); }
     /** The welcome: open (from covered, or straight away from where it is). */
-    welcome() { this._guard(() => this._run(this.mode === 'idle' ? 0 : this.ph, 1, OPEN_MS, 'opening')); }
+    welcome() {
+        this._guard(() => {
+            // the curtain was made while the old theme still showed (cover() comes before the switch): opened in the
+            // new theme's style, not the old one's (the owner, Dec 9 2026: Mario's ghosts opened Pikachu)
+            this.sync();
+            this._run(this.mode === 'idle' ? 0 : this.ph, 1, OPEN_MS, 'opening');
+        });
+    }
     /** The goodbye: close over the theme, and hold it shut (SHUT_MS at most, then the welcome again). */
     goodbye() { this._guard(() => this._run(this.mode === 'idle' ? 1 : this.ph, 0, CLOSE_MS, 'closing')); }
     shut() { return this.mode === 'shut' || this.mode === 'closing'; }
@@ -369,7 +376,11 @@ class ClusterFx {
         if (!this.c.ready) return;
         const look = this._look();
         // the curtain
+        // the theme changed under the curtain: made again in the new theme's style and colour, where it is now
+        const lookKey = look.style + '|' + look.color.join(',');
+        if (needCurtain && this.curRef && this.curKey !== lookKey) this._dropCurtain();
         if (needCurtain && !this.curRef) {
+            this.curKey = lookKey;
             this.curRef = this.c.effect({ target: 'panel', klass: 'overlay', z: 90, x: 0, y: 0, w: W, h: CH, fs: curtainFs(look.style) });
             if (!this.curRef) this.log.warn('fx: the curtain was refused');
             else { this.c.uniform(this.curRef, 'u_col', [look.color[0], look.color[1], look.color[2], 1], { type: 'vec4' }); this._sendCurtain(Date.now()); }
