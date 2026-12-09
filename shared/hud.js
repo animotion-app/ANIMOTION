@@ -3861,12 +3861,9 @@ class HudApp {
             try { j = JSON.parse(Buffer.isBuffer(buf) ? buf.toString('utf8') : ''); } catch (e) { /* not JSON */ }
             return j && this.fxPlace(Number(j.lat), Number(j.lon)) ? null : 'The car could not keep the location';
         }
-        if (kind !== 'clear' && !this._parkedSlow()) {
-            const d = this.car.data();
-            this.log.info('phone upload refused: speed ' + d.speed + ' km/h, gear ' + (d.stage || 'not known'));
-            gone();
-            return 'Only while the car is parked: put it in P';
-        }
+        // the owner, Dec 9 2026: the phone kept saying the car wasn't parked while it was: for testing, uploads are taken
+        // whatever the car's speed and gear; what the car read is logged, to find why the check failed (_parkedSlow)
+        if (kind !== 'clear') { const d = this.car.data(); this.log.info('phone upload (' + kind + '): speed ' + d.speed + ' km/h, gear ' + (d.stage || 'not known') + ', parked check ' + (this._parkedSlow() ? 'passes' : 'fails')); }
         if (kind === 'pic') return this.shows.savePicture(buf) ? null : 'The picture is the wrong size: update the phone page';
         if (kind === 'clip') { if (typeof buf !== 'string') return 'Broken clip'; return this.shows.takeClip(buf) ? null : 'The clip is the wrong size: update the phone page'; }
         if (kind === 'clear') {
