@@ -1612,10 +1612,18 @@ class HudApp {
     _marioClock() {
         this._mapStep();
         if (!this.marioT0) this.marioT0 = Date.now();
+        // how evenly the clock really runs (the head unit's event loop): logged with the speed readings (_speedSample)
+        const nowMs = Date.now(), cg = this.clkGap || (this.clkGap = { last: 0, n: 0, sum: 0, max: 0 });
+        if (cg.last) { const gap = nowMs - cg.last; cg.n++; cg.sum += gap; cg.max = Math.max(cg.max, gap); }
+        cg.last = nowMs;
+        // "Theme animation: Lighter": the themes' clock goes out 30 times a second instead of 60 (every other tick), so
+        // cluster-render draws the whole panel half as often (the owner, Dec 9 2026: does that let the speedo keep up?)
+        const light = this.setting('animRate') === 'light';
+        if (light && (this.marioClockMs || 33) < 30) { this.clkOdd = !this.clkOdd; if (this.clkOdd) return; }
         // ms steps (not 10 ms: at Beerus Space's 60 Hz that would step unevenly and judder). When the head unit was busy and
         // a tick came late, the clock doesn't jump to the real time (everything would skip forward): it runs at most 1.5x
         // a tick ahead per tick and so catches up over the next few frames; after a long gap (2 s) it jumps.
-        const real = (Date.now() - this.marioT0) / 1000, step = (this.marioClockMs || 33) / 1000;
+        const real = (Date.now() - this.marioT0) / 1000, step = Math.max(light ? 33 : 0, this.marioClockMs || 33) / 1000;
         if (this.marioTs === undefined || real - this.marioTs > 2 || real < this.marioTs) this.marioTs = real;
         else this.marioTs += Math.min(real - this.marioTs, step * 1.5);
         const t = Math.round(this.marioTs * 1000) / 1000, sent = new Set();
@@ -2522,7 +2530,12 @@ class HudApp {
         s.v = d.speed; s.t = t;
         const now = Date.now();
         if (now - s.logAt > 30000) {
-            if (s.n >= 20) this.log.info('speed readings: every ' + Math.round(s.sum / s.n) + ' ms on average (longest ' + s.max + ' ms), lead up to ' + Math.round(this._speedLeadMs()) + ' ms');
+            if (s.n >= 20) {
+                const cg = this.clkGap, clk = cg && cg.n ? '; theme clock every ' + Math.round(cg.sum / cg.n) + ' ms (longest ' + cg.max + ' ms, '
+                    + (this.setting('animRate') === 'light' ? 'Lighter' : 'Smooth') + ')' : '';
+                this.log.info('speed readings: every ' + Math.round(s.sum / s.n) + ' ms on average (longest ' + s.max + ' ms), lead up to ' + Math.round(this._speedLeadMs()) + ' ms' + clk);
+            }
+            if (this.clkGap) { this.clkGap.n = 0; this.clkGap.sum = 0; this.clkGap.max = 0; }
             s.n = 0; s.sum = 0; s.max = 0; s.logAt = now;
         }
     }
