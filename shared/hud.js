@@ -453,6 +453,7 @@ const SHEET_AREA_FRAC = 4;       // the first sheet size limit: 1/4 of the targe
 const POOF_MS = 700;             // the Mario ghosts' puff when the map opens or closes
 const TICK_MS = 50;              // 20 Hz: shift bar and gauges
 const SPEED_SLOPE_MAX = 0.03;    // km/h per ms (about 0.85 g): a faster change between two speed readings is taken as noise
+const CLOCK_BACKLOG = 2048;      // bytes cluster-render may be behind before a theme clock tick is held back
 const TEXT_MS = 200;             // text re-draws at most 5 times a second (what BMW's own readouts do)
 // Gauges glide (Dec 8 2026, the owner: the cluster's speedo and revs lagged and stepped): a gauge's value goes to the
 // service as a short animation from where the needle is now to the new value, over the time since the last update
@@ -1618,7 +1619,7 @@ class HudApp {
         cg.last = nowMs;
         // "Theme animation: Lighter": the themes' clock goes out 30 times a second instead of 60 (every other tick), so
         // cluster-render draws the whole panel half as often (the owner, Dec 9 2026: does that let the speedo keep up?)
-        const light = this.setting('animRate') === 'light';
+        const light = this.setting('animRate') !== 'smooth';
         if (light && (this.marioClockMs || 33) < 30) { this.clkOdd = !this.clkOdd; if (this.clkOdd) return; }
         // ms steps (not 10 ms: at Beerus Space's 60 Hz that would step unevenly and judder). When the head unit was busy and
         // a tick came late, the clock doesn't jump to the real time (everything would skip forward): it runs at most 1.5x
@@ -1626,9 +1627,14 @@ class HudApp {
         const real = (Date.now() - this.marioT0) / 1000, step = Math.max(light ? 33 : 0, this.marioClockMs || 33) / 1000;
         if (this.marioTs === undefined || real - this.marioTs > 2 || real < this.marioTs) this.marioTs = real;
         else this.marioTs += Math.min(real - this.marioTs, step * 1.5);
-        const t = Math.round(this.marioTs * 1000) / 1000, sent = new Set();
+        const t = Math.round(this.marioTs * 1000) / 1000, sent = new Set(), held = new Set();
+        this._frameWidgets(nowMs);
         this.widgets.forEach((x) => {
             if (!CLOCK_TYPES[x.w.type] || !x.c || !x.ref) return;
+            // cluster-render hasn't taken what went before (it is behind drawing): this tick's clock isn't sent, so
+            // the readouts' changes waiting behind it go first; the clock catches up on the next ticks
+            const cl = this.clients[x.ci];
+            if (held.has(x.ci) || (cl && cl.backlog && cl.backlog() > CLOCK_BACKLOG)) { if (!held.has(x.ci)) { held.add(x.ci); cg.held = (cg.held || 0) + 1; } return; }
             const v = this.marioClk && this.marioClk.get(x.ci);
             if (BS_TYPES[x.w.type] && (this.bsFs.get(x.w.id) || '').indexOf('u_clock') < 0) return;      // a Beerus level without the clock
             if (BS_TYPES[x.w.type] && this.bsClk && this.bsClk.has(x.ci)) return;                         // the service runs its clock
@@ -2532,10 +2538,10 @@ class HudApp {
         if (now - s.logAt > 30000) {
             if (s.n >= 20) {
                 const cg = this.clkGap, clk = cg && cg.n ? '; theme clock every ' + Math.round(cg.sum / cg.n) + ' ms (longest ' + cg.max + ' ms, '
-                    + (this.setting('animRate') === 'light' ? 'Lighter' : 'Smooth') + ')' : '';
+                    + (this.setting('animRate') !== 'smooth' ? 'Lighter' : 'Smooth') + (cg.held ? ', ' + cg.held + ' held back' : '') + ')' : '';
                 this.log.info('speed readings: every ' + Math.round(s.sum / s.n) + ' ms on average (longest ' + s.max + ' ms), lead up to ' + Math.round(this._speedLeadMs()) + ' ms' + clk);
             }
-            if (this.clkGap) { this.clkGap.n = 0; this.clkGap.sum = 0; this.clkGap.max = 0; }
+            if (this.clkGap) { this.clkGap.n = 0; this.clkGap.sum = 0; this.clkGap.max = 0; this.clkGap.held = 0; }
             s.n = 0; s.sum = 0; s.max = 0; s.logAt = now;
         }
     }
@@ -3990,6 +3996,18 @@ class HudApp {
         this.flash = flashing ? Math.floor(now / 62.5) % 2 === 0 : false;
         // the count-in's latched flash: the shift bars and arcs flash with it at 5 Hz (shift_cue.js)
         if (!flashing && this._countIn() && this.cue.now.shift) this.flash = this.cue.blink(now);
+        // a theme with an animation clock: the readouts go out with its frames (_frameWidgets), not on this timer
+        if (!this.marioClockTimer) this.widgets.forEach((x) => this._guard('widget ' + x.w.id, () => this._update(x, now, false)));
+    }
+
+    /**
+     * The readouts (speed, rpm, gauges) updated just before the theme clock goes out, about 30 times a second, so
+     * cluster-render draws them in the same frame as the animation instead of in frames of their own between its frames
+     * (the owner, Dec 9 2026: on Lighter the speedo was much better but still a little behind).
+     */
+    _frameWidgets(now) {
+        if (!this.client.ready || now - (this.fwAt || 0) < 28) return;
+        this.fwAt = now;
         this.widgets.forEach((x) => this._guard('widget ' + x.w.id, () => this._update(x, now, false)));
     }
 

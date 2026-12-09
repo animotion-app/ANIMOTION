@@ -393,6 +393,15 @@ class ClusterRender extends EventEmitter {
         this._write(jsonMessage(obj));
     }
 
+    /* Bytes written but not yet taken by cluster-render (Node 8 has bufferSize, later Nodes writableLength);
+     * Infinity while the socket says it is full. */
+    backlog() {
+        const s = this.sock;
+        if (!s || !this.connected) return 0;
+        if (this.blocked) return Infinity;
+        return (s.writableLength !== undefined ? s.writableLength : s.bufferSize) || 0;
+    }
+
     _write(m) {
         if (!this.sock || !this.connected) return;
         if (!this.sock.write(m)) this.blocked = true;
