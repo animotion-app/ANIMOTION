@@ -23,6 +23,7 @@ const GameBoi = require('./gameboi_screen');
 const Beerus = require('./beerus_screen');
 const Mario = require('./mario_screen');
 const City = require('./city_screen');
+const Spider = require('./spider_screen');
 const Showcase = require('./showcase_screen');
 const SC = require('./showcase');
 const { Relay } = require('./relay');
@@ -32,6 +33,7 @@ const DESIGNS = [
     { id: 'beerus', name: 'Beerus Space', tag: 'planets · vitals · music', colors: ['#120a3a', '#5a2bb8', '#2aa3ff'] },
     { id: 'mario', name: 'Mario', tag: 'night sky · ghosts · music', colors: ['#07102e', '#12275a', '#ffd23f'] },
     { id: 'city', name: 'Batman', tag: 'skyscraper gauges · music', colors: ['#05070e', '#1b2c5c', '#ffd36a'] },
+    { id: 'spider', name: 'SpiderMan', tag: 'sunset city · night in Sport · music', colors: ['#2a2350', '#e98aa6', '#ffcc64'] },
     { id: 'gameboi', name: 'Game Boi', tag: 'console · vitals · music', colors: ['#b9b6c9', '#8bac0f', '#306230'] },
     { id: 'gbc', name: 'Game Boi Charizard', tag: 'amber · melting', colors: ['#b9b6c9', '#ffb020', '#d1401a'] },
     { id: 'goku', name: 'Game Boi Goku', tag: 'silver · blue in Sport', colors: ['#b9b6c9', '#66baff', '#1f4f86'] },
@@ -112,7 +114,7 @@ class Screens {
         const opts = { design, media: this.media(now, demo), fuel: fuelL !== null ? fuelL / tank : demo ? 0.62 : null, palette: s.get('screenPalette'),
             us: s.get('units') !== 'metric', tempF: s.get('tempUnit') === 'f', redline: s.get('redline'), bottom, now,
             sport, plus, mode, place: cv.place, relay: this.relay, parked: this.parked() };
-        const hit = design === 'beerus' ? Beerus.draw(cv, d, opts) : design === 'mario' ? Mario.draw(cv, d, opts) : design === 'city' ? City.draw(cv, d, opts) : design === 'gameboi' ? GameBoi.draw(cv, d, opts)
+        const hit = design === 'beerus' ? Beerus.draw(cv, d, opts) : design === 'mario' ? Mario.draw(cv, d, opts) : design === 'city' ? City.draw(cv, d, opts) : design === 'spider' ? Spider.draw(cv, d, opts) : design === 'gameboi' ? GameBoi.draw(cv, d, opts)
             : design === 'gbc' ? GameBoi.draw(cv, d, Object.assign({}, opts, { palette: 'amber', charizard: true }))
                 : design === 'goku' ? GameBoi.draw(cv, d, Object.assign({}, opts, { palette: sport || (o && o.preview) ? 'blue' : 'silver' }))
                 : design === 'showcase' ? Showcase.draw(cv, d, Object.assign({}, opts, { media: this.shows })) : Pocket.draw(cv, d, opts);
@@ -126,7 +128,7 @@ class Screens {
         cv.target(pill[0], pill[1], pill[2], pill[3], () => this.step(1), 'screen:design', 13);
         // which design this is, one dot each, right of the pill
         const di = IDS.indexOf(design), dcy = pill[1] + pill[3] / 2;
-        const dk = design === 'beerus' || design === 'mario' || design === 'city' || design === 'showcase' ? '#ffffff' : '#2a2a35';
+        const dk = design === 'beerus' || design === 'mario' || design === 'city' || design === 'spider' || design === 'showcase' ? '#ffffff' : '#2a2a35';
         IDS.forEach((n, i) => cv.circle(pill[0] + pill[2] + 20 + i * 18, dcy, i === di ? 5.5 : 4, i === di ? dk : dk + '55'));
         // START on the Game Boi consoles goes back too (on the others it is the design pill)
         if (hit.startBtn && hit.startBtn !== pill) cv.target(hit.startBtn[0], hit.startBtn[1], hit.startBtn[2], hit.startBtn[3], () => this.close(), 'screen:start', 13);

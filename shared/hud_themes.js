@@ -292,6 +292,19 @@ THEMES.city = Object.assign({}, THEMES.rs, { name: 'Batman', fg: [255, 211, 106,
     THEMES.city_hud = mk('Batman', [255, 211, 106, 255], 0.35);
     THEMES.city_hud_sport = mk('Batman', [255, 226, 140, 255], 0.55);
 })();
+// SpiderMan (layout spider): LED amber for the lit windows and numbers on the dark signs, a deeper amber for the labels;
+// cityAmber / hot the rev windows near the limit; cityOff clear (the unlit windows are painted in the picture, by day and by
+// night); spiderWeb the Waze window's web-line ring
+THEMES.spider = Object.assign({}, THEMES.rs, { name: 'SpiderMan', fg: [255, 204, 100, 255], dim: [160, 120, 60, 255], label: [214, 160, 80, 255],
+    accent: [255, 204, 100, 255], arc: [255, 204, 100, 255], line: [255, 204, 100, 255], head: [255, 204, 100, 255], gear: [255, 204, 100, 255],
+    track: [40, 34, 48, 255], cityAmber: [255, 154, 31, 255], hot: [255, 59, 47, 255], cityOff: [0, 0, 0, 0], spiderWeb: [236, 242, 255, 255], glow: 0.35 });
+// SpiderMan HUD (layouts spider / spider_sport): the cluster's LED amber, the unit a deeper amber; Sport a little brighter
+(function () {
+    const mk = (name, fg, glow) => Object.assign({}, THEMES.mario, { name, fg, dim: [160, 120, 60, 255], label: [220, 168, 90, 255], gold: fg, arc: fg,
+        line: fg, head: fg, gear: fg, accent: fg, track: [160, 120, 60, 96], glow });
+    THEMES.spider_hud = mk('SpiderMan', [255, 204, 100, 255], 0.35);
+    THEMES.spider_hud_sport = mk('SpiderMan', [255, 220, 140, 255], 0.55);
+})();
 // Beerus Space HUD (layouts bs / bs_sport in Custom HUDs): the cluster's two-tone font lit on the HUD (white to ice blue in a blue
 // outline; Sport: to pink in purple); fg / dim colour the Sport rpm bar
 (function () {
