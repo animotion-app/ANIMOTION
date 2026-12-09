@@ -2524,6 +2524,7 @@ class HudApp {
         if (!isNum(d.speed) || !isNum(t)) return;
         if (s.v === null) { s.v = d.speed; s.t = t; return; }
         if (d.speed === s.v) return;                     // an rpm or acceleration sample: no new speed
+        this.spChangedAt = Date.now();
         const dt = t - s.t;
         if (dt <= 0) return;
         if (dt > 1000) s.slope = 0;                      // after a gap: no trend yet
@@ -3860,7 +3861,12 @@ class HudApp {
             try { j = JSON.parse(Buffer.isBuffer(buf) ? buf.toString('utf8') : ''); } catch (e) { /* not JSON */ }
             return j && this.fxPlace(Number(j.lat), Number(j.lon)) ? null : 'The car could not keep the location';
         }
-        if (kind !== 'clear' && !this._parkedSlow()) { gone(); return 'Only while the car is parked'; }
+        if (kind !== 'clear' && !this._parkedSlow()) {
+            const d = this.car.data();
+            this.log.info('phone upload refused: speed ' + d.speed + ' km/h, gear ' + (d.stage || 'not known'));
+            gone();
+            return 'Only while the car is parked: put it in P';
+        }
         if (kind === 'pic') return this.shows.savePicture(buf) ? null : 'The picture is the wrong size: update the phone page';
         if (kind === 'clip') { if (typeof buf !== 'string') return 'Broken clip'; return this.shows.takeClip(buf) ? null : 'The clip is the wrong size: update the phone page'; }
         if (kind === 'clear') {
@@ -3935,8 +3941,16 @@ class HudApp {
         if (d.stage) return d.stage === 'P';
         return isNum(v) && v < 1;
     }
-    /** Slow enough to send a picture or clip from the phone (5 km/h at most). */
-    _parkedSlow() { const v = this._raw('speed'); return this.car.data().demo === true || !isNum(v) || v < 5; }
+    /**
+     * Stopped enough to take a picture or clip from the phone: in Park (whatever the last speed said), or under 5 km/h,
+     * or no speed, or a slow speed the car hasn't changed for 4 s (the owner, Dec 9 2026: the phone said the car wasn't
+     * parked while it was: the head unit can stop sending the speed as the car stops, so its last reading stays above 0).
+     */
+    _parkedSlow() {
+        const d = this.car.data(), v = this._raw('speed');
+        if (d.demo === true || d.stage === 'P' || !isNum(v) || v < 5) return true;
+        return v < 20 && Date.now() - (this.spChangedAt || 0) > 4000;
+    }
     /** The clip's player: the next frame CLIP_FPS times a second to every shown scvideo layer; stops itself once there is none. */
     _scPlayer() {
         if (this.scTimer) return;
