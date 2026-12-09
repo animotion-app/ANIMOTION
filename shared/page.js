@@ -870,7 +870,18 @@ class Page {
     /* ---------- Settings ---------- */
     settingsTab(cv, bottom) {
         label(cv, CX, 70, 'Settings');
-        const keys = this.cfg.settings.filter((k) => this.item(k));
+        // the groups (cfg.settingGroups: [{ id, name, keys, strip }]) as chips after the heading, one shown at a time (the
+        // owner, Dec 9 2026: one tidy Settings tab with filters, the HUD's settings in it too); without groups, cfg.settings
+        const groups = (this.cfg.settingGroups || []).map((g) => Object.assign({}, g, { keys: g.keys.filter((k) => this.item(k)) })).filter((g) => g.keys.length);
+        let grp = null;
+        if (groups.length) {
+            grp = groups.find((g) => g.id === this.setGroup) || groups[0];
+            this.setGroup = grp.id;
+            let gx = CX + cv.textWidth('SETTINGS', 14, { literal: true }) + 30;
+            groups.forEach((g) => { gx += miniChip(cv, gx, 70 - 19, g.name, g === grp, () => { this.setGroup = g.id; this.kick(); }, 'setgrp:' + g.id) + 8; });
+        }
+        const keys = grp ? grp.keys : this.cfg.settings.filter((k) => this.item(k));
+        const nameOf = (s) => (grp && grp.strip ? s.label.replace(grp.strip, '') : s.label);
         const colW = (CW - 24) / 2, half = Math.ceil(keys.length / 2);
         // issue #8: the drive mode check (raw signal values, only the signals this app listens to: cfg.modeCheck)
         // under the right column while "Change with the drive mode" is on
@@ -895,10 +906,10 @@ class Page {
         keys.forEach((k, i) => {
             const x = CX + (i < per ? 0 : colW + 24), y = 84 + (i % per) * pitch;
             if (y + h > bottom) return;
-            const s = this.item(k);
-            if (s.type === 'bool') this.toggleRow(cv, x, y, colW, s.label, k, h);
-            else if (s.type === 'number') this.stepRow(cv, x, y, colW, s.label, k, null, h);
-            else this.pickRow(cv, x, y, colW, s.label, k, null, h);
+            const s = this.item(k), nm = nameOf(s);
+            if (s.type === 'bool') this.toggleRow(cv, x, y, colW, nm, k, h);
+            else if (s.type === 'number') this.stepRow(cv, x, y, colW, nm, k, null, h);
+            else this.pickRow(cv, x, y, colW, nm, k, null, h);
         });
         // what the engine says it is doing (layers, pixel memory, why nothing shows): for checking on the car
         cv.text(this.hud.lastStatus || '', CX, bottom - 6, 15, C.label, { literal: true });

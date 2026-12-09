@@ -153,6 +153,12 @@ function openPage(ctx, e, host) {
         look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', bs: 'space · planet dials', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport' } },
         tabs: ['look', 'hud', 'screens', 'bmw', 'map', 'phone', 'settings'],
         settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'holiday', 'demo'],
+        // the Settings tab's filters (page.js settingsTab); the HUD's settings are here too (its page has no Settings tab)
+        settingGroups: [
+            { id: 'general', name: 'General', keys: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'shiftBefore', 'coldGuard', 'autoStart', 'holiday', 'demo'] },
+            { id: 'cluster', name: 'Cluster', keys: ['animRate', 'intro', 'weather', 'nightDim', 'bcThemes', 'keepStrip', 'msgRoom', 'oemPicture', 'oemOverMap', 'oemTint', 'marioBpm'] },
+            { id: 'hud', name: 'HUD', strip: /^HUD: /, keys: ['hud_on', 'hud_follow', 'hud_navDirections', 'hud_lyricShift'] },
+        ],
         screens: new Screens(ctx, e.cluster),
         pair: { go: () => { page.guestOn = true; }, value: () => (hudPage ? hudPage.layoutName(hudPage.shownName()) : 'not running') + (e.hud && e.hctx.settings.get('follow') ? ' · follows' : '') },
     });
@@ -160,7 +166,7 @@ function openPage(ctx, e, host) {
     const hudPage = e.hud ? new H.Page(Object.assign(Object.create(ctx), { settings: e.hctx.settings }), e.hud, {
         title: ctx.spec.title, what: 'HUD', host: page,
         look: { name: 'HUD layouts', style: 'cards', cats: CATS, tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', gbb: 'silver · rpm bar in Sport', bs: 'space · rpm bar in Sport', city: 'emblem · speed and gear', spider: 'spider logo · speed and gear', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
-        tabs: ['cluster', 'look', 'position', 'colours', 'phone', 'settings'],
+        tabs: ['cluster', 'look', 'position', 'colours', 'phone'],     // its settings: the app's Settings tab, HUD
         settings: ['on', 'follow', 'navDirections', 'lyricShift'],
         modeCheck: ['HMI', 'MDrive', 'Sport2'],
         pair: { go: () => { page.guestOn = false; }, value: () => page.layoutName(page.shownName()) },
@@ -168,6 +174,13 @@ function openPage(ctx, e, host) {
     if (hudPage) { page.guest = hudPage; hudPage.start(); } else page.cfg.tabs = page.cfg.tabs.filter((t) => t !== 'hud');
     // Screens: a design across the screen redraws with the page's loop; a sideways swipe steps through them
     page.cfg.screens.onChange = () => page.kick();
+    // the title bar's SETTINGS button opens this page's own Settings tab (General / Cluster / HUD), not the kit's list
+    // of every setting (the owner, Dec 9 2026: a third settings screen)
+    ctx.onSettingsButton = () => {
+        if (page.cfg.screens.open) page.cfg.screens.close();
+        page.guestOn = false; page.picker = null; page.tab = 'settings'; page.kick();
+        return true;
+    };
     if (ctx.onSwipe) ctx.onSwipe((dir) => { if (page.cfg.screens.open) page.cfg.screens.step(dir === 'left' ? 1 : -1); });
     page.start();
     if (host) { host.main = page; host.kick(); }
