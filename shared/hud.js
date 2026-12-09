@@ -434,6 +434,11 @@ const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
 const GB_CONSOLES = { gbdash: true, gbcdash: true, gbcheat: true };
 // the picture themes' effect layers and the atlas each one samples (Batman, SpiderMan): u_cm, u_cb and the clock as citysky
 const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky' };
+// theme levels (the owner, Dec 9 2026: every ID7 car): 0 full; 1 light: these decorative layers left out and the theme
+// clock at most 20 a second; 2 still: no theme clock at all (the picture holds, the readouts still update). A crash steps
+// the theme down a level (theme guard); one at still turns it off.
+const DECOR_TYPES = { marioghost: true, bsaura: true, gbcheat: true };
+const LEVEL_NAME = ['full', 'light', 'still'];
 const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
@@ -801,6 +806,13 @@ class HudApp {
             const g = JSON.parse(fs.readFileSync(this.guardFile, 'utf8'));
             Object.keys(g || {}).forEach((k) => { if (g[k] === ((ctx.spec && ctx.spec.version) || '')) this.guardBlocked[k] = g[k]; });
         } catch (e) { /* none yet */ }
+        // each theme's level (0 full, 1 light, 2 still), for this version of the app: <data>/theme_levels.json
+        this.levelFile = path.join(ctx.dataDir || '.', 'theme_levels.json');
+        this.levels = {};
+        try {
+            const lj = JSON.parse(fs.readFileSync(this.levelFile, 'utf8'));
+            if (lj && lj.v === ((ctx.spec && ctx.spec.version) || '')) this.levels = lj.levels || {};
+        } catch (e) { /* none yet */ }
         // a theme that was still in its first GUARD_MS on the cluster when the app last stopped (the cluster crashed and
         // took the head unit or the app with it, so no 'unavailable' came): it starts on BMW's own cluster instead (the
         // owner, Dec 9 2026: another car's cluster went black on a theme and the app tried it again at every start)
@@ -808,10 +820,8 @@ class HudApp {
         try {
             const lv = JSON.parse(fs.readFileSync(this.liveFile, 'utf8'));
             if (lv && lv.name && lv.name !== 'off' && lv.target === this.target) {
-                this.guardBlocked[lv.name] = (ctx.spec && ctx.spec.version) || '';
-                this.guardCrash = lv.name;
-                try { fs.writeFileSync(this.guardFile, JSON.stringify(this.guardBlocked)); } catch (e) { /* read-only */ }
-                this.log.warn('theme guard: ' + lv.name + ' was just showing when the app last stopped (the cluster may have crashed): BMW\'s own cluster shows until it is picked again');
+                this.log.warn('theme guard: ' + lv.name + ' was just showing when the app last stopped (the cluster may have crashed)');
+                this._stepDown(lv.name, true);
             }
         } catch (e) { /* none: a clean stop */ }
         try { fs.unlinkSync(this.liveFile); } catch (e) { /* none */ }
@@ -970,10 +980,8 @@ class HudApp {
         // once is enough (was twice: a cluster that crashed may not come back to count the second time)
         const n = this.guardStrikes[g.name] = (this.guardStrikes[g.name] || 0) + 1;
         this.log.warn('theme guard: the cluster went down ' + ((now - g.at) / 1000).toFixed(1) + ' s after ' + g.name + ' showed');
-        this.guardBlocked[g.name] = (this.ctx.spec && this.ctx.spec.version) || '';
         this.guardStrikes[g.name] = 0;
-        try { fs.writeFileSync(this.guardFile, JSON.stringify(this.guardBlocked)); } catch (e) { /* read-only: for this run only */ }
-        this.log.warn('theme guard: ' + g.name + ' turned off, BMW\'s own cluster shows; pick the theme again (or update the app) to try it again');
+        this._stepDown(g.name, false);
         this._rebuild();
     }
     /**
@@ -987,6 +995,28 @@ class HudApp {
         try { fs.writeFileSync(this.liveFile, JSON.stringify({ name, target: this.target, at: Date.now() })); } catch (e) { /* read-only */ }
         this.liveT = setTimeout(() => { try { fs.unlinkSync(this.liveFile); } catch (e) { /* none */ } }, GUARD_MS);
     }
+    /** This theme's level here (0 full, 1 light, 2 still). */
+    _level(name) { const v = this.levels[name]; return v === 1 || v === 2 ? v : 0; }
+    /**
+     * A crash on theme `name` (startup: found from the marker): one level lighter (full, light, still), kept for this
+     * version of the app; past still, the theme is turned off (BMW's own shows) until it is picked again.
+     */
+    _stepDown(name, startup) {
+        const ver = (this.ctx.spec && this.ctx.spec.version) || '';
+        const lv = this._level(name);
+        if (lv < 2) {
+            this.levels[name] = lv + 1;
+            this.log.warn('theme guard: ' + name + ' steps down to ' + LEVEL_NAME[lv + 1] + (lv + 1 === 1 ? ' (fewer effects, 20 redraws a second)' : ' (no animation)'));
+        } else {
+            this.guardBlocked[name] = ver;
+            this.guardCrash = name;
+            try { fs.writeFileSync(this.guardFile, JSON.stringify(this.guardBlocked)); } catch (e) { /* read-only: for this run only */ }
+            this.log.warn('theme guard: ' + name + ' crashed even without animation: turned off, BMW\'s own cluster shows until it is picked again');
+        }
+        try { fs.writeFileSync(this.levelFile, JSON.stringify({ v: ver, levels: this.levels })); } catch (e) { /* read-only */ }
+        if (!startup) this._status();
+    }
+
     /**
      * Game Boi Goku's texture: the art (w x h) over a flame mask (w x h) in one RGBA image w x 2h. The mask is the art's
      * alpha smeared upward six times, 6 layer px apart and fainter each time, what GOKU_FS used to work out with six texture
@@ -1011,6 +1041,8 @@ class HudApp {
     }
     _guardClear(name) {
         if (this.guardCrash === name) this.guardCrash = null;
+        // picked again after it crashed at every level: tried at still first (the friend's cluster stayed black)
+        if (this.guardBlocked[name]) { this.levels[name] = 2; try { fs.writeFileSync(this.levelFile, JSON.stringify({ v: (this.ctx.spec && this.ctx.spec.version) || '', levels: this.levels })); } catch (e) { /* read-only */ } }
         delete this.guardBlocked[name]; this.guardStrikes[name] = 0;
         try { fs.writeFileSync(this.guardFile, JSON.stringify(this.guardBlocked)); } catch (e) { /* read-only */ }
         this.log.info('theme guard: ' + name + ' picked again, trying it');
@@ -1665,17 +1697,26 @@ class HudApp {
         if (!this.marioT0) this.marioT0 = Date.now();
         // how evenly the clock really runs (the head unit's event loop): logged with the speed readings (_speedSample)
         const nowMs = Date.now(), cg = this.clkGap || (this.clkGap = { last: 0, n: 0, sum: 0, max: 0 });
+        // how often the clock goes out: "Theme animation" Smooth (every tick, 60), Lighter (30), Low power (20); a theme at
+        // the light level at most 20; at still, never (the picture holds where its first tick left it)
+        const rate = this.setting('animRate'), lvl = this._level(this.activeName);
+        if (lvl >= 2) {
+            if (this.stillSent === this.buildSeq) { this._frameWidgets(nowMs); return; }     // the readouts still update
+            this.stillSent = this.buildSeq;
+            this.marioTs = 5;
+        }
+        const period = Math.max(rate === 'low' || lvl === 1 ? 50 : rate === 'smooth' ? 0 : 33, 0);
+        if (lvl < 2 && period > (this.marioClockMs || 33) && nowMs - (this.clkSent || 0) < period - 6) return;
+        this.clkSent = nowMs;
         if (cg.last) { const gap = nowMs - cg.last; cg.n++; cg.sum += gap; cg.max = Math.max(cg.max, gap); }
         cg.last = nowMs;
-        // "Theme animation: Lighter": the themes' clock goes out 30 times a second instead of 60 (every other tick), so
-        // cluster-render draws the whole panel half as often (the owner, Dec 9 2026: does that let the speedo keep up?)
-        const light = this.setting('animRate') !== 'smooth';
-        if (light && (this.marioClockMs || 33) < 30) { this.clkOdd = !this.clkOdd; if (this.clkOdd) return; }
+        const light = period > 0;
         // ms steps (not 10 ms: at Beerus Space's 60 Hz that would step unevenly and judder). When the head unit was busy and
         // a tick came late, the clock doesn't jump to the real time (everything would skip forward): it runs at most 1.5x
         // a tick ahead per tick and so catches up over the next few frames; after a long gap (2 s) it jumps.
-        const real = (Date.now() - this.marioT0) / 1000, step = Math.max(light ? 33 : 0, this.marioClockMs || 33) / 1000;
-        if (this.marioTs === undefined || real - this.marioTs > 2 || real < this.marioTs) this.marioTs = real;
+        const real = (Date.now() - this.marioT0) / 1000, step = Math.max(light ? period : 0, this.marioClockMs || 33) / 1000;
+        if (lvl >= 2) { /* still: one tick at t = 5 s */ }
+        else if (this.marioTs === undefined || real - this.marioTs > 2 || real < this.marioTs) this.marioTs = real;
         else this.marioTs += Math.min(real - this.marioTs, step * 1.5);
         const t = Math.round(this.marioTs * 1000) / 1000, sent = new Set(), held = new Set();
         this._frameWidgets(nowMs);
@@ -2041,7 +2082,8 @@ class HudApp {
             + (this.pixelBytes ? ', ' + mib(this.pixelBytes) + ' of 16 MiB pixels' : '');
         const pop = this.popupWatch && this._msgMode() === 'auto' ? (this.client.cuts ? ', ' + this.popupWatch.info() : ', pop-up windows need cluster-render 0.8.19 or newer') : '';
         const link = this.relay && this.activeName === 'sc' ? ', ' + this.relay.info() : '';
-        if (this.layoutTheme) return this.label + ' on' + mode + ': ' + name + ' theme' + layers + demo + drawn + pop + link + fxNote;
+        const lvl = this._level(this.activeName), lvlNote = lvl ? ' (' + LEVEL_NAME[lvl] + ': the cluster restarted on a fuller level)' : '';
+        if (this.layoutTheme) return this.label + ' on' + mode + ': ' + name + ' theme' + lvlNote + layers + demo + drawn + pop + link + fxNote;
         const theme = THEMES[this.themeName] ? THEMES[this.themeName].name : this.themeName;
         const auto = this.setting('hudTheme') === 'auto' ? ' (Auto)' : '';
         return this.label + ' on' + mode + ': ' + name + ' layout, ' + theme + ' theme' + auto + layers + demo + drawn;
@@ -2623,7 +2665,7 @@ class HudApp {
         if (now - s.logAt > 30000) {
             if (s.n >= 20) {
                 const cg = this.clkGap, clk = cg && cg.n ? '; theme clock every ' + Math.round(cg.sum / cg.n) + ' ms (longest ' + cg.max + ' ms, '
-                    + (this.setting('animRate') !== 'smooth' ? 'Lighter' : 'Smooth') + (cg.held ? ', ' + cg.held + ' held back' : '') + ')' : '';
+                    + ({ smooth: 'Smooth', low: 'Low power' }[this.setting('animRate')] || 'Lighter') + (cg.held ? ', ' + cg.held + ' held back' : '') + ')' : '';
                 this.log.info('speed readings: every ' + Math.round(s.sum / s.n) + ' ms on average (longest ' + s.max + ' ms), lead up to ' + Math.round(this._speedLeadMs()) + ' ms' + clk);
             }
             if (this.clkGap) { this.clkGap.n = 0; this.clkGap.sum = 0; this.clkGap.max = 0; this.clkGap.held = 0; }
@@ -2989,7 +3031,7 @@ class HudApp {
         // Copies, since the strip row's connection is set below.
         const keepStrip = this.setting('keepStrip') === true;
         const shown = layout.widgets.filter((w) => !(w.toggle && !this._toggleOn(w.toggle)) && !(w.themes && w.themes.indexOf(this.themeName) < 0)
-            && !(keepStrip && w.stripRow))
+            && !(keepStrip && w.stripRow) && !(DECOR_TYPES[w.type] && this._level(name) >= 1))
             .map((w) => (w.stripRow ? Object.assign({}, w) : w));
         this.shown = shown;              // for a scale to find its rev bar (driver camera wings)
         this._setNeeds(shown);

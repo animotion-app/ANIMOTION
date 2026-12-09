@@ -58,6 +58,7 @@
 const READS_GOOD = 32, READS_CRASH = 38;
 const TOKENS_GOOD = 8748, TOKENS_THEIRS = 8724;   // ours holds (G01), theirs crashed (see the header)
 const PANEL = 1920 * 720;
+const LOOP_MAX = 32;          // the longest loop in a shader that ran on the friend's car (SpiderMan, Beerus Space: see --all)
 const HUD_UNIFORMS = 20;     // the HUD rule (see the header)
 const NAME_COL = 10;
 
@@ -150,7 +151,47 @@ function measure(src) {
     };
     const r = cost('main', []);
     const u = uniformVectors(code);
-    return { reads: r.reads, tokens: r.tokens, work: r.work, uniforms: u.declared, packed: u.packed };
+    return Object.assign({ reads: r.reads, tokens: r.tokens, work: r.work, uniforms: u.declared, packed: u.packed }, rules(code, bodies));
+}
+
+/**
+ * The safety rules (Dec 9 2026: Game Boi and Goku crashed a friend's cluster; the one thing only they had was texture
+ * reads inside loops and branches). For every function: does it read a texture (itself or through a call); is a read
+ * inside a for loop's body, an if's block or a ?: choice; the longest loop. -> { loopReads, branchReads, maxLoop }
+ */
+function rules(code, bodies) {
+    const names = Object.keys(bodies), reads = {};
+    const direct = (b) => /\btexture2D\s*\(/.test(b);
+    names.forEach((n) => { reads[n] = direct(bodies[n]); });
+    for (let k = 0; k < names.length; k++) names.forEach((n) => { if (!reads[n] && names.some((f) => f !== n && reads[f] && new RegExp('\\b' + f + '\\s*\\(').test(bodies[n]))) reads[n] = true; });
+    const readsIn = (txt) => direct(txt) || names.some((f) => reads[f] && new RegExp('\\b' + f + '\\s*\\(').test(txt));
+    let loopReads = 0, branchReads = 0, maxLoop = 0;
+    const consts = {};
+    (code.match(/const\s+int\s+\w+\s*=\s*\d+/g) || []).forEach((d) => { const p = d.match(/(\w+)\s*=\s*(\d+)/); consts[p[1]] = Number(p[2]); });
+    names.forEach((n) => {
+        const b = bodies[n];
+        let m;
+        const loop = /\bfor\s*\(([^)]*)\)\s*\{/g;
+        while ((m = loop.exec(b))) {
+            const body = block(b, loop.lastIndex).body;
+            const bound = m[1].match(/<=?\s*(\w+)/);
+            const nIt = bound ? (/^\d+$/.test(bound[1]) ? Number(bound[1]) : consts[bound[1]] || 0) : 0;
+            maxLoop = Math.max(maxLoop, nIt);
+            if (readsIn(body)) loopReads++;
+        }
+        const iff = /\bif\s*\(/g;
+        while ((m = iff.exec(b))) {
+            // the condition, then a { block } or one statement
+            let i = iff.lastIndex, depth = 1;
+            while (depth && i < b.length) { if (b[i] === '(') depth++; else if (b[i] === ')') depth--; i++; }
+            const cond = b.slice(iff.lastIndex, i - 1);
+            const rest = b.slice(i).replace(/^\s+/, '');
+            const stmt = rest[0] === '{' ? block(rest, 1).body : rest.slice(0, rest.indexOf(';') + 1);
+            if (readsIn(stmt) || readsIn(cond)) branchReads++;
+        }
+        (b.match(/\?[^;:?]*:[^;]*;/g) || []).forEach((t) => { if (readsIn(t)) branchReads++; });
+    });
+    return { loopReads, branchReads, maxLoop };
 }
 
 /** { declared, packed } uniform vectors of preprocessed code (see the header). The packing follows GLSL ES 1.00
@@ -184,15 +225,22 @@ function layer(src, w, h, target) {
     const m = measure(src);
     if (!m) return { level: 'ok', text: 'no main', reads: 0, tokens: 0, work: 0, uniforms: 0, packed: 0, load: 0 };
     const share = ((w || 1920) * (h || 720)) / PANEL, load = Math.round(m.work * share);
-    const sum = m.reads + ' reads, ' + m.tokens + ' tokens, ' + m.uniforms + ' uniform vectors (' + m.packed + ' packed), loop load ' + load;
+    const sum = m.reads + ' reads, ' + m.tokens + ' tokens, loop ' + m.maxLoop + ', ' + m.uniforms + ' uniform vectors (' + m.packed + ' packed), loop load ' + load;
     const out = Object.assign({ load }, m);
     if (m.reads >= READS_CRASH) return Object.assign(out, { level: 'crash', text: sum + ': ' + READS_CRASH + ' reads restarted a cluster; cut to ' + READS_GOOD + ' or fewer' });
+    // the rules (rules(), above): a texture read in a loop or a branch fails the check; a loop over LOOP_MAX is untested
+    // a read inside a loop: only the old Game Boi / Goku picture window had one, and only those crashed the friend's
+    // cluster; reads inside an if or ?: are noted, not judged (Batman, SpiderMan, Mario, Charizard, Beerus Space have
+    // them and all ran on that car)
+    if (m.loopReads) return Object.assign(out, { level: 'crash', text: sum + ': texture read inside ' + m.loopReads + ' loop(s) (crashed a cluster, Dec 9 2026): read outside the loop, or bake it into the texture' });
+    if (m.branchReads) out.note = 'reads in ' + m.branchReads + ' branch(es) (seen working)';
     const over = [];
     if (m.reads > READS_GOOD) over.push('reads over the ' + READS_GOOD + ' known to hold');
     if (target === 'hud' && m.uniforms > HUD_UNIFORMS) over.push('uniform vectors over the HUD\'s ' + HUD_UNIFORMS + ' (~70 restarted a cluster)');
+    if (m.maxLoop > LOOP_MAX) over.push('a loop of ' + m.maxLoop + ' (over ' + LOOP_MAX + ')');
     if (m.tokens > TOKENS_GOOD) over.push('size over the ' + TOKENS_GOOD + ' tokens known to hold (M; ' + TOKENS_THEIRS + ' crashed another car)');
     if (over.length) return Object.assign(out, { level: 'warn', text: sum + ': ' + over.join(', ') + '; untested on the car' });
-    return Object.assign(out, { level: 'ok', text: sum });
+    return Object.assign(out, { level: 'ok', text: sum + (out.note ? '; ' + out.note : '') });
 }
 
 /** Compiles a fragment shader as GLSL ES 1.00 with glslangValidator: { ok, missing, errors }. */
