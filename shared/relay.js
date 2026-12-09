@@ -235,7 +235,7 @@ class Relay {
         if (!ok) {
             this.devTries = this.devTries.filter((t) => now - t < 15 * 60000).concat(now);
             if (this.devTries.length >= 5) { this.devLockUntil = now + 3600000; this.devTries = []; no('Wrong code. Locked for an hour'); return; }
-            no('Wrong developer code (on the car: Custom Clusters, Phone tab)');
+            no('Wrong developer code (on the car: ANIMOTION, Phone tab)');
             return;
         }
         this.devTries = [];
@@ -243,7 +243,12 @@ class Relay {
         const files = this.o.files || {};
         const file = which && which !== 'catalog' ? files[which] : (process.env.MGU_SOMEIP_CATALOG || CATALOG);
         if (!file) { no('This app has no "' + String(which).slice(0, 20) + '" to send'); return; }
-        fs.readFile(file, (err, raw) => {
+        // a list of files (the app's log and the one before it): what there is of them, oldest first
+        const read = Array.isArray(file) ? (cb) => {
+            const parts = file.map((f) => { try { return fs.readFileSync(f); } catch (e) { return null; } }).filter(Boolean);
+            if (parts.length) cb(null, Buffer.concat(parts)); else cb(new Error('none yet'));
+        } : (cb) => fs.readFile(file, cb);
+        read((err, raw) => {
             if (err) { no(which && which !== 'catalog' ? 'Nothing recorded yet (' + (err.code || err.message) + ')' : 'The car would not let the app read its signal list (' + (err.code || err.message) + ')'); return; }
             zlib.deflate(raw, { level: 9 }, (e2, z) => {
                 if (e2) { no('Could not pack the signal list'); return; }

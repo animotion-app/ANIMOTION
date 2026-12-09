@@ -777,6 +777,7 @@ class HudApp {
             mxmHost: process.env.MGU_LYRICS_MXM_HOST || mxmHost });
         // the phone link (relay.js): the phone page on GitHub Pages sends through ntfy.sh, the car follows it (needs the internet)
         this.relay = this.target === 'panel' || this.target === 'hud' ? new Relay({ dataDir: ctx.dataDir, log: this.log, take: (kind, buf, h) => this._relayTake(kind, buf, h), target: this.target === 'hud' ? 'hud' : 'cluster',
+            files: this.target === 'panel' ? { log: [path.join(ctx.dataDir || '.', ctx.spec.id + '.log.1'), path.join(ctx.dataDir || '.', ctx.spec.id + '.log')] } : undefined,
             host: process.env.MGU_RELAY_HOST || undefined, insecure: !!process.env.MGU_RELAY_HOST, pageUrl: process.env.MGU_RELAY_PAGE || undefined }) : null;
         // "msgRoom" Auto: the theme opens a real window (cluster-render's cut-out) while the cluster shows one of BMW's pop-ups
         this.popupWatch = this.target === 'panel' ? new PopupWatch({

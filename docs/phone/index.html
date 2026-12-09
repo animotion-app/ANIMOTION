@@ -53,7 +53,7 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 'use strict';
 // keep in step with the car: shared/relay.js and shared/showcase.js in ANIMOTION (this repo)
 var RELAY = 'https://ntfy.sh', AAD = new TextEncoder().encode('cc-relay/1');
-var SIZES = { cluster: { pic: [720, 404], vid: [640, 360], name: 'cluster', files: [['catalog', 'Download the car\'s signal list', 'someip-interfaces.json']] },
+var SIZES = { cluster: { pic: [720, 404], vid: [640, 360], name: 'cluster', files: [['log', 'Download the app\'s log', 'animotion-log.txt'], ['catalog', 'Download the car\'s signal list', 'someip-interfaces.json']] },
   hud: { pic: [320, 180], vid: [320, 180], name: 'HUD' }, screen: { pic: [1600, 560], vid: [640, 360], name: 'centre screen' },
   // apps that take no pictures: only their developer card (what the car recorded, with the developer code)
   track: { name: 'Track', data: true, files: [['probe', 'Download the sensor check', 'track-sensor-check.json'], ['laps', 'Download your laps', 'track-laps.json']] } };
@@ -240,7 +240,7 @@ function getCatalog(file, saveAs, btn) {
   .then(function (ab) { var b = new Uint8Array(ab);
     return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: AAD, tagLength: 128 }, key, b.slice(12)).then(null, function () { throw new Error('It did not open with this link\'s key'); }); })
   .then(function (z) { var ds = new DecompressionStream('deflate'), w = ds.writable.getWriter(); w.write(new Uint8Array(z)); w.close(); return new Response(ds.readable).blob(); })
-  .then(function (blob) { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([blob], { type: 'application/json' })); a.download = saveAs; document.body.appendChild(a); a.click();
+  .then(function (blob) { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([blob], { type: /\.txt$/.test(saveAs) ? 'text/plain' : 'application/json' })); a.download = saveAs; document.body.appendChild(a); a.click();
     prog(1); say('Saved ' + saveAs + ' (' + Math.round(blob.size / 1024) + ' KB). Send it to Claude.', 'ok'); },
     function (e) { prog(null); say(e.message || String(e), 'bad'); }).then(function () { busy(false); btn.disabled = false; });
 }
