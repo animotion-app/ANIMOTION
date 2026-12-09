@@ -801,6 +801,20 @@ class HudApp {
             const g = JSON.parse(fs.readFileSync(this.guardFile, 'utf8'));
             Object.keys(g || {}).forEach((k) => { if (g[k] === ((ctx.spec && ctx.spec.version) || '')) this.guardBlocked[k] = g[k]; });
         } catch (e) { /* none yet */ }
+        // a theme that was still in its first GUARD_MS on the cluster when the app last stopped (the cluster crashed and
+        // took the head unit or the app with it, so no 'unavailable' came): it starts on BMW's own cluster instead (the
+        // owner, Dec 9 2026: another car's cluster went black on a theme and the app tried it again at every start)
+        this.liveFile = path.join(ctx.dataDir || '.', 'theme_live.json');
+        try {
+            const lv = JSON.parse(fs.readFileSync(this.liveFile, 'utf8'));
+            if (lv && lv.name && lv.name !== 'off' && lv.target === this.target) {
+                this.guardBlocked[lv.name] = (ctx.spec && ctx.spec.version) || '';
+                this.guardCrash = lv.name;
+                try { fs.writeFileSync(this.guardFile, JSON.stringify(this.guardBlocked)); } catch (e) { /* read-only */ }
+                this.log.warn('theme guard: ' + lv.name + ' was just showing when the app last stopped (the cluster may have crashed): BMW\'s own cluster shows until it is picked again');
+            }
+        } catch (e) { /* none: a clean stop */ }
+        try { fs.unlinkSync(this.liveFile); } catch (e) { /* none */ }
         this.slotPicks = {};             // { layout: { slot id: sensor id } }: the readout slots' picks (page.js Readouts)
         try { this.slotPicks = JSON.parse(fs.readFileSync(this.slotsFile, 'utf8')) || {}; } catch (e) { /* none yet */ }
         this.layoutSlots = [];           // the active layout's "slots"
@@ -945,6 +959,7 @@ class HudApp {
             if (name && name !== 'off') {
                 if (this.guardShown && this.guardShown.name === name && now - this.guardShown.at > GUARD_CALM_MS) this.guardStrikes[name] = 0;
                 this.guardShown = { name, at: now };
+                this._guardLive(name);
             }
             return;
         }
@@ -952,16 +967,28 @@ class HudApp {
         const g = this.guardShown;
         this.guardShown = null;
         if (!g || now - g.at > GUARD_MS || this.vstate.hold() || this.vehHeld) return;
+        // once is enough (was twice: a cluster that crashed may not come back to count the second time)
         const n = this.guardStrikes[g.name] = (this.guardStrikes[g.name] || 0) + 1;
-        this.log.warn('theme guard: the cluster went down ' + ((now - g.at) / 1000).toFixed(1) + ' s after ' + g.name + ' showed (' + n + ' of 2)');
-        if (n < 2) return;
+        this.log.warn('theme guard: the cluster went down ' + ((now - g.at) / 1000).toFixed(1) + ' s after ' + g.name + ' showed');
         this.guardBlocked[g.name] = (this.ctx.spec && this.ctx.spec.version) || '';
         this.guardStrikes[g.name] = 0;
         try { fs.writeFileSync(this.guardFile, JSON.stringify(this.guardBlocked)); } catch (e) { /* read-only: for this run only */ }
         this.log.warn('theme guard: ' + g.name + ' turned off, BMW\'s own cluster shows; pick the theme again (or update the app) to try it again');
         this._rebuild();
     }
+    /**
+     * The theme on the cluster for its first GUARD_MS, kept in <data>/theme_live.json: still there at the next start means
+     * the app stopped while it was new on the cluster (read in the constructor). Gone once it has held GUARD_MS, when
+     * another theme or BMW's own takes over, or at switch-off.
+     */
+    _guardLive(name) {
+        clearTimeout(this.liveT);
+        if (!name || name === 'off' || this.target !== 'panel') { try { fs.unlinkSync(this.liveFile); } catch (e) { /* none */ } return; }
+        try { fs.writeFileSync(this.liveFile, JSON.stringify({ name, target: this.target, at: Date.now() })); } catch (e) { /* read-only */ }
+        this.liveT = setTimeout(() => { try { fs.unlinkSync(this.liveFile); } catch (e) { /* none */ } }, GUARD_MS);
+    }
     _guardClear(name) {
+        if (this.guardCrash === name) this.guardCrash = null;
         delete this.guardBlocked[name]; this.guardStrikes[name] = 0;
         try { fs.writeFileSync(this.guardFile, JSON.stringify(this.guardBlocked)); } catch (e) { /* read-only */ }
         this.log.info('theme guard: ' + name + ' picked again, trying it');
@@ -1884,6 +1911,7 @@ class HudApp {
             return true;
         }
         this.vehHeld = this.vstate.hold();
+        if (this.vehHeld) this._guardLive(null);       // switching off: not a crash
         if (!this.vehHeld) this.vehPending = false;
         return false;
     }
@@ -1979,7 +2007,7 @@ class HudApp {
         if (this.activeName === 'off' && this.vehHeld) return this.label + ' paused: the car is off or switching on / off (vehicle state ' + this.vstate.text() + '); it comes back when the car is on';
         if (this.activeName === 'off' && this.claimBy) return this.label + ' off: ' + this.claimBy.charAt(0).toUpperCase() + this.claimBy.slice(1) + ' has the HUD; it comes back when that app lets go';
         if (this.activeName === 'off' && this.screen.yielded) return this.label + ' off: ' + this.screen.otherName + ' has the screen, pick one here to take it back';
-        if (this.activeName === 'off' && this.guardHit) return this.label + ' off: ' + this._layoutLabel(this.guardHit) + " made the cluster restart twice, so BMW's own " + what + ' shows; pick another theme and back to try it again';
+        if (this.activeName === 'off' && this.guardHit) return this.label + ' off: ' + this._layoutLabel(this.guardHit) + " made the cluster restart, so BMW's own " + what + ' shows; pick it again to try it again';
         if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows' + (this.oem && this.oem.info() ? '; ' + this.oem.info() : '') + (this.tint && this.tint.info() ? '; ' + this.tint.info() : '');
         const fxNote = this.fx && this.fx.info() ? '; ' + this.fx.info() : '';
         const name = this._layoutLabel(this.activeName);
@@ -2861,6 +2889,11 @@ class HudApp {
         clearTimeout(this.statusAskT); this.statusAskT = null;
         this.car.setRedline(this.setting('redline'));
         const name = this._layoutName();
+        if (name !== this.activeName) {
+            // a theme change while the cluster already shows counts as this theme showing (the guard and its marker)
+            const shown = this.targetState && this.targetState.state === 'shown';
+            if (shown && name !== 'off') { this.guardShown = { name, at: Date.now() }; this._guardLive(name); } else this._guardLive(null);
+        }
         this.activeName = name;
         if (this.onShown) this._guard('shown', () => this.onShown(name));        // Custom Clusters: its HUD follows
         this.holidayAt = this._holidayNow();     // the light string's holiday (garland.js); the minute timer rebuilds when it changes
