@@ -174,6 +174,13 @@ function openPage(ctx, e, host) {
     if (hudPage) { page.guest = hudPage; hudPage.start(); } else page.cfg.tabs = page.cfg.tabs.filter((t) => t !== 'hud');
     // Screens: a design across the screen redraws with the page's loop; a sideways swipe steps through them
     page.cfg.screens.onChange = () => page.kick();
+    // the title bar's SETTINGS button opens this page's own Settings tab (General / Cluster / HUD), not the kit's list
+    // of every setting (the owner, Dec 9 2026: a third settings screen)
+    ctx.onSettingsButton = () => {
+        if (page.cfg.screens.open) page.cfg.screens.close();
+        page.guestOn = false; page.picker = null; page.tab = 'settings'; page.kick();
+        return true;
+    };
     if (ctx.onSwipe) ctx.onSwipe((dir) => { if (page.cfg.screens.open) page.cfg.screens.step(dir === 'left' ? 1 : -1); });
     page.start();
     if (host) { host.main = page; host.kick(); }

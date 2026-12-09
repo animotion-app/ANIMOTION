@@ -462,6 +462,8 @@ function wireSettings(ctx) {
     if (ui.comp('BTN_SETTINGS')) {
         ui.onClick('BTN_SETTINGS', () => {
             const d = ctx.display;
+            // an app with its own settings page takes the button (ctx.onSettingsButton returns true when it did)
+            if (typeof ctx.onSettingsButton === 'function') { let took = false; try { took = ctx.onSettingsButton() === true; } catch (e) { /* the list instead */ } if (took) return null; }
             if (d.sheet && d.sheet.settings) { d.closeSheet(); return null; }
             const sh = listSheet(settings, null, { version: SPEC.version });
             sh.settings = true;
