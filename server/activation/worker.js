@@ -237,6 +237,7 @@ async function sendMail(env, to, code, orderName) {
     const shop = env.SHOP_NAME || 'ANIMOTION';
     const html = '<p>Thanks for your order' + (orderName ? ' #' + esc(orderName) : '') + '.</p>'
         + '<p>Your ANIMOTION activation code:</p><p style="font-size:24px;font-weight:bold;letter-spacing:2px">' + esc(code) + '</p>'
+        + '<p style="color:#d00000;font-weight:bold">Important: save your activation code somewhere safe. It is linked to your car, and if you ever need to reinstall ANIMOTION you will need this same code again.</p>'
         + '<p>In the MGU Store add the source <b>animotion-app/ANIMOTION</b>, install ANIMOTION, open it with the car online, and type this code. One code works on one car.</p>'
         + (env.GUIDE_URL ? '<p><a href="' + esc(env.GUIDE_URL) + '">Installation &amp; Activation Guide (PDF)</a></p>' : '');
     await fetch('https://api.resend.com/emails', {
@@ -247,6 +248,8 @@ async function sendMail(env, to, code, orderName) {
 }
 
 /* ---------- the "find your code" page ---------- */
+// the owner, Dec 9 2026: under the code, in red (also on the website's /activate page and in the email)
+const SAVE_WARN = '<p class="warn">Important: save your activation code somewhere safe. It is linked to your car, and if you ever need to reinstall ANIMOTION you will need this same code again.</p>';
 function page(env, inner) {
     const shop = esc(env.SHOP_NAME || 'ANIMOTION');
     return new Response('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -257,6 +260,7 @@ function page(env, inner) {
         + 'input{width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #3b2f66;background:#0d0820;color:#fff;font-size:16px}'
         + 'button{margin-top:18px;width:100%;padding:13px;border:0;border-radius:12px;background:#ff3fa4;color:#fff;font-weight:700;font-size:16px}'
         + '.code{font:700 28px/1.2 ui-monospace,monospace;letter-spacing:2px;color:#39ff88;text-align:center;padding:16px;background:#0d0820;border-radius:12px;margin:12px 0}'
+        + '.warn{color:#ff4d4d;font-weight:700;background:#3a0f1c;border:1px solid #ff4d4d55;border-radius:12px;padding:12px 14px}'
         + '.err{color:#ff7a7a}a{color:#ff7ac4}ol{color:#a596cc;padding-left:20px}'
         + '</style></head><body><main>' + inner + '</main></body></html>', { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 }
@@ -279,7 +283,7 @@ async function lookup(req, env) {
     const code = id && await env.LICENCES.get('order:' + id);
     const rec = code && await getCode(env, code);
     if (!rec || !email || rec.email !== email) return form(env, 'No order found with that number and email. Codes can take a minute to appear after you pay.');
-    return page(env, '<h1>Your activation code</h1><div class="code">' + esc(rec.code) + '</div>'
+    return page(env, '<h1>Your activation code</h1><div class="code">' + esc(rec.code) + '</div>' + SAVE_WARN
         + '<ol><li>In the MGU Store: Settings, Add source, <b>animotion-app/ANIMOTION</b>.</li><li>Install ANIMOTION.</li>'
         + '<li>Get the car online, open ANIMOTION and type the code.</li></ol><p>One code works on one car.'
         + (rec.vin ? ' This code is already activated.' : '') + '</p>' + guideLink(env));
