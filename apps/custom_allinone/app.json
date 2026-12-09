@@ -1,8 +1,8 @@
 {
   "id": "custom_allinone",
   "title": "ANIMOTION",
-  "description": "My own cluster themes and HUD layouts in one app. Cluster: Mario (night sky, ghosts, Waze window), Game Boi and Game Boi Charizard (the console widens for the Waze window; Charizard melts in Sport), Beerus Space (space, planet dials, a Waze portal), Batman (a night city with skyscraper gauges, a billowing cape, a blazing light in Sport and a searchlight that opens the Waze window), and your picture on BMW's own dash. HUD: Mario, Game Boi, Game Boi Charizard, Beerus Space and Batman (each matches the cluster theme and adds its rev bar in Sport), Showcase (your picture) and the Lyric HUD. Screens: the centre-screen designs (Beerus Space, Mario, Batman, Game Boi, Game Boi Charizard, Pocket Dash, Showcase) on their own tab. The BC button opens the Waze window; held, it changes theme.",
-  "version": "1.7.0",
+  "description": "My own cluster themes and HUD layouts in one app. Cluster: Mario (night sky, ghosts, Waze window), Game Boi and Game Boi Charizard (the console widens for the Waze window; Charizard melts in Sport), Beerus Space (space, planet dials, a Waze portal), Batman (a night city with skyscraper gauges, a billowing cape, a blazing light in Sport and a searchlight that opens the Waze window), SpiderMan (a sunset city with skyscraper gauges and a swinging man whose web lines ripple in the wind; night falls in Sport, with the moon, stars and flashing windows), and your picture on BMW's own dash. HUD: Mario, Game Boi, Game Boi Charizard, Beerus Space, Batman and SpiderMan (each matches the cluster theme and adds its rev bar in Sport), Showcase (your picture) and the Lyric HUD. Screens: the centre-screen designs (Beerus Space, Mario, Batman, SpiderMan, Game Boi, Game Boi Charizard, Pocket Dash, Showcase) on their own tab. The BC button opens the Waze window; held, it changes theme.",
+  "version": "1.9.0",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -42,6 +42,7 @@
     "gbcdash.js",
     "bsdash.js",
     "citydash.js",
+    "spiderdash.js",
     "showcase.js",
     "popup_watch.js",
     "relay.js",
@@ -62,6 +63,7 @@
     "beerus_screen.js",
     "mario_screen.js",
     "city_screen.js",
+    "spider_screen.js",
     "showcase_screen.js",
     "cluster_fx.js",
     "weather.js"
@@ -220,6 +222,10 @@
         [
           "city",
           "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
         ]
       ]
     },
@@ -268,6 +274,10 @@
         [
           "city",
           "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
         ]
       ]
     },
@@ -304,6 +314,10 @@
         [
           "city",
           "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
         ]
       ]
     },
@@ -340,6 +354,10 @@
         [
           "city",
           "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
         ]
       ]
     },
@@ -931,6 +949,10 @@
           "Batman (skyscraper gauges, music player)"
         ],
         [
+          "spider",
+          "SpiderMan (skyscraper gauges, night in Sport, music player)"
+        ],
+        [
           "gameboi",
           "Game Boi (vitals, music player)"
         ],
@@ -1027,6 +1049,10 @@
           "Batman"
         ],
         [
+          "spider",
+          "SpiderMan"
+        ],
+        [
           "sc",
           "Showcase"
         ],
@@ -1077,6 +1103,10 @@
           "Batman"
         ],
         [
+          "spider",
+          "SpiderMan"
+        ],
+        [
           "sc",
           "Showcase"
         ],
@@ -1121,6 +1151,10 @@
           "Batman"
         ],
         [
+          "spider",
+          "SpiderMan"
+        ],
+        [
           "sc",
           "Showcase"
         ],
@@ -1163,6 +1197,10 @@
         [
           "city",
           "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
         ],
         [
           "sc",
