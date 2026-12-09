@@ -18,6 +18,9 @@
 const { ClusterRender } = require('./cluster_render_client');
 
 const W = 1920, H = 720;
+// the layer stops above BMW's bottom strip (y 660), as every theme does: a layer over the strip's gear letter makes BMW
+// black out its gear box on the right (visible.js); the mask leaves the strip out anyway (Dec 9 2026)
+const LH = 660;
 const SYNC_MS = 1000;
 const MK = require('./oem_tint_mask');
 // BMW's own line art from a photo of the car's cluster (tools/gen_tint_mask.py): where the colour goes, an R8 asset sampled
@@ -34,8 +37,8 @@ float seg(vec2 p, vec4 s) {
     return length(pa - ba * h);
 }
 void main() {
-    vec2 p = v_uv * vec2(${W.toFixed(1)}, ${H.toFixed(1)});
-    float m = texture2D(u_tmask, v_uv).r;
+    vec2 p = v_uv * vec2(${W.toFixed(1)}, ${LH.toFixed(1)});
+    float m = texture2D(u_tmask, vec2(v_uv.x, v_uv.y * ${(LH / H).toFixed(6)})).r;
     m *= smoothstep(13.0, 24.0, seg(p, u_nd1)) * smoothstep(13.0, 24.0, seg(p, u_nd2));
     gl_FragColor = vec4(mix(vec3(1.0), u_tcol.rgb, m * u_tcol.a), 1.0);
 }
@@ -124,7 +127,7 @@ class OemTint {
             this.mask = this.c.asset({ target: 'panel', format: 'r8', w: MK.W, h: MK.H, sampling: 'bilinear' });
             if (!this.mask) { this.log.warn('bmw colour: mask refused'); return; }
             this.c.pixels(this.mask, null, px);
-            this.ref = this.c.effect({ target: 'panel', klass: 'overlay', z: 50, x: 0, y: 0, w: W, h: H, fs: TINT_FS, blend: 'min' });
+            this.ref = this.c.effect({ target: 'panel', klass: 'overlay', z: 50, x: 0, y: 0, w: W, h: LH, fs: TINT_FS, blend: 'min' });
             if (!this.ref) { this.log.warn('bmw colour: layer refused'); return; }
             this.c.bind(this.ref, 'u_tmask', this.mask);
             this.last = '';

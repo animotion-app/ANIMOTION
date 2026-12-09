@@ -2012,11 +2012,14 @@ class HudApp {
      * opens or closes the theme's Waze window (wazeView, not saved); held BC_HOLD_MS the cluster steps to the next theme in
      * "Theme" (Off, BMW's own cluster, included), in the setting that picks the theme now (the drive mode's own when
      * "Change with SPORT / COMFORT" is on and that mode has one); the window stays open or shut. Setting "bcThemes".
+     * On BMW's own cluster BC is left to BMW: neither a press nor a hold does anything here.
      */
     _bc(sig, v) {
         let n = v;
         if (v && typeof v === 'object') n = Object.keys(v).map((k) => v[k]).filter((x) => typeof x === 'number')[0];
         if (typeof n !== 'number' || this.target !== 'panel') return;
+        // BMW's own cluster (with or without its colour or picture): BC does what BMW's does, nothing of ours (the owner, Dec 9 2026)
+        if (this.activeName === 'off') { this.bcSig = {}; clearTimeout(this.bcTimer); this.bcDownAt = 0; return; }
         if (!this.bcSig) this.bcSig = {};
         const was = Object.keys(this.bcSig).some((k) => this.bcSig[k]);
         this.bcSig[sig] = (n & 0x40) !== 0;
