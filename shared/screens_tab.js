@@ -107,6 +107,27 @@ class Screens {
         return mi || (demo ? { title: 'NIGHT DRIVE', artist: 'THE REVS', playing: true, frac: (now / 1000 % 200) / 200, elapsed: now / 1000 % 200, total: 200 } : null);
     }
 
+    /**
+     * The fit (null: as drawn, the kit's own placement). Fit is the design as it has always shown, Fill scales it up to
+     * cover the screen from the HMI's back-arrow column to its right edge and bottom; Size, Left / right and Up / down
+     * on top (settings screenFit, screenScale %, screenX / screenY page px). Only on the renderer's placement (cv.place:
+     * the software picture has no transform). { k, dx, dy } in page px (v' = v k + d), { s, ox, oy } for cv.xf.
+     */
+    fitOf(cv, bottom) {
+        const pl = cv.place, st = this.ctx.settings;
+        if (!pl || !pl.scale) return null;
+        const num = (k, d) => { const v = Number(st.get(k)); return isFinite(v) ? v : d; };
+        const fill = st.get('screenFit') === 'fill', size = num('screenScale', 100) / 100, x = num('screenX', 0), y = num('screenY', 0);
+        if (!fill && size === 1 && !x && !y) return null;
+        let k0 = 1;
+        if (fill) k0 = Math.max(1, (pl.w - 84) / (Pocket.SW * pl.scale), (pl.h - Math.max(0, pl.oy)) / (bottom * pl.scale));
+        const k = k0 * size, cx = Pocket.SW / 2, cy = bottom / 2;
+        const dx = cx - cx * k + x, dy = cy - cy * k + y;
+        return { k, dx, dy, s: pl.scale * k, ox: pl.ox + dx * pl.scale, oy: pl.oy + dy * pl.scale };
+    }
+    /** Back to the design as drawn. */
+    resetFit() { ['screenFit', 'screenScale', 'screenX', 'screenY'].forEach((k) => { const it = this.ctx.settings.item(k); if (it) this.ctx.settings.set(k, it.default); }); this.kick(); }
+
     /** The design across the whole screen, with the Menu pill (o.preview: without it, for tools/screen_previews.py). */
     render(o) {
         const ctx = this.ctx, s = ctx.settings, cl = this.cluster || {};
@@ -121,6 +142,13 @@ class Screens {
         const opts = { design, media: this.media(now, demo), fuel: fuelL !== null ? fuelL / tank : demo ? 0.62 : null, palette: s.get('screenPalette'),
             us: s.get('units') !== 'metric', tempF: s.get('tempUnit') === 'f', redline: s.get('redline'), bottom, now,
             sport, plus, mode, place: cv.place, relay: this.relay, parked: this.parked() };
+        // "Screens: fit / size / left-right / up-down" (the owner, Dec 9 2026: fit the designs to other cars' screens, kept
+        // between starts): the design is drawn whole and scaled as one picture, so nothing in it moves against anything else
+        const fit = this.fitOf(cv, bottom), t0 = cv.targets.length;
+        if (fit) {
+            cv.fillRect(0, 0, Pocket.SW, bottom, '#000000');
+            cv.xf(fit.s, fit.ox, fit.oy);
+        }
         const hit = design === 'beerus' ? Beerus.draw(cv, d, opts) : design === 'mario' ? Mario.draw(cv, d, opts) : design === 'city' ? City.draw(cv, d, opts) : design === 'spider' ? Spider.draw(cv, d, opts) : design === 'gameboi' ? GameBoi.draw(cv, d, opts)
             : design === 'gbc' ? GameBoi.draw(cv, d, Object.assign({}, opts, { palette: 'amber', charizard: true }))
                 : design === 'goku' ? GameBoi.draw(cv, d, Object.assign({}, opts, { palette: sport || (o && o.preview) ? 'blue' : 'silver' }))
@@ -139,6 +167,11 @@ class Screens {
         IDS.forEach((n, i) => cv.circle(pill[0] + pill[2] + 20 + i * 18, dcy, i === di ? 5.5 : 4, i === di ? dk : dk + '55'));
         // START on the Game Boi consoles goes back too (on the others it is the design pill)
         if (hit.startBtn && hit.startBtn !== pill) cv.target(hit.startBtn[0], hit.startBtn[1], hit.startBtn[2], hit.startBtn[3], () => this.close(), 'screen:start', 13);
+        if (fit) {
+            // back to the page's own placement; the taps drawn under the fit moved with it
+            cv.xf();
+            cv.targets.slice(t0).forEach((t) => { t.x = t.x * fit.k + fit.dx; t.y = t.y * fit.k + fit.dy; t.w *= fit.k; t.h *= fit.k; if (t.r) t.r *= fit.k; });
+        }
         if (o && o.preview) return ctx.ui.image('MAIN_GFX', cv);
         // back to ANIMOTION's page
         const [bx, by, bw, bh] = BACK;
