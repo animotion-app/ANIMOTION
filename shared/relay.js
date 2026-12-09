@@ -25,6 +25,7 @@ const https = require('https');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const dns = require('dns');
+const DevKey = require('./dev_key');
 
 const HOST = 'ntfy.sh';
 const PAGE_URL = 'https://animotion-app.github.io/ANIMOTION/phone/';   // docs/phone/index.html, on GitHub Pages
@@ -59,25 +60,24 @@ class Relay {
         try { j = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { /* new */ }
         if (j && /^cc[0-9a-f]{24}$/.test(j.topic) && typeof j.key === 'string' && Buffer.from(j.key, 'base64').length === 32) {
             this.topic = j.topic; this.key = Buffer.from(j.key, 'base64'); this.since = j.since || '';
-            this.devCode = /^\d{6}$/.test(j.devCode || '') ? j.devCode : this._code();
-            if (j.devCode !== this.devCode) this._save();
         } else this._new();
         this.devTries = []; this.devLockUntil = 0;
     }
-    /** A new 6-digit developer code (the signal list download asks for it). */
-    // (Node 8, the car's: no crypto.randomInt; 4 random bytes taken mod 10^6, the bias is under one in 4000)
-    _code() { return String(crypto.randomBytes(4).readUInt32LE(0) % 1000000).padStart(6, '0'); }
-    /** A new developer code (the centre screen's "New code"): the old one stops working. */
-    newDevCode() { this.devCode = this._code(); this.devTries = []; this.devLockUntil = 0; this._save(); }
+    /** Is this the owner's admin key (shared/dev_key.js holds only its PBKDF2 check)? */
+    _isAdminKey(key) {
+        if (typeof key !== 'string' || key.length < 10 || key.length > 64 || !DevKey.HASH) return false;
+        const want = Buffer.from(DevKey.HASH, 'hex');
+        const got = crypto.pbkdf2Sync(key.trim().toUpperCase(), Buffer.from(DevKey.SALT, 'hex'), DevKey.ITER, want.length, 'sha256');
+        return crypto.timingSafeEqual(got, want);
+    }
     _new() {
         this.topic = 'cc' + crypto.randomBytes(12).toString('hex');
         this.key = crypto.randomBytes(32);
         this.since = '';
-        this.devCode = this._code();
         this._save();
     }
     _save() {
-        try { fs.writeFileSync(this.file, JSON.stringify({ topic: this.topic, key: this.key.toString('base64'), since: this.since || '', devCode: this.devCode })); } catch (e) { /* read-only */ }
+        try { fs.writeFileSync(this.file, JSON.stringify({ topic: this.topic, key: this.key.toString('base64'), since: this.since || '' })); } catch (e) { /* read-only */ }
     }
     /** The address the QR code carries. */
     url() { return this.pageUrl + '#1.' + this.topic + '.' + b64u(this.key) + (this.o.target && this.o.target !== 'cluster' ? '.' + this.o.target : ''); }
@@ -228,14 +228,15 @@ class Relay {
      */
     _catalog(id, code, which) {
         const no = (msg) => { this.log.warn('relay: catalog: ' + msg); this._answer({ t: 'done', id, ok: false, msg }); };
-        // the developer code (shown only on the car's centre screen): 5 wrong ones in 15 minutes lock it for an hour
+        // the owner's admin key (shared/dev_key.js, the same on every car, known only to the owner): 5 wrong ones in 15 minutes
+        // lock it for an hour
         const now = Date.now();
-        if (now < this.devLockUntil) { no('Locked after too many wrong codes: try again in ' + Math.ceil((this.devLockUntil - now) / 60000) + ' min'); return; }
-        const ok = typeof code === 'string' && code.length === 6 && this.devCode && crypto.timingSafeEqual(Buffer.from(code), Buffer.from(this.devCode));
+        if (now < this.devLockUntil) { no('Locked after too many wrong keys: try again in ' + Math.ceil((this.devLockUntil - now) / 60000) + ' min'); return; }
+        const ok = this._isAdminKey(code);
         if (!ok) {
             this.devTries = this.devTries.filter((t) => now - t < 15 * 60000).concat(now);
             if (this.devTries.length >= 5) { this.devLockUntil = now + 3600000; this.devTries = []; no('Wrong code. Locked for an hour'); return; }
-            no('Wrong developer code (on the car: ANIMOTION, Phone tab)');
+            no('Wrong admin key');
             return;
         }
         this.devTries = [];
