@@ -6,14 +6,14 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { WIN, PANEL, FIG, MAP_RECT } = require('../shared/spiderdash').layout;
+const { WIN, PANEL, MAP_RECT } = require('../shared/spiderdash').layout;
 const HUD = path.join(__dirname, '..', 'apps', 'custom_allinone', 'hud');
 const cell = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'fonts', n + '.json'))).cellHeight;
 const W = [];
-// the city (day, or night in Sport) with the Waze window's web: the app's own connection, under the text sheets
+// the city (day, or night in Sport) with the man, his web lines and the Waze window's web: the app's own connection,
+// under the text sheets (the man is drawn in this layer, as Batman's cape: one clock, so he moves smoothly)
 W.push({ id: 'sky', type: 'spidersky', class: 'content', z: 0, x: 0, y: 0, w: 1920, h: 660, conn: 0, mapWin: true });
-// the man and his web lines, and the skyscrapers' lit windows: a connection of their own (1)
-W.push({ id: 'man', type: 'spiderfig', class: 'content', z: 3, x: FIG[0], y: FIG[1], w: FIG[2], h: FIG[3], conn: 1 });
+// the skyscrapers' lit windows: a connection of their own (1)
 const win = (id, k, signal, min, max, at) => {
     const g = WIN[k];
     W.push({ id, type: 'citywin', class: 'content', z: 2, x: g.x, y: g.y, w: g.w, h: g.h, conn: 1,

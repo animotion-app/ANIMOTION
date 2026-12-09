@@ -3,14 +3,13 @@
 (Dec 9 2026): the owner's sunset-city picture with the swinging man in the middle, carried out to the whole panel, and four
 skyscrapers painted in as the gauges (speed, fuel with the gear sign on its roof, oil, rpm).
 
-  apps/custom_allinone/hud/art/spider-sky.json   R8 1920 x 1650 (shared/spiderdash.js AT_H):
+  apps/custom_allinone/hud/art/spider-sky.json   R8 1920 x 1926 (shared/spiderdash.js AT_H):
         rows 0..659      the panel by day, its brightness (the man and his webs lifted off, the sky filled in)
         rows 660..989    its colour, Cb | Cr at half size
         rows 990..1649   the night lights, a byte a pixel: 1..63 a window lit or dark for the night (by its id), 64..127
                          one window each that switches now and then (citydash FLIP), 128..255 a star (its brightness)
-  apps/custom_allinone/hud/art/spider-fig.json   R8 1920 x 276 (spiderdash FIG_H): the moving parts, the man (brightness,
-                         alpha, his short web line's alpha; Cb, Cr and his glow at half size), the long web line's alpha
-                         (at x 1480) and its glow (quarter size)
+        rows 1650..1925  the moving parts: the man (brightness, alpha, his short web line's alpha; Cb, Cr and his glow at
+                         half size), the long web line's alpha (at x 1480) and its glow (quarter size)
   apps/custom_allinone/hud/fonts/sp_*.json       the font traced from the owner's font sheet (tools/spider_art/bfont.py)
   apps/custom_allinone/art/spider-screen-*.json  the centre screen's pictures (shared/spider_screen.js), day and night,
                                                  1600 x 520 (brightness) + 1600 x 260 (Cb | Cr)
@@ -40,7 +39,7 @@ APP = os.path.join(HERE, '..', 'apps', 'custom_allinone')
 HUD = os.path.join(APP, 'hud')
 PREVIEW = os.environ.get('SPIDER_PREVIEW')
 W, H, LH = 1920, 720, 660
-AT_H, LROW, FIG_H = 1650, 990, 276                         # shared/spiderdash.js
+AT_H, LROW, R0 = 1926, 990, 1650                           # shared/spiderdash.js
 MAN = (840, 150, 370, 180)                                 # spiderdash MAN: the man's box on the panel
 WEB = (580, 352, 422, 276)                                 # spiderdash WEB: the long web line's box
 TF = BFont()
@@ -166,10 +165,6 @@ def bake_sky(day, lights, fig, webL, webR):
     A[LH:LH + 330, 0:960] = plane(cb, 960, 330)
     A[LH:LH + 330, 960:1920] = plane(cr, 960, 330)
     A[LROW:LROW + LH] = lights
-    save_art('spider-sky', W, AT_H, A.tobytes(), 'r8')
-    if PREVIEW: Image.fromarray(A).save(os.path.join(PREVIEW, 'spider-atlas.png'))
-    A = np.zeros((FIG_H, W), np.uint8)
-    R0 = 0
     # the man: his box on the panel
     mx, my, mw, mh = MAN
     f = fig[my:my + mh, mx:mx + mw]
@@ -189,7 +184,8 @@ def bake_sky(day, lights, fig, webL, webR):
     wl = webL[wy:wy + wh, wx:wx + ww, 3]
     A[R0:R0 + wh, 1480:1480 + ww] = plane(wl, ww, wh)
     A[R0 + mh:R0 + mh + wh // 4, 0:ww // 4] = plane(np.clip(cv2.GaussianBlur(wl, (0, 0), 3) * 0.9, 0, 1), ww // 4, wh // 4)
-    save_art('spider-fig', W, FIG_H, A.tobytes(), 'r8')
+    save_art('spider-sky', W, AT_H, A.tobytes(), 'r8')
+    if PREVIEW: Image.fromarray(A).save(os.path.join(PREVIEW, 'spider-atlas.png'))
 
 
 def long_web(webL):

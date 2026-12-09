@@ -3,38 +3,36 @@
  * SpiderMan cluster theme (Dec 9 2026): the owner's sunset-city picture with a swinging man in the middle, carried out to
  * the whole panel, with four skyscrapers painted in as the gauges. Ported from the owner's idv7lol theme "Swing Man".
  * Comfort / Eco Pro show the city at sunset; Sport the same city at night: the moon where the sun was, stars, lit windows
- * (some flash on and off) and the man lit by the moon. Two kinds of effect layer (GLSL ES 1.00), plus the City theme's
- * window columns (citywin, shared/citydash.js) for the gauges:
+ * (some switch on and off) and the man lit by the moon. One effect layer (GLSL ES 1.00), plus the City theme's window
+ * columns (citywin, shared/citydash.js) for the gauges:
  *
  *   spidersky  the whole panel above the bottom strip (1920 x 660): the picture by day (brightness + half-size colour,
  *              hud/art/spider-sky, tools/bake_spider_art.py) with the man and his webs lifted off; in Sport graded to
  *              moonlit night, with the moon, the stars and the windows from the atlas's light map; red aircraft lights
- *              blink on the rooftops in every mode. The Waze window (BC button): the man shoots a web line to the middle,
- *              a web spreads there and the window opens in it.
- *   spiderfig  the man and his two web lines, over the sky: he sways from his shooting hand and bobs; the web lines ripple
- *              in the wind, faster with the speed. At night he is moonlit (a cool rim from the moon below him and a
- *              soft pulsing glow) and the webs glow pale blue. He steps out of the way while the Waze window is open.
+ *              blink on the rooftops in every mode. Over it, in the same layer (as Batman's cape), the man and his two web
+ *              lines: he sways from his shooting hand and bobs; the web lines ripple in the wind, faster with the speed. At
+ *              night he is moonlit (a cool rim from the moon below him and a soft pulsing glow) and the webs glow pale blue.
+ *              The Waze window (BC button): the man shoots a web line to the middle, a web spreads there and the window
+ *              opens in it, the man stepping out of the way. Until 1.9.2 the man was a layer of his own on a second
+ *              connection with its own clock, and on the car he moved choppily; in this layer he follows the one clock.
  *
  * The numbers and words are text widgets in a font traced from the owner's font sheet (hud/fonts/sp_*), placed by
  * tools/gen_spider_cluster.js from the geometry below. Motion follows u_clock (seconds, the Mario ghosts' clock); speed and
  * mode only blend between fixed rates (as Batman's cape), so nothing jumps.
  *
- * One sampler a layer (u_ctex), two R8 atlases. spidersky's (hud/art/spider-sky, 1920 x AT_H): rows 0..659 the day
- * picture's brightness, 660..989 its colour (Cb | Cr, half size), 990..1649 the night lights (1..127 a window id,
- * 128..255 a star). spiderfig's (hud/art/spider-fig, 1920 x FIG_H): the man's brightness, alpha and short web's alpha
- * (370 x 180 each), his Cb, Cr and glow (half size), the long web's alpha (422 x 276, at x 1480) and its glow (a quarter,
- * under the man). Two atlases, not one, so each layer can sit on its own connection (an asset is per connection).
- * spidersky uniforms: u_ctex, u_clock, u_cm (sport 0..1, speed 0..1, revs 0..1, 0), u_cb (the web shot 0..1, the window 0..1, 0, 0)
- * spiderfig: the same.
+ * One sampler (u_ctex), the atlas (R8, 1920 x AT_H): rows 0..659 the day picture's brightness, 660..989 its colour
+ * (Cb | Cr, half size), 990..1649 the night lights (1..63 a window lit or dark for the night, 64..127 a window that switches
+ * now and then, 128..255 a star), from 1650 the moving parts: the man's brightness, alpha and short web's alpha (370 x 180
+ * each), his Cb, Cr and glow (half size), the long web's alpha (422 x 276, at x 1480) and its glow (a quarter, under the man).
+ * Uniforms: u_ctex, u_clock, u_cm (sport 0..1, speed 0..1, revs 0..1, 0), u_cb (the web shot 0..1, the window 0..1, 0, 0).
  */
 
 const LW = 1920, LH = 660;
-const AT_H = 1650, LROW = 990, FIG_H = 276;               // the two atlases' heights (tools/bake_spider_art.py)
-const R0 = 0;                                             // the moving parts' rows in their own atlas
+const AT_H = 1926, LROW = 990, R0 = 1650;                 // tools/bake_spider_art.py: the atlas, its night lights, its moving parts
 const MAN = [840, 150, 370, 180];                         // the man's box on the panel (and in the atlas)
 const HAND = [173.5, 44.4];                               // his shooting hand in that box: he sways about it
 const WEB = [580, 352, 422, 276];                         // the long web line's box (atlas x 1480)
-const FIG = [580, 150, 630, 478];                         // the spiderfig layer: both boxes
+const FIG = [580, 150, 630, 478];                         // both boxes: the part of the panel the man is drawn in
 const BUILDING_C = 593;                                   // the long web goes behind building C left of this
 const MOON = [971.33, 347.66, 27];                        // where the sun is in the picture
 const BEACONS = [[190, 150], [1808, 150], [418, 290], [550, 290]];
@@ -53,15 +51,76 @@ const PANEL = { speed: [98, 252, 282, 322], rpm: [1726, 252, 1892, 322], fuel: [
 const { FLIP } = require('./citydash');
 const f = (n) => (+n).toFixed(4);
 const TEX = 'float tx(vec2 px) { return texture2D(u_ctex, px / vec2(' + f(LW) + ', ' + f(AT_H) + ')).r; }';
-const TEX_FIG = 'float tx(vec2 px) { return texture2D(u_ctex, px / vec2(' + f(LW) + ', ' + f(FIG_H) + ')).r; }';
 const YCC = 'vec3 ycc(float y, float cb, float cr) { cb -= 0.5; cr -= 0.5; return vec3(y + 1.402 * cr, y - 0.344136 * cb - 0.714136 * cr, y + 1.772 * cb); }';
 const HASH = 'float hs(float v) { return fract(sin(v * 12.9898) * 43758.5453); }';
+
+const FIG_FN = [
+    // the long web's ripple at q (its box px) at phase ph: up and down along it, a little sideways
+    'vec2 ripple(vec2 q, float ph) {',
+    '    float amp = 2.0 + 3.5 * clamp((q.x - 60.0) / 200.0, 0.0, 1.0);',
+    '    return vec2(2.0 * sin(q.y * 0.05712 - ph + 1.0), amp * sin(q.x * 0.04189 + q.y * 0.01496 - ph) + 1.2 * sin(q.x * 0.13368 - 2.0 * ph));',
+    '}',
+    // the short web from his hand: it follows the hand's bob near the hand and flaps in the wind towards its end
+    'float flap(float x, float ph) {',
+    '    float k = clamp((x - ' + f(HAND[0]) + ') / 150.0, 0.0, 1.0);',
+    '    return k * (3.5 * sin(x * 0.06981 - 2.0 * ph) + 1.5 * sin(x * 0.16982 - 3.0 * ph));',
+    '}',
+    // the man and his two web lines at p (panel px): straight-alpha colour, nothing outside their boxes
+    'vec4 figure(vec2 p, float t, float sport, float wind) {',
+    '    vec4 o = vec4(0.0);',
+    '    vec3 webc = mix(vec3(1.0), vec3(0.80, 0.87, 1.0), sport);',
+    // the long web line
+    '    vec2 q = p - vec2(' + f(WEB[0]) + ', ' + f(WEB[1]) + ');',
+    '    if (q.x > 0.0 && q.y > 0.0 && q.x < ' + f(WEB[2]) + ' && q.y < ' + f(WEB[3]) + ' && p.x > ' + f(BUILDING_C) + ') {',
+    '        vec2 s = q - mix(ripple(q, t * 4.76), ripple(q, t * 12.4), wind);',
+    '        s = clamp(s, vec2(0.5), vec2(' + f(WEB[2] - 0.5) + ', ' + f(WEB[3] - 0.5) + '));',
+    '        float a = tx(vec2(1480.0, ' + f(R0) + ') + s);',
+    '        float g = tx(vec2(0.0, ' + f(R0 + MAN[3]) + ') + clamp(s * 0.25, vec2(0.5), vec2(' + f(WEB[2] / 4 - 0.5) + ', ' + f(WEB[3] / 4 - 0.5) + '))) * 0.8 * sport;',
+    '        float A = max(a, g);',
+    '        o = vec4(mix(vec3(0.55, 0.72, 1.0), webc, a / max(A, 0.001)), A);',
+    '    }',
+    // the man (and the short web from his hand, behind him)
+    '    vec2 m = p - vec2(' + f(MAN[0]) + ', ' + f(MAN[1]) + ');',
+    '    if (m.x > 0.0 && m.y > 0.0 && m.x < ' + f(MAN[2]) + ' && m.y < ' + f(MAN[3]) + ') {',
+    '        float th = t * 3.4148;',                           // a sway every 1.84 s
+    '        float ang = 0.0698 * sin(th), bob = 3.0 * cos(th);',
+    '        vec2 hd = vec2(' + f(HAND[0]) + ', ' + f(HAND[1]) + ');',
+    '        vec2 d = m - vec2(0.0, bob) - hd;',
+    '        float ca = cos(ang), sa = sin(ang);',
+    '        vec2 s = vec2(ca * d.x + sa * d.y, -sa * d.x + ca * d.y) + hd;',
+    '        float ins = step(0.5, s.x) * step(0.5, s.y) * step(s.x, ' + f(MAN[2] - 0.5) + ') * step(s.y, ' + f(MAN[3] - 0.5) + ');',
+    '        s = clamp(s, vec2(0.5), vec2(' + f(MAN[2] - 0.5) + ', ' + f(MAN[3] - 0.5) + '));',
+    '        vec2 sh = clamp(s * 0.5, vec2(0.5), vec2(' + f(MAN[2] / 2 - 0.5) + ', ' + f(MAN[3] / 2 - 0.5) + '));',
+    '        float fa = tx(vec2(' + f(MAN[2]) + ', ' + f(R0) + ') + s) * ins;',
+    '        vec3 fc = ycc(tx(vec2(0.0, ' + f(R0) + ') + s), tx(vec2(' + f(MAN[2] * 3) + ', ' + f(R0) + ') + sh), tx(vec2(' + f(MAN[2] * 3.5) + ', ' + f(R0) + ') + sh));',
+    // at night: moonlit (cool, a rim of light on the edges facing the moon below him) with a soft glow that pulses
+    '        if (sport > 0.004) {',
+    '            float rim = clamp(fa - tx(vec2(' + f(MAN[2]) + ', ' + f(R0) + ') + clamp(s + vec2(0.0, 3.0), vec2(0.5), vec2(' + f(MAN[2] - 0.5) + ', ' + f(MAN[3] - 0.5) + '))), 0.0, 1.0);',
+    '            vec3 nc = fc * vec3(0.70, 0.78, 1.0) + 0.06;',
+    '            nc = mix(nc, vec3(0.82, 0.90, 1.0), rim * 0.75);',
+    '            fc = mix(fc, nc, sport);',
+    '        }',
+    '        float wy = m.y - mix(bob, 0.0, clamp((m.x - ' + f(HAND[0]) + ') / 150.0, 0.0, 1.0)) - mix(flap(m.x, th), flap(m.x, t * 8.0), wind);',
+    '        float wa = tx(vec2(' + f(MAN[2] * 2) + ', ' + f(R0) + ') + clamp(vec2(m.x, wy), vec2(0.5), vec2(' + f(MAN[2] - 0.5) + ', ' + f(MAN[3] - 0.5) + ')));',
+    '        float gl = tx(vec2(' + f(MAN[2] * 3) + ', ' + f(R0 + MAN[3] / 2) + ') + sh) * ins * sport * (0.84 + 0.24 * sin(th)) * 0.7;',
+    '        vec4 under = vec4(0.66, 0.80, 1.0, gl);',
+    '        vec4 w = vec4(webc, wa);',
+    // premultiplied stack, straight alpha out: the glow, the short web, the man
+    '        vec3 pc = o.rgb * o.a; float pa = o.a;',
+    '        pc = under.rgb * under.a + pc * (1.0 - under.a); pa = under.a + pa * (1.0 - under.a);',
+    '        pc = w.rgb * w.a + pc * (1.0 - w.a); pa = w.a + pa * (1.0 - w.a);',
+    '        pc = fc * fa + pc * (1.0 - fa); pa = fa + pa * (1.0 - fa);',
+    '        o = vec4(pc / max(pa, 0.001), pa);',
+    '    }',
+    '    return o;',
+    '}',
+].join('\n');
 
 const SKY_FS = [
     'precision highp float;',
     'uniform sampler2D u_ctex;', 'uniform float u_clock;', 'uniform vec4 u_cm;', 'uniform vec4 u_cb;',
     'varying vec2 v_uv;',
-    TEX, YCC, HASH, FLIP,
+    TEX, YCC, HASH, FLIP, FIG_FN,
     'void main() {',
     '    vec2 p = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
     '    float t = u_clock, sport = u_cm.x;',
@@ -110,6 +169,12 @@ const SKY_FS = [
     '    float bl = 0.0;',
 ].concat(BEACONS.map((b, i) => '    { vec2 bq = p - vec2(' + f(b[0]) + ', ' + f(b[1]) + '); float d = dot(bq, bq); bl += exp(-d / 6.0) + exp(-d / 90.0) * 0.55; }'), [
     '    col = mix(col, vec3(1.0, 0.22, 0.18), clamp(bl * bk * mix(0.7, 1.0, sport), 0.0, 1.0));',
+    // the man and his web lines (in this layer, as Batman's cape: one connection, one clock, nothing to keep in step);
+    // he steps out of the way while the Waze window opens (it opens where he swings)
+    '    if (p.x > ' + f(FIG[0]) + ' && p.x < ' + f(FIG[0] + FIG[2]) + ' && p.y > ' + f(FIG[1]) + ' && p.y < ' + f(FIG[1] + FIG[3]) + ') {',
+    '        vec4 fg = figure(p, t, sport, u_cm.y);',
+    '        col = mix(col, fg.rgb, fg.a * (1.0 - smoothstep(0.0, 0.35, u_cb.y)));',
+    '    }',
     // the Waze window opening (u_cb.x 0..1, then the window grows: u_cb.y): a web line shoots from the man's hand to the
     // middle, a web spreads there (spokes and rings) and the window opens in it; closing plays it backwards
     '    if (u_cb.x > 0.001) {',
@@ -130,74 +195,4 @@ const SKY_FS = [
     '}',
 ]).join('\n');
 
-const FIG_FS = [
-    'precision highp float;',
-    'uniform sampler2D u_ctex;', 'uniform float u_clock;', 'uniform vec4 u_cm;', 'uniform vec4 u_cb;',
-    'varying vec2 v_uv;',
-    TEX_FIG, YCC,
-    // the long web's ripple at q (its box px) at phase ph: up and down along it, a little sideways
-    'vec2 ripple(vec2 q, float ph) {',
-    '    float amp = 2.0 + 3.5 * clamp((q.x - 60.0) / 200.0, 0.0, 1.0);',
-    '    return vec2(2.0 * sin(q.y * 0.05712 - ph + 1.0), amp * sin(q.x * 0.04189 + q.y * 0.01496 - ph) + 1.2 * sin(q.x * 0.13368 - 2.0 * ph));',
-    '}',
-    // the short web from his hand: it follows the hand's bob near the hand and flaps in the wind towards its end
-    'float flap(float x, float ph) {',
-    '    float k = clamp((x - ' + f(HAND[0]) + ') / 150.0, 0.0, 1.0);',
-    '    return k * (3.5 * sin(x * 0.06981 - 2.0 * ph) + 1.5 * sin(x * 0.16982 - 3.0 * ph));',
-    '}',
-    'void main() {',
-    '    vec2 p = v_uv * vec2(' + f(FIG[2]) + ', ' + f(FIG[3]) + ') + vec2(' + f(FIG[0]) + ', ' + f(FIG[1]) + ');',
-    '    float t = u_clock, sport = u_cm.x, wind = u_cm.y;',
-    '    vec4 o = vec4(0.0);',
-    '    vec3 webc = mix(vec3(1.0), vec3(0.80, 0.87, 1.0), sport);',
-    // the long web line
-    '    vec2 q = p - vec2(' + f(WEB[0]) + ', ' + f(WEB[1]) + ');',
-    '    if (q.x > 0.0 && q.y > 0.0 && q.x < ' + f(WEB[2]) + ' && q.y < ' + f(WEB[3]) + ' && p.x > ' + f(BUILDING_C) + ') {',
-    '        vec2 s = q - mix(ripple(q, t * 4.76), ripple(q, t * 12.4), wind);',
-    '        s = clamp(s, vec2(0.5), vec2(' + f(WEB[2] - 0.5) + ', ' + f(WEB[3] - 0.5) + '));',
-    '        float a = tx(vec2(1480.0, ' + f(R0) + ') + s);',
-    '        float g = tx(vec2(0.0, ' + f(R0 + MAN[3]) + ') + clamp(s * 0.25, vec2(0.5), vec2(' + f(WEB[2] / 4 - 0.5) + ', ' + f(WEB[3] / 4 - 0.5) + '))) * 0.8 * sport;',
-    '        float A = max(a, g);',
-    '        o = vec4(mix(vec3(0.55, 0.72, 1.0), webc, a / max(A, 0.001)), A);',
-    '    }',
-    // the man (and the short web from his hand, behind him)
-    '    vec2 m = p - vec2(' + f(MAN[0]) + ', ' + f(MAN[1]) + ');',
-    '    if (m.x > 0.0 && m.y > 0.0 && m.x < ' + f(MAN[2]) + ' && m.y < ' + f(MAN[3]) + ') {',
-    '        float th = t * 3.4148;',                           // a sway every 1.84 s
-    '        float ang = 0.0698 * sin(th), bob = 3.0 * cos(th);',
-    '        vec2 hd = vec2(' + f(HAND[0]) + ', ' + f(HAND[1]) + ');',
-    '        vec2 d = m - vec2(0.0, bob) - hd;',
-    '        float ca = cos(ang), sa = sin(ang);',
-    '        vec2 s = vec2(ca * d.x + sa * d.y, -sa * d.x + ca * d.y) + hd;',
-    '        float ins = step(0.5, s.x) * step(0.5, s.y) * step(s.x, ' + f(MAN[2] - 0.5) + ') * step(s.y, ' + f(MAN[3] - 0.5) + ');',
-    '        s = clamp(s, vec2(0.5), vec2(' + f(MAN[2] - 0.5) + ', ' + f(MAN[3] - 0.5) + '));',
-    '        vec2 sh = clamp(s * 0.5, vec2(0.5), vec2(' + f(MAN[2] / 2 - 0.5) + ', ' + f(MAN[3] / 2 - 0.5) + '));',
-    '        float fa = tx(vec2(' + f(MAN[2]) + ', ' + f(R0) + ') + s) * ins;',
-    '        vec3 fc = ycc(tx(vec2(0.0, ' + f(R0) + ') + s), tx(vec2(' + f(MAN[2] * 3) + ', ' + f(R0) + ') + sh), tx(vec2(' + f(MAN[2] * 3.5) + ', ' + f(R0) + ') + sh));',
-    // at night: moonlit (cool, a rim of light on the edges facing the moon below him) with a soft glow that pulses
-    '        if (sport > 0.004) {',
-    '            float rim = clamp(fa - tx(vec2(' + f(MAN[2]) + ', ' + f(R0) + ') + clamp(s + vec2(0.0, 3.0), vec2(0.5), vec2(' + f(MAN[2] - 0.5) + ', ' + f(MAN[3] - 0.5) + '))), 0.0, 1.0);',
-    '            vec3 nc = fc * vec3(0.70, 0.78, 1.0) + 0.06;',
-    '            nc = mix(nc, vec3(0.82, 0.90, 1.0), rim * 0.75);',
-    '            fc = mix(fc, nc, sport);',
-    '        }',
-    '        float wy = m.y - mix(bob, 0.0, clamp((m.x - ' + f(HAND[0]) + ') / 150.0, 0.0, 1.0)) - mix(flap(m.x, th), flap(m.x, t * 8.0), wind);',
-    '        float wa = tx(vec2(' + f(MAN[2] * 2) + ', ' + f(R0) + ') + clamp(vec2(m.x, wy), vec2(0.5), vec2(' + f(MAN[2] - 0.5) + ', ' + f(MAN[3] - 0.5) + ')));',
-    '        float gl = tx(vec2(' + f(MAN[2] * 3) + ', ' + f(R0 + MAN[3] / 2) + ') + sh) * ins * sport * (0.84 + 0.24 * sin(th)) * 0.7;',
-    '        vec4 under = vec4(0.66, 0.80, 1.0, gl);',
-    '        float wa2 = max(wa, wa * 0.0);',
-    '        vec4 w = vec4(webc, wa2);',
-    // premultiplied stack, straight alpha out: the glow, the short web, the man
-    '        vec3 pc = o.rgb * o.a; float pa = o.a;',
-    '        pc = under.rgb * under.a + pc * (1.0 - under.a); pa = under.a + pa * (1.0 - under.a);',
-    '        pc = w.rgb * w.a + pc * (1.0 - w.a); pa = w.a + pa * (1.0 - w.a);',
-    '        pc = fc * fa + pc * (1.0 - fa); pa = fa + pa * (1.0 - fa);',
-    '        o = vec4(pc / max(pa, 0.001), pa);',
-    '    }',
-    // he steps out of the way while the Waze window opens (it opens where he swings)
-    '    o.a *= 1.0 - smoothstep(0.0, 0.35, u_cb.y);',
-    '    gl_FragColor = o;',
-    '}',
-].join('\n');
-
-module.exports = { spidersky: SKY_FS, spiderfig: FIG_FS, layout: { LW, LH, MAN, HAND, WEB, FIG, MOON, BEACONS, WIN, PANEL, MAP_RECT, MAP_MID } };
+module.exports = { spidersky: SKY_FS, layout: { LW, LH, MAN, HAND, WEB, FIG, MOON, BEACONS, WIN, PANEL, MAP_RECT, MAP_MID } };
