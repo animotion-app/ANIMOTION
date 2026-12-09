@@ -1,8 +1,8 @@
 {
   "id": "custom_allinone",
   "title": "ANIMOTION",
-  "description": "My own cluster themes and HUD layouts in one app. Cluster: Mario (night sky, ghosts, Waze window), Game Boi and Game Boi Charizard (the console widens for the Waze window; Charizard melts in Sport), Beerus Space (space, planet dials, a Waze portal), and your picture on BMW's own dash. HUD: Mario, Game Boi, Game Boi Charizard and Beerus Space (each matches the cluster theme and adds its rev bar in Sport), Showcase (your picture) and the Lyric HUD. Screens: the centre-screen designs (Beerus Space, Mario, Game Boi, Game Boi Charizard, Pocket Dash, Showcase) on their own tab. The BC button opens the Waze window; held, it changes theme.",
-  "version": "1.5.5",
+  "description": "My own cluster themes and HUD layouts in one app. Cluster: Mario (night sky, ghosts, Waze window), Game Boi and Game Boi Charizard (the console widens for the Waze window; Charizard melts in Sport), Beerus Space (space, planet dials, a Waze portal), Batman (a night city with skyscraper gauges, a billowing cape, a blazing light in Sport and a searchlight that opens the Waze window), SpiderMan (a sunset city with skyscraper gauges and a swinging man whose web lines ripple in the wind; night falls in Sport, with the moon, stars and flashing windows), and your picture on BMW's own dash. HUD: Mario, Game Boi, Game Boi Charizard, Beerus Space, Batman and SpiderMan (each matches the cluster theme and adds its rev bar in Sport), Showcase (your picture) and the Lyric HUD. Screens: the centre-screen designs (Beerus Space, Mario, Batman, SpiderMan, Game Boi, Game Boi Charizard, Pocket Dash, Showcase) on their own tab. The BC button opens the Waze window; held, it changes theme.",
+  "version": "1.9.5",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -41,9 +41,12 @@
     "gbdash.js",
     "gbcdash.js",
     "bsdash.js",
+    "citydash.js",
+    "spiderdash.js",
     "showcase.js",
     "popup_watch.js",
     "relay.js",
+    "dev_key.js",
     "qr.js",
     "lyrics.js",
     "oem_picture.js",
@@ -60,7 +63,11 @@
     "gameboi_screen.js",
     "beerus_screen.js",
     "mario_screen.js",
-    "showcase_screen.js"
+    "city_screen.js",
+    "spider_screen.js",
+    "showcase_screen.js",
+    "cluster_fx.js",
+    "weather.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {
@@ -212,6 +219,14 @@
         [
           "bs",
           "Beerus Space"
+        ],
+        [
+          "city",
+          "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
         ]
       ]
     },
@@ -256,6 +271,14 @@
         [
           "bs",
           "Beerus Space"
+        ],
+        [
+          "city",
+          "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
         ]
       ]
     },
@@ -288,6 +311,14 @@
         [
           "bs",
           "Beerus Space"
+        ],
+        [
+          "city",
+          "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
         ]
       ]
     },
@@ -320,6 +351,14 @@
         [
           "bs",
           "Beerus Space"
+        ],
+        [
+          "city",
+          "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
         ]
       ]
     },
@@ -739,6 +778,68 @@
       ]
     },
     {
+      "key": "intro",
+      "label": "Welcome and goodbye animations",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "animRate",
+      "label": "Theme animation",
+      "type": "choice",
+      "default": "light",
+      "options": [
+        [
+          "smooth",
+          "Smooth (60 a second)"
+        ],
+        [
+          "light",
+          "Lighter (30 a second: the speedo keeps up better)"
+        ]
+      ]
+    },
+    {
+      "key": "weather",
+      "label": "Weather in the theme",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Auto (the weather where you are)"
+        ],
+        [
+          "off",
+          "Off"
+        ],
+        [
+          "rain",
+          "Rain (preview)"
+        ],
+        [
+          "storm",
+          "Storm (preview)"
+        ],
+        [
+          "snow",
+          "Snow (preview)"
+        ],
+        [
+          "fog",
+          "Fog (preview)"
+        ],
+        [
+          "stars",
+          "Clear night: shooting stars (preview)"
+        ],
+        [
+          "dusk",
+          "Sunset glow (preview)"
+        ]
+      ]
+    },
+    {
       "key": "nightDim",
       "label": "Night colours",
       "type": "choice",
@@ -861,6 +962,14 @@
           "Mario (night sky, ghosts, vitals, music player)"
         ],
         [
+          "city",
+          "Batman (skyscraper gauges, music player)"
+        ],
+        [
+          "spider",
+          "SpiderMan (skyscraper gauges, night in Sport, music player)"
+        ],
+        [
           "gameboi",
           "Game Boi (vitals, music player)"
         ],
@@ -953,6 +1062,14 @@
           "Beerus Space"
         ],
         [
+          "city",
+          "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
+        ],
+        [
           "sc",
           "Showcase"
         ],
@@ -999,6 +1116,14 @@
           "Beerus Space"
         ],
         [
+          "city",
+          "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
+        ],
+        [
           "sc",
           "Showcase"
         ],
@@ -1039,6 +1164,14 @@
           "Beerus Space"
         ],
         [
+          "city",
+          "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
+        ],
+        [
           "sc",
           "Showcase"
         ],
@@ -1077,6 +1210,14 @@
         [
           "bs",
           "Beerus Space"
+        ],
+        [
+          "city",
+          "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
         ],
         [
           "sc",
@@ -1257,6 +1398,27 @@
           "off",
           "Off"
         ]
+      ]
+    },
+    {
+      "key": "hud_lyricShift",
+      "label": "HUD: Lyric HUD timing (earlier +, later -)",
+      "type": "number",
+      "unit": "ms",
+      "default": 0,
+      "steps": [
+        -1500,
+        -1000,
+        -750,
+        -500,
+        -250,
+        0,
+        250,
+        500,
+        750,
+        1000,
+        1500,
+        2000
       ]
     }
   ],

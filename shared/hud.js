@@ -176,6 +176,15 @@
  *             connection and dropped when another theme shows), Sport's fire round Beerus (bsaura, shown in Sport only),
  *             and a dial planet ("planet": "speed" | "rpm": ring gauge, moon, rings, fuel / oil bar). On the clock below,
  *             at 60 Hz for these.
+ *   citysky / citywin  effect layers, the City theme (shared/citydash.js, layout from tools/gen_city_cluster.js): the owner's
+ *             night-city picture with the cape billowing (faster with the speed) and, in Sport, the light in the sky blazing
+ *             (one R8 asset from tools/bake_city_art.py, kept per connection and dropped when another theme shows; on the
+ *             clock below), and a skyscraper's lit windows ("signal", "min", "max" like meter; "cols", "colGap",
+ *             "segments", "gap", "at": amber from, red from as fractions).
+ *   spidersky  effect layer, the SpiderMan theme (shared/spiderdash.js, layout from tools/gen_spider_cluster.js):
+ *             the owner's sunset city, at night in Sport (moon, stars, lit and flashing windows), aircraft lights blinking,
+ *             and the swinging man with his web lines rippling in the wind (one R8 asset from tools/bake_spider_art.py, kept
+ *             per connection and dropped when another theme shows; on the clock below). Its gauges are citywin columns.
  * Text "outline" (a two-tone font with a fill atlas, hud_text.js): the glyph in that role, its fill in "color" / "color2";
  *   "sportOutline" / "sportColor" / "sportColor2": the roles while the car is in Sport.
  * Any image widget: "own": true gives it its own image layer instead of a place in a packed sheet (above).
@@ -306,6 +315,8 @@ const SC = require('./showcase');                    // the Showcase theme: the 
 const optional = (m) => { try { return require(m); } catch (e) { return {}; } };
 const { OemPicture } = optional('./oem_picture');   // that picture in the middle of BMW's own dash (theme off)
 const { OemTint, hueRgb } = optional('./oem_tint');         // BMW's own dash in a colour (theme off, the BMW colour wheel)
+const { ClusterFx } = optional('./cluster_fx');             // the themes' welcome and goodbye, the weather in the theme (1.7.0)
+const { Weather } = optional('./weather');                  // the weather where the car is (MET Norway)
 const { PopupWatch } = require('./popup_watch');
 const { Relay } = require('./relay');               // the phone link: pictures and clips through ntfy.sh, end to end encrypted
 const { Lyrics } = require('./lyrics');             // timed lyrics for the song playing (the Lyric HUD), from LRCLIB
@@ -371,8 +382,10 @@ function msgShader(fs, lx, ly, w, h) {
  * made see-through inside a rounded window that hud.js animates (uniform u_wzw: x, y, w, h in panel px, w 0 = none;
  * its corner radius in u_wzc.w) with a ring round it (u_wzc: rgb 0..1, the ring's width in px from u_wzr.x). The map is
  * hosted under the connection's lowest layer (that widget's), so it shows through. Null when fs can't take it.
+ * glow (layout mapWin "glow": true, Batman's): a soft light round the window in the ring's colour instead of the ring, as if
+ * the window were lit from outside (the searchlight).
  */
-function winShader(fs, lx, ly, w, h) {
+function winShader(fs, lx, ly, w, h, glow) {
     const re = /void\s+main\s*\(\s*(?:void)?\s*\)/;
     if (!re.test(fs) || !/varying\s+(?:highp\s+|mediump\s+)?vec2\s+v_uv\s*;/.test(fs) || /wz_main/.test(fs)) return null;
     return fs.replace(re, 'void wz_main()') + '\nuniform vec4 u_wzw;\nuniform vec4 u_wzc;\nvoid main() {\n    wz_main();\n' +
@@ -382,7 +395,9 @@ function winShader(fs, lx, ly, w, h) {
         '        vec2 wzq = abs(wzp - (u_wzw.xy + 0.5 * u_wzw.zw)) - (0.5 * u_wzw.zw - vec2(wzr));\n' +
         '        float wzd = length(max(wzq, 0.0)) + min(max(wzq.x, wzq.y), 0.0) - wzr;\n' +
         '        gl_FragColor *= clamp(wzd + 0.5, 0.0, 1.0);\n' +
-        '        float wzk = clamp(wzd + 0.5, 0.0, 1.0) * clamp(5.5 - wzd, 0.0, 1.0);\n' +
+        (glow
+            ? '        float wzk = clamp(wzd + 0.5, 0.0, 1.0) * (0.75 * exp(-wzd / 9.0) + 0.3 * exp(-wzd / 28.0));\n'
+            : '        float wzk = clamp(wzd + 0.5, 0.0, 1.0) * clamp(5.5 - wzd, 0.0, 1.0);\n') +
         '        gl_FragColor = mix(gl_FragColor, vec4(u_wzc.rgb, 1.0), wzk);\n' +
         '    }\n}\n';
 }
@@ -417,7 +432,9 @@ function msgPixels(buf, rects, ox, oy, lw, lh) {
 const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
 // the Game Boi consoles that widen for the Waze window (u_e.x / u_gbm.z: px each way, hud.js mapShift)
 const GB_CONSOLES = { gbdash: true, gbcdash: true, gbcheat: true };
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true };   // effects on the ghosts' clock (u_clock, hud.js)
+// the picture themes' effect layers and the atlas each one samples (Batman, SpiderMan): u_cm, u_cb and the clock as citysky
+const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky' };
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
@@ -435,6 +452,8 @@ const PIXEL_BYTES = 16 * 1024 * 1024;   // cluster-render's pixel memory for eve
 const SHEET_AREA_FRAC = 4;       // the first sheet size limit: 1/4 of the target area (see the header)
 const POOF_MS = 700;             // the Mario ghosts' puff when the map opens or closes
 const TICK_MS = 50;              // 20 Hz: shift bar and gauges
+const SPEED_SLOPE_MAX = 0.03;    // km/h per ms (about 0.85 g): a faster change between two speed readings is taken as noise
+const CLOCK_BACKLOG = 2048;      // bytes cluster-render may be behind before a theme clock tick is held back
 const TEXT_MS = 200;             // text re-draws at most 5 times a second (what BMW's own readouts do)
 // Gauges glide (Dec 8 2026, the owner: the cluster's speedo and revs lagged and stepped): a gauge's value goes to the
 // service as a short animation from where the needle is now to the new value, over the time since the last update
@@ -445,10 +464,10 @@ const TARGET_SIZES = { hud: [800, 480], panel: [1920, 720] };
 const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
 const BC_HOLD_MS = 800;          // BC held this long: the next theme instead (a short press opens the theme's Waze window)
 // HUD layouts that swap with their Sport version by themselves (picking either one for any mode: the rev bar in Sport only)
-const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbb: 'gbb_sport', gbc: 'gbc_sport', bs: 'bs_sport' };
+const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbb: 'gbb_sport', gbc: 'gbc_sport', bs: 'bs_sport', city: 'city_sport', spider: 'spider_sport' };
 // Custom Clusters' own HUD (config.mergedHud, Dec 5 2026): with "HUD matches the cluster" on, the HUD layout that goes
 // with the cluster theme picked now (its Sport twin swaps in by itself)
-const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbb: 'gbb', gbc: 'gbc', bs: 'bs' };
+const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbb: 'gbb', gbc: 'gbc', bs: 'bs', city: 'city', spider: 'spider' };
 // the all-in-one app (config.merged: the cluster and the HUD in one app) says what it draws here about every second,
 // one file per target; Custom Clusters and Custom HUDs (config.yieldToMerged) step aside on that target while it is
 // fresh and on, so two apps never draw on the cluster or the HUD at once
@@ -742,9 +761,30 @@ class HudApp {
                     isNum(fuel) ? fuel / 100 : -1, isNum(oil) ? (oil - 50) / 100 : -1];
             },
         }) : null;
-        this.lyrics = new Lyrics({ dataDir: ctx.dataDir, log: this.log, host: process.env.MGU_LYRICS_HOST || undefined, insecure: !!process.env.MGU_LYRICS_HOST });
+        // the welcome and goodbye animations and the weather in the theme (cluster_fx.js: its own connection, its own layers)
+        this.weatherSrc = this.target === 'panel' && Weather && ctx.settings.item('weather') ? new Weather({
+            dataDir: ctx.dataDir, log: this.log, ua: 'ANIMOTION/' + ((ctx.spec && ctx.spec.version) || '1') + ' (https://animotionapp.co.uk)',
+            place: () => this._sunPlace(), host: process.env.MGU_WEATHER_HOST || undefined,
+        }) : null;
+        this.fx = this.target === 'panel' && ClusterFx && (ctx.settings.item('intro') || ctx.settings.item('weather')) ? new ClusterFx({
+            id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
+            wanted: () => this._fxWanted(),
+            look: () => ({ key: this.activeName, layout: this.fxLayout }),
+            weather: () => this._fxWeather(),
+            speed: () => this._raw('speed'),
+        }) : null;
+        this.fxWelcome = true;           // the next theme built opens with the welcome (the app's start, the car back on, out of Park)
+        this.fxDrove = false;            // over 10 km/h since the last goodbye: putting it in Park says goodbye
+        this.fxParkSince = 0; this.fxParked = false; this.fxLayout = null;
+        if (this.fx) this.fxT = setInterval(() => this._guard('fx', () => this._fxTick()), 250);
+        // Musixmatch through the activation server (its host from licence_config.js; none while activation is off)
+        let mxmHost = '';
+        try { mxmHost = require('./licence_config').HOST || ''; } catch (e) { /* not in this package */ }
+        this.lyrics = new Lyrics({ dataDir: ctx.dataDir, log: this.log, host: process.env.MGU_LYRICS_HOST || undefined, insecure: !!process.env.MGU_LYRICS_HOST,
+            mxmHost: process.env.MGU_LYRICS_MXM_HOST || mxmHost });
         // the phone link (relay.js): the phone page on GitHub Pages sends through ntfy.sh, the car follows it (needs the internet)
         this.relay = this.target === 'panel' || this.target === 'hud' ? new Relay({ dataDir: ctx.dataDir, log: this.log, take: (kind, buf, h) => this._relayTake(kind, buf, h), target: this.target === 'hud' ? 'hud' : 'cluster',
+            files: this.target === 'panel' ? { log: [path.join(ctx.dataDir || '.', ctx.spec.id + '.log.1'), path.join(ctx.dataDir || '.', ctx.spec.id + '.log')] } : undefined,
             host: process.env.MGU_RELAY_HOST || undefined, insecure: !!process.env.MGU_RELAY_HOST, pageUrl: process.env.MGU_RELAY_PAGE || undefined }) : null;
         // "msgRoom" Auto: the theme opens a real window (cluster-render's cut-out) while the cluster shows one of BMW's pop-ups
         this.popupWatch = this.target === 'panel' ? new PopupWatch({
@@ -798,6 +838,8 @@ class HudApp {
             if (PLACE_KEYS.indexOf(key) >= 0) this._guard('place', () => this._place());
             else if (LIVE_KEYS.indexOf(key) >= 0) this.widgets.forEach((x) => { x.last = null; });
             else if (key === 'autoStart') { /* read by main.js at the next start only */ }
+            else if (key === 'intro') { if (this.setting('intro') !== false) this._guard('welcome', () => this.fxPreview()); }
+            else if (key === 'weather') { if (this.fx) this._guard('weather', () => this.fx.sync()); }
             else if (key !== 'demo') this._rebuild(); else this._status();
         });
     }
@@ -1084,6 +1126,8 @@ class HudApp {
         // one-at-a-time SOME/IP setup (signals.js) reaches every vehicle signal before it, whatever this one does
         extra[MEDIA_IF] = {
             $instance: 'HMI_CID',        // the front screen (the unit names its instances; there is no "1")
+            // read the song's position every second too: the head unit notifies it seldom (the Lyric HUD stood still between)
+            $pollMs: 1000,
             playerMetadata: (v) => this._mediaFeed('meta', v),
             trackProgress: (v) => this._mediaFeed('progress', v),
         };
@@ -1095,6 +1139,9 @@ class HudApp {
         this.gBuf = [];                  // [t, lat, long] of the last G_AVG_MS
         this.gSm = null;                 // { lat, long, at }: their average
         this.car.onSample((d, t) => this._gSample(d, t), () => { this.gBuf = []; this.gSm = null; this.resetG(); });
+        // the speed shown leads the car's last reading by its trend (see _speedSample / _speedNow)
+        this.spLead = { v: null, t: 0, slope: 0, iv: 100, n: 0, sum: 0, max: 0, logAt: Date.now() };
+        this.car.onSample((d, t) => this._speedSample(d, t), () => { this.spLead.v = null; this.spLead.slope = 0; });
         this.resetG();
         this.score = new ShiftScore(this.car, () => ({
             redline: this.setting('redline'), shiftBefore: this.setting('shiftBefore'), coldGuard: this.setting('coldGuard'),
@@ -1295,6 +1342,14 @@ class HudApp {
             this.widgets.forEach((x) => { if (x.c && x.ref && GB_CONSOLES[x.w.type]) this._guard('widget ' + x.w.id, () => this._update(x, now, false)); });
         }
         const f = ease(this.mapWinF), R = cfg.rect;
+        // Batman (citysky): its searchlight plays the widening part ("shift": 1 gives the layout that phase), then the window;
+        // SpiderMan (spidersky) the same way: the man's web shot, then the window
+        const cb = [Math.round(ease(this.mapExt) * 100) / 100, Math.round(f * 100) / 100, 0, 0], cbk = cb.join(',');
+        this.widgets.forEach((x) => {
+            if (!SKY_TYPES[x.w.type] || !x.c || !x.ref || x.cb === cbk) return;
+            x.cb = cbk;
+            x.c.uniform(x.ref, 'u_cb', cb, { type: 'vec4' });
+        });
         const ww = Math.round(R[2] * f), wh = Math.round(R[3] * f);
         const win = ww > 1 && wh > 1 ? [R[0] + Math.round((R[2] - ww) / 2), R[1] + Math.round((R[3] - wh) / 2), ww, wh] : [0, 0, 0, 0];
         const role = this.driveMode === 'sport' && cfg.ringSport ? cfg.ringSport : cfg.ring;
@@ -1558,15 +1613,28 @@ class HudApp {
     _marioClock() {
         this._mapStep();
         if (!this.marioT0) this.marioT0 = Date.now();
+        // how evenly the clock really runs (the head unit's event loop): logged with the speed readings (_speedSample)
+        const nowMs = Date.now(), cg = this.clkGap || (this.clkGap = { last: 0, n: 0, sum: 0, max: 0 });
+        if (cg.last) { const gap = nowMs - cg.last; cg.n++; cg.sum += gap; cg.max = Math.max(cg.max, gap); }
+        cg.last = nowMs;
+        // "Theme animation: Lighter": the themes' clock goes out 30 times a second instead of 60 (every other tick), so
+        // cluster-render draws the whole panel half as often (the owner, Dec 9 2026: does that let the speedo keep up?)
+        const light = this.setting('animRate') !== 'smooth';
+        if (light && (this.marioClockMs || 33) < 30) { this.clkOdd = !this.clkOdd; if (this.clkOdd) return; }
         // ms steps (not 10 ms: at Beerus Space's 60 Hz that would step unevenly and judder). When the head unit was busy and
         // a tick came late, the clock doesn't jump to the real time (everything would skip forward): it runs at most 1.5x
         // a tick ahead per tick and so catches up over the next few frames; after a long gap (2 s) it jumps.
-        const real = (Date.now() - this.marioT0) / 1000, step = (this.marioClockMs || 33) / 1000;
+        const real = (Date.now() - this.marioT0) / 1000, step = Math.max(light ? 33 : 0, this.marioClockMs || 33) / 1000;
         if (this.marioTs === undefined || real - this.marioTs > 2 || real < this.marioTs) this.marioTs = real;
         else this.marioTs += Math.min(real - this.marioTs, step * 1.5);
-        const t = Math.round(this.marioTs * 1000) / 1000, sent = new Set();
+        const t = Math.round(this.marioTs * 1000) / 1000, sent = new Set(), held = new Set();
+        this._frameWidgets(nowMs);
         this.widgets.forEach((x) => {
             if (!CLOCK_TYPES[x.w.type] || !x.c || !x.ref) return;
+            // cluster-render hasn't taken what went before (it is behind drawing): this tick's clock isn't sent, so
+            // the readouts' changes waiting behind it go first; the clock catches up on the next ticks
+            const cl = this.clients[x.ci];
+            if (held.has(x.ci) || (cl && cl.backlog && cl.backlog() > CLOCK_BACKLOG)) { if (!held.has(x.ci)) { held.add(x.ci); cg.held = (cg.held || 0) + 1; } return; }
             const v = this.marioClk && this.marioClk.get(x.ci);
             if (BS_TYPES[x.w.type] && (this.bsFs.get(x.w.id) || '').indexOf('u_clock') < 0) return;      // a Beerus level without the clock
             if (BS_TYPES[x.w.type] && this.bsClk && this.bsClk.has(x.ci)) return;                         // the service runs its clock
@@ -1821,7 +1889,7 @@ class HudApp {
     /** The vehicle state changed: drop at switch-off, build again once it is back to normal. */
     _vehicleState() {
         if (this.vstate.drop()) this._rebuild();
-        else if (!this.vstate.hold() && (this.vehHeld || this.vehPending)) this._rebuild();
+        else if (!this.vstate.hold() && (this.vehHeld || this.vehPending)) { if (this.vehHeld) this.fxWelcome = true; this._rebuild(); }
         else this._status();
     }
 
@@ -1911,6 +1979,7 @@ class HudApp {
         if (this.activeName === 'off' && this.screen.yielded) return this.label + ' off: ' + this.screen.otherName + ' has the screen, pick one here to take it back';
         if (this.activeName === 'off' && this.guardHit) return this.label + ' off: ' + this._layoutLabel(this.guardHit) + " made the cluster restart twice, so BMW's own " + what + ' shows; pick another theme and back to try it again';
         if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows' + (this.oem && this.oem.info() ? '; ' + this.oem.info() : '') + (this.tint && this.tint.info() ? '; ' + this.tint.info() : '');
+        const fxNote = this.fx && this.fx.info() ? '; ' + this.fx.info() : '';
         const name = this._layoutLabel(this.activeName);
         const d = this.car.data();
         const demo = d.demoShow ? ', playing the demo' : d.demo ? ', demo data' : '';
@@ -1920,7 +1989,7 @@ class HudApp {
             + (this.pixelBytes ? ', ' + mib(this.pixelBytes) + ' of 16 MiB pixels' : '');
         const pop = this.popupWatch && this._msgMode() === 'auto' ? (this.client.cuts ? ', ' + this.popupWatch.info() : ', pop-up windows need cluster-render 0.8.19 or newer') : '';
         const link = this.relay && this.activeName === 'sc' ? ', ' + this.relay.info() : '';
-        if (this.layoutTheme) return this.label + ' on' + mode + ': ' + name + ' theme' + layers + demo + drawn + pop + link;
+        if (this.layoutTheme) return this.label + ' on' + mode + ': ' + name + ' theme' + layers + demo + drawn + pop + link + fxNote;
         const theme = THEMES[this.themeName] ? THEMES[this.themeName].name : this.themeName;
         const auto = this.setting('hudTheme') === 'auto' ? ' (Auto)' : '';
         return this.label + ' on' + mode + ': ' + name + ' layout, ' + theme + ' theme' + auto + layers + demo + drawn;
@@ -1986,11 +2055,14 @@ class HudApp {
      * opens or closes the theme's Waze window (wazeView, not saved); held BC_HOLD_MS the cluster steps to the next theme in
      * "Theme" (Off, BMW's own cluster, included), in the setting that picks the theme now (the drive mode's own when
      * "Change with SPORT / COMFORT" is on and that mode has one); the window stays open or shut. Setting "bcThemes".
+     * On BMW's own cluster BC is left to BMW: neither a press nor a hold does anything here.
      */
     _bc(sig, v) {
         let n = v;
         if (v && typeof v === 'object') n = Object.keys(v).map((k) => v[k]).filter((x) => typeof x === 'number')[0];
         if (typeof n !== 'number' || this.target !== 'panel') return;
+        // BMW's own cluster (with or without its colour or picture): BC does what BMW's does, nothing of ours (the owner, Dec 9 2026)
+        if (this.activeName === 'off') { this.bcSig = {}; clearTimeout(this.bcTimer); this.bcDownAt = 0; return; }
         if (!this.bcSig) this.bcSig = {};
         const was = Object.keys(this.bcSig).some((k) => this.bcSig[k]);
         this.bcSig[sig] = (n & 0x40) !== 0;
@@ -2434,7 +2506,55 @@ class HudApp {
         if (name === 'mediaPct') { const e = this._mediaElapsed(); return e === null ? null : e / this.media.total * 100; }   // the song's progress
         if (name.indexOf('setupLevel:') === 0) { const s = this._setup(); return s ? SETUP_LEVEL[s[name.slice(11)]] || 0 : 0; }
         const d = this.car.data();
+        if (name === 'speed') return isNum(d.speed) ? this._speedNow(d.speed) : null;
         return Object.prototype.hasOwnProperty.call(d, name) ? d[name] : null;
+    }
+
+    /**
+     * Speed lead (Dec 8 2026, the owner: the cluster themes' speedo still lagged behind the car after 1.5.2's glide). The
+     * head unit hands us the speed some time after the car measured it, and only every SPEED_IV ms or so, so a reading is
+     * already old when it arrives and older still by the next one. Each reading's trend (km/h per ms, from the readings
+     * before it) carries the speed forward from it for up to about one reading interval (60..300 ms), then the lead
+     * fades out over the next interval, so the number and the needles keep up while the car speeds up or brakes and
+     * settle on the car's own value when it holds a speed. Off with "Smooth gauges" off. Every 30 s of driving the log
+     * says how often readings came.
+     */
+    _speedSample(d, t) {
+        const s = this.spLead;
+        if (!isNum(d.speed) || !isNum(t)) return;
+        if (s.v === null) { s.v = d.speed; s.t = t; return; }
+        if (d.speed === s.v) return;                     // an rpm or acceleration sample: no new speed
+        const dt = t - s.t;
+        if (dt <= 0) return;
+        if (dt > 1000) s.slope = 0;                      // after a gap: no trend yet
+        else {
+            const inst = Math.max(-SPEED_SLOPE_MAX, Math.min(SPEED_SLOPE_MAX, (d.speed - s.v) / dt));
+            s.slope += (inst - s.slope) * 0.6;
+            s.iv += (dt - s.iv) * 0.2;
+            if (!d.demo && d.speed > 5) { s.n++; s.sum += dt; s.max = Math.max(s.max, dt); }
+        }
+        s.v = d.speed; s.t = t;
+        const now = Date.now();
+        if (now - s.logAt > 30000) {
+            if (s.n >= 20) {
+                const cg = this.clkGap, clk = cg && cg.n ? '; theme clock every ' + Math.round(cg.sum / cg.n) + ' ms (longest ' + cg.max + ' ms, '
+                    + (this.setting('animRate') !== 'smooth' ? 'Lighter' : 'Smooth') + (cg.held ? ', ' + cg.held + ' held back' : '') + ')' : '';
+                this.log.info('speed readings: every ' + Math.round(s.sum / s.n) + ' ms on average (longest ' + s.max + ' ms), lead up to ' + Math.round(this._speedLeadMs()) + ' ms' + clk);
+            }
+            if (this.clkGap) { this.clkGap.n = 0; this.clkGap.sum = 0; this.clkGap.max = 0; this.clkGap.held = 0; }
+            s.n = 0; s.sum = 0; s.max = 0; s.logAt = now;
+        }
+    }
+
+    _speedLeadMs() { return Math.max(60, Math.min(300, this.spLead.iv * 1.2)); }
+
+    /** The speed to show: `raw` (km/h, the car's last reading) carried forward by its trend (above). */
+    _speedNow(raw) {
+        const s = this.spLead;
+        if (s.v === null || raw !== s.v || !s.slope || this.setting('smoothGauges') === false) return raw;
+        const L = this._speedLeadMs(), age = Date.now() - s.t;
+        const ext = age <= L ? Math.max(0, age) : age < 2 * L ? L * (1 - (age - L) / L) : 0;
+        return Math.max(0, raw + s.slope * ext);
     }
 
     /** Where the red and orange marks start on a rev scale that ends at `max` rpm, as fractions 0..1: red from the
@@ -2719,6 +2839,12 @@ class HudApp {
             return;
         }
         this.problem = null;
+        this.fxLayout = layout;
+        if (this.fx && this.fxWelcome) {
+            // the welcome: the curtain covers the theme while its layers are made, then opens in the theme's style
+            this.fxWelcome = false;
+            if (this.setting('intro') !== false) { this.fx.cover(); clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => this._guard('welcome', () => this.fx.welcome()), 900); }
+        }
         this.mapWinCfg = this.target === 'panel' && layout.mapWin && Array.isArray(layout.mapWin.rect) ? layout.mapWin : null;
         this.mapMoversList = null; this.mapWinSent = null; this.mapShift = undefined;
         this.mapLayout = !!this.mapWinCfg || layout.widgets.some((w) => w.holeWhen === 'mapUp');
@@ -2729,10 +2855,19 @@ class HudApp {
         this._wazeWant();
         this.layoutSlots = layout.slots || [];
         this.layoutTheme = layout.theme && THEMES[layout.theme] ? layout.theme : null;
-        // leaving Beerus Space: its pictures go (4.7 MiB of the service's pixel memory, which every app shares)
-        if (this.bsTex && this.bsTex.size && !layout.widgets.some((w) => BS_TYPES[w.type])) {
-            this.bsTex.forEach((ref, k) => this._guard('drop art', () => this._clientAt(Number(k.split(':')[0])).drop(ref)));
-            this.bsTex.clear();
+        // leaving Beerus Space or City: their pictures go (4.7 / 2.7 MiB of the service's pixel memory, which every app
+        // shares); an art the new layout still uses stays
+        if (this.bsTex && this.bsTex.size) {
+            const keep = {};
+            if (layout.widgets.some((w) => BS_TYPES[w.type])) { keep['bs-sky'] = true; keep['bs-pl'] = true; }
+            if (layout.widgets.some((w) => w.type === 'citysky')) keep['city-sky'] = true;
+            if (layout.widgets.some((w) => w.type === 'spidersky')) keep['spider-sky'] = true;
+            Array.from(this.bsTex.keys()).forEach((k) => {
+                const ref = this.bsTex.get(k), name = k.slice(k.indexOf(':') + 1);
+                if (keep[name]) return;
+                if (ref) this._guard('drop art', () => this._clientAt(Number(k.split(':')[0])).drop(ref));
+                this.bsTex.delete(k);
+            });
         }
         // and its service-run clock stops (dropping the value ends its animation and links)
         if (this.bsClk && this.bsClk.size && !layout.widgets.some((w) => BS_TYPES[w.type])) {
@@ -2805,8 +2940,12 @@ class HudApp {
         // layout (drawn empty until the show plays), so pressing Play changes one small image and rebuilds nothing;
         // the calibration layouts only get it while the show plays (there it would cost a layer)
         if (this.demo && (this.demo.playing() || !CAL_LAYOUTS[name])) {
-            const tag = DemoShow.tagWidget(this.target, shown, (l) => { const p = this._plan(l, Math.floor(area / SHEET_AREA_FRAC), waste); return { over: over(p), layers: p.length, px: p.reduce((a, e) => a + (e.kind === 'sheet' ? e.w * e.h : 0), 0) }; });
-            if (tag) shown.push(tag);
+            const cost = (l) => { const p = this._plan(l, Math.floor(area / SHEET_AREA_FRAC), waste); return { over: over(p), layers: p.length, px: p.reduce((a, e) => a + (e.kind === 'sheet' ? e.w * e.h : 0), 0) }; };
+            const tag = DemoShow.tagWidget(this.target, shown, cost);
+            // never at the theme's cost: a tag that would take a connection past cluster-render's 8 layers is left out (Mario's
+            // first connection holds 8: the tag made it 9 and the service refused one of the theme's own layers, Dec 8 2026)
+            if (tag && (!cost(shown.concat([tag])).over || cost(shown).over)) shown.push(tag);
+            else if (tag) this.log.info('layout "' + name + '": no room for the DEMO tag (it would need a 9th layer on a connection)');
         }
         let maxPx = Math.floor(area / SHEET_AREA_FRAC), plan = this._plan(shown, maxPx, waste);
         while (over(plan) && (maxPx !== Infinity || waste !== Infinity)) {
@@ -2955,7 +3094,7 @@ class HudApp {
                 if (!fs) { this.log.info('widget "' + w.id + '": left out at Beerus level ' + this._bsLevel(w.type)); return; }
                 let wz = false;
                 if (w.mapWin && this.mapWinCfg) {
-                    const cut = winShader(fs, w.x, w.y, w.w, w.h);
+                    const cut = winShader(fs, w.x, w.y, w.w, w.h, this.mapWinCfg.glow === true);
                     if (cut) { fs = cut; wz = true; } else this.log.warn('widget "' + w.id + '": its shader could not take the Waze window');
                 }
                 w.wzOn = wz;
@@ -3244,6 +3383,34 @@ class HudApp {
                 if (cv) c.link(ref, 'u_clock', cv);
             }
             if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33); }
+        } else if (SKY_TYPES[w.type]) {
+            // Batman's picture, or SpiderMan's city or its man (each its own atlas, kept per connection)
+            const a = this._bsAsset(x, SKY_TYPES[w.type]);
+            if (a) c.bind(ref, 'u_ctex', a);
+            c.uniform(ref, 'u_cm', [0, 0, 0, 0], { type: 'vec4' });
+            c.uniform(ref, 'u_cb', [0, 0, 0, 0], { type: 'vec4' });
+            x.last = null; x.cb = null;
+            // the clock: the Mario ghosts' (a value shared per connection, else a uniform), 60 times a second as Beerus Space's
+            // (the owner, Dec 8 2026: at 30 the cape and the light in Sport looked choppy)
+            c.uniform(ref, 'u_clock', [0]);
+            if (c.values) {
+                if (!this.marioClk) this.marioClk = new Map();
+                let cv = this.marioClk.get(x.ci);
+                if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
+                if (cv) c.link(ref, 'u_clock', cv);
+            }
+            if (this.marioClockTimer && this.marioClockMs !== 16) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }
+            if (!this.marioClockTimer) { this.marioClockMs = 16; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 16); }
+        } else if (w.type === 'citywin') {
+            const v4c = (k) => { const q = color(t, k); return [q[0] / 255, q[1] / 255, q[2] / 255, (isNum(q[3]) ? q[3] : 255) / 255]; };
+            c.uniform(ref, 'u_size', [w.w, w.h]);
+            c.uniform(ref, 'u_value', [0]);
+            c.uniform(ref, 'u_seg', [w.segments || 10, isNum(w.gap) ? w.gap : 4, w.cols || 1, w.colGap || 0], { type: 'vec4' });
+            c.uniform(ref, 'u_at', w.at || [2, 2]);
+            c.uniform(ref, 'u_lit', v4c('fg'), { type: 'vec4' });
+            c.uniform(ref, 'u_amb', v4c('cityAmber'), { type: 'vec4' });
+            c.uniform(ref, 'u_red', v4c('hot'), { type: 'vec4' });
+            c.uniform(ref, 'u_off', v4c('cityOff'), { type: 'vec4' });
         } else if (w.type === 'bssky' || w.type === 'bsaura' || w.type === 'bsplanet') {
             // a simpler level may not declare every uniform or the sampler: only what its shader has is sent
             const fs = this.bsFs.get(w.id) || '', has = (u) => fs.indexOf(u) >= 0;
@@ -3566,7 +3733,7 @@ class HudApp {
                 if (title) this.log.info('media: now "' + title + '" by ' + (artist || '?') + ' (lines: ' + JSON.stringify(m.raw.slice(0, 4)) + (m.raw[4] ? ', rows ' + m.raw[4] : '') + ', track ' + v.trackId + ')');
                 // a new song: its progress may already have come (the head unit sends either first); kept when it is this track's
                 const same = m.progTrack !== undefined && v.trackId !== undefined && String(m.progTrack) === String(v.trackId);
-                if (!same) { m.elapsed = 0; m.total = 0; m.moved = 0; }
+                if (!same) { m.elapsed = 0; m.total = 0; m.moved = 0; m.base = 0; m.baseAt = Date.now(); m.playing = true; m.fine = false; }
                 m.since = Date.now();
             }
             m.title = title; m.artist = artist; m.track = v.trackId;
@@ -3574,9 +3741,11 @@ class HudApp {
             const e = Number(v.elapsed), t = Number(v.total);
             if (!isFinite(e) || !isFinite(t) || v.hasProgress === false) { m.total = 0; return; }
             // milliseconds or seconds: a track over ~3 hours in seconds is unlikely, so a big total is ms
-            const k = t > 10800 ? 1000 : 1;
-            if (e / k !== m.elapsed) m.moved = Date.now();
-            m.elapsed = e / k; m.total = t / k; m.at = Date.now(); m.progTrack = v.trackId;
+            const k = t > 10800 ? 1000 : 1, now = Date.now(), pos = e / k;
+            const newTrack = m.progTrack === undefined || String(m.progTrack) !== String(v.trackId) || !m.total;
+            this._mediaClock(m, pos, now, newTrack, k === 1000);
+            if (pos !== m.elapsed) m.moved = now;
+            m.elapsed = pos; m.total = t / k; m.at = now; m.progTrack = v.trackId;
         }
     }
 
@@ -3586,8 +3755,13 @@ class HudApp {
         if (!on) { this.lyrics.song('', '', 0); return tok === 'lyricInfo' ? 'NOTHING PLAYING' : ''; }
         // the song's length picks the right version of it: wait for it (5 s at most: some sources never send one)
         if (m.total > 0 || Date.now() - (m.since || 0) > 5000) this.lyrics.song(m.title, m.artist, m.total || 0);
-        if (tok === 'lyricSong') { const t = (m.title + (m.artist ? '  -  ' + m.artist : '')).replace(/[^\x20-\x7e]/g, ''); return t.length > 44 ? t.slice(0, 41) + '...' : t; }
-        const a = this.lyrics.at(this._mediaElapsed());
+        if (tok === 'lyricSong') {
+            // Musixmatch's lyrics are credited (its terms): the song and "LYRICS BY MUSIXMATCH" take turns, 6 s each
+            if (this.lyrics.source === 'musixmatch' && this.lyrics.state === 'synced' && Math.floor(Date.now() / 6000) % 2 === 1) return 'LYRICS BY MUSIXMATCH';
+            const t = (m.title + (m.artist ? '  -  ' + m.artist : '')).replace(/[^\x20-\x7e]/g, ''); return t.length > 44 ? t.slice(0, 41) + '...' : t;
+        }
+        const e = this._mediaElapsed(), shift = (Number(this.setting('lyricShift')) || 0) / 1000;   // the timing setting, ms (+: earlier)
+        const a = this.lyrics.at(e === null ? null : e + shift);
         if (tok === 'lyricInfo') {
             return { synced: '', looking: 'LOOKING UP THE LYRICS', missing: 'NO TIMED LYRICS FOR THIS SONG', instrumental: 'INSTRUMENTAL',
                 offline: 'NO INTERNET FOR LYRICS', none: '' }[a.state] || '';
@@ -3604,12 +3778,36 @@ class HudApp {
     /** Something is playing that has a title (the music panel shows it; "showWhen": "media"). */
     _mediaOn() { return !!(this.media && this.media.title); }
 
-    /** The track's elapsed seconds now: carried on from the last value while it was still moving (playing). */
+    /**
+     * The song's clock (Dec 8 2026, the owner's video: the Lyric HUD stood on one line for 14 s). It used to count on from
+     * the last position only for 2.5 s after the position last changed, and the head unit sends it seldom, so the clock
+     * stopped between. Now it runs from the last position for as long as the song plays, and a position decides only:
+     *   - playing or paused: it moved on since the last one (playing), or it stayed the same for over 1.2 s (paused);
+     *   - where the clock is: a jump of more than 1.5 s (a seek, a new song) puts it there; otherwise a position the head
+     *     unit counts in whole seconds (it floors them) keeps the clock within the second it names: moved up when the clock
+     *     is behind it, pulled back when a second or more ahead, left alone inside it (so it doesn't step back a second at
+     *     every report); a position in ms ("fine") is taken as it comes.
+     */
+    _mediaClock(m, pos, now, newTrack, fine) {
+        const est = this._mediaElapsed();
+        if (newTrack || est === null || m.base === undefined) { m.base = pos; m.baseAt = now; m.playing = true; m.fine = fine; return; }
+        const de = pos - m.elapsed, dt = (now - m.at) / 1000;
+        if (de > 0.2 || de < -0.5) m.playing = true;                  // moved on (or back: a seek)
+        else if (de === 0 && dt >= 1.2 && now - m.moved >= 1200) m.playing = false;
+        m.fine = fine;
+        const set = (p) => { m.base = p; m.baseAt = now; };
+        if (!m.playing) { set(pos); return; }
+        if (fine || Math.abs(pos - est) > 1.5) { set(pos); return; }
+        if (est < pos) set(pos);                                      // behind the second it names
+        else if (est >= pos + 1) set(pos + 0.95);                     // a second or more ahead of it
+    }
+
+    /** The track's elapsed seconds now: the song's clock (_mediaClock), running while it plays. */
     _mediaElapsed() {
         const m = this.media;
-        if (!m || !m.total) return null;
-        const run = Date.now() - m.moved < 2500 ? (Date.now() - m.at) / 1000 : 0;
-        return Math.min(m.total, m.elapsed + run);
+        if (!m || !m.total || m.base === undefined) return null;
+        const run = m.playing ? (Date.now() - m.baseAt) / 1000 : 0;
+        return Math.max(0, Math.min(m.total, m.base + run));
     }
 
     /** Showcase's colour (rgb 0..255): the "scColor" setting's, or the drive mode's with 'mode'. */
@@ -3656,6 +3854,12 @@ class HudApp {
      */
     _relayTake(kind, buf, h) {
         const gone = () => { if (typeof buf === 'string') { try { fs.unlinkSync(buf); } catch (e) { /* gone */ } } };
+        if (kind === 'loc') {
+            // the phone page's Weather button: where the phone is, for the weather in the theme ({ lat, lon } as JSON)
+            let j = null;
+            try { j = JSON.parse(Buffer.isBuffer(buf) ? buf.toString('utf8') : ''); } catch (e) { /* not JSON */ }
+            return j && this.fxPlace(Number(j.lat), Number(j.lon)) ? null : 'The car could not keep the location';
+        }
         if (kind !== 'clear' && !this._parkedSlow()) { gone(); return 'Only while the car is parked'; }
         if (kind === 'pic') return this.shows.savePicture(buf) ? null : 'The picture is the wrong size: update the phone page';
         if (kind === 'clip') { if (typeof buf !== 'string') return 'Broken clip'; return this.shows.takeClip(buf) ? null : 'The clip is the wrong size: update the phone page'; }
@@ -3674,6 +3878,57 @@ class HudApp {
         return !!(st && (st.state === 'showing' || st.state === 'starting') && (st.target || 'map') === 'map' && !st.hosted);
     }
     /** The car in Park (or, with no gear known, standing still): the clip plays. */
+    /* ---------------- the welcome and goodbye, the weather in the theme (cluster_fx.js) ---------------- */
+
+    /** One of our themes shows on the cluster and the car is on: the fx connection may have layers. */
+    _fxWanted() {
+        return this.target === 'panel' && !!this.activeName && this.activeName !== 'off' && !this.vehHeld && !this.vstate.hold() && !this.guardHit
+            && !(this.screen && this.screen.yielded) && this.client.ready;
+    }
+    /** The weather to show now: the "weather" setting's preview, else the weather where the car is (and the sun). */
+    _fxWeather() {
+        const set = this.ctx.settings.item('weather') ? this.setting('weather') : 'off';
+        if (!set || set === 'off') return null;
+        if (set === 'storm') return { kind: 'rain', storm: true, strength: 1 };
+        if (set !== 'auto') return { kind: set, strength: set === 'stars' || set === 'dusk' ? 1 : 0.75 };
+        const w = this.weatherSrc ? this.weatherSrc.now() : null;
+        if (w && (w.kind === 'rain' || w.kind === 'snow')) return { kind: w.kind, storm: w.storm, strength: w.strength };
+        if (w && w.storm) return { kind: 'rain', storm: true, strength: 0.6 };
+        if (w && w.kind === 'fog') return { kind: 'fog', strength: 0.7 };
+        // dry: the sun by the place (sun.js): a glow round sunrise and sunset, shooting stars on a clear night
+        const p = this.weatherSrc && this.weatherSrc.where();
+        const pl = p ? [p.lat, p.lon] : this._sunPlace(), now = Date.now();
+        for (const off of [-1, 0, 1]) {
+            const t = sun.sunTimes(now + off * 86400000, pl[0], pl[1]);
+            if (t && (Math.abs(now - t.sunrise) < 40 * 60000 || Math.abs(now - t.sunset) < 40 * 60000)) return { kind: 'dusk', strength: 1 };
+        }
+        if (w && w.kind === 'clear' && sun.isNight(now, pl[0], pl[1])) return { kind: 'stars', strength: 1 };
+        return null;
+    }
+    /** Every 250 ms: the goodbye when the car is put in Park after a drive, the welcome again when it is driven off. */
+    _fxTick() {
+        const d = this.car.data(), v = this._raw('speed');
+        if (isNum(v) && v > 10 && !d.demo) this.fxDrove = true;
+        const inP = d.stage === 'P' && !d.demo && (!isNum(v) || v < 1);
+        if (inP && this.fxDrove && !this.fxParked && this._fxWanted() && this.setting('intro') !== false && !this.fx.busy()) {
+            if (!this.fxParkSince) this.fxParkSince = Date.now();
+            else if (Date.now() - this.fxParkSince > 1000) { this.fxParked = true; this.fxDrove = false; this.fx.goodbye(); }
+        } else if (!inP) this.fxParkSince = 0;
+        if (this.fxParked && !inP) { this.fxParked = false; if (this.fx.shut()) this.fx.welcome(); }
+        if (this.fxParked && !this.fx.shut()) this.fxParked = false;      // it opened again by itself (SHUT_MS)
+        this._fxWxCheck = (this._fxWxCheck || 0) + 1;
+        if (this._fxWxCheck % 40 === 0) this.fx.sync();                  // the weather, every 10 s
+    }
+    /** "intro" switched on: the welcome plays, so it can be seen. */
+    fxPreview() { if (this.fx && this._fxWanted()) { this.fx.cover(); clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => this._guard('welcome', () => this.fx.welcome()), 400); } }
+    /** The phone page sent where it is (its Weather button). */
+    fxPlace(lat, lon) {
+        if (this.weatherSrc) return this.weatherSrc.setPlace(lat, lon);
+        // the HUD's link: kept where the cluster's weather reads it (the same data folder)
+        if (!isNum(lat) || !isNum(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return false;
+        try { fs.writeFileSync(path.join(this.ctx.dataDir || '.', 'location.json'), JSON.stringify({ lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100, at: Date.now() })); return true; } catch (e) { return false; }
+    }
+
     _parkedNow() {
         const d = this.car.data(), v = this._raw('speed');
         if (d.demo === true) return true;
@@ -3741,6 +3996,18 @@ class HudApp {
         this.flash = flashing ? Math.floor(now / 62.5) % 2 === 0 : false;
         // the count-in's latched flash: the shift bars and arcs flash with it at 5 Hz (shift_cue.js)
         if (!flashing && this._countIn() && this.cue.now.shift) this.flash = this.cue.blink(now);
+        // a theme with an animation clock: the readouts go out with its frames (_frameWidgets), not on this timer
+        if (!this.marioClockTimer) this.widgets.forEach((x) => this._guard('widget ' + x.w.id, () => this._update(x, now, false)));
+    }
+
+    /**
+     * The readouts (speed, rpm, gauges) updated just before the theme clock goes out, about 30 times a second, so
+     * cluster-render draws them in the same frame as the animation instead of in frames of their own between its frames
+     * (the owner, Dec 9 2026: on Lighter the speedo was much better but still a little behind).
+     */
+    _frameWidgets(now) {
+        if (!this.client.ready || now - (this.fwAt || 0) < 28) return;
+        this.fwAt = now;
         this.widgets.forEach((x) => this._guard('widget ' + x.w.id, () => this._update(x, now, false)));
     }
 
@@ -3979,7 +4246,7 @@ class HudApp {
             x.last = key;
             x.c.uniform(x.ref, 'u_value', [q]);
             x.c.uniform(x.ref, 'u_flash', [this.flash ? 1 : 0]);
-        } else if (w.type === 'arc' || w.type === 'meter') {
+        } else if (w.type === 'arc' || w.type === 'meter' || w.type === 'citywin') {
             // a meter with a "slot" (Dyno) shows the bar of whatever sensor that readout slot shows (TILE_BAR)
             let sig = w.signal, mn = w.min, mx = w.max, ab = false;
             if (w.slot) {
@@ -4142,6 +4409,22 @@ class HudApp {
                 hard = Math.round((w.mode === 'sport' ? cl(((isNum(rpm) ? rpm : 0) - 1500) / 5500) : cl((isNum(kmh) ? kmh * 0.621371 : 0) / 80)) * 20) / 20;
             }
             if (hard !== x.hard || force) { x.hard = hard; x.c.uniform(x.ref, 'u_s', [w.mode === 'sport' ? 1 : 0, hard]); }
+        } else if (SKY_TYPES[w.type]) {
+            // Sport lights the sky (SpiderMan: night falls); the cape flaps faster with the speed (0..120 mph) and the light pulses faster with the revs.
+            // Eased here, every tick, toward where they should be (about 0.3 s): no 5 % steps that made the cape and the pulse
+            // jump, and Sport's light fades in and out. (1.6.4 glided them in the service instead, and the car then showed the
+            // light in the mode before: in Comfort after Sport. Plain uniforms only.)
+            const kmh = this._raw('speed'), rpm = this._raw('rpm'), cl = (v) => Math.min(1, Math.max(0, v));
+            const goal = [this.driveMode === 'sport' ? 1 : 0, cl((isNum(kmh) ? kmh * 0.621371 : 0) / 120), cl(((isNum(rpm) ? rpm : 0) - 1000) / 5500), 0];
+            const dt = Math.min(0.2, Math.max(0, (now - (x.cmAt || now)) / 1000));
+            x.cmAt = now;
+            const k = 1 - Math.exp(-dt / 0.3);
+            x.cm = !x.cm || force ? goal.slice() : x.cm.map((v, i) => (Math.abs(goal[i] - v) < 0.004 ? goal[i] : v + (goal[i] - v) * k));
+            const m = x.cm.map((v) => Math.round(v * 1000) / 1000);
+            const key = m.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_cm', m, { type: 'vec4' });
         } else if (w.type === 'bssky') {
             const m = [this.driveMode === 'sport' ? 1 : 0, this.driveVariant === 'plus' ? 1 : 0, 0, 0];
             const key = m.join('|');

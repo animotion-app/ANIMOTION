@@ -84,6 +84,8 @@ function nativeOps(u) {
         case 11: i += 3 + 8 * u[i + 2]; break;              // GLYPHS atlas c n (8 words)*n
         case 12: case 17: i += 3; break;                    // LAYER id x y, XF s ox oy
         case 13: i += 4; break;                             // CLIP
+        case 15: i += 9; break;                             // QUAD (x y)*4 c: unknown here, the walk stopped and every
+                                                            // picture after a quad in the frame went black (the Screens cards)
         case 14: break;                                     // NOCLIP
         case OP_IMAGE: {
             if (i + 6 > n) return out || u;

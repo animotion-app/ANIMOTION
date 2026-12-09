@@ -59,6 +59,13 @@ class Diag extends EventEmitter {
         return this;
     }
 
+    /** Drop the link: the TASU proxy and its response subscription go (an app that only needed one answer). */
+    close() {
+        const p = this.p;
+        this.p = null;
+        return p && this.signals.release ? this.signals.release(p) : Promise.resolve();
+    }
+
     _onResponse(v) {
         const err = v && v.errorCode;
         if (err !== undefined && err !== 'NO_ERROR' && err !== 0) { this.emit('tasError', String(err)); return; }

@@ -52,6 +52,25 @@ PUBLIC_KEY: '-----BEGIN PUBLIC KEY-----\nMFkw...\n-----END PUBLIC KEY-----\n',
 
 Bump the app's version and release. From that version on every car shows the activation screen until it has a code. **Make your own code first** (below) so your car keeps working.
 
+## 4. Lyrics from Musixmatch (the Lyric HUD)
+
+The Lyric HUD asks this server for timed lyrics first (`POST /v1/lyrics` with the car's licence: only activated cars get an
+answer), and LRCLIB after it. The server asks Musixmatch with its key, which stays here: never put it in the app or this
+repo, which is public.
+
+1. Get a Musixmatch API plan that includes **subtitles** (timed lyrics): developer.musixmatch.com. The free plan has
+   lyrics excerpts only, no subtitles; timed lyrics need a commercial plan.
+2. The Worker's **Settings → Variables and Secrets → Add**: `MUSIXMATCH_API_KEY` (secret), your key. Or
+   `npx wrangler secret put MUSIXMATCH_API_KEY`.
+3. That's it: within the hour every activated car with the Lyric HUD uses it (a car that found the key missing tries
+   again after an hour). Without the key, or when the plan's limit is reached, the cars use LRCLIB alone.
+
+Musixmatch's terms, as the app follows them: nothing is stored on the server, the car keeps their lyrics only for the song
+playing, calls the tracking pixel each time they show, and the HUD credits them ("LYRICS BY MUSIXMATCH" in turn with the
+song). Check your plan's own terms too.
+
+The Worker builds from the repo's **main** branch: merge this change into main as well as own-pack.
+
 ## Managing codes
 
 Easiest: open `https://animotion-activate.abbas-03-aa.workers.dev/admin` (works on a phone), type the admin key, and make, list, free or switch off codes.
