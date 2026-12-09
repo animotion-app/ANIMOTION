@@ -50,6 +50,20 @@ const TOWER2 = [[1600, 500, 1694, 660], [1614, 476, 1680, 500], [1632, 456, 1662
 
 const f = (n) => (+n).toFixed(4);
 
+// Room lights switching (Batman's buildings, SpiderMan's city at night), the owner's rhythm (Dec 9 2026): about five windows
+// switch at once every 10 s, and two or three more at each of two moments in between (3.4 s and 6.8 s after). A window keeps
+// its new state and switches again some 50..130 s later, so only the windows switching change at each moment. Each window
+// (by its id) belongs to one of the three moments and has its own period and phase, in 10 s steps; n: how many ids there are.
+const FLIP = [
+    'float hsh(float v) { return fract(sin(v * 12.9898) * 43758.5453); }',
+    'float flipLight(float id, float t, float n) {',
+    '    float c = hsh(id * 5.7), small = step(0.6, c);',
+    '    float off = small * (3.4 + 3.4 * step(0.8, c));',
+    '    float per = max(2.0, floor(mix(0.12 * n, 0.08 * n, small) + hsh(id * 2.3) * 3.0 - 1.0));',
+    '    float k = floor((t - off) / 10.0) + floor(hsh(id * 8.1) * per);',
+    '    return mod(floor(k / per), 2.0);',
+    '}',
+].join('\n');
 const SKY_FS = [
     'precision highp float;',
     'uniform sampler2D u_ctex;', 'uniform float u_clock;', 'uniform vec4 u_cm;', 'uniform vec4 u_cb;',
@@ -57,6 +71,7 @@ const SKY_FS = [
     'float tx(vec2 px) { return texture2D(u_ctex, px / vec2(' + f(LW) + ', ' + f(AT_H) + ')).r; }',
     'vec3 ycc(float y, float cb, float cr) { cb -= 0.5; cr -= 0.5; return vec3(y + 1.402 * cr, y - 0.344136 * cb - 0.714136 * cr, y + 1.772 * cb); }',
     // the cape's swing at a point dist px from the shoulders, its weight wg, at phase ph (px: x, y)
+    FLIP,
     'vec2 swing(float dist, float wg, float ph) {',
     '    return wg * vec2(3.5 * cos(dist / 70.0 - ph), 7.5 * sin(dist / 62.0 - ph) + 2.0 * sin(dist / 23.0 - 2.0 * ph));',
     '}',
@@ -66,13 +81,12 @@ const SKY_FS = [
     '    vec2 h = clamp(p * 0.5, vec2(0.5), vec2(959.5, 329.5));',
     '    float py = tx(p);',
     '    vec3 col = ycc(py, tx(vec2(h.x, 660.0 + h.y)), tx(vec2(960.0 + h.x, 660.0 + h.y)));',
-    // room lights in the buildings behind: now and then one switches (a lit one goes dark, a dark one lights), a few times a
-    // minute across the city: each window (its id from the atlas) gets a 2.5 % chance every 40..90 s of being switched then
+    // room lights in the buildings behind switch (a lit one goes dark, a dark one lights) to the owner's rhythm (Dec 9 2026):
+    // about five at once every 10 s, and two or three more at a random moment twice in between (shared/citydash.js FLIP)
     '    if (p.y >= ' + f(LIGHTS_Y) + ') {',
     '        float wid = floor(tx(vec2(p.x, ' + f(LIGHTS_ROW - LIGHTS_Y) + ' + p.y)) * 255.0 + 0.5);',
     '        if (wid > 0.5) {',
-    '            float per = 40.0 + mod(wid * 7.0, 50.0);',
-    '            float flip = step(0.975, fract(sin(wid * 12.9898 + floor((t + wid * 3.7) / per) * 78.233) * 43758.5453));',
+    '            float flip = flipLight(wid, t, 92.0);',
     '            float wasLit = step(0.35, py);',
     '            vec3 lit = vec3(0.86, 0.74, 0.40);',
     '            col = mix(col, mix(lit, vec3(0.05, 0.06, 0.10), wasLit), flip);',
@@ -166,4 +180,4 @@ const WIN_FS = [
     '}',
 ].join('\n');
 
-module.exports = { citysky: SKY_FS, citywin: WIN_FS, layout: { LW, LH, CAPE, AX, SPAN, SIG, WIN, PANEL, TOWER2, LAMP, MAP_MID } };
+module.exports = { FLIP, citysky: SKY_FS, citywin: WIN_FS, layout: { LW, LH, CAPE, AX, SPAN, SIG, WIN, PANEL, TOWER2, LAMP, MAP_MID } };

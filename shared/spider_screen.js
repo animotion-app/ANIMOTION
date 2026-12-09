@@ -9,7 +9,8 @@
  *   - building D: oil up its windows and on its plaque; the right tower: the rpm on its sign, its windows lighting up with
  *     the revs (amber from 500 under the redline, red from the redline),
  *   - a music player left of the moon (NOW PLAYING, an equaliser of lit windows, title, artist, progress, time),
- *   - red aircraft lights blinking on the towers and the billboard, and at night a few windows flashing on and off.
+ *   - red aircraft lights blinking on the towers and the billboard, and at night a few windows switching on and off now
+ *     and then (as on the cluster).
  * Numbers and labels in the font traced from the owner's font sheet (art/sp_c_*.json), each glyph a cached layer
  * (record.js makeLayer: drawn once, then only placed); the pictures are pixel images uploaded once (record.js setImage).
  *
@@ -144,10 +145,19 @@ function beacons(cv, t, night) {
         cv.circle(X(x), Y(y), 3.5, '#ff5a48');
     });
 }
-/** At night a few windows flash on and off (each its own rhythm). */
+const hsh = (v) => { const x = Math.sin(v * 12.9898) * 43758.5453; return x - Math.floor(x); };
+/** Is window i switched now? As the cluster (citydash FLIP): each window keeps a new state for its own period of 10 s steps,
+ * switching at a 10 s mark or 3.4 / 6.8 s after it; so now and then one or two of these change. */
+function flipped(i, t) {
+    const c = hsh(i * 5.7), small = c >= 0.6 ? 1 : 0, off = small * (3.4 + (c >= 0.8 ? 3.4 : 0));
+    const per = 3 + Math.floor(hsh(i * 2.3) * 4);
+    const k = Math.floor((t - off) / 10) + Math.floor(hsh(i * 8.1) * per);
+    return Math.floor(k / per) % 2 === 1;
+}
+/** At night a few windows switch on and off now and then. */
 function flashing(cv, t) {
     FLASH.forEach(([x, y, w, h], i) => {
-        if (Math.sin(Math.floor(t * 1.6 + i * 0.37) * 12.9898 + i * 78.233) * 43758.5453 % 1 > 0) cv.fillRect(X(x), Y(y), w * K, h * K, i % 4 === 3 ? '#bedcff' : '#ffd678');
+        if ((hsh(i + 0.5) < 0.5) !== flipped(i, t)) cv.fillRect(X(x), Y(y), w * K, h * K, i % 4 === 3 ? '#bedcff' : '#ffd678');
     });
 }
 function fit(cv, s, size, maxW, fontName) {

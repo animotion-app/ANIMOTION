@@ -6,8 +6,8 @@ skyscrapers painted in as the gauges (speed, fuel with the gear sign on its roof
   apps/custom_allinone/hud/art/spider-sky.json   R8 1920 x 1650 (shared/spiderdash.js AT_H):
         rows 0..659      the panel by day, its brightness (the man and his webs lifted off, the sky filled in)
         rows 660..989    its colour, Cb | Cr at half size
-        rows 990..1649   the night lights, a byte a pixel: 1..127 a window (its id: the shader lights it, keeps it lit or
-                         flashes it), 128..255 a star (its brightness)
+        rows 990..1649   the night lights, a byte a pixel: 1..63 a window lit or dark for the night (by its id), 64..127
+                         one window each that switches now and then (citydash FLIP), 128..255 a star (its brightness)
   apps/custom_allinone/hud/art/spider-fig.json   R8 1920 x 276 (spiderdash FIG_H): the moving parts, the man (brightness,
                          alpha, his short web line's alpha; Cb, Cr and his glow at half size), the long web line's alpha
                          (at x 1480) and its glow (quarter size)
@@ -78,9 +78,16 @@ def light_map(day, pan):
     128..255 in the sky."""
     rng = np.random.default_rng(3)
     L = np.zeros((LH, W), np.uint8)
-    for (x0, y0, x1, y1) in pan['windows']:
-        if y1 >= LH: continue
-        L[int(round(y0)):int(round(y1)), int(round(x0)):int(round(x1))] = rng.integers(1, 128)
+    wins = [w for w in pan['windows'] if w[3] < LH]
+    # 64 of the extension's windows (spread over both sides, big enough to see) switch now and then: ids 64..127, one
+    # window each; every other window and the picture's cells: ids 1..63, lit or dark for the night
+    big = [i for i, w in enumerate(wins) if (w[2] - w[0]) >= 4 and (w[3] - w[1]) >= 5]
+    pick = set(rng.choice(big, size=min(64, len(big)), replace=False).tolist())
+    k = 64
+    for i, (x0, y0, x1, y1) in enumerate(wins):
+        if i in pick: v, k = k, k + 1
+        else: v = int(rng.integers(1, 64))
+        L[int(round(y0)):int(round(y1)), int(round(x0)):int(round(x1))] = v
     pic = day[:, IMG_X:IMG_X + IMG_W].astype(np.float32).mean(2)
     loc = cv2.blur(pic, (7, 7))
     allow = np.zeros((H, IMG_W), bool)
@@ -96,7 +103,7 @@ def light_map(day, pan):
         used[y, x] = True
         s = 1 if (y - 372) / 260 < .35 else 2
         if rng.random() < .62:
-            L[y:y + s + 1, IMG_X + x:IMG_X + x + s + 1] = rng.integers(1, 128); n += 1
+            L[y:y + s + 1, IMG_X + x:IMG_X + x + s + 1] = rng.integers(1, 64); n += 1
     # stars: in the sky only, clear of the moon and the clouds
     sky = ~pan['nonsky'][:LH]
     sky[:, IMG_X:IMG_X + IMG_W] = False
@@ -123,7 +130,7 @@ CRATERS = [(-8, -6, 7, 18), (9, 4, 5, 14), (-2, 12, 4, 12), (12, -10, 3, 10), (-
 
 def night_of(day, lights, t=0.0):
     """The panel at night, as shared/spiderdash.js draws it (for the screen's picture and the previews): the day graded to
-    moonlit blue, the moon where the sun was, the windows lit (the flashing ones as at time t), the stars."""
+    moonlit blue, the moon where the sun was, the windows lit (as before any of them switches), the stars."""
     a = day.astype(np.float32) / 255
     lum = a @ np.array([0.30, 0.55, 0.15], np.float32)
     g = np.stack([np.interp(lum, STOPS, GRADE[:, c]) for c in range(3)], -1)
@@ -142,9 +149,7 @@ def night_of(day, lights, t=0.0):
     rows = min(LH, a.shape[0])
     v = lights[:rows].astype(np.float32)
     idv = np.where((v > 0) & (v < 128), v, 0)
-    h1 = hsh(idv)
-    flash_on = hsh(idv + np.floor(t * 1.6 + idv * 0.37)) > 0.5
-    on = (idv > 0) & ((h1 < 0.33) | ((h1 < 0.62) & flash_on))
+    on = (idv > 0) & np.where(idv > 63.5, hsh(idv) < 0.5, hsh(idv) < 0.45)     # as the shader before any switch
     col = WARM[np.floor(hsh(idv * 3.1) * 4).astype(int).clip(0, 3)] * (0.55 + 0.45 * hsh(idv * 7.7))[..., None]
     sub = n[:rows]
     sub[on] = col[on]

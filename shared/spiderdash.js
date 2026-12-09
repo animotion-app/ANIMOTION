@@ -50,6 +50,7 @@ const WIN = {
 const PANEL = { speed: [98, 252, 282, 322], rpm: [1726, 252, 1892, 322], fuel: [414, 414, 556, 446], oil: [1268, 358, 1400, 392],
     gear: [420, 296, 548, 372] };
 
+const { FLIP } = require('./citydash');
 const f = (n) => (+n).toFixed(4);
 const TEX = 'float tx(vec2 px) { return texture2D(u_ctex, px / vec2(' + f(LW) + ', ' + f(AT_H) + ')).r; }';
 const TEX_FIG = 'float tx(vec2 px) { return texture2D(u_ctex, px / vec2(' + f(LW) + ', ' + f(FIG_H) + ')).r; }';
@@ -60,7 +61,7 @@ const SKY_FS = [
     'precision highp float;',
     'uniform sampler2D u_ctex;', 'uniform float u_clock;', 'uniform vec4 u_cm;', 'uniform vec4 u_cb;',
     'varying vec2 v_uv;',
-    TEX, YCC, HASH,
+    TEX, YCC, HASH, FLIP,
     'void main() {',
     '    vec2 p = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
     '    float t = u_clock, sport = u_cm.x;',
@@ -89,11 +90,12 @@ const SKY_FS = [
     '            cr += clamp(3.8 - length(mq - vec2(12.0, -10.0)), 0.0, 1.0) * 0.039;',
     '            n = mix(n, vec3(0.925, 0.941, 0.980) - cr, disc);',
     '        }',
-    // the light map: windows (lit, dark, or flashing on and off, by their id) and stars (twinkling a little)
+    // the light map: windows 1..63 lit or dark for the night (by their id), 64..127 one window each that switches now and
+    // then (Batman's rhythm, citydash FLIP: about five every 10 s, two or three in between); stars (twinkling a little)
     '        float v = floor(tx(vec2(p.x, ' + f(LROW) + ' + p.y)) * 255.0 + 0.5);',
     '        if (v > 0.5 && v < 127.5) {',
-    '            float h1 = hs(v);',
-    '            float on = step(h1, 0.33) + step(0.33, h1) * step(h1, 0.62) * step(0.5, hs(v + floor(t * 1.6 + v * 0.37)));',
+    '            float on = step(hs(v), 0.45);',
+    '            if (v > 63.5) on = mod(step(hs(v), 0.5) + flipLight(v, t, 64.0), 2.0);',
     '            float k = floor(hs(v * 3.1) * 4.0);',
     '            vec3 wc = k < 0.5 ? vec3(1.0, 0.839, 0.471) : k < 1.5 ? vec3(1.0, 0.769, 0.376) : k < 2.5 ? vec3(1.0, 0.902, 0.627) : vec3(0.745, 0.863, 1.0);',
     '            n = mix(n, wc * (0.55 + 0.45 * hs(v * 7.7)), on);',
