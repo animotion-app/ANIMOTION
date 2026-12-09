@@ -82,7 +82,8 @@ const licensed = (ctx) => getLicence(ctx).state !== 'need';
 // settings taken out on Dec 8 2026 (no longer used here): a value saved before is dropped, so it can't still act
 const GONE = ['inHybrid', 'inElectric', 'buttonTest', 'pressureUnits', 'powerUnits', 'shiftCue', 'smartTemps', 'showBoost', 'cameraNotch',
     'warnOil', 'warnCoolant', 'warnBoost', 'gFlipLat', 'gFlipLong', 'gRange', 'gTrail', 'badge', 'badgeBMW', 'scColor', 'bsClock',
-    'hud_showClock', 'hud_showOil', 'hud_showCoolant', 'hud_showBoost'];
+    'hud_showClock', 'hud_showOil', 'hud_showCoolant', 'hud_showBoost',
+    'holiday'];      // Holiday editions: off the Settings tab (the owner, Dec 9 2026), so a saved choice goes back to Off
 function dropGone(settings) {
     const v = settings && settings.values;
     if (!v || !settings.file) return;
@@ -152,10 +153,10 @@ function openPage(ctx, e, host) {
         title: ctx.spec.title, what: 'cluster', host: host || undefined,
         look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', bs: 'space · planet dials', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport' } },
         tabs: ['look', 'hud', 'screens', 'bmw', 'map', 'phone', 'settings'],
-        settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'holiday', 'demo'],
+        settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'demo'],
         // the Settings tab's filters (page.js settingsTab); the HUD's settings are here too (its page has no Settings tab)
         settingGroups: [
-            { id: 'general', name: 'General', keys: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'shiftBefore', 'coldGuard', 'autoStart', 'holiday', 'demo'] },
+            { id: 'general', name: 'General', keys: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'shiftBefore', 'coldGuard', 'autoStart', 'demo'] },
             { id: 'cluster', name: 'Cluster', keys: ['animRate', 'intro', 'weather', 'nightDim', 'bcThemes', 'keepStrip', 'msgRoom', 'oemPicture', 'oemOverMap', 'oemTint', 'marioBpm'] },
             { id: 'hud', name: 'HUD', strip: /^HUD: /, keys: ['hud_on', 'hud_follow', 'hud_navDirections', 'hud_lyricShift'] },
         ],
