@@ -181,6 +181,10 @@
  *             (one R8 asset from tools/bake_city_art.py, kept per connection and dropped when another theme shows; on the
  *             clock below), and a skyscraper's lit windows ("signal", "min", "max" like meter; "cols", "colGap",
  *             "segments", "gap", "at": amber from, red from as fractions).
+ *   spidersky / spiderfig  effect layers, the SpiderMan theme (shared/spiderdash.js, layout from tools/gen_spider_cluster.js):
+ *             the owner's sunset city, at night in Sport (moon, stars, lit and flashing windows), aircraft lights blinking,
+ *             and the swinging man with his web lines rippling in the wind (one R8 asset from tools/bake_spider_art.py, kept
+ *             per connection and dropped when another theme shows; on the clock below). Its gauges are citywin columns.
  * Text "outline" (a two-tone font with a fill atlas, hud_text.js): the glyph in that role, its fill in "color" / "color2";
  *   "sportOutline" / "sportColor" / "sportColor2": the roles while the car is in Sport.
  * Any image widget: "own": true gives it its own image layer instead of a place in a packed sheet (above).
@@ -426,7 +430,9 @@ function msgPixels(buf, rects, ox, oy, lw, lh) {
 const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
 // the Game Boi consoles that widen for the Waze window (u_e.x / u_gbm.z: px each way, hud.js mapShift)
 const GB_CONSOLES = { gbdash: true, gbcdash: true, gbcheat: true };
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true };   // effects on the ghosts' clock (u_clock, hud.js)
+// the picture themes' effect layers and the atlas each one samples (Batman, SpiderMan): u_cm, u_cb and the clock as citysky
+const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky', spiderfig: 'spider-fig' };
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, spiderfig: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
@@ -455,10 +461,10 @@ const TARGET_SIZES = { hud: [800, 480], panel: [1920, 720] };
 const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
 const BC_HOLD_MS = 800;          // BC held this long: the next theme instead (a short press opens the theme's Waze window)
 // HUD layouts that swap with their Sport version by themselves (picking either one for any mode: the rev bar in Sport only)
-const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbb: 'gbb_sport', gbc: 'gbc_sport', bs: 'bs_sport', city: 'city_sport' };
+const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbb: 'gbb_sport', gbc: 'gbc_sport', bs: 'bs_sport', city: 'city_sport', spider: 'spider_sport' };
 // Custom Clusters' own HUD (config.mergedHud, Dec 5 2026): with "HUD matches the cluster" on, the HUD layout that goes
 // with the cluster theme picked now (its Sport twin swaps in by itself)
-const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbb: 'gbb', gbc: 'gbc', bs: 'bs', city: 'city' };
+const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbb: 'gbb', gbc: 'gbc', bs: 'bs', city: 'city', spider: 'spider' };
 // the all-in-one app (config.merged: the cluster and the HUD in one app) says what it draws here about every second,
 // one file per target; Custom Clusters and Custom HUDs (config.yieldToMerged) step aside on that target while it is
 // fresh and on, so two apps never draw on the cluster or the HUD at once
@@ -1314,10 +1320,11 @@ class HudApp {
             this.widgets.forEach((x) => { if (x.c && x.ref && GB_CONSOLES[x.w.type]) this._guard('widget ' + x.w.id, () => this._update(x, now, false)); });
         }
         const f = ease(this.mapWinF), R = cfg.rect;
-        // Batman (citysky): its searchlight plays the widening part ("shift": 1 gives the layout that phase), then the window
+        // Batman (citysky): its searchlight plays the widening part ("shift": 1 gives the layout that phase), then the window;
+        // SpiderMan (spidersky, spiderfig) the same way: the man's web shot, then the window
         const cb = [Math.round(ease(this.mapExt) * 100) / 100, Math.round(f * 100) / 100, 0, 0], cbk = cb.join(',');
         this.widgets.forEach((x) => {
-            if (x.w.type !== 'citysky' || !x.c || !x.ref || x.cb === cbk) return;
+            if (!SKY_TYPES[x.w.type] || !x.c || !x.ref || x.cb === cbk) return;
             x.cb = cbk;
             x.c.uniform(x.ref, 'u_cb', cb, { type: 'vec4' });
         });
@@ -2804,6 +2811,8 @@ class HudApp {
             const keep = {};
             if (layout.widgets.some((w) => BS_TYPES[w.type])) { keep['bs-sky'] = true; keep['bs-pl'] = true; }
             if (layout.widgets.some((w) => w.type === 'citysky')) keep['city-sky'] = true;
+            if (layout.widgets.some((w) => w.type === 'spidersky')) keep['spider-sky'] = true;
+            if (layout.widgets.some((w) => w.type === 'spiderfig')) keep['spider-fig'] = true;
             Array.from(this.bsTex.keys()).forEach((k) => {
                 const ref = this.bsTex.get(k), name = k.slice(k.indexOf(':') + 1);
                 if (keep[name]) return;
@@ -3321,8 +3330,9 @@ class HudApp {
                 if (cv) c.link(ref, 'u_clock', cv);
             }
             if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), 33); }
-        } else if (w.type === 'citysky') {
-            const a = this._bsAsset(x, 'city-sky');
+        } else if (SKY_TYPES[w.type]) {
+            // Batman's picture, or SpiderMan's city or its man (each its own atlas, kept per connection)
+            const a = this._bsAsset(x, SKY_TYPES[w.type]);
             if (a) c.bind(ref, 'u_ctex', a);
             c.uniform(ref, 'u_cm', [0, 0, 0, 0], { type: 'vec4' });
             c.uniform(ref, 'u_cb', [0, 0, 0, 0], { type: 'vec4' });
@@ -4277,8 +4287,8 @@ class HudApp {
                 hard = Math.round((w.mode === 'sport' ? cl(((isNum(rpm) ? rpm : 0) - 1500) / 5500) : cl((isNum(kmh) ? kmh * 0.621371 : 0) / 80)) * 20) / 20;
             }
             if (hard !== x.hard || force) { x.hard = hard; x.c.uniform(x.ref, 'u_s', [w.mode === 'sport' ? 1 : 0, hard]); }
-        } else if (w.type === 'citysky') {
-            // Sport lights the sky; the cape flaps faster with the speed (0..120 mph) and the light pulses faster with the revs.
+        } else if (SKY_TYPES[w.type]) {
+            // Sport lights the sky (SpiderMan: night falls); the cape flaps faster with the speed (0..120 mph) and the light pulses faster with the revs.
             // Eased here, every tick, toward where they should be (about 0.3 s): no 5 % steps that made the cape and the pulse
             // jump, and Sport's light fades in and out. (1.6.4 glided them in the service instead, and the car then showed the
             // light in the mode before: in Comfort after Sport. Plain uniforms only.)
