@@ -11,7 +11,7 @@ id = "f37582d308c34fe19c292a65f7d2aa8d"
 APP_ID = "animotion"
 SHOP_NAME = "ANIMOTION"
 SHOP_URL = "https://animotionapp.co.uk/#pricing"   # the website's buy section, shown on the code page
-GUIDE_URL = "https://cdn.shopify.com/s/files/1/1120/4087/0220/files/Animotion_Installation_and_Activation_Guide.pdf"   # the PDF guide (Shopify Files), linked on the code page
+GUIDE_URL = "https://cdn.shopify.com/s/files/1/1120/4087/0220/files/Animotion_Installation_and_Activation_Guide.pdf?v=1796857525"   # the PDF guide (Shopify Files), linked on the code page
 PRODUCT_MATCH = "ANIMOTION"   # optional: only orders with a line whose title or SKU contains this get a code
 
 # Secrets (never in this file):
