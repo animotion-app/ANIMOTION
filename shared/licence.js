@@ -115,7 +115,7 @@ class Licence {
                 const changed = vin !== this.vin;
                 this.vin = vin;
                 if (changed) { try { fs.writeFileSync(this.vinFile, JSON.stringify({ vin })); } catch (e) { /* read-only */ } }
-                this.log.info('licence: car ' + vin.slice(0, 3) + '...' + vin.slice(-6));
+                this.log.info('licence: car ' + vin.slice(0, 3) + '...' + vin.slice(-6) + ', model code ' + vin.slice(3, 7) + ' (VIN letters 4 to 7: which BMW model)');
                 this._check();
                 this._changed();
             } else if (tries < 5) {

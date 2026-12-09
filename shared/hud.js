@@ -1169,6 +1169,7 @@ class HudApp {
         const tag = ci ? ' [connection ' + (ci + 1) + ']' : '';
         c.on('ready', () => {
             this.log.info('cluster-render ready' + tag + ' (backend=' + c.backend + (c.hostLayers ? ', hosts from layers' : '') + ')');
+            if (ci === 0) this._carScreens(c);
             if (ci === 0 && this.waze && this.target === 'panel') this.waze.hosting(c.hostLayers === true);
             if (ci === 0) this._rebuild(); else this._status();
         });
@@ -1970,6 +1971,7 @@ class HudApp {
             return there ? this.label + ': connecting to cluster-render' : this.label + ' off: cluster-render is not installed or not running';
         }
         if (this.problem) return this.label + ': ' + this.problem;
+        if (this.noTarget) return this.label + ' off: ' + this.noTarget;
         const byMode = this.setting('byMode') === true;
         const mode = byMode ? (this.driveRaw ? ' (drive mode not recognised: the car sends ' + this.driveRaw + ')'
             : this.driveMode ? ' (' + MODE_NAME[this.driveMode] + ')' : ' (drive mode not seen yet)') : '';
@@ -1993,6 +1995,38 @@ class HudApp {
         const theme = THEMES[this.themeName] ? THEMES[this.themeName].name : this.themeName;
         const auto = this.setting('hudTheme') === 'auto' ? ' (Auto)' : '';
         return this.label + ' on' + mode + ': ' + name + ' layout, ' + theme + ' theme' + auto + layers + demo + drawn;
+    }
+
+    /**
+     * What this car offers (the owner, Dec 9 2026: other ID7 models): the screens cluster-render says it can draw on (its
+     * hello's targets, names and sizes when it gives them), once per change in the log and in <data>/car_screens.json, so
+     * any customer's log tells which car and screens it ran on. A car whose cluster-render has no target for this app
+     * (no digital cluster: Live Cockpit Plus' dials; no head-up display) gets a plain reason on the status line instead
+     * of a theme that never shows.
+     */
+    _carScreens(c) {
+        const t = c.targets;
+        if (!t) return;
+        // a comma-separated list of names ("hud,map,panel", the protocol's), else a list or { name: size }
+        const names = typeof t === 'string' ? t.split(',').map((x) => x.trim()).filter(Boolean)
+            : Array.isArray(t) ? t.map((x) => (x && (x.name || x.target)) || String(x)) : Object.keys(t);
+        const size = (n) => {
+            if (typeof t === 'string') return '';
+            const v = Array.isArray(t) ? t.find((x) => x && (x.name || x.target) === n) : t[n];
+            const wh = Array.isArray(v) ? v : v && (v.size || (v.w && [v.w, v.h]) || (v.width && [v.width, v.height]));
+            return Array.isArray(wh) && wh.length >= 2 ? ' ' + wh[0] + 'x' + wh[1] : '';
+        };
+        const line = names.map((n) => n + size(n)).join(', ') || 'none';
+        if (line !== this.carScreensLine) {
+            this.carScreensLine = line;
+            this.log.info('car screens (cluster-render): ' + line);
+            try { fs.writeFileSync(path.join(this.ctx.dataDir || '.', 'car_screens_' + this.target + '.json'), JSON.stringify({ targets: t, at: Date.now() })); } catch (e) { /* read-only */ }
+        }
+        const want = this.target === 'panel' ? 'panel' : 'hud';
+        const none = names.length && names.indexOf(want) < 0;
+        const why = none ? (want === 'panel' ? 'this car has no digital cluster that apps can draw on (cluster themes need BMW\'s 12.3-inch digital cluster, Live Cockpit Professional)'
+            : 'this car has no head-up display that apps can draw on') : null;
+        if (why !== this.noTarget) { this.noTarget = why; if (why) this.log.warn(this.label + ': ' + why); this._status(); }
     }
 
     _status() {

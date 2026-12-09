@@ -184,6 +184,8 @@ class Page {
     }
     /** what the Look tab says while the other app has the screen, else null */
     yieldNote() {
+        // a car without this screen (hud.js _carScreens): said on the Themes / HUD layouts tab instead of the tag line
+        if (this.hud.noTarget) return this.cfg.what === 'cluster' ? 'Needs BMW\'s 12.3-inch digital cluster: not on this car' : 'This car has no head-up display';
         const scr = this.hud.screen;
         return scr && scr.yielded ? 'Off · ' + scr.otherName + ' has the screen · pick one to take it back' : null;
     }
@@ -357,10 +359,12 @@ class Page {
         cv.text('Open full screen', rx + 58, by + 33, 19, '#ffffff', { font: 'bold', literal: true });
         cv.target(rx, by, bw, bh, () => sc.show(), 'screens:open', bh / 2);
         if (sc.hasPalette(cur)) {
-            label(cv, rx, by + bh + 34, 'LCD colour');
-            let x = rx;
-            sc.palettes(cur).forEach((p) => { x += miniChip(cv, x, by + bh + 44, this.optLabel('screenPalette', p).replace(/ LCD$/, ''), this.get('screenPalette') === p, () => this.set('screenPalette', p), 'screens:pal:' + p) + 8; });
-        } else note(cv, rx, by + bh + 36, ['Swipe sideways or tap the design pill', 'on the screen for the next design.']);
+            // the LCD colours beside Open
+            let x = rx + bw + 24;
+            label(cv, x, by + 14, 'LCD colour');
+            sc.palettes(cur).forEach((p) => { x += miniChip(cv, x, by + 22, this.optLabel('screenPalette', p).replace(/ LCD$/, ''), this.get('screenPalette') === p, () => this.set('screenPalette', p), 'screens:pal:' + p) + 8; });
+        }
+        this.screenFitRow(cv, rx, by + bh + 14, rw);
         // the gallery: as lookHero's cards (the same columns, size and picture shape)
         const list = this.screenDesigns(), cols = Math.max(5, Math.ceil(list.length / 2)), gap = 12, gy = py + ph + 16;
         const gw = (CW - gap * (cols - 1)) / cols, gh = (bottom - gy - 4 - gap) / 2;
@@ -373,6 +377,39 @@ class Page {
             cv.text(fit(cv, d.tag, 13, null, gw - 24), x + 12, yy + gh - 9, 13, C.dim, { literal: true });
             cv.target(x, yy, gw, gh, () => sc.show(d.id), 'screens:' + d.id, 16);
         });
+    }
+
+    /**
+     * Fit the designs to this car's screen (screens_tab.js fitOf), kept in the settings so they hold between starts:
+     * Fit / Fill, Size - +, the four arrows (10 px a press), Reset. One row under Open.
+     */
+    screenFitRow(cv, x, y, w) {
+        const sc = this.cfg.screens, st = (k) => this.item(k);
+        if (!st('screenScale')) return;
+        label(cv, x, y + 22, 'Fit to screen');
+        let cx = x + 128;
+        [['fit', 'Fit'], ['fill', 'Fill']].forEach(([v, n]) => { cx += miniChip(cv, cx, y + 3, n, (this.get('screenFit') || 'fit') === v, () => this.set('screenFit', v), 'screens:fit:' + v) + 6; });
+        cx += 14;
+        const step = (key, d) => { const it = st(key), list = it.steps, i = list.indexOf(Number(this.get(key))), j = Math.max(0, Math.min(list.length - 1, (i < 0 ? list.indexOf(it.default) : i) + d)); this.set(key, list[j]); };
+        const btn = (bx, draw, run, key) => {
+            cv.roundRect(bx, y, 40, 34, 9, C.cell2);
+            draw(bx + 20, y + 17);
+            cv.target(bx, y, 40, 34, run, key, 9);
+            return 46;
+        };
+        const minus = (mx, my) => cv.fillRect(mx - 8, my - 1.25, 16, 2.5, C.text);
+        const plus = (mx, my) => { minus(mx, my); cv.fillRect(mx - 1.25, my - 8, 2.5, 16, C.text); };
+        const tri = (dx, dy) => (mx, my) => cv.quad(dx ? [[mx + 7 * dx, my], [mx - 5 * dx, my - 7], [mx - 5 * dx, my + 7], [mx + 7 * dx, my]] : [[mx, my + 7 * dy], [mx - 7, my - 5 * dy], [mx + 7, my - 5 * dy], [mx, my + 7 * dy]], C.text);
+        cx += btn(cx, minus, () => step('screenScale', -1), 'screens:size-');
+        cv.text(Math.round(Number(this.get('screenScale')) || 100) + '%', cx + 26, y + 23, 16, C.text, { align: 'center', font: 'bold', literal: true });
+        cx += 58;
+        cx += btn(cx, plus, () => step('screenScale', 1), 'screens:size+') + 10;
+        cx += btn(cx, tri(-1, 0), () => step('screenX', -1), 'screens:left');
+        cx += btn(cx, tri(1, 0), () => step('screenX', 1), 'screens:right');
+        cx += btn(cx, tri(0, -1), () => step('screenY', -1), 'screens:up');
+        cx += btn(cx, tri(0, 1), () => step('screenY', 1), 'screens:down') + 10;
+        const rw = cv.textWidth('Reset', 13, { font: 'bold', literal: true }) + 18;
+        if (cx + rw <= x + w) miniChip(cv, cx, y + 3, 'Reset', false, () => sc.resetFit(), 'screens:fit:reset');
     }
 
     /** A drive mode's theme as a small two-line cell (name over value), a tap opens the list. */
