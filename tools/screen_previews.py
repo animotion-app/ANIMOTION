@@ -25,7 +25,7 @@ DIST = os.path.join(ROOT, 'dist', 'custom_allinone')
 SHOTS = os.path.join(ROOT, 'preview', 'screens')
 OUT = os.path.join(ROOT, 'apps', 'custom_allinone', 'hud', 'previews')
 BIG = (888, 333)          # the big picture, 523 x 196 on the page
-SMALL = (300, 242)        # a gallery card's picture, about 188 x 152
+SMALL = (280, 105)        # a gallery card's picture, the cluster theme cards' shape (tools/previews.py panel small)
 
 
 def crop(im, ratio):

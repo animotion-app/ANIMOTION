@@ -28,17 +28,18 @@ const Showcase = require('./showcase_screen');
 const SC = require('./showcase');
 const { Relay } = require('./relay');
 
-// the order a swipe or the design pill steps through them; colours: the tab's card swatches
+// the order a swipe or the design pill steps through them; colours: the tab's card swatches; theme / cat: the
+// category chips it shows under (the cluster theme it goes with, page.js catChips), always: in every category
 const DESIGNS = [
-    { id: 'beerus', name: 'Beerus Space', tag: 'planets · vitals · music', colors: ['#120a3a', '#5a2bb8', '#2aa3ff'] },
-    { id: 'mario', name: 'Mario', tag: 'night sky · ghosts · music', colors: ['#07102e', '#12275a', '#ffd23f'] },
-    { id: 'city', name: 'Batman', tag: 'skyscraper gauges · music', colors: ['#05070e', '#1b2c5c', '#ffd36a'] },
-    { id: 'spider', name: 'SpiderMan', tag: 'sunset city · night in Sport · music', colors: ['#2a2350', '#e98aa6', '#ffcc64'] },
-    { id: 'gameboi', name: 'Game Boi', tag: 'console · vitals · music', colors: ['#b9b6c9', '#8bac0f', '#306230'] },
-    { id: 'gbc', name: 'Game Boi Charizard', tag: 'amber · melting', colors: ['#b9b6c9', '#ffb020', '#d1401a'] },
-    { id: 'goku', name: 'Game Boi Goku', tag: 'silver · blue in Sport', colors: ['#b9b6c9', '#66baff', '#1f4f86'] },
-    { id: 'pocket', name: 'Pocket Dash', tag: 'handheld · mascot', colors: ['#3a4256', '#9bbc0f', '#0f380f'] },
-    { id: 'showcase', name: 'Showcase', tag: 'your picture or video', colors: ['#0d0820', '#ff3fa4', '#39ff88'] },
+    { id: 'beerus', theme: 'bs', name: 'Beerus Space', tag: 'planets · vitals · music', colors: ['#120a3a', '#5a2bb8', '#2aa3ff'] },
+    { id: 'mario', theme: 'mario', name: 'Mario', tag: 'night sky · ghosts · music', colors: ['#07102e', '#12275a', '#ffd23f'] },
+    { id: 'city', theme: 'city', name: 'Batman', tag: 'skyscraper gauges · music', colors: ['#05070e', '#1b2c5c', '#ffd36a'] },
+    { id: 'spider', theme: 'spider', name: 'SpiderMan', tag: 'sunset city · night in Sport · music', colors: ['#2a2350', '#e98aa6', '#ffcc64'] },
+    { id: 'gameboi', theme: 'gb', name: 'Game Boi', tag: 'console · vitals · music', colors: ['#b9b6c9', '#8bac0f', '#306230'] },
+    { id: 'gbc', theme: 'gbc', name: 'Game Boi Charizard', tag: 'amber · melting', colors: ['#b9b6c9', '#ffb020', '#d1401a'] },
+    { id: 'goku', theme: 'gbb', name: 'Game Boi Goku', tag: 'silver · blue in Sport', colors: ['#b9b6c9', '#66baff', '#1f4f86'] },
+    { id: 'pocket', cat: 'games', name: 'Pocket Dash', tag: 'handheld · mascot', colors: ['#3a4256', '#9bbc0f', '#0f380f'] },
+    { id: 'showcase', always: true, name: 'Showcase', tag: 'your picture or video', colors: ['#0d0820', '#ff3fa4', '#39ff88'] },
 ];
 const IDS = DESIGNS.map((d) => d.id);
 const BACK = [16, 14, 150, 40];                     // the Menu pill, top left
@@ -81,7 +82,11 @@ class Screens {
     take(kind, buf, h) {
         const gone = () => { if (typeof buf === 'string') { try { fs.unlinkSync(buf); } catch (e) { /* gone */ } } };
         if (kind === 'clear') { if (h && (h.what === 'pic' || h.what === 'clip')) this.shows.clear(h.what === 'pic' ? 'picture' : 'clip'); this.kick(); return null; }
-        if (!this.slow()) { gone(); return 'Only while the car is parked'; }
+        if (!this.slow()) {
+            const d = this.data() || {};
+            this.ctx.log.info('screens: phone upload refused: speed ' + d.speed + ' km/h, gear ' + (d.stage || 'not known'));
+            gone(); return 'Only while the car is parked: put it in P';
+        }
         let ok = false;
         if (kind === 'pic') ok = this.shows.savePicture(buf);
         else if (kind === 'clip' && typeof buf === 'string') ok = this.shows.takeClip(buf);
@@ -92,7 +97,12 @@ class Screens {
 
     data() { const c = this.cluster && this.cluster.car; return c ? c.data() : null; }
     parked() { const d = this.data(); if (d && d.demo === true) return true; if (d && d.stage) return d.stage === 'P'; return !!d && typeof d.speed === 'number' && d.speed < 1; }
-    slow() { const d = this.data(); return !d || d.demo === true || typeof d.speed !== 'number' || d.speed < 5; }
+    /** Stopped enough to take a picture or clip: the cluster engine's own check (hud.js _parkedSlow: in P, under 5 km/h,
+     *  or a slow speed that hasn't changed for 4 s), so the centre screen's QR code takes them when the cluster's does. */
+    slow() {
+        if (this.cluster && this.cluster._parkedSlow) return this.cluster._parkedSlow();
+        const d = this.data(); return !d || d.demo === true || d.stage === 'P' || typeof d.speed !== 'number' || d.speed < 5;
+    }
     /** Now playing as the designs want it (pocket.js Media.now), from the cluster engine's media state. */
     media(now, demo) {
         const m = this.cluster && this.cluster.media;
