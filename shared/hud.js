@@ -439,6 +439,7 @@ const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky' };
 // the theme down a level (theme guard); one at still turns it off.
 const DECOR_TYPES = { marioghost: true, bsaura: true, gbcheat: true };
 const LEVEL_NAME = ['full', 'light', 'still'];
+const PROVE_MS = Number(process.env.ANIMOTION_PROVE_MS) || 10 * 60000;   // cautious start: how long a theme runs without trouble before it goes full
 const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
@@ -816,6 +817,19 @@ class HudApp {
             const lj = JSON.parse(fs.readFileSync(this.levelFile, 'utf8'));
             if (lj && lj.v === ((ctx.spec && ctx.spec.version) || '')) this.levels = lj.levels || {};
         } catch (e) { /* none yet */ }
+        // cautious start (the owner, Dec 9 2026: a weak cluster's first crash at full): on a new install each theme starts
+        // at light and steps up to full once it has run PROVE_MS without trouble; proven themes stay full on this car.
+        // A car that already ran the app (its data folder has the drive mode, theme guard or VIN files) counts as known.
+        this.provenFile = path.join(ctx.dataDir || '.', 'theme_proven.json');
+        this.proven = null;
+        try { this.proven = JSON.parse(fs.readFileSync(this.provenFile, 'utf8')); } catch (e) { /* first run of this version */ }
+        if (!this.proven || typeof this.proven !== 'object') {
+            const was = this.target !== 'panel' || ['last_mode.json', 'theme_guard.json', 'licence_vin.json', 'theme_levels.json'].some((f) => { try { return fs.existsSync(path.join(ctx.dataDir || '.', f)); } catch (e) { return false; } });
+            this.proven = { known: was, themes: {} };
+            try { fs.writeFileSync(this.provenFile, JSON.stringify(this.proven)); } catch (e) { /* read-only */ }
+            if (this.target === 'panel') this.log.info(was ? 'cautious start: off (this car has run the app before)' : 'cautious start: new car, each theme starts light and goes full after ' + PROVE_MS / 60000 + ' minutes without trouble');
+        }
+        this.proven.themes = this.proven.themes || {};
         // a theme that was still in its first GUARD_MS on the cluster when the app last stopped (the cluster crashed and
         // took the head unit or the app with it, so no 'unavailable' came): it starts on BMW's own cluster instead (the
         // owner, Dec 9 2026: another car's cluster went black on a theme and the app tried it again at every start)
@@ -979,6 +993,7 @@ class HudApp {
                 if (this.guardShown && this.guardShown.name === name && now - this.guardShown.at > GUARD_CALM_MS) this.guardStrikes[name] = 0;
                 this.guardShown = { name, at: now };
                 this._guardLive(name);
+                this._proveStart(name);
             }
             return;
         }
@@ -990,6 +1005,7 @@ class HudApp {
         const n = this.guardStrikes[g.name] = (this.guardStrikes[g.name] || 0) + 1;
         this.log.warn('theme guard: the cluster went down ' + ((now - g.at) / 1000).toFixed(1) + ' s after ' + g.name + ' showed');
         this.guardStrikes[g.name] = 0;
+        clearTimeout(this.proveT);
         this._stepDown(g.name, false);
         this._rebuild();
     }
@@ -1010,8 +1026,29 @@ class HudApp {
         const r = this.setting('animRate'), lvl = this._level(this._layoutName());
         return Math.max(base, r === 'low' || lvl === 1 ? 50 : r === 'smooth' ? 0 : 33);
     }
-    /** This theme's level here (0 full, 1 light, 2 still). */
-    _level(name) { const v = this.levels[name]; return v === 1 || v === 2 ? v : 0; }
+    /** This theme's level here (0 full, 1 light, 2 still); light at least while it is new on a new car (cautious start). */
+    _level(name) {
+        const v = this.levels[name], base = v === 1 || v === 2 ? v : 0;
+        return this._cautious(name) ? Math.max(1, base) : base;
+    }
+    _cautious(name) { return !!(this.proven && !this.proven.known && name && name !== 'off' && !this.proven.themes[name]); }
+    /**
+     * A cautious theme on the cluster (shown): once it has shown PROVE_MS with no crash it is proven on this car and is
+     * built again at full. Any rebuild to another theme, or a crash, stops the count.
+     */
+    _proveStart(name) {
+        clearTimeout(this.proveT);
+        if (!this._cautious(name)) return;
+        const seq = this.buildSeq;
+        this.proveT = setTimeout(() => this._guard('prove', () => {
+            if (this.activeName !== name || this.buildSeq !== seq || !this._cautious(name)) return;
+            this.proven.themes[name] = Date.now();
+            try { fs.writeFileSync(this.provenFile, JSON.stringify(this.proven)); } catch (e) { /* read-only */ }
+            this.log.info('cautious start: ' + name + ' ran ' + PROVE_MS / 60000 + ' minutes without trouble: full from now on');
+            if (this.marioClockTimer) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }
+            this._rebuild();
+        }), PROVE_MS);
+    }
     /**
      * A crash on theme `name` (startup: found from the marker): one level lighter (full, light, still), kept for this
      * version of the app; past still, the theme is turned off (BMW's own shows) until it is picked again.
@@ -2099,7 +2136,9 @@ class HudApp {
             + (this.pixelBytes ? ', ' + mib(this.pixelBytes) + ' of 16 MiB pixels' : '');
         const pop = this.popupWatch && this._msgMode() === 'auto' ? (this.client.cuts ? ', ' + this.popupWatch.info() : ', pop-up windows need cluster-render 0.8.19 or newer') : '';
         const link = this.relay && this.activeName === 'sc' ? ', ' + this.relay.info() : '';
-        const lvl = this._level(this.activeName), lvlNote = lvl ? ' (' + LEVEL_NAME[lvl] + ': the cluster restarted on a fuller level)' : '';
+        const lvl = this._level(this.activeName);
+        const lvlNote = !lvl ? '' : this._cautious(this.activeName) && !this.levels[this.activeName] ? ' (light: new on this car, full after ' + PROVE_MS / 60000 + ' minutes)'
+            : ' (' + LEVEL_NAME[lvl] + ': the cluster restarted on a fuller level)';
         if (this.layoutTheme) return this.label + ' on' + mode + ': ' + name + ' theme' + lvlNote + layers + demo + drawn + pop + link + fxNote;
         const theme = THEMES[this.themeName] ? THEMES[this.themeName].name : this.themeName;
         const auto = this.setting('hudTheme') === 'auto' ? ' (Auto)' : '';
@@ -2975,6 +3014,8 @@ class HudApp {
             // a theme change while the cluster already shows counts as this theme showing (the guard and its marker)
             const shown = this.targetState && this.targetState.state === 'shown';
             if (shown && name !== 'off') { this.guardShown = { name, at: Date.now() }; this._guardLive(name); } else this._guardLive(null);
+            clearTimeout(this.proveT);
+            if (shown && name !== 'off') setImmediate(() => this._proveStart(name));      // once this build has its seq
         }
         this.activeName = name;
         if (this.onShown) this._guard('shown', () => this.onShown(name));        // Custom Clusters: its HUD follows
