@@ -215,6 +215,7 @@ class Page {
             demo ? { text: dd.demoShow ? 'DEMO' : 'DEMO DATA', color: '#ffb020' } : null,
             { text: on ? 'ON THE ' + this.cfg.what.toUpperCase() : this.cfg.what.toUpperCase() + ' OFF', color: on ? '#3ddc84' : C.dim },
         ]);
+        this.safetyNotes();
         // the page under an open list takes no taps: the list (and a tap beside it to close) does
         const target = cv.target;
         if (this.picker || this.confirm) cv.target = function () { return this; };
@@ -226,6 +227,40 @@ class Page {
         if (this.picker) this.drawPicker(cv, bottom);
         if (this.confirm) this.drawConfirm(cv, bottom);
         return this.ctx.ui.image('MAIN_GFX', cv);
+    }
+    /**
+     * The cluster's safety notes, over the page (the owner, Dec 10 2026: a friend's cluster went black and needed BimmerCode
+     * to wake; owners must know what to do): the welcome on a new install (BMW's own cluster until it is answered), and,
+     * after the cluster dropped out on a theme, what happened and what to do if it stays black.
+     */
+    safetyNotes() {
+        const h = this.hud;
+        if (this.confirm || this.picker || this.cfg.what !== 'cluster' || !h) return;
+        const help = 'Help: ' + SUPPORT;
+        const black = ['If the cluster ever goes black: switch the car off, lock it and leave',
+            'it for 30 minutes. Still black? Disconnect the battery for 10 minutes,',
+            'or ask a garage to reset the cluster. ' + help];
+        if (h.guardNotice) {
+            const n = h.guardNotice, name = this.layoutName(n.name);
+            h.guardNotice = null;
+            this.confirm = {
+                title: 'Your cluster restarted',
+                lines: [name + ' was showing when the cluster dropped out, so ANIMOTION has',
+                    'handed it back to BMW\'s own display for this drive. Next drive,',
+                    name + ' runs in a lighter mode. Pick a theme to try one now.', ''].concat(black),
+                yes: 'OK', no: false, run: () => {},
+            };
+            return;
+        }
+        if (h.waitPick && !this.welcomeLater) {
+            this.confirm = {
+                title: 'Welcome to ANIMOTION',
+                lines: ['Before your first theme, make a backup of your car\'s coding',
+                    '(BimmerCode or similar). Until you start, BMW\'s own cluster shows.', ''].concat(black),
+                yes: 'Start ANIMOTION', no: 'Later', noRun: () => { this.welcomeLater = true; },
+                run: () => { if (h.startThemes) h.startThemes(); },
+            };
+        }
     }
     /** the kit's theme with the page's own colours, so the top bar matches (retro arcade) */
     theme() { return Object.assign({}, this.ctx.theme(), { bg: C.bg, accent: C.blue, sel: C.blue, selText: '#ffffff', dim: C.dim }); }
@@ -1009,15 +1044,20 @@ class Page {
         cv.roundRect(yx, by, yw, bh, bh / 2, C.blue);
         cv.text(q.yes, yx + yw / 2, by + 33, 18, '#ffffff', { align: 'center', font: 'bold', literal: true });
         cv.target(yx, by, yw, bh, () => { this.confirm = null; q.run(); this.kick(); }, 'confirm:yes', bh / 2);
-        const nw = 150, nx = yx - 16 - nw;
-        cv.roundRect(nx, by, nw, bh, bh / 2, '#ffffff14');
-        cv.text('Cancel', nx + nw / 2, by + 33, 18, C.text, { align: 'center', font: 'bold', literal: true });
-        cv.target(nx, by, nw, bh, close, 'confirm:no', bh / 2);
-        cv.target(0, 36, W, bottom, close, 'confirm:close');
+        // no: false, an answer-only note (a tap beside it does nothing); noRun, what the other button also does
+        const no = () => { if (q.noRun) q.noRun(); close(); };
+        if (q.no !== false) {
+            const nw = 150, nx = yx - 16 - nw;
+            cv.roundRect(nx, by, nw, bh, bh / 2, '#ffffff14');
+            cv.text(q.no || 'Cancel', nx + nw / 2, by + 33, 18, C.text, { align: 'center', font: 'bold', literal: true });
+            cv.target(nx, by, nw, bh, no, 'confirm:no', bh / 2);
+            if (!q.noRun) cv.target(0, 36, W, bottom, close, 'confirm:close');
+        }
     }
 }
 
 /* ---------- small pieces ---------- */
+const SUPPORT = 'abbas-ahmed@outlook.com';     // the owners' help contact on the safety notes (also the privacy policy's)
 const LOOK_KEYS = ['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric'];
 const WARN_KEYS = ['warnOil', 'warnCoolant', 'warnBoost'];
 /** A warning limit as the page shows it, in the display units: "266 °F", "1.2 bar", "Off". */
