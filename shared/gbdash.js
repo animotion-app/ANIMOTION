@@ -101,6 +101,12 @@ const COMMON = [
     'float sdBox(vec2 p, vec2 c, vec2 h, float r) { vec2 d = abs(p - c) - (h - vec2(r)); return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }',
     'float bitAt(float row, float col, float width) { float k = clamp(col, 0.0, width - 1.0); return mod(floor(row / exp2(width - 1.0 - k)), 2.0) * step(0.0, col) * step(col, width - 1.0); }',
 ];
+// a box round a part of the console (x0, y0, x1, y1, layer px): its drawing runs only inside it (the GPU skips it elsewhere,
+// where it always came out as the body: the same picture for a fraction of the work, the owner Dec 10 2026: lighter for weak
+// ID7s). /*@area*/ tells tools/shader_budget.js the share of the layer's pixels that run it.
+// the bezel's box with room for its edge and anti-aliasing (everything from the bezel inwards is inside it)
+const BZ = [G.BEZEL[0] - 4, G.BEZEL[1] - 4, G.BEZEL[2] + 4, G.BEZEL[3] + 4];
+const inBox = (b, parent) => '/*@area ' + (((b[2] - b[0]) * (b[3] - b[1])) / (parent ? (parent[2] - parent[0]) * (parent[3] - parent[1]) : LW * LH)).toFixed(4) + '*/ if (p.x > ' + f(b[0]) + ' && p.x < ' + f(b[2]) + ' && p.y > ' + f(b[1]) + ' && p.y < ' + f(b[3]) + ')';
 const rbox = (b) => 'sdBox(p, vec2(' + f((b[0] + b[2]) / 2) + ', ' + f((b[1] + b[3]) / 2) + '), vec2(' + f((b[2] - b[0]) / 2) + ', ' + f((b[3] - b[1]) / 2) + '), ' + f(b[4] || 0) + ')';
 
 const segBar = (b, frac, hot) => {
@@ -127,14 +133,17 @@ const DASH_FS = [
     '    vec2 p = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
     '    ' + widen('p.x', 'u_e.x'),                                                 // widened for the Waze window
     '    vec3 c = vec3(0.847, 0.847, 0.831);',                                     // the body
-    // the d-pad: a shadow, then the cross
+    // the d-pad: a shadow, then the cross (only round it)
+    '    ' + inBox([G.DPAD.cx - G.DPAD.len / 2 - 8, G.DPAD.cy - G.DPAD.len / 2 - 8, G.DPAD.cx + G.DPAD.len / 2 + 10, G.DPAD.cy + G.DPAD.len / 2 + 10]) + ' {',
     '    for (int k = 0; k < 2; k++) {',
     '        vec2 o = k == 0 ? vec2(6.0) : vec2(0.0);',
     '        vec2 dc = vec2(' + f(G.DPAD.cx) + ', ' + f(G.DPAD.cy) + ') + o;',
     '        float d = min(sdBox(p, dc, vec2(' + f(G.DPAD.thick / 2) + ', ' + f(G.DPAD.len / 2) + '), ' + f(G.DPAD.r) + '), sdBox(p, dc, vec2(' + f(G.DPAD.len / 2) + ', ' + f(G.DPAD.thick / 2) + '), ' + f(G.DPAD.r) + '));',
     '        c = mix(c, k == 0 ? vec3(0.612, 0.612, 0.596) : vec3(0.184, 0.184, 0.208), cv(d));',
     '    }',
-    // A and B: shadow, button, darker rim
+    '    }',
+    // A and B: shadow, button, darker rim (only round them)
+    '    ' + inBox([G.BTN_B[0] - G.BTN_B[2] - 8, G.BTN_A[1] - G.BTN_A[2] - 8, G.BTN_A[0] + G.BTN_A[2] + 10, G.BTN_B[1] + G.BTN_B[2] + 12]) + ' {',
     '    for (int k = 0; k < 2; k++) {',
     '        vec3 b = k == 0 ? vec3(' + G.BTN_A.map(f).join(', ') + ') : vec3(' + G.BTN_B.map(f).join(', ') + ');',
     '        c = mix(c, vec3(0.612, 0.612, 0.596), cv(length(p - b.xy - vec2(4.0, 6.0)) - b.z));',
@@ -142,16 +151,20 @@ const DASH_FS = [
     '        c = mix(c, vec3(0.659, 0.196, 0.369), cv(d));',
     '        c = mix(c, vec3(0.431, 0.122, 0.239), cv(abs(d + 2.0) - 2.0));',
     '    }',
+    '    }',
     // SELECT / START
     '    c = mix(c, vec3(0.706, 0.706, 0.722), cv(' + rbox(G.PILLS[0].concat([8])) + '));',
     '    c = mix(c, vec3(0.706, 0.706, 0.722), cv(' + rbox(G.PILLS[1].concat([8])) + '));',
-    // the speaker slots: six bars leaning 30 degrees
+    // the speaker slots: six bars leaning 30 degrees (only round them)
+    '    ' + inBox([G.GRILL.x - 28, G.GRILL.y - 41, G.GRILL.x + (G.GRILL.n - 1) * G.GRILL.step + 28, G.GRILL.y + 41]) + ' {',
     '    for (int k = 0; k < ' + G.GRILL.n + '; k++) {',
     '        vec2 q = p - vec2(' + f(G.GRILL.x) + ' + float(k) * ' + f(G.GRILL.step) + ', ' + f(G.GRILL.y) + ');',
     '        q = vec2(0.8660 * q.x + 0.5 * q.y, -0.5 * q.x + 0.8660 * q.y);',
     '        c = mix(c, vec3(0.184, 0.184, 0.208), cv(sdBox(q, vec2(0.0), vec2(' + f(G.GRILL.w / 2) + ', ' + f(G.GRILL.h / 2) + '), 4.0)));',
     '    }',
-    // the bezel, its edge, the power light
+    '    }',
+    // the bezel and everything in it (only inside its box: outside it all of this left the body as it was)
+    '    ' + inBox(BZ) + ' {',
     '    float sb = ' + rbox(G.BEZEL) + ';',
     '    c = mix(c, vec3(0.294, 0.294, 0.341), cv(sb));',
     '    c = mix(c, vec3(0.165, 0.165, 0.188), cv(abs(sb + 2.0) - 2.0));',
@@ -176,11 +189,14 @@ const DASH_FS = [
         '    float rd = step(' + f(G.ROAD.x0) + ', p.x) * step(p.x, ' + f(G.ROAD.x1) + ');',
         '    c = mix(c, INK, rd * step(' + f(G.ROAD.line) + ', p.y) * step(p.y, ' + f(G.ROAD.line + 5) + '));',
         '    c = mix(c, INK, rd * step(mod(p.x - ' + f(G.ROAD.x0) + ', ' + f(G.ROAD.dashStep) + '), ' + f(G.ROAD.dashW) + ') * step(' + f(G.ROAD.dash) + ', p.y) * step(p.y, ' + f(G.ROAD.dash + 5) + '));',
+        '    ' + inBox([G.ROAD.x0 - 2, G.CAR.y - 2, G.ROAD.x0 + G.CAR.travel + 22 * G.CAR.px + 2, G.CAR.y + 10 * G.CAR.px + 2], BZ) + ' {',
         '    float cx = floor((p.x - ' + f(G.ROAD.x0) + ' - u_d.w) / ' + f(G.CAR.px) + ');',
         '    float cy = floor((p.y - ' + f(G.CAR.y) + ') / ' + f(G.CAR.px) + ');',
         '    float fade = smoothstep(0.0, 30.0, u_d.w) * smoothstep(' + f(G.CAR.travel) + ', ' + f(G.CAR.travel - 30) + ', u_d.w);',
         '    float car = bitAt(carRow(cy), cx, 22.0) * step(0.0, cx) * step(cx, 21.0) * step(0.0, cy) * step(cy, 9.0);',
         '    c = mix(c, INK, car * max(fade, step(u_d.w, 0.5)));',
+        '    }',
+        '    }',
         '    gl_FragColor = vec4(c, 1.0);',
         '}',
     ])).join('\n');
