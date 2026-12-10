@@ -461,7 +461,8 @@ const GUARD_CALM_MS = 60000;   // a theme up this long starts its count again
 //   first WARN_WARMUP (pictures uploading), nor while the car switches on or off
 const HEALTH_MS = 250;
 const STALL_MS = 8000;
-const BEAT_MS = 2000;           // the heartbeat: a status request this often while a theme shows; no answer for STALL_MS = a stall
+const BEAT_MS = 2000;
+const PERF_LOG_MS = 60000;      // a "cluster health" line in the log this often while a theme shows (how it runs on real cars)           // the heartbeat: a status request this often while a theme shows; no answer for STALL_MS = a stall
 const WARN_WIN_MS = 10000;
 const WARN_HELD = 0.3;
 const WARN_WINS = 3;
@@ -1442,6 +1443,7 @@ class HudApp {
             // the heartbeat's answer (_health): not logged (every 2 s, ~4 KB each, it filled the log and pushed the drive out
             // of it, the owner's car log Dec 10 2026); a status asked for anything else is still logged
             const beat = ci === 0 && this.hb && this.hb.asked > 0;
+            if (beat) { const ms = Date.now() - this.hb.asked, hm = this.hm || (this.hm = { n: 0, sum: 0, max: 0 }); hm.n++; hm.sum += ms; hm.max = Math.max(hm.max, ms); }
             if (ci === 0) { const hb = this.hb || (this.hb = {}); hb.seen = true; hb.asked = 0; }
             if (ci === 0 && this.popupWatch && this.popupWatch.expecting()) this._guard('pop-up watch', () => this.popupWatch.onStatus(text));
             else if (!beat && !(ci === 0 && this.hb && this.hb.quiet > Date.now())) this.log.info('cluster-render status: ' + text);
@@ -1887,6 +1889,10 @@ class HudApp {
         // the heartbeat: cluster-render answers a status request from the same loop that draws, so a renderer that hung stops
         // answering. Only once this cluster-render has answered one (an old one that never does isn't taken for a stall).
         const hb = this.hb || (this.hb = {});
+        // the backlog's peak (what cluster-render hadn't taken yet), for the minute's line
+        this.clients.forEach((cl) => { if (cl && cl.backlog) { const b = cl.backlog(); this.hbPeak = Math.max(this.hbPeak || 0, b === Infinity ? 1e9 : b); } });
+        if (!quiet && now - (this.perfAt || 0) >= PERF_LOG_MS) this._perfLine(now, name);
+        if (quiet) { this.perfAt = now; this.perfLast = null; }
         if (quiet || !this.client.ready) { this.hwWin = null; hb.asked = 0; return; }
         if (hb.seen && !hb.asked && now - (hb.lastAsk || 0) >= BEAT_MS) { hb.asked = hb.lastAsk = now; this.client.status(); }
         else if (!hb.seen && now - (hb.lastAsk || 0) >= BEAT_MS * 5) { hb.lastAsk = now; hb.quiet = now + STALL_MS; this.client.status(); }      // does it answer?
@@ -1919,6 +1925,23 @@ class HudApp {
         this._stepDown(name, false);
         this.healthNote = { name, at: now };
         this._rebuild();
+    }
+    /**
+     * Once a minute while a theme shows: how the cluster keeps up on this car, for the logs owners send (the owner, Dec 10
+     * 2026: measure on real cars which themes struggle where): the theme and its level, the clock's ticks a second and the
+     * share held back, the heartbeat's answer time (mean / worst) and the backlog's peak.
+     */
+    _perfLine(now, name) {
+        const hw = this.hw || { ticks: 0, held: 0 }, p = this.perfLast || { ticks: hw.ticks, held: hw.held }, secs = Math.max(1, (now - (this.perfAt || now)) / 1000);
+        const ticks = hw.ticks - p.ticks, held = hw.held - p.held, hm = this.hm || { n: 0, sum: 0, max: 0 };
+        if (this.perfAt && this.perfLast) {
+            const peak = this.hbPeak || 0;
+            this.log.info('cluster health: ' + name + ' at ' + LEVEL_NAME[this._level(name)] + ', ' + ({ smooth: 'Smooth', low: 'Low power' }[this.setting('animRate')] || 'Lighter') +
+                '; clock ' + (ticks / secs).toFixed(1) + '/s, ' + (ticks ? Math.round(held * 100 / ticks) : 0) + '% held back' +
+                '; heartbeat ' + (hm.n ? Math.round(hm.sum / hm.n) + ' ms mean, ' + hm.max + ' ms worst' : 'not answering') +
+                '; backlog peak ' + (peak >= 1e9 ? 'full' : Math.round(peak / 1024) + ' KB'));
+        }
+        this.perfAt = now; this.perfLast = { ticks: hw.ticks, held: hw.held }; this.hm = { n: 0, sum: 0, max: 0 }; this.hbPeak = 0;
     }
     /** After a crash or a stall: BMW's own cluster for the rest of this drive, the theme a level lighter from the next. */
     _handBack(name, why) {

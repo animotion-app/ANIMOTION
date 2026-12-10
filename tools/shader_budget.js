@@ -64,7 +64,9 @@ const NAME_COL = 10;
 
 /** The source as the GPU compiles it: no comments, #define NAME / #ifdef / #ifndef / #else / #endif applied. */
 function preprocess(src) {
-    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    // /*@area f*/ before an if: the block runs only for that share f of the layer's pixels (a box round what it draws; the
+    // GPU skips it elsewhere), counted as f of its work (kept through the comment stripping as a marker)
+    const code = src.replace(/\/\*@area\s+([\d.]+)\*\//g, ' __AREA_$1__ ').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     const defs = new Set(), active = [], out = [];
     for (const line of code.split('\n')) {
         const t = line.trim();
@@ -98,17 +100,27 @@ function block(code, open) {
  *  "< N" or "< NAME" with NAME a const int; unknown bounds count once) and called functions' work added per call. */
 function work(code, consts, fnWork) {
     let total = 0, i = 0;
-    const loop = /\bfor\s*\(([^)]*)\)\s*\{/g;
+    // loops (their body times the count) and @area blocks (their body times the share of pixels that run it)
+    const next = /\bfor\s*\(([^)]*)\)\s*\{|__AREA_([\d.]+)__\s*if\s*\(/g;
     let m;
-    while ((m = loop.exec(code))) {
+    while ((m = next.exec(code))) {
         total += tokens(code.slice(i, m.index)) + calls(code.slice(i, m.index), fnWork);
-        const b = block(code, loop.lastIndex);
+        if (m[2] !== undefined) {
+            // the condition up to its block's {
+            const open = code.indexOf('{', next.lastIndex);
+            const cond = code.slice(next.lastIndex, open);
+            const b = block(code, open + 1);
+            total += tokens('if (' + cond) + calls(cond, fnWork) + Number(m[2]) * work(b.body, consts, fnWork);
+            i = b.end; next.lastIndex = b.end;
+            continue;
+        }
+        const b = block(code, next.lastIndex);
         const bound = m[1].match(/<=?\s*(\w+)/);
         let n = 1;
         if (bound) n = /^\d+$/.test(bound[1]) ? Number(bound[1]) : consts[bound[1]] || 1;
         total += tokens(m[0]) + n * work(b.body, consts, fnWork);
         i = b.end;
-        loop.lastIndex = b.end;
+        next.lastIndex = b.end;
     }
     return total + tokens(code.slice(i)) + calls(code.slice(i), fnWork);
 }
