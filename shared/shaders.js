@@ -940,6 +940,51 @@ void main() {
 }
 `;
 
+// Speed text drawn by the GPU (1.9.29, the owner Dec 10 2026: the cluster's speed lagged while the HUD's didn't; each
+// change of a big speed readout was a ~170-250 KB pixel write queued behind the Waze map's video at the cluster's upload
+// limit). The glyphs go up once as an RGBA atlas asset made from the theme's own font exactly as hud_text.js draws it:
+// r the glyph's ink, g a two-tone font's fill, b its halo (the glow, the same blur); each glyph in a cell of u_cell.x x
+// u_cell.y with its ink PAD px in. A new value is two uniforms: u_gc the glyphs' cells (up to 4, below 0 none) and u_gl
+// where each cell's left edge is in the layer (from the font's advances, spacing and alignment, as hud_text.js lays them
+// out). Coloured as hud_text.js tint / duo: ink and glow in the outline colour (two-tone, u_ol.a >= 0) or the colour,
+// the fill in the colour graded to u_c2 down the box. One read per glyph, none in a loop. v_uv (0,0) is the top-left.
+const GTEXT = `precision highp float;
+varying vec2 v_uv;
+uniform sampler2D u_font;
+uniform vec4 u_cell;
+uniform vec2 u_size;
+uniform vec4 u_gc;
+uniform vec4 u_gl;
+uniform vec4 u_c1;
+uniform vec4 u_c2;
+uniform vec4 u_ol;
+uniform float u_glow;
+
+vec4 glyphAt(float code, float left, vec2 p) {
+    float lx = p.x - left;
+    if (code < 0.0 || lx < 0.0 || lx >= u_cell.x) return vec4(0.0);
+    float col = mod(code, u_cell.z), row = floor(code / u_cell.z);
+    vec2 uv = vec2((col * u_cell.x + floor(lx) + 0.5) / (u_cell.x * u_cell.z), (row * u_cell.y + floor(p.y) + 0.5) / (u_cell.y * u_cell.w));
+    return texture2D(u_font, uv);
+}
+
+void main() {
+    vec2 p = v_uv * u_size;
+    vec4 a = glyphAt(u_gc.x, u_gl.x, p);
+    vec4 b = glyphAt(u_gc.y, u_gl.y, p);
+    vec4 c = glyphAt(u_gc.z, u_gl.z, p);
+    vec4 d = glyphAt(u_gc.w, u_gl.w, p);
+    float ink = max(max(a.r, b.r), max(c.r, d.r));
+    float fill = max(max(a.g, b.g), max(c.g, d.g));
+    float halo = min(1.0, a.b + b.b + c.b + d.b);
+    float al = ink + (1.0 - ink) * halo * u_glow;
+    vec3 grad = mix(u_c1.rgb, u_c2.rgb, floor(p.y) / max(u_size.y - 1.0, 1.0));
+    vec3 rgb = u_ol.a >= 0.0 ? mix(u_ol.rgb, grad, fill) : grad;
+    float ca = u_ol.a >= 0.0 ? u_ol.a : u_c1.a;
+    gl_FragColor = vec4(rgb, al * ca);
+}
+`;
+
 const METER = `// A segmented bar meter for a cluster-render "effect" layer (GLSL ES 1.00): u_segs segments along the layer's
 // width (or its height when u_vertical is 1, filling upward), the first u_value of the way lit. A lit segment takes
 // u_c1 below u_at.x of the bar, u_c2 up to u_at.y, u_c3 from there (the retro green / amber / red, or warm-up blue /
@@ -1758,4 +1803,4 @@ void main() {
 }
 `;
 
-module.exports = { shiftbar: SHIFTBAR, arc: ARC, revbar: REVBAR, lights: LIGHTS, fill: FILL, box: BOX, grid: GRID, segbar: SEGBAR, mdash: MDASH, mtach: MTACH, sdash: SDASH, boxes: BOXES, atext: ATEXT, meter: METER, gmeter: GMETER, revarc: REVARC, tiles: TILES, ribbon: RIBBON, deco: DECO, mview: MVIEW, vdash: VDASH, mariobar: require('./mario').mariobar, mariosky: require('./mario').mariosky, mariogl: require('./mario').mariogl, mariogr: require('./mario').mariogr, marioghost: require('./mario').marioghost, mariotrack: require('./mario').mariotrack, gbdash: require('./gbdash').gbdash, gbpic: require('./gbdash').gbpic, gbhud: require('./gbdash').gbhud, gbcdash: require('./gbcdash').gbcdash, gbcheat: require('./gbcdash').gbcheat, gbcpic: require('./gbcdash').gbcpic, gbchud: require('./gbcdash').gbchud, bssky: require('./bsdash').bssky, bsaura: require('./bsdash').bsaura, bsplanet: require('./bsdash').bsplanet, scframe: require('./showcase').scframe, citysky: require('./citydash').citysky, citywin: require('./citydash').citywin, spidersky: require('./spiderdash').spidersky };
+module.exports = { shiftbar: SHIFTBAR, arc: ARC, revbar: REVBAR, lights: LIGHTS, fill: FILL, box: BOX, grid: GRID, segbar: SEGBAR, mdash: MDASH, mtach: MTACH, sdash: SDASH, boxes: BOXES, atext: ATEXT, gtext: GTEXT, meter: METER, gmeter: GMETER, revarc: REVARC, tiles: TILES, ribbon: RIBBON, deco: DECO, mview: MVIEW, vdash: VDASH, mariobar: require('./mario').mariobar, mariosky: require('./mario').mariosky, mariogl: require('./mario').mariogl, mariogr: require('./mario').mariogr, marioghost: require('./mario').marioghost, mariotrack: require('./mario').mariotrack, gbdash: require('./gbdash').gbdash, gbpic: require('./gbdash').gbpic, gbhud: require('./gbdash').gbhud, gbcdash: require('./gbcdash').gbcdash, gbcheat: require('./gbcdash').gbcheat, gbcpic: require('./gbcdash').gbcpic, gbchud: require('./gbcdash').gbchud, bssky: require('./bsdash').bssky, bsaura: require('./bsdash').bsaura, bsplanet: require('./bsdash').bsplanet, scframe: require('./showcase').scframe, citysky: require('./citydash').citysky, citywin: require('./citydash').citywin, spidersky: require('./spiderdash').spidersky };

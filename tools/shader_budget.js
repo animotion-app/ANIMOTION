@@ -244,6 +244,10 @@ function layer(src, w, h, target) {
     // a read inside a loop: only the old Game Boi / Goku picture window had one, and only those crashed the friend's
     // cluster; reads inside an if or ?: are noted, not judged (Batman, SpiderMan, Mario, Charizard, Beerus Space have
     // them and all ran on that car)
+    // a uniform named u_m, u_v or u_p: the car's renderer has its own and refuses the shader ("effect did not compile":
+    // Custom Clusters 1.6.3, 1.16.3, and Mario's song line until Dec 10 2026)
+    const reserved = (src.match(/uniform\s+\w+\s+(u_[mvp])\s*[;\[]/g) || []);
+    if (reserved.length) return Object.assign(out, { level: 'crash', text: sum + ': uniform ' + reserved.map((r) => r.replace(/.*\s(u_\w)\s*[;\[]/, '$1')).join(', ') + ' is reserved by the car\'s renderer (it refuses the shader); rename it' });
     if (m.loopReads) return Object.assign(out, { level: 'crash', text: sum + ': texture read inside ' + m.loopReads + ' loop(s) (crashed a cluster, Dec 9 2026): read outside the loop, or bake it into the texture' });
     if (m.branchReads) out.note = 'reads in ' + m.branchReads + ' branch(es) (seen working)';
     const over = [];

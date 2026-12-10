@@ -61,6 +61,7 @@ const TYPES = {
     swatchimg: [],
     boxes: ['boxes'],
     atext: ['text', 'font'],
+    gtext: ['text', 'font'],                 // the GPU speed readout (shaders.js GTEXT): as a text widget, drawn from an atlas
     dial: ['measure'],
     meter: ['signal', 'min', 'max'],
     gmeter: [],

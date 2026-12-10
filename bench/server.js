@@ -228,14 +228,14 @@ function writeEv(sock, obj) {
 // BENCH_CAR's renderer: every 60 Hz frame draws the effect layers changed since the last one; a frame over budget stops
 // reading every app socket for the overrun (cluster-render busy drawing), then reads on
 const carDirty = new Set(), carLoad = new Map();
-const carStats = { frames: 0, over: 0, busy: 0, worst: 0 };
+const carStats = { frames: 0, over: 0, busy: 0, worst: 0, bytes: 0 };
 let carPausedUntil = 0;
 const loadOf = (l) => {
     const k = l.fs + '|' + l.w + 'x' + l.h;
     if (!carLoad.has(k)) { try { carLoad.set(k, shaderBudget.layer(l.fs, l.w, l.h, l.target === 'hud' ? 'hud' : 'panel').load || 0); } catch (e) { carLoad.set(k, 0); } }
     return carLoad.get(k);
 };
-if (CAR && CAR.k) {
+if (CAR) {
     setInterval(() => {
         const now = Date.now();
         if (now < carPausedUntil) return;               // still drawing the last frame
@@ -253,8 +253,8 @@ if (CAR && CAR.k) {
     }, 1000 / 60);
     setInterval(() => {
         if (!carStats.frames) return;
-        log('info', 'car ' + CAR.name + ': renderer ' + Math.round(carStats.busy / (carStats.frames * 16.7) * 100) + '% busy, ' + carStats.over + ' of ' + carStats.frames + ' frames over budget, worst ' + carStats.worst.toFixed(1) + ' ms');
-        carStats.frames = 0; carStats.over = 0; carStats.busy = 0; carStats.worst = 0;
+        log('info', 'car ' + CAR.name + ': renderer ' + Math.round(carStats.busy / (carStats.frames * 16.7) * 100) + '% busy, ' + carStats.over + ' of ' + carStats.frames + ' frames over budget, worst ' + carStats.worst.toFixed(1) + ' ms, uploads ' + Math.round(carStats.bytes / 10240) + ' KB/s');
+        carStats.frames = 0; carStats.over = 0; carStats.busy = 0; carStats.worst = 0; carStats.bytes = 0;
     }, 10000);
 }
 const renderServer = net.createServer((sock) => {
@@ -470,6 +470,7 @@ const renderServer = net.createServer((sock) => {
     }
 
     function onFrame(body) {
+        if (CAR) carStats.bytes += body.length;         // picture data the apps upload (what queues behind other apps' video on the car)
         if (body.length < 14) return bad('frame message too short');
         const ref = body.readUInt32LE(0);
         const n = body.readUInt16LE(12);

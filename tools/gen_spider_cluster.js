@@ -30,7 +30,7 @@ const text = (id, x, y, w, font, txt, align, extra) => {
 };
 const mid = (b, f) => (b[1] + b[3]) / 2 - cell(f) / 2;
 const [s0, s1, s2, s3] = PANEL.speed, [r0, r1, r2, r3] = PANEL.rpm, [f0, , f2] = PANEL.fuel, [o0, , o2] = PANEL.oil, [g0, g1, g2, g3] = PANEL.gear;
-text('speed', s0 + 6, mid(PANEL.speed, 'sp_speed'), 128, 'sp_speed', '{{speed}}', 'center', { rate: 100 });   // 10 a second, as the other themes' speed
+text('speed', s0 + 6, mid(PANEL.speed, 'sp_speed'), 128, 'sp_speed', '{{speed}}', 'center', { type: 'gtext' });   // the GPU draws it (shaders.js GTEXT): a new value is two uniforms, not a pixel write queued behind other uploads (Dec 10 2026)
 text('speed_u', s2 - 76, s3 - cell('sp_label') - 5, 68, 'sp_label', '{{u:speed}}', 'right', { color: 'label', glow: false });
 text('rpm', r0 + 6, mid(PANEL.rpm, 'sp_rpm'), 112, 'sp_rpm', '{{rpm}}', 'center', { rate: 100 });
 text('rpm_l', r2 - 56, r3 - cell('sp_label') - 5, 48, 'sp_label', 'RPM', 'right', { color: 'label', glow: false });

@@ -23,7 +23,7 @@ const [gx0, gy0, gx1, gy1] = G.GEAR_BOX;
 text('rpm_l', 495 + DX, 183, 90, 'gb_m', 'RPM');
 text('rpm_v', 976 + DX, 183, 124, 'gb_m', '{{rpm}}', { align: 'right' });
 text('spd_u', 495 + DX, 282, 110, 'gb_m', '{{u:speed}}');
-text('spd_v', 610 + DX, 236, 300, 'gb_xl', '{{speed}}', { align: 'center', spacing: 0 });
+text('spd_v', 610 + DX, 236, 300, 'gb_xl', '{{speed}}', { align: 'center', spacing: 0, type: 'gtext' });   // the GPU draws it (shaders.js GTEXT): a new value is two uniforms, not a pixel write queued behind other uploads (Dec 10 2026)
 text('gear_l', gx0 + 14, gy0 + 12, 110, 'gb_s', 'GEAR');
 text('gear_v', gx0 + 5, gy0 + 50, gx1 - gx0 - 10, 'gb_g', '{{gearMario}}', { align: 'center' });
 text('mode', gx0, gy1 + 8, gx1 - gx0, 'gb_xs', '{{mode}}', { align: 'center' });

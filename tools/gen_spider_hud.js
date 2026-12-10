@@ -27,7 +27,7 @@ function build(sport) {
             color: 'fg', glow: true, z: 12 }, extra));
     };
     const sh = cell('sp_h_speed'), uh = cell('sp_h_label');
-    text('speed', SPEED_Y, 200, 'sp_h_speed', '{{speed}}', { rate: 100 });
+    text('speed', SPEED_Y, 200, 'sp_h_speed', '{{speed}}', { type: 'gtext' });   // the GPU draws it (shaders.js GTEXT)
     text('speed_u', SPEED_Y + sh - 4, 140, 'sp_h_label', '{{u:speed}}', { color: 'label', glow: false });
     text('gear', SPEED_Y + sh + uh + 2, 140, 'sp_h_gear', '{{gearSport}}', { hotWhen: 'now', rate: 100 });
     if (sport) {

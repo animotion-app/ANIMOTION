@@ -32,7 +32,7 @@ function build(sport) {
             color: 'fg', glow: true, z: 12 }, extra));
     };
     const sh = cell('ct_h_speed'), uh = cell('ct_h_label');
-    text('speed', top, 240, 'ct_h_speed', '{{speed}}', { rate: 100 });
+    text('speed', top, 240, 'ct_h_speed', '{{speed}}', { type: 'gtext' });   // the GPU draws it (shaders.js GTEXT)
     text('speed_u', top + sh - 2, 160, 'ct_h_label', '{{u:speed}}', { color: 'label', glow: false });
     text('gear', top + sh + uh + 4, 160, 'ct_h_gear', '{{gearSport}}', { hotWhen: 'now', rate: 100 });
     if (sport) {

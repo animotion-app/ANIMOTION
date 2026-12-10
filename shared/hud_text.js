@@ -157,4 +157,4 @@ function tint(m, boxW, boxH, opts) {
     return out;
 }
 
-module.exports = { drawText, mask, tint, measure, loadFont };
+module.exports = { drawText, mask, tint, measure, loadFont, blur, glyphOf };

@@ -471,8 +471,9 @@ const WARN_MIN_TICKS = 50;
 // falling behind, also: the heartbeat answered on average slower than this in the window. cluster-render answers between
 // frames, so a request waits on average half the frame being drawn: 35 ms means frames of ~70 ms, the cluster drawing under
 // ~15 a second. A slow renderer still reads everything it is sent, so nothing backs up and only the answer time shows it
-// (the bench's car profiles, Dec 10 2026). A first guess, to be set from real cars' "cluster health" lines.
-const WARN_BEAT_MS = 35;
+// (the bench's car profiles, Dec 10 2026). Set from the owner's X3 (drive Dec 10 2026, Waze streaming to the cluster): 16-49
+// ms a minute on every theme that ran well, 91-106 ms windows on Beerus Space at full; 60 parts them.
+const WARN_BEAT_MS = 60;
 const STATUS_ASK_MS = 2000;      // after a rebuild: ask cluster-render for its own status text
 // an image layer is "stalled" until its first pixels reach cluster-render, which after a rebuild takes a second or two
 // through the upload budget: normal. Only one still stalled this long is logged as a problem (and its recovery)
@@ -1773,6 +1774,61 @@ class HudApp {
         return a;
     }
 
+    /**
+     * A gtext widget's glyph atlas (shaders.js GTEXT): the characters a readout can show (digits, '-', ' ') of its font, each
+     * in a cell of its own, drawn by hud_text.js exactly as a text widget's are: r the ink, g a two-tone font's fill, b the
+     * glow's halo (the same blur, radius from the font size). One RGBA asset per connection, font, height and look, kept
+     * across rebuilds like the glyph atlases. Each glyph's ink starts PAD px into its cell (room for the halo either side).
+     */
+    _gAtlas(w, ci) {
+        const duo = !!(w.outline && textRaster.loadFont(w.font).alpha2), glow = !!w.glow;
+        const font = textRaster.loadFont(w.font), size = font.metrics.size;
+        const r = glow ? Math.max(2, Math.round(size / 24)) : 0, PAD = 2 * r + 2;
+        const key = ci + ':g:' + w.font + ':' + w.h + ':' + (glow ? r : 0) + ':' + (duo ? 1 : 0);
+        if (this.atlases.has(key)) return this.atlases.get(key);
+        const chars = '0123456789- '.split('').filter((ch) => ch === ' ' || font.metrics.glyphs[ch]);
+        const adv = Math.max.apply(null, chars.map((ch) => textRaster.glyphOf(font, ch).advance));
+        const ox = Math.min(0, Math.min.apply(null, chars.map((ch) => Math.round(textRaster.glyphOf(font, ch).ox))));
+        const cellW = Math.ceil(adv - ox) + 2 * PAD + 2, cellH = w.h;
+        const cols = Math.max(1, Math.min(chars.length, Math.floor(2048 / cellW))), rows = Math.ceil(chars.length / cols);
+        const W2 = cols * cellW, H2 = rows * cellH, buf = Buffer.alloc(W2 * H2 * 4, 0);
+        chars.forEach((ch, i) => {
+            const g = textRaster.glyphOf(font, ch);
+            const o = { font: w.font, align: 'left', x: PAD - Math.round(g.ox), offsetY: 0 };
+            const ink = textRaster.mask(cellW, cellH, ch, o);
+            const fill = duo ? textRaster.mask(cellW, cellH, ch, Object.assign({}, o, { fill: true })) : null;
+            const halo = glow ? textRaster.blur(ink, cellW, cellH, r, 2) : null;
+            const cx = (i % cols) * cellW, cy = Math.floor(i / cols) * cellH;
+            for (let y = 0; y < cellH; y++) {
+                for (let x = 0; x < cellW; x++) {
+                    const k = y * cellW + x, d = ((cy + y) * W2 + cx + x) * 4;
+                    buf[d] = ink[k]; buf[d + 1] = fill ? fill[k] : 0; buf[d + 2] = halo ? halo[k] : 0; buf[d + 3] = 255;
+                }
+            }
+        });
+        const c = this._clientAt(ci);
+        const ref = c.asset({ target: this.target, format: 'rgba8', w: W2, h: H2, sampling: 'nearest' });
+        if (!ref) throw new Error('gtext "' + w.id + '": atlas asset refused (' + W2 + 'x' + H2 + ')');
+        c.pixels(ref, null, buf);
+        const a = { ref, c, ci, cols, rows, cellW, cellH, chars, pad: PAD, duo, glow, bytes: W2 * H2 * 4 * 2 };
+        this.atlases.set(key, a);
+        this.log.info('speed atlas "' + w.font + '"' + (ci ? ' on connection ' + (ci + 1) : '') + ': ' + chars.length + ' glyphs in ' + cellW + 'x' + cellH +
+            ' cells, ' + W2 + 'x' + H2 + ' RGBA asset, ' + mib(a.bytes) + ' of pixel memory; each new value is two uniforms, no pixels');
+        return a;
+    }
+    /** A gtext readout's glyph cells and their left edges in the layer for `s` (hud_text.js mask's layout: advances, spacing, align). */
+    _gCodes(x, s) {
+        const a = x.atlas, w = x.w, font = textRaster.loadFont(w.font), sp = w.spacing || 0;
+        const text = String(s).slice(0, 4), width = textRaster.measure(text, w.font, sp);
+        let pen = w.align === 'right' ? w.w - width : w.align === 'center' ? Math.round((w.w - width) / 2) : 0;
+        const gc = [-1, -1, -1, -1], gl = [0, 0, 0, 0];
+        text.split('').forEach((ch, i) => {
+            const g = textRaster.glyphOf(font, ch), k = a.chars.indexOf(ch);
+            if (k >= 0 && ch !== ' ') { gc[i] = k; gl[i] = Math.round(pen + g.ox) - a.pad; }
+            pen += g.advance + sp;
+        });
+        return { gc, gl };
+    }
     _atlasBytes() {
         let n = 0;
         this.atlases.forEach((a) => { n += a.bytes; });
@@ -2913,6 +2969,8 @@ class HudApp {
         }
         s.v = d.speed; s.t = t;
         const now = Date.now();
+        // a GPU speed readout (gtext) takes the new reading now, not at the theme clock's next frame (every ~65 ms on the car)
+        if (this.client.ready) this.widgets.forEach((x) => { if (x.w.type === 'gtext' && x.ref && x.atlas) this._guard('widget ' + x.w.id, () => this._update(x, now, false)); });
         if (now - s.logAt > 30000) {
             if (s.n >= 20) {
                 const cg = this.clkGap, clk = cg && cg.n ? '; theme clock every ' + Math.round(cg.sum / cg.n) + ' ms (longest ' + cg.max + ' ms, '
@@ -3518,6 +3576,16 @@ class HudApp {
                 this.log.info('widget "' + w.id + '": ' + x.cells + ' cells of ' + (w.w / x.cells).toFixed(1) + 'x' + w.h +
                     ' px; the glyphs keep their shape at w ' + x.cells * a.cellW + ', h ' + a.cellH);
             }
+        } else if (w.type === 'gtext') {
+            const a = this._gAtlas(w, x.ci);
+            x.atlas = a;
+            c.bind(ref, 'u_font', a.ref);
+            c.uniform(ref, 'u_cell', [a.cellW, a.cellH, a.cols, a.rows], { type: 'vec4' });
+            c.uniform(ref, 'u_size', [w.w, w.h]);
+            c.uniform(ref, 'u_glow', [a.glow ? this.theme.glow : 0]);
+            c.uniform(ref, 'u_gc', [-1, -1, -1, -1], { type: 'vec4' });
+            c.uniform(ref, 'u_gl', [0, 0, 0, 0], { type: 'vec4' });
+            x.last = null; x.lastLook = null;
         } else if (w.type === 'gridlabels') this._paintGridLabels(x);
         else if (w.type === 'nav') this._navCreate(x);
         else if (w.type === 'garland') { x.tw = new Garland.Twinkle(w); this._blit(x, null, Garland.paint(w, x.tw.lvl, null)); }
@@ -4460,6 +4528,25 @@ class HudApp {
             if (!force && s === x.last) return;
             x.last = s; x.lastPaint = now;
             x.c.uniform(x.ref, 'u_text', this._atlasCodes(x, s), { type: 'vec4' });
+        } else if (w.type === 'gtext') {
+            // no rate limit: a new value is two small uniforms, nothing to upload
+            const s = !this._shownNow(w) ? '' : this._resolve(w.text);
+            const sportNow = this.driveMode === 'sport', a = x.atlas;
+            const c1 = color(this.theme, w.color || 'fg');
+            const c2 = w.color2 ? color(this.theme, (sportNow && w.sportColor2) || w.color2) : c1;
+            const ol = a.duo ? color(this.theme, (sportNow && w.sportOutline) || w.outline) : null;
+            const look = c1.join() + '|' + c2.join() + '|' + (ol ? ol.join() : '');
+            if (force || look !== x.lastLook) {
+                x.lastLook = look;
+                x.c.uniform(x.ref, 'u_c1', rgba(c1), { type: 'vec4' });
+                x.c.uniform(x.ref, 'u_c2', rgba(c2), { type: 'vec4' });
+                x.c.uniform(x.ref, 'u_ol', ol ? rgba(ol) : [0, 0, 0, -1], { type: 'vec4' });
+            }
+            if (!force && s === x.last) return;
+            x.last = s; x.lastPaint = now;
+            const g = this._gCodes(x, s);
+            x.c.uniform(x.ref, 'u_gc', g.gc, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_gl', g.gl, { type: 'vec4' });
         } else if (w.type === 'nav') this._navUpdate(x, now, force);
         else if (w.type === 'garland') this._garlandTick(x, now);
         else if (w.type === 'text') {
@@ -4859,7 +4946,7 @@ class HudApp {
             if (x.shown !== on) { x.shown = on; x.c.set(x.ref, { visible: on }); }
             if (!force && pv === x.last) return;
             x.last = pv;
-            x.c.uniform(x.ref, 'u_p', [pv, 1]);
+            x.c.uniform(x.ref, 'u_tp', [pv, 1]);      // not u_p: the car's renderer keeps u_m, u_v, u_p and refuses a shader using them
         } else if (w.type === 'vdash') {
             const T = w.tach, q = (v) => Math.round(Math.min(1, Math.max(0, v)) * 400) / 400;
             const frac = (g) => { const v = g && g.signal ? this._raw(g.signal) : null; return isNum(v) ? q((v - g.min) / (g.max - g.min)) : 0; };
