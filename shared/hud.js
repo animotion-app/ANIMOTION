@@ -759,14 +759,14 @@ class HudApp {
         // "Picture on BMW's own dash": with the theme off, the same picture or clip on the map target, under BMW's gauges
         this.oem = this.target === 'panel' && OemPicture && ctx.settings.item('oemPicture') ? new OemPicture({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log, shows: this.shows, fps: SC.CLIP_FPS,
-            wanted: () => this.setting('oemPicture') === true && this.activeName === 'off' && !this.vehHeld && !this.guardHit && !this._wazeOnMap(),
+            wanted: () => this.setting('oemPicture') === true && this.activeName === 'off' && !this.vehHeld && !this.guardHit && !this.waitPick && !this._wazeOnMap(),
             parked: () => this._parkedNow(),
             overMap: () => this.setting('oemOverMap') === true,
         }) : null;
         this.tint = this.target === 'panel' && OemTint && ctx.settings.item('oemTint') ? new OemTint({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
             hue: () => { const v = this.setting('oemTint'); return isNum(v) ? v : -1; },
-            wanted: () => this.activeName === 'off' && !this.vehHeld && !this.guardHit && !this.layouts.has('oemcolor'),      // the oemcolor layout redraws BMW's dials in the colour instead
+            wanted: () => this.activeName === 'off' && !this.vehHeld && !this.guardHit && !this.waitPick && !this.layouts.has('oemcolor'),      // the oemcolor layout redraws BMW's dials in the colour instead
             values: () => {
                 const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), red = this.setting('redline') || 7000;
                 const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw;
@@ -838,6 +838,16 @@ class HudApp {
             if (this.target === 'panel') this.log.info(was ? 'cautious start: off (this car has run the app before)' : 'cautious start: new car, each theme starts light and goes full after ' + PROVE_MS / 60000 + ' minutes without trouble');
         }
         this.proven.themes = this.proven.themes || {};
+        // a new install (the owner, Dec 10 2026: a cluster that went black needed BimmerCode to wake): BMW's own cluster
+        // shows until the owner starts the themes on the welcome (page.js), which asks for a backup and says what to do if
+        // the cluster ever goes black. Kept in <data>/welcomed.json; cars that ran the app before skip it.
+        this.welcomeFile = path.join(ctx.dataDir || '.', 'welcomed.json');
+        this.waitPick = this.target === 'panel' && !this.proven.known && !fs.existsSync(this.welcomeFile);
+        if (this.waitPick) this.log.info('new install: BMW\'s own cluster until the themes are started on the welcome');
+        // a crash: BMW's own cluster for the rest of this drive (guardRest, the theme's name; cleared at switch-off or when
+        // a theme is picked), and the centre screen says what happened (guardNotice, read by page.js)
+        this.guardRest = null;
+        this.guardNotice = null;
         // a theme that was still in its first GUARD_MS on the cluster when the app last stopped (the cluster crashed and
         // took the head unit or the app with it, so no 'unavailable' came): it starts on BMW's own cluster instead (the
         // owner, Dec 9 2026: another car's cluster went black on a theme and the app tried it again at every start)
@@ -847,6 +857,8 @@ class HudApp {
             if (lv && lv.name && lv.name !== 'off' && lv.target === this.target) {
                 this.log.warn('theme guard: ' + lv.name + ' was just showing when the app last stopped (the cluster may have crashed)');
                 this._stepDown(lv.name, true);
+                this.guardRest = lv.name;
+                this.guardNotice = { name: lv.name, at: Date.now() };
             }
         } catch (e) { /* none: a clean stop */ }
         try { fs.unlinkSync(this.liveFile); } catch (e) { /* none */ }
@@ -884,6 +896,8 @@ class HudApp {
             // a theme or layout picked anywhere (the page asks first, the kit's All settings list doesn't): no longer stepping aside
             if (['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric', 'byMode'].indexOf(key) >= 0 && this.screen.yielded) this.screen.release();
             if (['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric'].indexOf(key) >= 0 && this.guardBlocked[this.setting(key)]) this._guardClear(this.setting(key));
+            if (['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric'].indexOf(key) >= 0 && this.guardRest) { this.log.info('theme guard: a theme picked, drawing again'); this.guardRest = null; }
+            if (['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric'].indexOf(key) >= 0 && this.waitPick) this.startThemes();
             if (PLACE_KEYS.indexOf(key) >= 0) this._guard('place', () => this._place());
             else if (LIVE_KEYS.indexOf(key) >= 0) this.widgets.forEach((x) => { x.last = null; });
             else if (key === 'autoStart') { /* read by main.js at the next start only */ }
@@ -1015,6 +1029,13 @@ class HudApp {
         this.guardStrikes[g.name] = 0;
         clearTimeout(this.proveT);
         this._stepDown(g.name, false);
+        // not drawn again straight away (a cluster that just fell over can fall over again, and one went to sleep for
+        // good, Dec 2026): BMW's own for the rest of this drive, the lighter level from the next one
+        if (this.target === 'panel') {
+            this.guardRest = g.name;
+            this.guardNotice = { name: g.name, at: now };
+            this.log.warn('theme guard: BMW\'s own cluster for the rest of this drive; ' + g.name + ' at its lighter level from the next one');
+        }
         this._rebuild();
     }
     /**
@@ -1120,6 +1141,14 @@ class HudApp {
             }
         }
         return { w: W, h: H * 2, rgba: out };
+    }
+    /** The welcome's "Start ANIMOTION": the themes draw from now on (and at every start on this car). */
+    startThemes() {
+        if (!this.waitPick) return;
+        this.waitPick = false;
+        try { fs.writeFileSync(this.welcomeFile, JSON.stringify({ at: Date.now() })); } catch (e) { /* read-only: this run only */ }
+        this.log.info('welcome: themes started');
+        this._rebuild();
     }
     _guardClear(name) {
         if (this.guardCrash === name) this.guardCrash = null;
@@ -1974,6 +2003,8 @@ class HudApp {
     }
     /** The layout the driver picked for now, before anything that makes us step aside. */
     _chosenName() {
+        if (this.target === 'panel' && this.waitPick) { this.guardHit = null; return 'off'; }
+        if (this.target === 'panel' && this.guardRest) { this.guardHit = this.guardRest; return 'off'; }
         let n = this._pickedName();
         // BMW's own dash in a colour: BMW's dials redrawn in that colour (layout oemcolor), as G's Dash's Colors theme does
         if (n === 'off' && this.target === 'panel' && this._oemRgb() && this.layouts.has('oemcolor')) n = 'oemcolor';
@@ -2068,6 +2099,7 @@ class HudApp {
     }
     /** The vehicle state changed: drop at switch-off, build again once it is back to normal. */
     _vehicleState() {
+        if (this.vstate.drop() && this.guardRest) { this.log.info('theme guard: the car switched off; ' + this.guardRest + ' (lighter) at the next drive'); this.guardRest = null; }
         if (this.vstate.drop()) this._rebuild();
         else if (!this.vstate.hold() && (this.vehHeld || this.vehPending)) { if (this.vehHeld) this.fxWelcome = true; this._rebuild(); }
         else this._status();
@@ -2158,6 +2190,8 @@ class HudApp {
         if (this.activeName === 'off' && this.vehHeld) return this.label + ' paused: the car is off or switching on / off (vehicle state ' + this.vstate.text() + '); it comes back when the car is on';
         if (this.activeName === 'off' && this.claimBy) return this.label + ' off: ' + this.claimBy.charAt(0).toUpperCase() + this.claimBy.slice(1) + ' has the HUD; it comes back when that app lets go';
         if (this.activeName === 'off' && this.screen.yielded) return this.label + ' off: ' + this.screen.otherName + ' has the screen, pick one here to take it back';
+        if (this.activeName === 'off' && this.waitPick) return this.label + ' off: BMW\'s own cluster shows until you start the themes (the welcome on this screen)';
+        if (this.activeName === 'off' && this.guardRest) return this.label + ' off: the cluster restarted while ' + this._layoutLabel(this.guardRest) + " showed, so BMW's own cluster shows for the rest of this drive; it comes back lighter next drive, or pick a theme to try now";
         if (this.activeName === 'off' && this.guardHit) return this.label + ' off: ' + this._layoutLabel(this.guardHit) + " made the cluster restart, so BMW's own " + what + ' shows; pick it again to try it again';
         if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows' + (this.oem && this.oem.info() ? '; ' + this.oem.info() : '') + (this.tint && this.tint.info() ? '; ' + this.tint.info() : '');
         const fxNote = this.fx && this.fx.info() ? '; ' + this.fx.info() : '';

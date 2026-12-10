@@ -42,7 +42,8 @@ ANIMOTION replaces your BMW's instrument cluster with living, animated themes: g
 1. In the MGU Store, install **cluster-render** first (source `robertnisipeanu/idrive-apps`, 0.5.1 or newer). ANIMOTION draws through it.
 2. In the Store, **Settings, Add source**: `animotion-app/ANIMOTION`, then install **ANIMOTION**.
 3. Open ANIMOTION on the centre screen and enter your **activation code** (one code per car, from [animotionapp.co.uk](https://animotionapp.co.uk/#pricing)). It ties the code to your car's VIN once, then works offline.
-4. Pick a theme on the Themes tab. The HUD follows it.
+4. Make a backup of your car's coding first (BimmerCode or similar). On a new install the cluster keeps BMW's own display until you tap **Start ANIMOTION** on the welcome screen.
+5. Pick a theme on the Themes tab. The HUD follows it.
 
 ANIMOTION replaces Custom Clusters, Custom HUDs and Custom Screens (and the older Cluster Themes and HUD Widgets): uninstall those, because they draw to the same screens.
 
@@ -77,6 +78,14 @@ ANIMOTION replaces Custom Clusters, Custom HUDs and Custom Screens (and the olde
 ## Safety
 
 The Store builds each app on the car from this repo. Nothing here changes how the car drives; the apps only draw. Showcase's video clip plays only while the car is in Park. Test while parked.
+
+**If the cluster restarts on a theme**, ANIMOTION hands it straight back to BMW's own display for the rest of that drive, tells you on the centre screen, and runs that theme in a lighter mode from the next drive.
+
+**If the cluster ever stays black:**
+
+1. Switch the car off, lock it and leave it for at least 30 minutes, so every module goes to sleep. Restarting iDrive alone may not bring the cluster back.
+2. Still black? Disconnect the 12 V battery for about 10 minutes, or have a garage (or anyone with BimmerCode or ISTA) reset the instrument cluster.
+3. Need help? Email abbas-ahmed@outlook.com with a photo of the screen.
 
 ## Develop
 
