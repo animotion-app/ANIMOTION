@@ -272,7 +272,7 @@
       "align": "center",
       "spacing": -3,
       "showWhen": "mapUp",
-      "conn": 1
+      "conn": 2
     },
     {
       "id": "speed_map_unit",
