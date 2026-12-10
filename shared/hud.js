@@ -3861,7 +3861,7 @@ class HudApp {
             c.uniform(ref, 'u_poof', [x.poofSent]);
         } else if (w.type === 'mariotrack') {
             c.uniform(ref, 'u_size', [w.w, w.h, 0, 0], { type: 'vec4' });
-            c.uniform(ref, 'u_p', [0, 1]);
+            c.uniform(ref, 'u_tp', [0, 1]);     // not u_p: the car's renderer keeps u_m, u_v, u_p and refuses a shader using them
             x.shown = undefined; x.last = undefined;
         } else if (w.type === 'gmeter') {
             // 14 uniform vectors (shaders.js gmeter): u_geo [w, h, range, step] and u_dot [x, y, trail points, envelope
@@ -4857,7 +4857,7 @@ class HudApp {
             if (x.shown !== on) { x.shown = on; x.c.set(x.ref, { visible: on }); }
             if (!force && pv === x.last) return;
             x.last = pv;
-            x.c.uniform(x.ref, 'u_p', [pv, 1]);
+            x.c.uniform(x.ref, 'u_tp', [pv, 1]);
         } else if (w.type === 'vdash') {
             const T = w.tach, q = (v) => Math.round(Math.min(1, Math.max(0, v)) * 400) / 400;
             const frac = (g) => { const v = g && g.signal ? this._raw(g.signal) : null; return isNum(v) ? q((v - g.min) / (g.max - g.min)) : 0; };
