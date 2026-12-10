@@ -440,6 +440,14 @@ const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky' };
 const DECOR_TYPES = { marioghost: true, bsaura: true, gbcheat: true };
 const LEVEL_NAME = ['full', 'light', 'still'];
 const PROVE_MS = Number(process.env.ANIMOTION_PROVE_MS) || 10 * 60000;   // cautious start: how long a theme runs without trouble before it goes full
+// slow-moving backgrounds (1.9.21, the owner Dec 10 2026: lighter on weaker cars). With "Slower background motion" on,
+// these follow a second clock sent on every other tick of the theme clock (evenly, so no judder): in Lighter (30 a second)
+// they move at 15. In Low power, or a theme stepped down to light (20 a second), only the gentlest (SLOW_LOW) slow, to 10:
+// Charizard's melting console and Beerus Space's planets, whose motions are slow sines and turns; Beerus Space's sky keeps
+// 20 there for its shooting stars. Never Batman's or SpiderMan's sky (the owner, Dec 8: the cape and the light looked
+// choppy at 30), fire, heat shimmer, the pictures' sparks, the ghosts (cheap), the HUDs, the needles or the readouts.
+const SLOW_TYPES = { gbcdash: true, bssky: true, bsplanet: true };
+const SLOW_LOW = { gbcdash: true, bsplanet: true };
 const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
@@ -1025,6 +1033,27 @@ class HudApp {
     _clockEvery(base) {
         const r = this.setting('animRate'), lvl = this._level(this._layoutName());
         return Math.max(base, r === 'low' || lvl === 1 ? 50 : r === 'smooth' ? 0 : 33);
+    }
+    /** Background layers on the slower clock now: "Slower background motion" on, and Lighter or Low power (or the light level). */
+    _slowBg() {
+        if (this.setting('slowBg') === false) return false;
+        return this.setting('animRate') !== 'smooth' || this._level(this._layoutName()) === 1;
+    }
+    /** This layer type is on the slower clock now: Lighter, any SLOW_TYPES; Low power or the light level, SLOW_LOW only. */
+    _slowType(type) {
+        if (!SLOW_TYPES[type] || !this._slowBg()) return false;
+        return this.setting('animRate') === 'low' || this._level(this._layoutName()) === 1 ? !!SLOW_LOW[type] : true;
+    }
+    /** The key of the clock a layer follows: its connection's, or that connection's slower one for a slow background. */
+    _clkKey(x) { return this._slowType(x.w.type) ? x.ci + ':slow' : x.ci; }
+    /** Links a layer's u_clock to its connection's shared clock value (made once per connection and clock). */
+    _clkLink(c, ref, x) {
+        if (!c.values) return;
+        if (!this.marioClk) this.marioClk = new Map();
+        const k = this._clkKey(x);
+        let cv = this.marioClk.get(k);
+        if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(k, cv); }
+        if (cv) c.link(ref, 'u_clock', cv);
     }
     /** This theme's level here (0 full, 1 light, 2 still); light at least while it is new on a new car (cautious start). */
     _level(name) {
@@ -1772,6 +1801,9 @@ class HudApp {
         else if (this.marioTs === undefined || real - this.marioTs > 2 || real < this.marioTs) this.marioTs = real;
         else this.marioTs += Math.min(real - this.marioTs, step * 1.5);
         const t = Math.round(this.marioTs * 1000) / 1000, sent = new Set(), held = new Set();
+        // the slower clock (slow backgrounds): only when its own period is up; at still, with the rest (its one tick)
+        this.clkTick = (this.clkTick || 0) + 1;
+        const slowOn = lvl < 2 && this._slowBg(), slowDue = !slowOn || this.clkTick % 2 === 0;
         this._frameWidgets(nowMs);
         this.widgets.forEach((x) => {
             if (!CLOCK_TYPES[x.w.type] || !x.c || !x.ref) return;
@@ -1779,10 +1811,12 @@ class HudApp {
             // the readouts' changes waiting behind it go first; the clock catches up on the next ticks
             const cl = this.clients[x.ci];
             if (held.has(x.ci) || (cl && cl.backlog && cl.backlog() > CLOCK_BACKLOG)) { if (!held.has(x.ci)) { held.add(x.ci); cg.held = (cg.held || 0) + 1; } return; }
-            const v = this.marioClk && this.marioClk.get(x.ci);
+            const slow = slowOn && this._slowType(x.w.type);
+            if (slow && !slowDue) return;
+            const key = slow ? x.ci + ':slow' : x.ci, v = this.marioClk && this.marioClk.get(key);
             if (BS_TYPES[x.w.type] && (this.bsFs.get(x.w.id) || '').indexOf('u_clock') < 0) return;      // a Beerus level without the clock
             if (BS_TYPES[x.w.type] && this.bsClk && this.bsClk.has(x.ci)) return;                         // the service runs its clock
-            if (v) { if (!sent.has(x.ci)) { sent.add(x.ci); x.c.setValue(v, [t]); } } else x.c.uniform(x.ref, 'u_clock', [t]);
+            if (v) { if (!sent.has(key)) { sent.add(key); x.c.setValue(v, [t]); } } else x.c.uniform(x.ref, 'u_clock', [t]);
         });
         if (this.fx && lvl < 2) this.fx.frame();          // the weather in the same frame as the theme (cluster_fx.js frame)
     }
@@ -3542,10 +3576,7 @@ class HudApp {
             // the clock: the Mario ghosts' (a value shared per connection, else a uniform), about 30 times a second
             c.uniform(ref, 'u_clock', [0]);
             if (c.values) {
-                if (!this.marioClk) this.marioClk = new Map();
-                let cv = this.marioClk.get(x.ci);
-                if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
-                if (cv) c.link(ref, 'u_clock', cv);
+                this._clkLink(c, ref, x);
             }
             if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
         } else if (w.type === 'gbhud') {
@@ -3576,10 +3607,7 @@ class HudApp {
             // its clock: the Mario ghosts' (a value shared per connection, else a uniform), sent about 30 times a second
             c.uniform(ref, 'u_clock', [0]);
             if (c.values) {
-                if (!this.marioClk) this.marioClk = new Map();
-                let cv = this.marioClk.get(x.ci);
-                if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
-                if (cv) c.link(ref, 'u_clock', cv);
+                this._clkLink(c, ref, x);
             }
             if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
         } else if (SKY_TYPES[w.type]) {
@@ -3593,10 +3621,7 @@ class HudApp {
             // (the owner, Dec 8 2026: at 30 the cape and the light in Sport looked choppy)
             c.uniform(ref, 'u_clock', [0]);
             if (c.values) {
-                if (!this.marioClk) this.marioClk = new Map();
-                let cv = this.marioClk.get(x.ci);
-                if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
-                if (cv) c.link(ref, 'u_clock', cv);
+                this._clkLink(c, ref, x);
             }
             if (this.marioClockTimer && this.marioClockMs !== 16) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }
             if (!this.marioClockTimer) { this.marioClockMs = 16; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(16)); }
@@ -3659,10 +3684,7 @@ class HudApp {
             }
             if (!svcClock) {
                 if (c.values) {
-                    if (!this.marioClk) this.marioClk = new Map();
-                    let cv = this.marioClk.get(x.ci);
-                    if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
-                    if (cv) c.link(ref, 'u_clock', cv);
+                    this._clkLink(c, ref, x);
                 }
                 if (this.marioClockTimer && this.marioClockMs !== 16) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }
                 if (!this.marioClockTimer) { this.marioClockMs = 16; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(16)); }
@@ -3694,10 +3716,7 @@ class HudApp {
             c.uniform(ref, 'u_mus', [0, this._marioBeat()]);
             x.musSent = '0';
             if (c.values) {
-                if (!this.marioClk) this.marioClk = new Map();
-                let cv = this.marioClk.get(x.ci);
-                if (!cv) { cv = c.value({ target: this.target, type: 'float', v: 0 }); if (cv) this.marioClk.set(x.ci, cv); }
-                if (cv) c.link(ref, 'u_clock', cv);
+                this._clkLink(c, ref, x);
             }
             if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
             c.uniform(ref, 'u_poof', [x.poofSent]);
