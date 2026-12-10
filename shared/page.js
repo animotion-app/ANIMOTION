@@ -244,9 +244,9 @@ class Page {
             const n = h.guardNotice, name = this.layoutName(n.name);
             h.guardNotice = null;
             this.confirm = {
-                title: 'Your cluster restarted',
-                lines: [name + ' was showing when the cluster dropped out, so ANIMOTION has',
-                    'handed it back to BMW\'s own display for this drive. Next drive,',
+                title: n.why === 'stalled' ? 'Your cluster slowed down' : 'Your cluster restarted',
+                lines: [name + (n.why === 'stalled' ? ' was showing when the cluster stopped responding, so ANIMOTION' : ' was showing when the cluster dropped out, so ANIMOTION has'),
+                    (n.why === 'stalled' ? 'has ' : '') + 'handed it back to BMW\'s own display for this drive. Next drive,',
                     name + ' runs in a lighter mode. Pick a theme to try one now.', ''].concat(black),
                 yes: 'OK', no: false, run: () => {},
             };

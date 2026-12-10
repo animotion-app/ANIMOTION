@@ -453,6 +453,20 @@ const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many charact
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
 const GUARD_CALM_MS = 60000;   // a theme up this long starts its count again
+// the cluster's health while a theme shows (1.9.25, the owner Dec 10 2026: no black screens on any ID7), checked every HEALTH_MS:
+// - a stall: cluster-render has stopped taking what the app sends (bytes waiting, none accepted for STALL_MS): BMW's own
+//   cluster for the rest of the drive (as after a crash, with the note on the centre screen), the theme a level lighter
+// - falling behind: in WARN_WINS windows of WARN_WIN_MS in a row, more than WARN_HELD of the theme clock's ticks were held
+//   back (cluster-render behind drawing, CLOCK_BACKLOG): the theme steps down a level now, before it can crash; not in its
+//   first WARN_WARMUP (pictures uploading), nor while the car switches on or off
+const HEALTH_MS = 250;
+const STALL_MS = 8000;
+const BEAT_MS = 2000;           // the heartbeat: a status request this often while a theme shows; no answer for STALL_MS = a stall
+const WARN_WIN_MS = 10000;
+const WARN_HELD = 0.3;
+const WARN_WINS = 3;
+const WARN_WARMUP = 20000;
+const WARN_MIN_TICKS = 50;
 const STATUS_ASK_MS = 2000;      // after a rebuild: ask cluster-render for its own status text
 // an image layer is "stalled" until its first pixels reach cluster-render, which after a rebuild takes a second or two
 // through the upload budget: normal. Only one still stalled this long is logged as a problem (and its recovery)
@@ -794,6 +808,7 @@ class HudApp {
         this.fxDrove = false;            // over 10 km/h since the last goodbye: putting it in Park says goodbye
         this.fxParkSince = 0; this.fxParked = false; this.fxLayout = null;
         if (this.fx) this.fxT = setInterval(() => this._guard('fx', () => this._fxTick()), 250);
+        if (this.target === 'panel') this.healthT = setInterval(() => this._guard('health', () => this._health()), HEALTH_MS);
         // Musixmatch through the activation server (its host from licence_config.js; none while activation is off)
         let mxmHost = '';
         try { mxmHost = require('./licence_config').HOST || ''; } catch (e) { /* not in this package */ }
@@ -1027,16 +1042,9 @@ class HudApp {
         const n = this.guardStrikes[g.name] = (this.guardStrikes[g.name] || 0) + 1;
         this.log.warn('theme guard: the cluster went down ' + ((now - g.at) / 1000).toFixed(1) + ' s after ' + g.name + ' showed');
         this.guardStrikes[g.name] = 0;
-        clearTimeout(this.proveT);
-        this._stepDown(g.name, false);
         // not drawn again straight away (a cluster that just fell over can fall over again, and one went to sleep for
         // good, Dec 2026): BMW's own for the rest of this drive, the lighter level from the next one
-        if (this.target === 'panel') {
-            this.guardRest = g.name;
-            this.guardNotice = { name: g.name, at: now };
-            this.log.warn('theme guard: BMW\'s own cluster for the rest of this drive; ' + g.name + ' at its lighter level from the next one');
-        }
-        this._rebuild();
+        this._handBack(g.name, 'crashed');
     }
     /**
      * The theme on the cluster for its first GUARD_MS, kept in <data>/theme_live.json: still there at the next start means
@@ -1360,6 +1368,7 @@ class HudApp {
     _wireClientEvents(c, ci) {
         const tag = ci ? ' [connection ' + (ci + 1) + ']' : '';
         c.on('ready', () => {
+            if (ci === 0 && this.hb) this.hb.asked = 0;
             this.log.info('cluster-render ready' + tag + ' (backend=' + c.backend + (c.hostLayers ? ', hosts from layers' : '') + ')');
             if (ci === 0) this._carScreens(c);
             if (ci === 0 && this.waze && this.target === 'panel') this.waze.hosting(c.hostLayers === true);
@@ -1430,6 +1439,7 @@ class HudApp {
         });
         c.on('budget', (capKb, maxKb, reason) => this.log.info('budget' + tag + ' ' + capKb + '/' + maxKb + ' kb/s (' + reason + ')'));
         c.on('status', (text) => {
+            if (ci === 0) { const hb = this.hb || (this.hb = {}); hb.seen = true; hb.asked = 0; }      // the heartbeat's answer (_health)
             if (ci === 0 && this.popupWatch && this.popupWatch.expecting()) this._guard('pop-up watch', () => this.popupWatch.onStatus(text));
             else this.log.info('cluster-render status: ' + text);
             this._stallsFromStatus(text);
@@ -1690,6 +1700,7 @@ class HudApp {
     }
 
     stop() {
+        clearInterval(this.healthT);
         clearInterval(this.tickTimer);
         clearInterval(this.themeTimer);
         clearInterval(this.statusTimer);
@@ -1849,6 +1860,75 @@ class HudApp {
             if (v) { if (!sent.has(key)) { sent.add(key); x.c.setValue(v, [t]); } } else x.c.uniform(x.ref, 'u_clock', [t]);
         });
         if (this.fx && lvl < 2) this.fx.frame();          // the weather in the same frame as the theme (cluster_fx.js frame)
+        const hw = this.hw || (this.hw = { ticks: 0, held: 0 });                    // for the falling-behind check (_health)
+        hw.ticks++;
+        if (held.size) hw.held++;
+    }
+
+    /**
+     * The cluster's health while a theme shows (HEALTH_MS): a stall hands the cluster back to BMW (as after a crash); falling
+     * behind for WARN_WINS windows steps the theme down a level before it can crash. See STALL_MS and WARN_* above.
+     */
+    _health() {
+        const now = Date.now(), name = this.activeName, g = this.guardShown;
+        const quiet = !name || name === 'off' || this.vehHeld || this.vstate.hold() || !g || g.name !== name;
+        // a stall: bytes waiting on a connection and none taken by cluster-render for STALL_MS (Node's bytesWritten counts
+        // what the socket handed on; it stands still while the other end reads nothing)
+        let stalled = -1;
+        this.clients.forEach((cl, i) => {
+            if (!cl || !cl.backlog || !cl.sock) return;
+            const b = cl.backlog(), w = cl.sock.bytesWritten || 0, h = cl.hs || (cl.hs = { w, at: now });
+            if (!b || w !== h.w) { h.w = w; h.at = now; }
+            if (b && now - h.at > STALL_MS && stalled < 0) stalled = i;
+        });
+        // the heartbeat: cluster-render answers a status request from the same loop that draws, so a renderer that hung stops
+        // answering. Only once this cluster-render has answered one (an old one that never does isn't taken for a stall).
+        const hb = this.hb || (this.hb = {});
+        if (quiet || !this.client.ready) { this.hwWin = null; hb.asked = 0; return; }
+        if (hb.seen && !hb.asked && now - (hb.lastAsk || 0) >= BEAT_MS) { hb.asked = hb.lastAsk = now; this.client.status(); }
+        else if (!hb.seen && now - (hb.lastAsk || 0) >= BEAT_MS * 5) { hb.lastAsk = now; this.client.status(); }      // does it answer?
+        if (hb.seen && hb.asked && now - hb.asked > STALL_MS) {
+            hb.asked = 0;
+            this.log.warn('cluster health: cluster-render gave no answer for ' + (STALL_MS / 1000) + ' s while ' + name + ' showed (stalled)');
+            this._handBack(name, 'stalled');
+            return;
+        }
+        if (stalled >= 0) {
+            this.clients.forEach((cl) => { if (cl && cl.hs) cl.hs.at = now; });
+            this.log.warn('cluster health: cluster-render took nothing on connection ' + (stalled + 1) + ' for ' + (STALL_MS / 1000) + ' s while ' + name + ' showed (stalled)');
+            this._handBack(name, 'stalled');
+            return;
+        }
+        // falling behind: the clock's held ticks over windows of WARN_WIN_MS
+        if (now - g.at < WARN_WARMUP || this._level(name) >= 2) { this.hwWin = null; return; }
+        const hw = this.hw || (this.hw = { ticks: 0, held: 0 });
+        if (!this.hwWin || this.hwWin.name !== name) { this.hwWin = { name, at: now, ticks: hw.ticks, held: hw.held, bad: 0 }; return; }
+        const W = this.hwWin;
+        if (now - W.at < WARN_WIN_MS) return;
+        const ticks = hw.ticks - W.ticks, heldN = hw.held - W.held, share = ticks ? heldN / ticks : 0;
+        W.at = now; W.ticks = hw.ticks; W.held = hw.held;
+        if (ticks < WARN_MIN_TICKS) { W.bad = 0; return; }
+        W.bad = share > WARN_HELD ? W.bad + 1 : 0;
+        if (W.bad) this.log.info('cluster health: ' + Math.round(share * 100) + '% of ' + name + '\'s clock ticks held back (' + W.bad + ' of ' + WARN_WINS + ')');
+        if (W.bad < WARN_WINS) return;
+        this.hwWin = null;
+        this.log.warn('cluster health: ' + name + ' kept the cluster behind for ' + (WARN_WINS * WARN_WIN_MS / 1000) + ' s: one level lighter now, before it can crash');
+        this._stepDown(name, false);
+        this.healthNote = { name, at: now };
+        this._rebuild();
+    }
+    /** After a crash or a stall: BMW's own cluster for the rest of this drive, the theme a level lighter from the next. */
+    _handBack(name, why) {
+        clearTimeout(this.proveT);
+        this.guardShown = null;
+        this._stepDown(name, false);
+        if (this.target === 'panel') {
+            this.guardRest = name;
+            this.guardNotice = { name, at: Date.now(), why };
+            this.guardWhy = why;
+            this.log.warn('theme guard: BMW\'s own cluster for the rest of this drive; ' + name + ' at its lighter level from the next one');
+        }
+        this._rebuild();
     }
 
     /** The ghosts move in their shader (u_time); only the panic switch is sent, and only when it changes. */
@@ -2192,7 +2272,7 @@ class HudApp {
         if (this.activeName === 'off' && this.claimBy) return this.label + ' off: ' + this.claimBy.charAt(0).toUpperCase() + this.claimBy.slice(1) + ' has the HUD; it comes back when that app lets go';
         if (this.activeName === 'off' && this.screen.yielded) return this.label + ' off: ' + this.screen.otherName + ' has the screen, pick one here to take it back';
         if (this.activeName === 'off' && this.waitPick) return this.label + ' off: BMW\'s own cluster shows until you start the themes (the welcome on this screen)';
-        if (this.activeName === 'off' && this.guardRest) return this.label + ' off: the cluster restarted while ' + this._layoutLabel(this.guardRest) + " showed, so BMW's own cluster shows for the rest of this drive; it comes back lighter next drive, or pick a theme to try now";
+        if (this.activeName === 'off' && this.guardRest) return this.label + ' off: the cluster ' + (this.guardWhy === 'stalled' ? 'stopped responding' : 'restarted') + ' while ' + this._layoutLabel(this.guardRest) + " showed, so BMW's own cluster shows for the rest of this drive; it comes back lighter next drive, or pick a theme to try now";
         if (this.activeName === 'off' && this.guardHit) return this.label + ' off: ' + this._layoutLabel(this.guardHit) + " made the cluster restart, so BMW's own " + what + ' shows; pick it again to try it again';
         if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows' + (this.oem && this.oem.info() ? '; ' + this.oem.info() : '') + (this.tint && this.tint.info() ? '; ' + this.tint.info() : '');
         const fxNote = this.fx && this.fx.info() ? '; ' + this.fx.info() : '';

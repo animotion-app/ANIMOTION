@@ -243,6 +243,13 @@ function layer(src, w, h, target) {
     return Object.assign(out, { level: 'ok', text: sum + (out.note ? '; ' + out.note : '') });
 }
 
+// Hard limits on how heavy a theme may be (1.9.25, the owner Dec 10 2026: smooth on every ID7, no black screens). Today's
+// heaviest are Charizard's console (a layer, 4949) and Charizard / Beerus Space (a theme, about 6350 / 5840); the limits sit
+// about 10% above, so nothing heavier than what has run on the car ships unnoticed. Raise them only after a theme has run
+// on a weak car (a 2019 G20 or the like): the check fails until then.
+const LAYER_LOAD_MAX = 5500;
+const THEME_LOAD_MAX = 7000;
+
 /** Compiles a fragment shader as GLSL ES 1.00 with glslangValidator: { ok, missing, errors }. */
 function compile(src) {
     const run = require('child_process').spawnSync('glslangValidator', ['--stdin', '-S', 'frag'], { input: src, encoding: 'utf8' });
@@ -260,7 +267,7 @@ if (require.main === module) {
     const shaders = require('../shared/shaders');
     const root = path.join(__dirname, '..', 'apps');
     let worst = 'ok';
-    const compiled = {}, used = {};
+    const compiled = {}, used = {}, loads = [];
     let compiler = true;
     // All-in-One's two data folders: hud/ the cluster's layouts, hudw/ the HUD's (as "custom_huds" below: the HUD's limits)
     [['custom_clusters', 'hud'], ['custom_huds', 'hudw']].forEach(([app, folder]) => {
@@ -269,6 +276,20 @@ if (require.main === module) {
         fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort().forEach((f) => {
             let lay;
             try { lay = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (e) { console.log('X ' + app + '/' + f + ': ' + e.message); worst = 'crash'; return; }
+            // the theme's load: every layer at once, but a drive mode's layers ("mode") and a stand-in ("<id>_safe") are
+            // alternatives, so only the heaviest of each counts
+            const alt = {};
+            (lay.widgets || []).forEach((w) => {
+                const s0 = w.type === 'gbpic' && w.fx === 'saiyan' ? require('../shared/gbdash').gbgoku : shaders[w.type];
+                if (!s0) return;
+                const r0 = layer(s0, w.w, w.h, app === 'custom_huds' ? 'hud' : 'panel');
+                const k = w.mode ? 'mode:' + w.type : String(w.id).replace(/_safe$/, '');
+                alt[k] = Math.max(alt[k] || 0, r0.load);
+                if (r0.load > LAYER_LOAD_MAX) { console.log('X ' + app + '/' + f.replace('.json', '') + ' ' + w.id + ': loop load ' + r0.load + ' over the ' + LAYER_LOAD_MAX + ' a layer may have'); worst = 'crash'; }
+            });
+            const total = Object.keys(alt).reduce((a, k) => a + alt[k], 0);
+            loads.push([app + '/' + f.replace('.json', ''), total]);
+            if (total > THEME_LOAD_MAX) { console.log('X ' + app + '/' + f.replace('.json', '') + ': theme loop load ' + total + ' over the ' + THEME_LOAD_MAX + ' a theme may have'); worst = 'crash'; }
             (lay.widgets || []).forEach((w) => {
                 const src = w.type === 'gbpic' && w.fx === 'saiyan' ? require('../shared/gbdash').gbgoku : shaders[w.type];
                 if (!src) return;
@@ -297,6 +318,7 @@ if (require.main === module) {
             console.log(flag + k.padEnd(10) + String(m.uniforms).padStart(4) + ' / ' + String(m.packed).padEnd(4) + where);
         });
     }
+    if (process.argv.includes('--all')) console.log('theme loop load (limit ' + THEME_LOAD_MAX + ', a layer ' + LAYER_LOAD_MAX + '): ' + loads.filter((l) => l[1]).sort((a, b) => b[1] - a[1]).map((l) => l[0].replace('custom_clusters/', '') + ' ' + l[1]).join(', '));
     console.log(worst === 'crash' ? 'some layers reach a crash mark or do not compile' : 'no layer reaches a crash mark' + (process.argv.includes('--all') ? '' : ' (--all lists every layer)'));
     process.exit(worst === 'crash' ? 1 : 0);
 }
