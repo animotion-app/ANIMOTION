@@ -80,7 +80,12 @@ const STALL_MS = Math.max(0, Number(process.env.BENCH_STALL_MS) || 0);
 const TOTAL_LAYERS = 32;
 const PIXEL_BYTES = (process.env.BENCH_PIXEL_MIB === undefined ? 16 : Math.max(0, Number(process.env.BENCH_PIXEL_MIB) || 0)) * 1024 * 1024;
 // the service's accounting: an image or asset costs its bytes twice (compositor.cpp: the pixels and a rectangle scratch)
-function pixelBytes() { let n = 0; layers.forEach((l) => { if (l.image) n += l.iw * l.ih * (l.bpp || 4) * 2; }); return n; }
+// The car frees a dropped image's pixel memory a while after the drop (the owner's log, Dec 10 2026: a theme's new layers
+// refused "pixel memory is full" right after the old theme's were dropped), and other apps (Waze, BMW) hold some too:
+// BENCH_LATE_FREE_MS and BENCH_OTHER_MIB model both.
+const LATE_FREE_MS = Number(process.env.BENCH_LATE_FREE_MS) || 0, OTHER_BYTES = (Number(process.env.BENCH_OTHER_MIB) || 0) * 1048576;
+let freeing = 0;
+function pixelBytes() { let n = freeing + OTHER_BYTES; layers.forEach((l) => { if (l.image) n += l.iw * l.ih * (l.bpp || 4) * 2; }); return n; }
 function layerCount() { let n = 0; layers.forEach((l) => { if (l.kind !== 'asset') n++; }); return n; }
 const TOTAL_ASSETS = 32, ASSETS_PER_CLIENT = 16;   // CompositorLimits assets / assets_per_client
 const mib = (b) => (b / 1048576).toFixed(1) + ' MiB';
@@ -416,6 +421,7 @@ const renderServer = net.createServer((sock) => {
                     if (used) return refuse('drop', m.ref, 'asset in use');
                 }
                 layers.delete(key);
+                if (LATE_FREE_MS && l.image) { const b = l.iw * l.ih * (l.bpp || 4) * 2; freeing += b; setTimeout(() => { freeing -= b; }, LATE_FREE_MS); }
                 sceneChanged();
                 return;
             }

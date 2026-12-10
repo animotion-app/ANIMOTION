@@ -462,7 +462,9 @@ const GUARD_CALM_MS = 60000;   // a theme up this long starts its count again
 const HEALTH_MS = 250;
 const STALL_MS = 8000;
 const BEAT_MS = 2000;
-const REBUILD_GATHER_MS = 30;   // settings changed within this of each other are built once (_rebuildSoon)
+const REBUILD_GATHER_MS = 30;
+const MEM_RETRY_MS = 900, MEM_RETRIES = 3;   // a build refused for pixel memory: dropped, then made again this long after (_memRetry)
+const SWAP_SETTLE_MS = 450;     // another theme: its layers are made this long after the old theme's are dropped   // a build refused for pixel memory is tried again (_memRetry)   // settings changed within this of each other are built once (_rebuildSoon)
 const PERF_LOG_MS = 60000;      // a "cluster health" line in the log this often while a theme shows (how it runs on real cars)           // the heartbeat: a status request this often while a theme shows; no answer for STALL_MS = a stall
 const WARN_WIN_MS = 10000;
 const WARN_HELD = 0.3;
@@ -1440,6 +1442,7 @@ class HudApp {
                 if (!this.bsRebuildT) this.bsRebuildT = setTimeout(() => { this.bsRebuildT = null; this._rebuild(); }, 400);
                 return;
             }
+            if ((op === 'layer' || op === 'asset') && /pixel memory is full/.test(String(reason))) this._memRetry();
             if (this._gbcRefused(w, op, reason, ci)) { this._statusSoon(); return; }
             if (this._bsRefused(w, op, reason, line, ci)) { this._statusSoon(); return; }
             if (!this.refused) this.refused = (w || op) + ': ' + reason;   // the first one, until the next rebuild
@@ -1715,7 +1718,7 @@ class HudApp {
     }
 
     stop() {
-        clearInterval(this.healthT); clearTimeout(this.rebuildT);
+        clearInterval(this.healthT); clearTimeout(this.rebuildT); clearTimeout(this.memRetryT); clearTimeout(this.settleT);
         clearInterval(this.tickTimer);
         clearInterval(this.themeTimer);
         clearInterval(this.statusTimer);
@@ -3239,11 +3242,23 @@ class HudApp {
         this._status();
     }
     /**
+     * A layer or asset refused "the service's pixel memory is full" (the owner's car, Dec 10 2026): the old theme's pixels
+     * are freed a while after their drop, so the new theme's first layers can be refused and stay missing. Built again
+     * once the service has had time to free them, at most MEM_RETRIES times per pick.
+     */
+    _memRetry() {
+        if (this.memRetryT || (this.memTries || 0) >= MEM_RETRIES) return;
+        this.memTries = (this.memTries || 0) + 1;
+        this.log.info('pixel memory full: building again in ' + MEM_RETRY_MS * this.memTries + ' ms (try ' + this.memTries + ' of ' + MEM_RETRIES + ')');
+        this.memRetryT = setTimeout(() => { this.memRetryT = null; this.memSettle = true; this._rebuild(); }, 100);
+    }
+    /**
      * A rebuild for settings changed together (the owner's car log, Dec 10 2026: a theme picked with "Change with drive mode"
      * on saves it to Comfort, Sport and Eco Pro one after another, and each built the whole cluster again: three builds and
      * a ~1.6 s freeze per switch). They come in within a few ms; one build after the last.
      */
     _rebuildSoon() {
+        this.memTries = 0;               // a new pick: its own retries (_memRetry)
         clearTimeout(this.rebuildT);
         this.rebuildT = setTimeout(() => { this.rebuildT = null; this._rebuild(); }, REBUILD_GATHER_MS);
     }
@@ -3255,10 +3270,15 @@ class HudApp {
         // and the new one's are made under the curtain, then it opens in the new theme's style (the owner, Dec 9 2026:
         // smoother than watching the cluster load). Covered before the old layers are dropped.
         const next = this._layoutName();
-        if (this.fx && this.target === 'panel' && this.activeName && next !== this.activeName && next !== 'off' && this.setting('intro') !== false) {
+        const retry = !!this.memSettle; this.memSettle = false;
+        const swap = retry || (!!this.activeName && next !== this.activeName);
+        if (!retry && next !== this.activeName) this.memTries = 0;      // another theme: its own retries (the HUD follows the cluster's pick here)
+        if (this.fx && this.target === 'panel' && (swap || retry) && this.activeName && next !== 'off' && this.setting('intro') !== false) {
             this.fxWelcome = true;
             this._guard('cover', () => this.fx.cover());
         }
+        clearTimeout(this.settleT); this.settleT = null;
+        const hadPixels = this.pixelBytes > 0;
         this._layerRefs().forEach((r) => r.c.drop(r.ref));
         this.placed = [];
         this.widgets.clear();
@@ -3271,6 +3291,17 @@ class HudApp {
         this.stallTimers.forEach((t) => clearTimeout(t)); this.stallTimers.clear();
         this.refused = null;
         clearTimeout(this.statusAskT); this.statusAskT = null;
+        // another theme (or a build again after "pixel memory is full"): the service frees the dropped images a while after
+        // the drop (the owner's car, Dec 10 2026: the new theme's layers refused, text missing until a later build), so the
+        // new layers are made once it has (under the welcome's curtain)
+        if (swap && hadPixels && next !== 'off') {
+            this.settleT = setTimeout(() => { this.settleT = null; this._guard('rebuild', () => this._buildNow()); this._status(); }, retry ? MEM_RETRY_MS * (this.memTries || 1) : SWAP_SETTLE_MS);
+            return;
+        }
+        this._buildNow();
+    }
+    _buildNow() {
+        if (!this.client.ready) return;
         this.car.setRedline(this.setting('redline'));
         const name = this._layoutName();
         if (name !== this.activeName) {
