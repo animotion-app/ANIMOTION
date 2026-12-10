@@ -462,6 +462,7 @@ const GUARD_CALM_MS = 60000;   // a theme up this long starts its count again
 const HEALTH_MS = 250;
 const STALL_MS = 8000;
 const BEAT_MS = 2000;
+const REBUILD_GATHER_MS = 30;   // settings changed within this of each other are built once (_rebuildSoon)
 const PERF_LOG_MS = 60000;      // a "cluster health" line in the log this often while a theme shows (how it runs on real cars)           // the heartbeat: a status request this often while a theme shows; no answer for STALL_MS = a stall
 const WARN_WIN_MS = 10000;
 const WARN_HELD = 0.3;
@@ -929,9 +930,9 @@ class HudApp {
                 // the clock's timer at the new rate (made again by the rebuild), and the weather's
                 if (this.marioClockTimer) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }
                 if (this.fx && this.fx.timer) { clearInterval(this.fx.timer); this.fx.timer = null; this.fx._clock(); }
-                this._rebuild();
+                this._rebuildSoon();
             }
-            else if (key !== 'demo') this._rebuild(); else this._status();
+            else if (key !== 'demo') this._rebuildSoon(); else this._status();
         });
     }
 
@@ -1714,7 +1715,7 @@ class HudApp {
     }
 
     stop() {
-        clearInterval(this.healthT);
+        clearInterval(this.healthT); clearTimeout(this.rebuildT);
         clearInterval(this.tickTimer);
         clearInterval(this.themeTimer);
         clearInterval(this.statusTimer);
@@ -3233,8 +3234,18 @@ class HudApp {
     /* ---------------- layers ---------------- */
 
     _rebuild() {
+        clearTimeout(this.rebuildT); this.rebuildT = null;
         this._guard('rebuild', () => this._rebuildInner());
         this._status();
+    }
+    /**
+     * A rebuild for settings changed together (the owner's car log, Dec 10 2026: a theme picked with "Change with drive mode"
+     * on saves it to Comfort, Sport and Eco Pro one after another, and each built the whole cluster again: three builds and
+     * a ~1.6 s freeze per switch). They come in within a few ms; one build after the last.
+     */
+    _rebuildSoon() {
+        clearTimeout(this.rebuildT);
+        this.rebuildT = setTimeout(() => { this.rebuildT = null; this._rebuild(); }, REBUILD_GATHER_MS);
     }
 
     _rebuildInner() {
