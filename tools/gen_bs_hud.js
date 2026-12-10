@@ -32,7 +32,7 @@ function build(sport) {
     }
     text('gear', GEAR_X, ROW_Y, 150, 'bs_h_gear', '{{gearMario}}', { hotWhen: 'now', rate: 100 });
     text('mode', GEAR_X + 15, UNDER_Y, 200, 'bs_h_mode', '{{mode}}');
-    text('speed', SPEED_X, ROW_Y, 190, 'bs_h_speed', '{{speed}}', { type: 'gtext' });   // the GPU draws it (shaders.js GTEXT)
+    text('speed', SPEED_X, ROW_Y, 190, 'bs_h_speed', '{{speed}}', { rate: 100 });
     text('speed_u', SPEED_X, UNDER_Y, 160, 'bs_h_label', '{{u:speed}}');
     return {
         schemaVersion: 2, name: sport ? 'Beerus Space Sport' : 'Beerus Space', theme: sport ? 'bs_hud_sport' : 'bs_hud',

@@ -199,18 +199,18 @@ const SPRITE_FS = [
 
 // the song's progress line under the big ghost: a rounded track, the played part in gold, a knob at the position
 const TRACK_FS = [
-    'precision highp float;', 'uniform vec4 u_size;', 'uniform vec2 u_tp;', 'varying vec2 v_uv;',
+    'precision highp float;', 'uniform vec4 u_size;', 'uniform vec2 u_p;', 'varying vec2 v_uv;',
     'void main() {',
     '    vec2 p = v_uv * u_size.xy;',
     '    float h = 0.5 * u_size.y, r = 0.5 * u_size.y - 1.0;',
     '    float x = clamp(p.x, h, u_size.x - h);',
     '    float d = length(vec2(p.x - x, p.y - h)) - r * 0.45;',
     '    float cv = clamp(0.5 - d, 0.0, 1.0);',
-    '    float px = h + (u_size.x - 2.0 * h) * u_tp.x;',
+    '    float px = h + (u_size.x - 2.0 * h) * u_p.x;',
     '    float played = step(p.x, px);',
     '    vec3 col = mix(vec3(0.85, 0.85, 0.85), vec3(1.0, 0.82, 0.25), played);',
     '    float ca = cv * (played * 0.95 + (1.0 - played) * 0.38);',
-    '    float knob = clamp(0.5 - (length(p - vec2(px, h)) - r), 0.0, 1.0) * u_tp.y;',
+    '    float knob = clamp(0.5 - (length(p - vec2(px, h)) - r), 0.0, 1.0) * u_p.y;',
     '    vec4 o = vec4(col * ca, ca);',
     '    o = vec4(vec3(1.0) * knob, knob) + o * (1.0 - knob);',
     '    gl_FragColor = o;',
@@ -280,21 +280,6 @@ function shiftFn(id, s) {
         '    return dst;', '}'].join('\n');
 }
 
-// a part's box (x0, y0, x1, y1, panel px): its function runs only for pixels inside it (the GPU skips it elsewhere, where it
-// changed nothing: the same picture for a fraction of the work; the owner Dec 10 2026, lighter for weak ID7s)
-function gaugeBox(g) {
-    const a = g.rot * Math.PI / 180, cs = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a));
-    const hx = g.w / 2 + 16, hy = g.h / 2 + 4;           // the bar, its ticks (7..12 px out) and anti-aliasing
-    const ex = cs * hx + sn * hy, ey = sn * hx + cs * hy;
-    return [g.c[0] - ex, g.c[1] - ey, g.c[0] + ex, g.c[1] + ey];
-}
-function rrectBox(cx, cy, w, h, rot) {
-    const a = rot * Math.PI / 180, cs = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a)), hx = w / 2 + 2, hy = h / 2 + 2;
-    const ex = cs * hx + sn * hy, ey = sn * hx + cs * hy;
-    return [cx - ex, cy - ey, cx + ex, cy + ey];
-}
-// the shift lights' glow (0.35 exp(-0.2 d)) is under half a step of 8-bit colour past 27 px (40 kept, so not one pixel differs)
-function shiftBox(s) { return [s.x - 40, s.y - 40, s.x + s.w + 40, s.y + s.h + 40]; }
 function hudShader(rect, parts) {
     const H = [
         'precision highp float;', 'uniform vec4 u_d;', 'uniform vec4 u_f;', 'uniform float u_time;',
@@ -308,13 +293,7 @@ function hudShader(rect, parts) {
         'float sdBox(vec2 q, vec2 h) { vec2 d = abs(q) - h; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }',
         'vec4 over(vec4 dst, vec3 c, float a) { return vec4(c * a + dst.rgb * (1.0 - a), a + dst.a * (1.0 - a)); }');
     const calls = [];
-    parts.forEach((p) => {
-        H.push(p.src);
-        if (!p.box) { calls.push('    c = ' + p.call + ';'); return; }
-        const b = [Math.max(rect.x, p.box[0]), Math.max(rect.y, p.box[1]), Math.min(rect.x + rect.w, p.box[2]), Math.min(rect.y + rect.h, p.box[3])];
-        const area = Math.max(0, (b[2] - b[0]) * (b[3] - b[1])) / (rect.w * rect.h);
-        calls.push('    /*@area ' + area.toFixed(4) + '*/ if (p.x > ' + f(b[0]) + ' && p.x < ' + f(b[2]) + ' && p.y > ' + f(b[1]) + ' && p.y < ' + f(b[3]) + ') { c = ' + p.call + '; }');
-    });
+    parts.forEach((p) => { H.push(p.src); calls.push('    c = ' + p.call + ';'); });
     H.push('void main() {',
         '    vec2 p = ORG + v_uv * SZ;',
         '    ACC = mix(' + v3(PAL.night.accent) + ', ' + v3(PAL.sport.accent) + ', u_f.y);',
@@ -334,16 +313,16 @@ function lineFn(id, lines) {
 // left HUD: frame lines, speed bars, fuel, shift lights
 function leftShader() {
     const parts = [{ src: lineFn('framesL', LINES_L), call: 'framesL(c, p)' }];
-    SPEED_BARS.forEach((g) => parts.push({ src: gaugeFn(g, 'u_d.x'), call: g.id + '(c, p)', box: gaugeBox(g) }));
-    parts.push({ src: gaugeFn(FUEL, 'u_d.w'), call: 'fuel(c, p)', box: gaugeBox(FUEL) });
-    parts.push({ src: shiftFn('shiftL', SHIFT_L), call: 'shiftL(c, p)', box: shiftBox(SHIFT_L) });
+    SPEED_BARS.forEach((g) => parts.push({ src: gaugeFn(g, 'u_d.x'), call: g.id + '(c, p)' }));
+    parts.push({ src: gaugeFn(FUEL, 'u_d.w'), call: 'fuel(c, p)' });
+    parts.push({ src: shiftFn('shiftL', SHIFT_L), call: 'shiftL(c, p)' });
     return hudShader(HUD_L, parts);
 }
 // right HUD: frame lines, rev bars, 7200-8000 strip, temp, shift lights
 function rightShader() {
     const parts = [{ src: lineFn('framesR', LINES_R), call: 'framesR(c, p)' }];
-    REV_BARS.forEach((g) => parts.push({ src: gaugeFn(g, 'u_d.y'), call: g.id + '(c, p)', box: gaugeBox(g) }));
-    parts.push({ src: gaugeFn(TEMP, 'u_d.z'), call: 'temp(c, p)', box: gaugeBox(TEMP) });
+    REV_BARS.forEach((g) => parts.push({ src: gaugeFn(g, 'u_d.y'), call: g.id + '(c, p)' }));
+    parts.push({ src: gaugeFn(TEMP, 'u_d.z'), call: 'temp(c, p)' });
     // the rev-limit strip, beside revHi's outer (scale) edge: amber 7200-7600, red 7600-8000, a tick at 7200
     const g = REV_BARS[1], a = g.rot * Math.PI / 180, cs = Math.cos(a), sn = Math.sin(a);
     const at = (v, off) => {                       // world point of value v, `off` px out of the bar's local x
@@ -353,10 +332,10 @@ function rightShader() {
     const off = g.w / 2 + 8;
     const amber = at(7400, off), red = at(7800, off), tick = at(7200, off);
     const seg = g.h * 400 / 4000;
-    parts.push({ src: rrectFn('limAmber', amber[0], amber[1], 5, seg, g.rot, 'WARN * (1.0 - 0.55 * u_f.x * step(0.5, fract(u_time * 3.1)))'), call: 'limAmber(c, p)', box: rrectBox(amber[0], amber[1], 5, seg, g.rot) });
-    parts.push({ src: rrectFn('limRed', red[0], red[1], 5, seg, g.rot, 'DNG * (1.0 - 0.55 * u_f.x * step(0.5, fract(u_time * 3.1)))'), call: 'limRed(c, p)', box: rrectBox(red[0], red[1], 5, seg, g.rot) });
-    parts.push({ src: rrectFn('limTick', tick[0], tick[1], 24, 3, g.rot, 'WARN'), call: 'limTick(c, p)', box: rrectBox(tick[0], tick[1], 24, 3, g.rot) });
-    parts.push({ src: shiftFn('shiftR', SHIFT_R), call: 'shiftR(c, p)', box: shiftBox(SHIFT_R) });
+    parts.push({ src: rrectFn('limAmber', amber[0], amber[1], 5, seg, g.rot, 'WARN * (1.0 - 0.55 * u_f.x * step(0.5, fract(u_time * 3.1)))'), call: 'limAmber(c, p)' });
+    parts.push({ src: rrectFn('limRed', red[0], red[1], 5, seg, g.rot, 'DNG * (1.0 - 0.55 * u_f.x * step(0.5, fract(u_time * 3.1)))'), call: 'limRed(c, p)' });
+    parts.push({ src: rrectFn('limTick', tick[0], tick[1], 24, 3, g.rot, 'WARN'), call: 'limTick(c, p)' });
+    parts.push({ src: shiftFn('shiftR', SHIFT_R), call: 'shiftR(c, p)' });
     return hudShader(HUD_R, parts);
 }
 

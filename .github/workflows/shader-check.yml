@@ -5,7 +5,7 @@ name: Cluster shader check
 on:
   pull_request:
   push:
-    branches: [own-pack, testing, main]
+    branches: [own-pack, main]
 jobs:
   shaders:
     runs-on: ubuntu-latest

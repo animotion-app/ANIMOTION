@@ -34,9 +34,9 @@ W.push({ id: 'gauges_l', type: 'mariogl', class: 'content', z: 40, x: M.HUD_L.x,
 W.push({ id: 'gauges_r', type: 'mariogr', class: 'content', z: 41, x: M.HUD_R.x, y: M.HUD_R.y, w: M.HUD_R.w, h: M.HUD_R.h });
 // text: the speed in the middle, the gear and the drive mode under it (centre y: 330, 540, 588)
 const ssh = cell('mario_speed_s'), sh = cell('mario_speed'), gh = cell('mario_gear'), lh = cell('mario_label');
-W.push({ id: 'speed', type: 'gtext', z: 60, x: 766, y: Math.round(330 - sh / 2), w: 400, h: sh, text: '{{speed}}', font: 'mario_speed', color: 'fg', align: 'center', spacing: -4, showWhen: '!mapUp' , rate: 100 });
+W.push({ id: 'speed', type: 'text', z: 60, x: 766, y: Math.round(330 - sh / 2), w: 400, h: sh, text: '{{speed}}', font: 'mario_speed', color: 'fg', align: 'center', spacing: -4, showWhen: '!mapUp' , rate: 100 });
 // map up: the ghosts puff away and the speed moves into the big ghost's place (its centre 585, 375)
-W.push({ id: 'speed_map', type: 'gtext', z: 60, x: 455, y: Math.round(365 - ssh / 2), w: 260, h: ssh, text: '{{speed}}', font: 'mario_speed_s', color: 'fg', align: 'center', spacing: -3, showWhen: 'mapUp' , rate: 100 });
+W.push({ id: 'speed_map', type: 'text', z: 60, x: 455, y: Math.round(365 - ssh / 2), w: 260, h: ssh, text: '{{speed}}', font: 'mario_speed_s', color: 'fg', align: 'center', spacing: -3, showWhen: 'mapUp' , rate: 100 });
 W.push({ id: 'speed_map_unit', type: 'text', z: 60, x: 455, y: Math.round(425 - cell('mario_label') / 2), w: 260, h: cell('mario_label'), text: 'MPH', font: 'mario_label', color: 'sky', align: 'center', showWhen: 'mapUp' });
 W.push({ id: 'gear', type: 'text', z: 61, x: 866, y: Math.round(540 - gh / 2), w: 200, h: gh, text: '{{gearMario}}', font: 'mario_gear', color: 'fg', align: 'center' });
 W.push({ id: 'mode', type: 'text', z: 62, x: 866, y: Math.round(588 - lh / 2), w: 200, h: lh, text: '{{mode}}', font: 'mario_label', color: 'sky', align: 'center', spacing: 1 });

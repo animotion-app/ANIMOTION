@@ -453,27 +453,6 @@ const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many charact
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
 const GUARD_CALM_MS = 60000;   // a theme up this long starts its count again
-// the cluster's health while a theme shows (1.9.25, the owner Dec 10 2026: no black screens on any ID7), checked every HEALTH_MS:
-// - a stall: cluster-render has stopped taking what the app sends (bytes waiting, none accepted for STALL_MS): BMW's own
-//   cluster for the rest of the drive (as after a crash, with the note on the centre screen), the theme a level lighter
-// - falling behind: in WARN_WINS windows of WARN_WIN_MS in a row, more than WARN_HELD of the theme clock's ticks were held
-//   back (cluster-render behind drawing, CLOCK_BACKLOG): the theme steps down a level now, before it can crash; not in its
-//   first WARN_WARMUP (pictures uploading), nor while the car switches on or off
-const HEALTH_MS = 250;
-const STALL_MS = 8000;
-const BEAT_MS = 2000;
-const PERF_LOG_MS = 60000;      // a "cluster health" line in the log this often while a theme shows (how it runs on real cars)           // the heartbeat: a status request this often while a theme shows; no answer for STALL_MS = a stall
-const WARN_WIN_MS = 10000;
-const WARN_HELD = 0.3;
-const WARN_WINS = 3;
-const WARN_WARMUP = 20000;
-const WARN_MIN_TICKS = 50;
-// falling behind, also: the heartbeat answered on average slower than this in the window. cluster-render answers between
-// frames, so a request waits on average half the frame being drawn: 35 ms means frames of ~70 ms, the cluster drawing under
-// ~15 a second. A slow renderer still reads everything it is sent, so nothing backs up and only the answer time shows it
-// (the bench's car profiles, Dec 10 2026). Set from the owner's X3 (drive Dec 10 2026, Waze streaming to the cluster): 16-49
-// ms a minute on every theme that ran well, 91-106 ms windows on Beerus Space at full; 60 parts them.
-const WARN_BEAT_MS = 60;
 const STATUS_ASK_MS = 2000;      // after a rebuild: ask cluster-render for its own status text
 // an image layer is "stalled" until its first pixels reach cluster-render, which after a rebuild takes a second or two
 // through the upload budget: normal. Only one still stalled this long is logged as a problem (and its recovery)
@@ -815,7 +794,6 @@ class HudApp {
         this.fxDrove = false;            // over 10 km/h since the last goodbye: putting it in Park says goodbye
         this.fxParkSince = 0; this.fxParked = false; this.fxLayout = null;
         if (this.fx) this.fxT = setInterval(() => this._guard('fx', () => this._fxTick()), 250);
-        if (this.target === 'panel') this.healthT = setInterval(() => this._guard('health', () => this._health()), HEALTH_MS);
         // Musixmatch through the activation server (its host from licence_config.js; none while activation is off)
         let mxmHost = '';
         try { mxmHost = require('./licence_config').HOST || ''; } catch (e) { /* not in this package */ }
@@ -1049,9 +1027,16 @@ class HudApp {
         const n = this.guardStrikes[g.name] = (this.guardStrikes[g.name] || 0) + 1;
         this.log.warn('theme guard: the cluster went down ' + ((now - g.at) / 1000).toFixed(1) + ' s after ' + g.name + ' showed');
         this.guardStrikes[g.name] = 0;
+        clearTimeout(this.proveT);
+        this._stepDown(g.name, false);
         // not drawn again straight away (a cluster that just fell over can fall over again, and one went to sleep for
         // good, Dec 2026): BMW's own for the rest of this drive, the lighter level from the next one
-        this._handBack(g.name, 'crashed');
+        if (this.target === 'panel') {
+            this.guardRest = g.name;
+            this.guardNotice = { name: g.name, at: now };
+            this.log.warn('theme guard: BMW\'s own cluster for the rest of this drive; ' + g.name + ' at its lighter level from the next one');
+        }
+        this._rebuild();
     }
     /**
      * The theme on the cluster for its first GUARD_MS, kept in <data>/theme_live.json: still there at the next start means
@@ -1375,7 +1360,6 @@ class HudApp {
     _wireClientEvents(c, ci) {
         const tag = ci ? ' [connection ' + (ci + 1) + ']' : '';
         c.on('ready', () => {
-            if (ci === 0 && this.hb) this.hb.asked = 0;
             this.log.info('cluster-render ready' + tag + ' (backend=' + c.backend + (c.hostLayers ? ', hosts from layers' : '') + ')');
             if (ci === 0) this._carScreens(c);
             if (ci === 0 && this.waze && this.target === 'panel') this.waze.hosting(c.hostLayers === true);
@@ -1453,16 +1437,8 @@ class HudApp {
         });
         c.on('budget', (capKb, maxKb, reason) => this.log.info('budget' + tag + ' ' + capKb + '/' + maxKb + ' kb/s (' + reason + ')'));
         c.on('status', (text) => {
-            // the heartbeat's answer (_health): not logged (every 2 s, ~4 KB each, it filled the log and pushed the drive out
-            // of it, the owner's car log Dec 10 2026); a status asked for anything else is still logged
-            const beat = ci === 0 && this.hb && this.hb.asked > 0;
-            if (beat) {
-                const ms = Date.now() - this.hb.asked, hm = this.hm || (this.hm = { n: 0, sum: 0, max: 0 }), hw2 = this.hbw || (this.hbw = { n: 0, sum: 0 });
-                hm.n++; hm.sum += ms; hm.max = Math.max(hm.max, ms); hw2.n++; hw2.sum += ms;
-            }
-            if (ci === 0) { const hb = this.hb || (this.hb = {}); hb.seen = true; hb.asked = 0; }
             if (ci === 0 && this.popupWatch && this.popupWatch.expecting()) this._guard('pop-up watch', () => this.popupWatch.onStatus(text));
-            else if (!beat && !(ci === 0 && this.hb && this.hb.quiet > Date.now())) this.log.info('cluster-render status: ' + text);
+            else this.log.info('cluster-render status: ' + text);
             this._stallsFromStatus(text);
             const ids = sceneIdsOf(text);
             if (!ids) return;
@@ -1721,7 +1697,7 @@ class HudApp {
     }
 
     stop() {
-        clearInterval(this.healthT); clearTimeout(this.gtextRebuildT);
+        clearTimeout(this.gtextRebuildT);
         clearInterval(this.tickTimer);
         clearInterval(this.themeTimer);
         clearInterval(this.statusTimer);
@@ -1836,12 +1812,6 @@ class HudApp {
         });
         return { gc, gl };
     }
-    /**
-     * Another theme: the assets kept across rebuilds (speed and glyph atlases, Game Boi / Mario / Beerus / City pictures,
-     * envelopes) go, after the layers that sample them. The owner's car, Dec 10 2026: every theme visited left its speed
-     * atlases in the service's pixel memory (10 of them by the end of a drive), new layers were refused "pixel memory is
-     * full", text went missing and a speed readout whose atlas was refused drew solid boxes.
-     */
     /** Whether a refusal is a gtext readout's: its atlas asset, or its layer or binding. */
     _gtextRefused(ci, op, ref, wid) {
         if (op === 'asset') {
@@ -1966,107 +1936,6 @@ class HudApp {
             if (v) { if (!sent.has(key)) { sent.add(key); x.c.setValue(v, [t]); } } else x.c.uniform(x.ref, 'u_clock', [t]);
         });
         if (this.fx && lvl < 2) this.fx.frame();          // the weather in the same frame as the theme (cluster_fx.js frame)
-        const hw = this.hw || (this.hw = { ticks: 0, held: 0 });                    // for the falling-behind check (_health)
-        hw.ticks++;
-        if (held.size) hw.held++;
-    }
-
-    /**
-     * The cluster's health while a theme shows (HEALTH_MS): a stall hands the cluster back to BMW (as after a crash); falling
-     * behind for WARN_WINS windows steps the theme down a level before it can crash. See STALL_MS and WARN_* above.
-     */
-    _health() {
-        const now = Date.now(), name = this.activeName, g = this.guardShown;
-        const quiet = !name || name === 'off' || this.vehHeld || this.vstate.hold() || !g || g.name !== name;
-        // a stall: bytes waiting on a connection and none taken by cluster-render for STALL_MS (Node's bytesWritten counts
-        // what the socket handed on; it stands still while the other end reads nothing)
-        let stalled = -1;
-        this.clients.forEach((cl, i) => {
-            if (!cl || !cl.backlog || !cl.sock) return;
-            const b = cl.backlog(), w = cl.sock.bytesWritten || 0, h = cl.hs || (cl.hs = { w, at: now });
-            if (!b || w !== h.w) { h.w = w; h.at = now; }
-            if (b && now - h.at > STALL_MS && stalled < 0) stalled = i;
-        });
-        // the heartbeat: cluster-render answers a status request from the same loop that draws, so a renderer that hung stops
-        // answering. Only once this cluster-render has answered one (an old one that never does isn't taken for a stall).
-        const hb = this.hb || (this.hb = {});
-        // the backlog's peak (what cluster-render hadn't taken yet), for the minute's line
-        this.clients.forEach((cl) => { if (cl && cl.backlog) { const b = cl.backlog(); this.hbPeak = Math.max(this.hbPeak || 0, b === Infinity ? 1e9 : b); } });
-        if (!quiet && now - (this.perfAt || 0) >= PERF_LOG_MS) this._perfLine(now, name);
-        if (quiet) { const hq = this.hw || { ticks: 0, held: 0 }; this.perfAt = now; this.perfLast = { ticks: hq.ticks, held: hq.held }; this.hm = { n: 0, sum: 0, max: 0 }; this.hbPeak = 0; }
-        if (quiet || !this.client.ready) { this.hwWin = null; hb.asked = 0; return; }
-        if (hb.seen && !hb.asked && now - (hb.lastAsk || 0) >= BEAT_MS) { hb.asked = hb.lastAsk = now; this.client.status(); }
-        else if (!hb.seen && now - (hb.lastAsk || 0) >= BEAT_MS * 5) { hb.lastAsk = now; hb.quiet = now + STALL_MS; this.client.status(); }      // does it answer?
-        if (hb.seen && hb.asked && now - hb.asked > STALL_MS) {
-            hb.asked = 0;
-            this.log.warn('cluster health: cluster-render gave no answer for ' + (STALL_MS / 1000) + ' s while ' + name + ' showed (stalled)');
-            this._handBack(name, 'stalled');
-            return;
-        }
-        if (stalled >= 0) {
-            this.clients.forEach((cl) => { if (cl && cl.hs) cl.hs.at = now; });
-            this.log.warn('cluster health: cluster-render took nothing on connection ' + (stalled + 1) + ' for ' + (STALL_MS / 1000) + ' s while ' + name + ' showed (stalled)');
-            this._handBack(name, 'stalled');
-            return;
-        }
-        // falling behind: the clock's held ticks over windows of WARN_WIN_MS
-        if (now - g.at < WARN_WARMUP || this._level(name) >= 2) { this.hwWin = null; return; }
-        const hw = this.hw || (this.hw = { ticks: 0, held: 0 });
-        if (!this.hwWin || this.hwWin.name !== name) { this.hwWin = { name, at: now, ticks: hw.ticks, held: hw.held, bad: 0 }; this.hbw = { n: 0, sum: 0 }; return; }
-        const W = this.hwWin;
-        if (now - W.at < WARN_WIN_MS) return;
-        const ticks = hw.ticks - W.ticks, heldN = hw.held - W.held, share = ticks ? heldN / ticks : 0;
-        const bw = this.hbw || { n: 0, sum: 0 }, beat = bw.n >= 2 ? bw.sum / bw.n : 0;
-        this.hbw = { n: 0, sum: 0 };
-        W.at = now; W.ticks = hw.ticks; W.held = hw.held;
-        // held back: WARN_WINS windows in a row; slow drawing: the answer time over the last WARN_WINS windows together (it
-        // wavers round the line from window to window when a renderer is just too slow)
-        const held = ticks >= WARN_MIN_TICKS && share > WARN_HELD;
-        W.bad = held ? W.bad + 1 : 0;
-        W.beats = (W.beats || []).concat(beat ? [beat] : []).slice(-WARN_WINS);
-        const beatAvg = W.beats.length === WARN_WINS ? W.beats.reduce((a, b) => a + b, 0) / WARN_WINS : 0;
-        const slow = beatAvg > WARN_BEAT_MS;
-        if (W.bad) this.log.info('cluster health: ' + Math.round(share * 100) + '% of ' + name + '\'s clock ticks held back (' + W.bad + ' of ' + WARN_WINS + ')');
-        else if (beat > WARN_BEAT_MS) this.log.info('cluster health: ' + name + ': the cluster answered in ' + Math.round(beat) + ' ms on average (slow drawing; ' + Math.round(beatAvg || beat) + ' ms over the last ' + W.beats.length * WARN_WIN_MS / 1000 + ' s)');
-        if (W.bad < WARN_WINS && !slow) return;
-        if (slow) this.log.warn('cluster health: ' + name + ' kept the cluster drawing slowly (' + Math.round(beatAvg) + ' ms answers over ' + (WARN_WINS * WARN_WIN_MS / 1000) + ' s)');
-        this.hwWin = null;
-        this.log.warn('cluster health: ' + name + ' kept the cluster behind for ' + (WARN_WINS * WARN_WIN_MS / 1000) + ' s: one level lighter now, before it can crash');
-        (this.levelWhy || (this.levelWhy = {}))[name] = 'slow';
-        this._stepDown(name, false);
-        this.healthNote = { name, at: now };
-        this._rebuild();
-    }
-    /**
-     * Once a minute while a theme shows: how the cluster keeps up on this car, for the logs owners send (the owner, Dec 10
-     * 2026: measure on real cars which themes struggle where): the theme and its level, the clock's ticks a second and the
-     * share held back, the heartbeat's answer time (mean / worst) and the backlog's peak.
-     */
-    _perfLine(now, name) {
-        const hw = this.hw || { ticks: 0, held: 0 }, p = this.perfLast || { ticks: hw.ticks, held: hw.held }, secs = Math.max(1, (now - (this.perfAt || now)) / 1000);
-        const ticks = hw.ticks - p.ticks, held = hw.held - p.held, hm = this.hm || { n: 0, sum: 0, max: 0 };
-        if (this.perfAt && this.perfLast) {
-            const peak = this.hbPeak || 0;
-            this.log.info('cluster health: ' + name + ' at ' + LEVEL_NAME[this._level(name)] + ', ' + ({ smooth: 'Smooth', low: 'Low power' }[this.setting('animRate')] || 'Lighter') +
-                '; clock ' + (ticks / secs).toFixed(1) + '/s, ' + (ticks ? Math.round(held * 100 / ticks) : 0) + '% held back' +
-                '; heartbeat ' + (hm.n ? Math.round(hm.sum / hm.n) + ' ms mean, ' + hm.max + ' ms worst' : 'not answering') +
-                '; backlog peak ' + (peak >= 1e9 ? 'full' : Math.round(peak / 1024) + ' KB'));
-        }
-        this.perfAt = now; this.perfLast = { ticks: hw.ticks, held: hw.held }; this.hm = { n: 0, sum: 0, max: 0 }; this.hbPeak = 0;
-    }
-    /** After a crash or a stall: BMW's own cluster for the rest of this drive, the theme a level lighter from the next. */
-    _handBack(name, why) {
-        if (this.levelWhy) delete this.levelWhy[name];
-        clearTimeout(this.proveT);
-        this.guardShown = null;
-        this._stepDown(name, false);
-        if (this.target === 'panel') {
-            this.guardRest = name;
-            this.guardNotice = { name, at: Date.now(), why };
-            this.guardWhy = why;
-            this.log.warn('theme guard: BMW\'s own cluster for the rest of this drive; ' + name + ' at its lighter level from the next one');
-        }
-        this._rebuild();
     }
 
     /** The ghosts move in their shader (u_time); only the panic switch is sent, and only when it changes. */
@@ -2410,7 +2279,7 @@ class HudApp {
         if (this.activeName === 'off' && this.claimBy) return this.label + ' off: ' + this.claimBy.charAt(0).toUpperCase() + this.claimBy.slice(1) + ' has the HUD; it comes back when that app lets go';
         if (this.activeName === 'off' && this.screen.yielded) return this.label + ' off: ' + this.screen.otherName + ' has the screen, pick one here to take it back';
         if (this.activeName === 'off' && this.waitPick) return this.label + ' off: BMW\'s own cluster shows until you start the themes (the welcome on this screen)';
-        if (this.activeName === 'off' && this.guardRest) return this.label + ' off: the cluster ' + (this.guardWhy === 'stalled' ? 'stopped responding' : 'restarted') + ' while ' + this._layoutLabel(this.guardRest) + " showed, so BMW's own cluster shows for the rest of this drive; it comes back lighter next drive, or pick a theme to try now";
+        if (this.activeName === 'off' && this.guardRest) return this.label + ' off: the cluster restarted while ' + this._layoutLabel(this.guardRest) + " showed, so BMW's own cluster shows for the rest of this drive; it comes back lighter next drive, or pick a theme to try now";
         if (this.activeName === 'off' && this.guardHit) return this.label + ' off: ' + this._layoutLabel(this.guardHit) + " made the cluster restart, so BMW's own " + what + ' shows; pick it again to try it again';
         if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows' + (this.oem && this.oem.info() ? '; ' + this.oem.info() : '') + (this.tint && this.tint.info() ? '; ' + this.tint.info() : '');
         const fxNote = this.fx && this.fx.info() ? '; ' + this.fx.info() : '';
@@ -2425,7 +2294,7 @@ class HudApp {
         const link = this.relay && this.activeName === 'sc' ? ', ' + this.relay.info() : '';
         const lvl = this._level(this.activeName);
         const lvlNote = !lvl ? '' : this._cautious(this.activeName) && !this.levels[this.activeName] ? ' (light: new on this car, full after ' + PROVE_MS / 60000 + ' minutes)'
-            : ' (' + LEVEL_NAME[lvl] + (this.levelWhy && this.levelWhy[this.activeName] === 'slow' ? ': this car struggled with the fuller level)' : ': the cluster restarted on a fuller level)');
+            : ' (' + LEVEL_NAME[lvl] + ': the cluster restarted on a fuller level)';
         if (this.layoutTheme) return this.label + ' on' + mode + ': ' + name + ' theme' + lvlNote + layers + demo + drawn + pop + link + fxNote;
         const theme = THEMES[this.themeName] ? THEMES[this.themeName].name : this.themeName;
         const auto = this.setting('hudTheme') === 'auto' ? ' (Auto)' : '';
@@ -4988,7 +4857,7 @@ class HudApp {
             if (x.shown !== on) { x.shown = on; x.c.set(x.ref, { visible: on }); }
             if (!force && pv === x.last) return;
             x.last = pv;
-            x.c.uniform(x.ref, 'u_tp', [pv, 1]);      // not u_p: the car's renderer keeps u_m, u_v, u_p and refuses a shader using them
+            x.c.uniform(x.ref, 'u_p', [pv, 1]);
         } else if (w.type === 'vdash') {
             const T = w.tach, q = (v) => Math.round(Math.min(1, Math.max(0, v)) * 400) / 400;
             const frac = (g) => { const v = g && g.signal ? this._raw(g.signal) : null; return isNum(v) ? q((v - g.min) / (g.max - g.min)) : 0; };

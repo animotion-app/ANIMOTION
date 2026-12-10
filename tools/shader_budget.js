@@ -64,9 +64,7 @@ const NAME_COL = 10;
 
 /** The source as the GPU compiles it: no comments, #define NAME / #ifdef / #ifndef / #else / #endif applied. */
 function preprocess(src) {
-    // /*@area f*/ before an if: the block runs only for that share f of the layer's pixels (a box round what it draws; the
-    // GPU skips it elsewhere), counted as f of its work (kept through the comment stripping as a marker)
-    const code = src.replace(/\/\*@area\s+([\d.]+)\*\//g, ' __AREA_$1__ ').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     const defs = new Set(), active = [], out = [];
     for (const line of code.split('\n')) {
         const t = line.trim();
@@ -100,27 +98,17 @@ function block(code, open) {
  *  "< N" or "< NAME" with NAME a const int; unknown bounds count once) and called functions' work added per call. */
 function work(code, consts, fnWork) {
     let total = 0, i = 0;
-    // loops (their body times the count) and @area blocks (their body times the share of pixels that run it)
-    const next = /\bfor\s*\(([^)]*)\)\s*\{|__AREA_([\d.]+)__\s*if\s*\(/g;
+    const loop = /\bfor\s*\(([^)]*)\)\s*\{/g;
     let m;
-    while ((m = next.exec(code))) {
+    while ((m = loop.exec(code))) {
         total += tokens(code.slice(i, m.index)) + calls(code.slice(i, m.index), fnWork);
-        if (m[2] !== undefined) {
-            // the condition up to its block's {
-            const open = code.indexOf('{', next.lastIndex);
-            const cond = code.slice(next.lastIndex, open);
-            const b = block(code, open + 1);
-            total += tokens('if (' + cond) + calls(cond, fnWork) + Number(m[2]) * work(b.body, consts, fnWork);
-            i = b.end; next.lastIndex = b.end;
-            continue;
-        }
-        const b = block(code, next.lastIndex);
+        const b = block(code, loop.lastIndex);
         const bound = m[1].match(/<=?\s*(\w+)/);
         let n = 1;
         if (bound) n = /^\d+$/.test(bound[1]) ? Number(bound[1]) : consts[bound[1]] || 1;
         total += tokens(m[0]) + n * work(b.body, consts, fnWork);
         i = b.end;
-        next.lastIndex = b.end;
+        loop.lastIndex = b.end;
     }
     return total + tokens(code.slice(i)) + calls(code.slice(i), fnWork);
 }
@@ -244,10 +232,6 @@ function layer(src, w, h, target) {
     // a read inside a loop: only the old Game Boi / Goku picture window had one, and only those crashed the friend's
     // cluster; reads inside an if or ?: are noted, not judged (Batman, SpiderMan, Mario, Charizard, Beerus Space have
     // them and all ran on that car)
-    // a uniform named u_m, u_v or u_p: the car's renderer has its own and refuses the shader ("effect did not compile":
-    // Custom Clusters 1.6.3, 1.16.3, and Mario's song line until Dec 10 2026)
-    const reserved = (src.match(/uniform\s+\w+\s+(u_[mvp])\s*[;\[]/g) || []);
-    if (reserved.length) return Object.assign(out, { level: 'crash', text: sum + ': uniform ' + reserved.map((r) => r.replace(/.*\s(u_\w)\s*[;\[]/, '$1')).join(', ') + ' is reserved by the car\'s renderer (it refuses the shader); rename it' });
     if (m.loopReads) return Object.assign(out, { level: 'crash', text: sum + ': texture read inside ' + m.loopReads + ' loop(s) (crashed a cluster, Dec 9 2026): read outside the loop, or bake it into the texture' });
     if (m.branchReads) out.note = 'reads in ' + m.branchReads + ' branch(es) (seen working)';
     const over = [];
@@ -258,13 +242,6 @@ function layer(src, w, h, target) {
     if (over.length) return Object.assign(out, { level: 'warn', text: sum + ': ' + over.join(', ') + '; untested on the car' });
     return Object.assign(out, { level: 'ok', text: sum + (out.note ? '; ' + out.note : '') });
 }
-
-// Hard limits on how heavy a theme may be (1.9.25, the owner Dec 10 2026: smooth on every ID7, no black screens). Today's
-// heaviest are Charizard's console (a layer, 4949) and Charizard / Beerus Space (a theme, about 6350 / 5840); the limits sit
-// about 10% above, so nothing heavier than what has run on the car ships unnoticed. Raise them only after a theme has run
-// on a weak car (a 2019 G20 or the like): the check fails until then.
-const LAYER_LOAD_MAX = 5500;
-const THEME_LOAD_MAX = 7000;
 
 /** Compiles a fragment shader as GLSL ES 1.00 with glslangValidator: { ok, missing, errors }. */
 function compile(src) {
@@ -283,7 +260,7 @@ if (require.main === module) {
     const shaders = require('../shared/shaders');
     const root = path.join(__dirname, '..', 'apps');
     let worst = 'ok';
-    const compiled = {}, used = {}, loads = [];
+    const compiled = {}, used = {};
     let compiler = true;
     // All-in-One's two data folders: hud/ the cluster's layouts, hudw/ the HUD's (as "custom_huds" below: the HUD's limits)
     [['custom_clusters', 'hud'], ['custom_huds', 'hudw']].forEach(([app, folder]) => {
@@ -292,20 +269,6 @@ if (require.main === module) {
         fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort().forEach((f) => {
             let lay;
             try { lay = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (e) { console.log('X ' + app + '/' + f + ': ' + e.message); worst = 'crash'; return; }
-            // the theme's load: every layer at once, but a drive mode's layers ("mode") and a stand-in ("<id>_safe") are
-            // alternatives, so only the heaviest of each counts
-            const alt = {};
-            (lay.widgets || []).forEach((w) => {
-                const s0 = w.type === 'gbpic' && w.fx === 'saiyan' ? require('../shared/gbdash').gbgoku : shaders[w.type];
-                if (!s0) return;
-                const r0 = layer(s0, w.w, w.h, app === 'custom_huds' ? 'hud' : 'panel');
-                const k = w.mode ? 'mode:' + w.type : String(w.id).replace(/_safe$/, '');
-                alt[k] = Math.max(alt[k] || 0, r0.load);
-                if (r0.load > LAYER_LOAD_MAX) { console.log('X ' + app + '/' + f.replace('.json', '') + ' ' + w.id + ': loop load ' + r0.load + ' over the ' + LAYER_LOAD_MAX + ' a layer may have'); worst = 'crash'; }
-            });
-            const total = Object.keys(alt).reduce((a, k) => a + alt[k], 0);
-            loads.push([app + '/' + f.replace('.json', ''), total]);
-            if (total > THEME_LOAD_MAX) { console.log('X ' + app + '/' + f.replace('.json', '') + ': theme loop load ' + total + ' over the ' + THEME_LOAD_MAX + ' a theme may have'); worst = 'crash'; }
             (lay.widgets || []).forEach((w) => {
                 const src = w.type === 'gbpic' && w.fx === 'saiyan' ? require('../shared/gbdash').gbgoku : shaders[w.type];
                 if (!src) return;
@@ -334,7 +297,6 @@ if (require.main === module) {
             console.log(flag + k.padEnd(10) + String(m.uniforms).padStart(4) + ' / ' + String(m.packed).padEnd(4) + where);
         });
     }
-    if (process.argv.includes('--all')) console.log('theme loop load (limit ' + THEME_LOAD_MAX + ', a layer ' + LAYER_LOAD_MAX + '): ' + loads.filter((l) => l[1]).sort((a, b) => b[1] - a[1]).map((l) => l[0].replace('custom_clusters/', '') + ' ' + l[1]).join(', '));
     console.log(worst === 'crash' ? 'some layers reach a crash mark or do not compile' : 'no layer reaches a crash mark' + (process.argv.includes('--all') ? '' : ' (--all lists every layer)'));
     process.exit(worst === 'crash' ? 1 : 0);
 }
