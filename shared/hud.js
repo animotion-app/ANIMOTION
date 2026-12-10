@@ -1833,6 +1833,23 @@ class HudApp {
         });
         return { gc, gl };
     }
+    /**
+     * Another theme: the assets kept across rebuilds (glyph atlases, Game Boi / Mario / Beerus pictures, envelopes) go too,
+     * after the layers that sample them. The owner's car, Dec 10 2026: the pictures of every theme visited stayed in the
+     * service's pixel memory, and with Waze's video SpiderMan's text was refused "pixel memory is full" on every try.
+     */
+    _dropAssets() {
+        let n = 0;
+        const drop = (ci, ref) => { const c = this.clients[ci]; if (c && c.ready && ref) { c.drop(ref); n++; } };
+        this.atlases.forEach((a) => { if (a.c && a.c.ready && a.ref) { a.c.drop(a.ref); n++; } });
+        this.atlases.clear();
+        [this.bsTex, this.gbTex, this.marioTex, this.gEnvTex].forEach((m) => {
+            if (!m) return;
+            m.forEach((ref, key) => drop(Number(String(key).split(':')[0]) || 0, ref));
+            m.clear();
+        });
+        if (n) this.log.info('another theme: ' + n + ' kept asset' + (n > 1 ? 's' : '') + ' of the last one freed');
+    }
     _atlasBytes() {
         let n = 0;
         this.atlases.forEach((a) => { n += a.bytes; });
@@ -3249,6 +3266,8 @@ class HudApp {
     _memRetry() {
         if (this.memRetryT || (this.memTries || 0) >= MEM_RETRIES) return;
         this.memTries = (this.memTries || 0) + 1;
+        // the curtain still covers (its opening not played yet): it stays shut and opens once, after the build again
+        if (this.fxOpenT) { clearTimeout(this.fxOpenT); this.fxOpenT = null; this.fxReopen = true; }
         this.log.info('pixel memory full: building again in ' + MEM_RETRY_MS * this.memTries + ' ms (try ' + this.memTries + ' of ' + MEM_RETRIES + ')');
         this.memRetryT = setTimeout(() => { this.memRetryT = null; this.memSettle = true; this._rebuild(); }, 100);
     }
@@ -3273,13 +3292,14 @@ class HudApp {
         const retry = !!this.memSettle; this.memSettle = false;
         const swap = retry || (!!this.activeName && next !== this.activeName);
         if (!retry && next !== this.activeName) this.memTries = 0;      // another theme: its own retries (the HUD follows the cluster's pick here)
-        if (this.fx && this.target === 'panel' && (swap || retry) && this.activeName && next !== 'off' && this.setting('intro') !== false) {
+        if (this.fx && this.target === 'panel' && swap && !retry && this.activeName && next !== 'off' && this.setting('intro') !== false) {
             this.fxWelcome = true;
             this._guard('cover', () => this.fx.cover());
         }
         clearTimeout(this.settleT); this.settleT = null;
         const hadPixels = this.pixelBytes > 0;
         this._layerRefs().forEach((r) => r.c.drop(r.ref));
+        if (swap && !retry) this._dropAssets();
         this.placed = [];
         this.widgets.clear();
         this.bsFs.clear();
@@ -3336,7 +3356,10 @@ class HudApp {
         if (this.fx && this.fxWelcome) {
             // the welcome: the curtain covers the theme while its layers are made, then opens in the theme's style
             this.fxWelcome = false;
-            if (this.setting('intro') !== false) { this.fx.cover(); clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => this._guard('welcome', () => this.fx.welcome()), 900); }
+            if (this.setting('intro') !== false) { this.fx.cover(); clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => { this.fxOpenT = null; this._guard('welcome', () => this.fx.welcome()); }, 900); }
+        } else if (this.fx && this.fxReopen) {
+            this.fxReopen = false;
+            clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => { this.fxOpenT = null; this._guard('welcome', () => this.fx.welcome()); }, 900);
         }
         this.mapWinCfg = this.target === 'panel' && layout.mapWin && Array.isArray(layout.mapWin.rect) ? layout.mapWin : null;
         this.mapMoversList = null; this.mapWinSent = null; this.mapShift = undefined;
