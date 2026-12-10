@@ -468,6 +468,11 @@ const WARN_HELD = 0.3;
 const WARN_WINS = 3;
 const WARN_WARMUP = 20000;
 const WARN_MIN_TICKS = 50;
+// falling behind, also: the heartbeat answered on average slower than this in the window. cluster-render answers between
+// frames, so a request waits on average half the frame being drawn: 35 ms means frames of ~70 ms, the cluster drawing under
+// ~15 a second. A slow renderer still reads everything it is sent, so nothing backs up and only the answer time shows it
+// (the bench's car profiles, Dec 10 2026). A first guess, to be set from real cars' "cluster health" lines.
+const WARN_BEAT_MS = 35;
 const STATUS_ASK_MS = 2000;      // after a rebuild: ask cluster-render for its own status text
 // an image layer is "stalled" until its first pixels reach cluster-render, which after a rebuild takes a second or two
 // through the upload budget: normal. Only one still stalled this long is logged as a problem (and its recovery)
@@ -1443,7 +1448,10 @@ class HudApp {
             // the heartbeat's answer (_health): not logged (every 2 s, ~4 KB each, it filled the log and pushed the drive out
             // of it, the owner's car log Dec 10 2026); a status asked for anything else is still logged
             const beat = ci === 0 && this.hb && this.hb.asked > 0;
-            if (beat) { const ms = Date.now() - this.hb.asked, hm = this.hm || (this.hm = { n: 0, sum: 0, max: 0 }); hm.n++; hm.sum += ms; hm.max = Math.max(hm.max, ms); }
+            if (beat) {
+                const ms = Date.now() - this.hb.asked, hm = this.hm || (this.hm = { n: 0, sum: 0, max: 0 }), hw2 = this.hbw || (this.hbw = { n: 0, sum: 0 });
+                hm.n++; hm.sum += ms; hm.max = Math.max(hm.max, ms); hw2.n++; hw2.sum += ms;
+            }
             if (ci === 0) { const hb = this.hb || (this.hb = {}); hb.seen = true; hb.asked = 0; }
             if (ci === 0 && this.popupWatch && this.popupWatch.expecting()) this._guard('pop-up watch', () => this.popupWatch.onStatus(text));
             else if (!beat && !(ci === 0 && this.hb && this.hb.quiet > Date.now())) this.log.info('cluster-render status: ' + text);
@@ -1892,7 +1900,7 @@ class HudApp {
         // the backlog's peak (what cluster-render hadn't taken yet), for the minute's line
         this.clients.forEach((cl) => { if (cl && cl.backlog) { const b = cl.backlog(); this.hbPeak = Math.max(this.hbPeak || 0, b === Infinity ? 1e9 : b); } });
         if (!quiet && now - (this.perfAt || 0) >= PERF_LOG_MS) this._perfLine(now, name);
-        if (quiet) { this.perfAt = now; this.perfLast = null; }
+        if (quiet) { const hq = this.hw || { ticks: 0, held: 0 }; this.perfAt = now; this.perfLast = { ticks: hq.ticks, held: hq.held }; this.hm = { n: 0, sum: 0, max: 0 }; this.hbPeak = 0; }
         if (quiet || !this.client.ready) { this.hwWin = null; hb.asked = 0; return; }
         if (hb.seen && !hb.asked && now - (hb.lastAsk || 0) >= BEAT_MS) { hb.asked = hb.lastAsk = now; this.client.status(); }
         else if (!hb.seen && now - (hb.lastAsk || 0) >= BEAT_MS * 5) { hb.lastAsk = now; hb.quiet = now + STALL_MS; this.client.status(); }      // does it answer?
@@ -1911,17 +1919,27 @@ class HudApp {
         // falling behind: the clock's held ticks over windows of WARN_WIN_MS
         if (now - g.at < WARN_WARMUP || this._level(name) >= 2) { this.hwWin = null; return; }
         const hw = this.hw || (this.hw = { ticks: 0, held: 0 });
-        if (!this.hwWin || this.hwWin.name !== name) { this.hwWin = { name, at: now, ticks: hw.ticks, held: hw.held, bad: 0 }; return; }
+        if (!this.hwWin || this.hwWin.name !== name) { this.hwWin = { name, at: now, ticks: hw.ticks, held: hw.held, bad: 0 }; this.hbw = { n: 0, sum: 0 }; return; }
         const W = this.hwWin;
         if (now - W.at < WARN_WIN_MS) return;
         const ticks = hw.ticks - W.ticks, heldN = hw.held - W.held, share = ticks ? heldN / ticks : 0;
+        const bw = this.hbw || { n: 0, sum: 0 }, beat = bw.n >= 2 ? bw.sum / bw.n : 0;
+        this.hbw = { n: 0, sum: 0 };
         W.at = now; W.ticks = hw.ticks; W.held = hw.held;
-        if (ticks < WARN_MIN_TICKS) { W.bad = 0; return; }
-        W.bad = share > WARN_HELD ? W.bad + 1 : 0;
+        // held back: WARN_WINS windows in a row; slow drawing: the answer time over the last WARN_WINS windows together (it
+        // wavers round the line from window to window when a renderer is just too slow)
+        const held = ticks >= WARN_MIN_TICKS && share > WARN_HELD;
+        W.bad = held ? W.bad + 1 : 0;
+        W.beats = (W.beats || []).concat(beat ? [beat] : []).slice(-WARN_WINS);
+        const beatAvg = W.beats.length === WARN_WINS ? W.beats.reduce((a, b) => a + b, 0) / WARN_WINS : 0;
+        const slow = beatAvg > WARN_BEAT_MS;
         if (W.bad) this.log.info('cluster health: ' + Math.round(share * 100) + '% of ' + name + '\'s clock ticks held back (' + W.bad + ' of ' + WARN_WINS + ')');
-        if (W.bad < WARN_WINS) return;
+        else if (beat > WARN_BEAT_MS) this.log.info('cluster health: ' + name + ': the cluster answered in ' + Math.round(beat) + ' ms on average (slow drawing; ' + Math.round(beatAvg || beat) + ' ms over the last ' + W.beats.length * WARN_WIN_MS / 1000 + ' s)');
+        if (W.bad < WARN_WINS && !slow) return;
+        if (slow) this.log.warn('cluster health: ' + name + ' kept the cluster drawing slowly (' + Math.round(beatAvg) + ' ms answers over ' + (WARN_WINS * WARN_WIN_MS / 1000) + ' s)');
         this.hwWin = null;
         this.log.warn('cluster health: ' + name + ' kept the cluster behind for ' + (WARN_WINS * WARN_WIN_MS / 1000) + ' s: one level lighter now, before it can crash');
+        (this.levelWhy || (this.levelWhy = {}))[name] = 'slow';
         this._stepDown(name, false);
         this.healthNote = { name, at: now };
         this._rebuild();
@@ -1945,6 +1963,7 @@ class HudApp {
     }
     /** After a crash or a stall: BMW's own cluster for the rest of this drive, the theme a level lighter from the next. */
     _handBack(name, why) {
+        if (this.levelWhy) delete this.levelWhy[name];
         clearTimeout(this.proveT);
         this.guardShown = null;
         this._stepDown(name, false);
@@ -2313,7 +2332,7 @@ class HudApp {
         const link = this.relay && this.activeName === 'sc' ? ', ' + this.relay.info() : '';
         const lvl = this._level(this.activeName);
         const lvlNote = !lvl ? '' : this._cautious(this.activeName) && !this.levels[this.activeName] ? ' (light: new on this car, full after ' + PROVE_MS / 60000 + ' minutes)'
-            : ' (' + LEVEL_NAME[lvl] + ': the cluster restarted on a fuller level)';
+            : ' (' + LEVEL_NAME[lvl] + (this.levelWhy && this.levelWhy[this.activeName] === 'slow' ? ': this car struggled with the fuller level)' : ': the cluster restarted on a fuller level)');
         if (this.layoutTheme) return this.label + ' on' + mode + ': ' + name + ' theme' + lvlNote + layers + demo + drawn + pop + link + fxNote;
         const theme = THEMES[this.themeName] ? THEMES[this.themeName].name : this.themeName;
         const auto = this.setting('hudTheme') === 'auto' ? ' (Auto)' : '';

@@ -28,6 +28,19 @@
  *   and the bench sends the "hosting" and "host" events. With WAZE_STATUS set it writes "hosted" (1 or 0) next to that
  *   status file, so bench/fake-waze.js says "hosted": 1 like waze-on-cluster 0.14.5 does. The page doesn't draw the map.
  *
+ * - BENCH_CAR=<profile>: a weaker or older iDrive 7 than the bench's PC (the owner, Dec 10 2026: try the themes on every
+ *   ID7). The bench's renderer then takes time to draw: each frame costs k ms per 1000 of loop load
+ *   (tools/shader_budget.js) for every effect layer whose uniforms changed since the last frame, and nothing is read from
+ *   the apps (no status answered) while it draws, as in cluster-render's one loop: a slow renderer answers the heartbeat
+ *   late (and a stuck one never), what the app's health watch reacts to. Profiles (CARS below):
+ *     strong   the owner's 2020 X3: nothing drawn is slow (the baseline the themes were tuned on)
+ *     older    an early (2019) ID7 or older software: twice the drawing time of what is still comfortable
+ *     weak     the heaviest themes overrun at Smooth (Beerus Space ~35 ms a frame: ~29 a second, still fine to look at)
+ *     weakest  a struggling system: Beerus Space at Smooth ~70 ms a frame (~14 a second), what the health watch must catch
+ *     oldsoft  older cluster-render software: as older, and it answers no status (no heartbeat) and has no render state
+ *   The k figures are estimates, not measured on those cars: the app's "cluster health" log lines from real cars are
+ *   what will set them. BENCH_CAR_K=<k> overrides a profile's k.
+ *
  * Bench only, never shipped to the car. No dependencies beyond Node.
  * The app runs on Node 8.16.2 (the car's version) from .cache/node8 when it's
  * there; BENCH_NODE=/path/to/node overrides.
@@ -43,6 +56,16 @@ const { fork, execFileSync } = require('child_process');
 const visible = require('../shared/visible');
 // what each effect shader asks of the KOMBI's GPU against shaders that ran or failed on cars (tools/shader_budget.js)
 const shaderBudget = require('../tools/shader_budget');
+// BENCH_CAR: a weaker or older iDrive 7 (see the header): k ms of drawing per 1000 loop load a frame
+const CARS = {
+    strong: { k: 0 },
+    older: { k: 2.5 },
+    weak: { k: 5.0 },
+    weakest: { k: 12.0 },
+    oldsoft: { k: 2.5, noStatus: true, noRenderState: true },
+};
+const CAR = process.env.BENCH_CAR ? Object.assign({ name: process.env.BENCH_CAR }, CARS[process.env.BENCH_CAR] || CARS.older) : null;
+if (CAR && process.env.BENCH_CAR_K) CAR.k = Number(process.env.BENCH_CAR_K);
 
 const PORT = Number(process.env.BENCH_PORT) || 8078;
 // BENCH_LAYER_CAP: the car seems to draw only an app's first 8 layers (photos, Nov 5 2026).
@@ -66,7 +89,7 @@ const ROOT = path.join(__dirname, '..');
 const APP_ID = process.argv[2] || process.env.BENCH_APP || 'custom_allinone';
 const APP_DIR = path.join(ROOT, 'apps', APP_ID);
 if (!fs.existsSync(path.join(APP_DIR, 'app.json'))) { console.error('no app ' + APP_ID + ' under apps/'); process.exit(2); }
-const DATA_DIR = path.join(__dirname, '.data', APP_ID);   // the app's data/ on the bench (settings.json, layouts/)
+const DATA_DIR = process.env.BENCH_DATA || path.join(__dirname, '.data', APP_ID);   // BENCH_DATA: another data folder (runs side by side); the app's data/ on the bench (settings.json, layouts/)
 const STAGE = path.join(ROOT, 'dist', APP_ID);
 const TARGETS = { hud: [800, 480], map: [1088, 480], panel: [1920, 720] };
 const CLASSES = ['ambient', 'content', 'overlay', 'alert'];
@@ -202,6 +225,38 @@ function writeEv(sock, obj) {
     sock.write(m);
 }
 
+// BENCH_CAR's renderer: every 60 Hz frame draws the effect layers changed since the last one; a frame over budget stops
+// reading every app socket for the overrun (cluster-render busy drawing), then reads on
+const carDirty = new Set(), carLoad = new Map();
+const carStats = { frames: 0, over: 0, busy: 0, worst: 0 };
+let carPausedUntil = 0;
+const loadOf = (l) => {
+    const k = l.fs + '|' + l.w + 'x' + l.h;
+    if (!carLoad.has(k)) { try { carLoad.set(k, shaderBudget.layer(l.fs, l.w, l.h, l.target === 'hud' ? 'hud' : 'panel').load || 0); } catch (e) { carLoad.set(k, 0); } }
+    return carLoad.get(k);
+};
+if (CAR && CAR.k) {
+    setInterval(() => {
+        const now = Date.now();
+        if (now < carPausedUntil) return;               // still drawing the last frame
+        let ms = 0;
+        carDirty.forEach((key) => { const l = layers.get(key); if (l && l.kind === 'effect' && l.visible !== false) ms += loadOf(l) / 1000 * CAR.k; });
+        carDirty.clear();
+        carStats.frames++; carStats.busy += Math.min(ms, 16.7); carStats.worst = Math.max(carStats.worst, ms);
+        if (ms > 16.7) carStats.over++;
+        // one loop draws and reads, as cluster-render: nothing is read (a status answered) while a frame draws
+        if (ms > 1) {
+            carPausedUntil = now + ms;
+            renderSocks.forEach((s) => s.pause());
+            setTimeout(() => renderSocks.forEach((s) => s.resume()), ms);
+        }
+    }, 1000 / 60);
+    setInterval(() => {
+        if (!carStats.frames) return;
+        log('info', 'car ' + CAR.name + ': renderer ' + Math.round(carStats.busy / (carStats.frames * 16.7) * 100) + '% busy, ' + carStats.over + ' of ' + carStats.frames + ' frames over budget, worst ' + carStats.worst.toFixed(1) + ' ms');
+        carStats.frames = 0; carStats.over = 0; carStats.busy = 0; carStats.worst = 0;
+    }, 10000);
+}
 const renderServer = net.createServer((sock) => {
     const conn = nextConn++;
     const st = { conn, app: '?', hello: false, buf: Buffer.alloc(0) };
@@ -249,7 +304,9 @@ const renderServer = net.createServer((sock) => {
             st.app = m.app || '?';
             if (m.proto !== 1) bad('hello proto ' + m.proto + ', service speaks 1');
             log('info', 'renderer: hello from ' + st.app + ' (proto ' + m.proto + ')');
-            writeEv(sock, Object.assign({ ev: 'hello', backend: 'bench', targets: Object.keys(TARGETS).join(','), render_state: 1 }, HOST_LAYERS ? { host_layers: 1 } : {}));
+            writeEv(sock, Object.assign({ ev: 'hello', backend: 'bench', targets: Object.keys(TARGETS).join(',') }, CAR && CAR.noRenderState ? {} : { render_state: 1 }, HOST_LAYERS ? { host_layers: 1 } : {}));
+            // a car says its targets are shown (the theme guard and health watch count from it); the plain bench never did
+            if (CAR) setTimeout(() => Object.keys(TARGETS).forEach((t) => writeEv(sock, { ev: 'target', target: t, state: 'shown' })), 500);
             return;
         }
         if (!st.hello) return bad(m.op + ' before hello');
@@ -375,10 +432,12 @@ const renderServer = net.createServer((sock) => {
                     if (v.length > 1024 || v.length % WIDTH[m.type]) return refuse('uniform', m.ref, 'uniform ' + m.name + ': ' + v.length + ' numbers is not whole ' + m.type + 's (or over 1024)');
                 } else if (v.length > 4) return refuse('uniform', m.ref, 'uniform ' + m.name + ': ' + v.length + ' numbers without a type (max 4)');
                 l.uniforms[m.name] = { v, type: m.type || null };
+                if (CAR) carDirty.add(key);
                 sceneChanged();
                 return;
             }
             case 'status':
+                if (CAR && CAR.noStatus) return;           // older cluster-render: no answer
                 const conns = new Set(Array.from(layers.values()).map((l) => l.conn)).size;
                 const assets = layers.size - layerCount();
                 writeEv(sock, { ev: 'status', text: 'bench: ' + layerCount() + ' layers' + (assets ? ' and ' + assets + ' asset' + (assets > 1 ? 's' : '') : '') + ' on ' + conns + ' connection(s), layer cap ' + (layerCap || 'off') + ', ' + overCap() + ' over it, pixel memory ' + mib(pixelBytes()) + ' of ' + (PIXEL_BYTES ? mib(PIXEL_BYTES) : 'unlimited') });
