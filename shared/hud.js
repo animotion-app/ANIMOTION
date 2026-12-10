@@ -1533,6 +1533,7 @@ class HudApp {
                 m.c.set(m.ref, o);
             });
             this.widgets.forEach((x) => { if (x.c && x.ref && GB_CONSOLES[x.w.type]) this._guard('widget ' + x.w.id, () => this._update(x, now, false)); });
+            if (this.fx) this.fx.slide(sh);                 // the weather in the Game Boi picture window slides with it
         }
         const f = ease(this.mapWinF), R = cfg.rect;
         // Batman (citysky): its searchlight plays the widening part ("shift": 1 gives the layout that phase), then the window;

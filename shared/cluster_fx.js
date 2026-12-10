@@ -34,9 +34,9 @@ const LOOKS = {
     spider: { style: 'web', color: [0.92, 0.95, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1 } },
     mario: { style: 'ghosts', color: [1.0, 1.0, 1.0], weather: { rect: [0, 0, 1920, 660], z: 25 } },
     bs: { style: 'warp', color: [0.72, 0.36, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1, color: [0.75, 0.6, 1.0] } },
-    gb: { style: 'boot', color: [0.61, 0.74, 0.06], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.06, 0.22, 0.06] } },
-    gbc: { style: 'boot', color: [1.0, 0.69, 0.13], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.32, 0.12, 0.03] } },
-    gbb: { style: 'boot', color: [0.4, 0.73, 1.0], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.06, 0.14, 0.32] } },
+    gb: { style: 'boot', color: [0.61, 0.74, 0.06], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.06, 0.22, 0.06], mapSide: 1 } },
+    gbc: { style: 'boot', color: [1.0, 0.69, 0.13], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.32, 0.12, 0.03], mapSide: 1 } },
+    gbb: { style: 'boot', color: [0.4, 0.73, 1.0], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.06, 0.14, 0.32], mapSide: 1 } },
 };
 const DEFAULT_LOOK = { style: 'iris', color: [0.55, 0.75, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1 } };
 
@@ -395,6 +395,8 @@ class ClusterFx {
                 const r = look.weather.rect;
                 this.wxRef = this.c.effect({ target: 'panel', klass: look.weather.klass || 'content', z: look.weather.z, x: r[0], y: r[1], w: r[2], h: r[3], fs: weatherFs(wx.kind, r[2], r[3]) });
                 if (!this.wxRef) { this.log.warn('fx: the weather layer was refused'); return; }
+                this.wxX = r[0]; this.wxSide = look.weather.mapSide || 0;
+                if (this.wxSide && this.wxDx) this.c.set(this.wxRef, { x: r[0] + this.wxSide * this.wxDx });
                 this.wxKind = wx.kind; this.wxStorm = !!wx.storm; this.wxPixel = look.weather.pixel || 0; this.t0w = Date.now(); this.wxSent = '';
                 this.wxStrength = typeof wx.strength === 'number' ? wx.strength : 0.6;
                 const col = look.weather.color && wx.kind !== 'dusk' ? look.weather.color : WX_COLOR[wx.kind] || [1, 1, 1];
@@ -407,6 +409,14 @@ class ClusterFx {
         } else if (wx && this.wxRef && typeof wx.strength === 'number') this.wxStrength = wx.strength;
         // the theme's clock stopped driving the weather (still, or rebuilt): its own timer again
         if (this.wxRef && MOVING[this.wxKind] && !(this.o.driven && this.o.driven())) this._clock();
+    }
+    /**
+     * The Waze window widened the console by dx (hud.js _mapStep): a weather area that sits in a sliding part (the Game Boi
+     * picture window, "mapSide" in its look) slides with it, so the weather stays in its box (the owner's photo, Dec 10 2026).
+     */
+    slide(dx) {
+        this.wxDx = dx || 0;
+        this._guard(() => { if (this.wxRef && this.wxSide && this.c && this.c.ready) this.c.set(this.wxRef, { x: this.wxX + this.wxSide * this.wxDx }); });
     }
     _sendCurtain(now) {
         if (!this.curRef || !this.c || !this.c.ready) return;
