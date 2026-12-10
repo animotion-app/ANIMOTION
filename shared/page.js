@@ -961,15 +961,16 @@ class Page {
 
     /* ---------- rows ---------- */
     /** A row's card (h: 56, or 46 / 40 for the compact and tight ones); returns its text baseline. */
-    rowBox(cv, x, y, w, name, h) {
+    rowBox(cv, x, y, w, name, h, max) {
         glass(cv, x, y, w, h, false);
         const base = y + h / 2 + 7;
-        cv.text(name, x + 18, base, 19, C.text, { literal: true });
+        // max: the room left of the row's switch or buttons, so a long name ends in … and never runs under them
+        cv.text(max ? fit(cv, name, 19, null, max) : name, x + 18, base, 19, C.text, { literal: true });
         return base;
     }
     toggleRow(cv, x, y, w, name, key, h) {
         h = h || 56;
-        this.rowBox(cv, x, y, w, name, h);
+        this.rowBox(cv, x, y, w, name, h, w - 18 - 84 - 14);
         const on = this.get(key) === true, tx = x + w - 84, ty = y + h / 2 - 16;
         // the iOS switch: green when on, the white knob with a soft shadow
         cv.roundRect(tx, ty, 62, 36, 18, on ? C.green : '#39393d');
@@ -990,7 +991,7 @@ class Page {
     }
     stepRow(cv, x, y, w, name, key, fmt, h) {
         h = h || 56;
-        const base = this.rowBox(cv, x, y, w, name, h);
+        const base = this.rowBox(cv, x, y, w, name, h, w - 18 - 66 - 236 - 14);
         const s = this.item(key), steps = s.steps || [], i = steps.indexOf(this.get(key));
         const bx = x + w - 66, ax = bx - 236, by = y + (h - 38) / 2;
         stepBtn(cv, ax, by, '-', i > 0, () => this.set(key, steps[i - 1]), 'dn:' + key);
