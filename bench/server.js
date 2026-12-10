@@ -63,9 +63,21 @@ const CARS = {
     weak: { k: 5.0 },
     weakest: { k: 12.0 },
     oldsoft: { k: 2.5, noStatus: true, noRenderState: true },
+    // Calibrated (Dec 10 2026) against the owner's X3 M (MGU, Intel Atom x7-A3960 / HD Graphics 505, the same chip in every
+    // iDrive 7 head unit: MGU18/21, MGUFA, MGUFQ), with Waze on the cluster and the HUD: its minute health lines' heartbeat
+    // means (Beerus 43-91 ms and a step down, SpiderMan 36-49, Batman 16-64, Mario 34, Game Boi 15-54, Charizard 19-26)
+    // matched by 20 ms a frame of other work (BMW's scene, Waze's video) and 16 ms per 1000 loop load. The cars differ in
+    // what else they draw, not the chip: id7quiet (no Waze or HUD), id7busy (+30%: BMW's map in the cluster, Waze, HUD).
+    x3m: { k: 16, base: 20 },
+    id7quiet: { k: 10, base: 12 },
+    id7busy: { k: 21, base: 26 },
+    x3mold: { k: 16, base: 20, noStatus: true, noRenderState: true },
 };
 const CAR = process.env.BENCH_CAR ? Object.assign({ name: process.env.BENCH_CAR }, CARS[process.env.BENCH_CAR] || CARS.older) : null;
 if (CAR && process.env.BENCH_CAR_K) CAR.k = Number(process.env.BENCH_CAR_K);
+// BENCH_CAR_BASE: ms a frame of the renderer's other work (BMW's own scene, Waze's video): the floor the owner's car shows
+// under even the lightest theme (15-25 ms heartbeat answers on Game Boi, Dec 10 2026)
+if (CAR && process.env.BENCH_CAR_BASE) CAR.base = Number(process.env.BENCH_CAR_BASE);
 
 const PORT = Number(process.env.BENCH_PORT) || 8078;
 // BENCH_LAYER_CAP: the car seems to draw only an app's first 8 layers (photos, Nov 5 2026).
@@ -244,7 +256,7 @@ if (CAR) {
     setInterval(() => {
         const now = Date.now();
         if (now < carPausedUntil) return;               // still drawing the last frame
-        let ms = 0;
+        let ms = carDirty.size ? (CAR.base || 0) * (0.5 + Math.random()) : 0;
         carDirty.forEach((key) => { const l = layers.get(key); if (l && l.kind === 'effect' && l.visible !== false) ms += loadOf(l) / 1000 * CAR.k; });
         carDirty.clear();
         carStats.frames++; carStats.busy += Math.min(ms, 16.7); carStats.worst = Math.max(carStats.worst, ms);
@@ -382,6 +394,8 @@ const renderServer = net.createServer((sock) => {
                 if (!TARGETS[m.target]) return refuse('asset', m.ref, 'unknown target ' + m.target);
                 const format = m.format || 'rgba8', bpp = format === 'r8' ? 1 : format === 'rgba8' ? 4 : 0;
                 if (!bpp) return refuse('asset', m.ref, 'unknown asset format ' + format);
+                // BENCH_REFUSE_RGBA_ASSETS=1: refuse RGBA assets (the speed readouts' atlases) to test the plain-readout fallback
+                if (process.env.BENCH_REFUSE_RGBA_ASSETS && format === 'rgba8' && m.h < 400) return refuse('asset', m.ref, "the service's pixel memory is full");
                 if (!(m.w > 0 && m.h > 0 && m.w <= 2048 && m.h <= 2048 && m.w * m.h * bpp + 64 <= 1920 * 720 * 4 + 64)) return refuse('asset', m.ref, 'asset size out of range');
                 let all = 0, mine = 0;
                 layers.forEach((o) => { if (o.kind === 'asset') { all++; if (o.conn === conn) mine++; } });

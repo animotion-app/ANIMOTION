@@ -88,7 +88,7 @@
     },
     {
       "id": "rpm_v",
-      "type": "text",
+      "type": "gtext",
       "z": 10,
       "x": 1068,
       "y": 183,
@@ -99,8 +99,7 @@
       "color": "fg",
       "align": "right",
       "conn": 0,
-      "mapSide": -1,
-      "rate": 100
+      "mapSide": -1
     },
     {
       "id": "spd_u",
@@ -119,7 +118,7 @@
     },
     {
       "id": "spd_v",
-      "type": "text",
+      "type": "gtext",
       "z": 10,
       "x": 702,
       "y": 236,
@@ -131,8 +130,7 @@
       "align": "center",
       "conn": 0,
       "spacing": 0,
-      "mapSide": -1,
-      "rate": 100
+      "mapSide": -1
     },
     {
       "id": "gear_l",

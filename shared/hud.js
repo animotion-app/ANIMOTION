@@ -462,9 +462,6 @@ const GUARD_CALM_MS = 60000;   // a theme up this long starts its count again
 const HEALTH_MS = 250;
 const STALL_MS = 8000;
 const BEAT_MS = 2000;
-const REBUILD_GATHER_MS = 30;
-const MEM_RETRY_MS = 900, MEM_RETRIES = 3;   // a build refused for pixel memory: dropped, then made again this long after (_memRetry)
-const SWAP_SETTLE_MS = 450;     // another theme: its layers are made this long after the old theme's are dropped   // a build refused for pixel memory is tried again (_memRetry)   // settings changed within this of each other are built once (_rebuildSoon)
 const PERF_LOG_MS = 60000;      // a "cluster health" line in the log this often while a theme shows (how it runs on real cars)           // the heartbeat: a status request this often while a theme shows; no answer for STALL_MS = a stall
 const WARN_WIN_MS = 10000;
 const WARN_HELD = 0.3;
@@ -932,9 +929,9 @@ class HudApp {
                 // the clock's timer at the new rate (made again by the rebuild), and the weather's
                 if (this.marioClockTimer) { clearInterval(this.marioClockTimer); this.marioClockTimer = null; }
                 if (this.fx && this.fx.timer) { clearInterval(this.fx.timer); this.fx.timer = null; this.fx._clock(); }
-                this._rebuildSoon();
+                this._rebuild();
             }
-            else if (key !== 'demo') this._rebuildSoon(); else this._status();
+            else if (key !== 'demo') this._rebuild(); else this._status();
         });
     }
 
@@ -1434,6 +1431,13 @@ class HudApp {
             const w = this._widgetOf(ci, ref);
             this.log.warn('refused ' + op + ' on ' + ref + tag + (w ? ' (' + w + ')' : '') + ': ' + reason + (line ? ' [' + line + ']' : ''));
             if (op === 'drop' && /no such layer/.test(String(reason))) return;      // a layer the service had refused anyway
+            if (!this.gtextOff && this._gtextRefused(ci, op, ref, w)) {
+                this.gtextOff = true;
+                this.log.warn('speed readouts: the car refused a GPU readout\'s ' + (op === 'asset' ? 'atlas' : op) + ' (' + reason + '); the plain readouts until the app restarts');
+                if (!this.gtextRebuildT) this.gtextRebuildT = setTimeout(() => { this.gtextRebuildT = null; this._rebuild(); }, 300);
+                this._statusSoon();
+                return;
+            }
             if ((op === 'animate' || op === 'value') && this.bsClk && this.bsClk.size && this.bsSvcClock !== false) {
                 // the service won't run Beerus Space's clock: hud.js sends it instead (built again)
                 this.bsSvcClock = false;
@@ -1442,7 +1446,6 @@ class HudApp {
                 if (!this.bsRebuildT) this.bsRebuildT = setTimeout(() => { this.bsRebuildT = null; this._rebuild(); }, 400);
                 return;
             }
-            if ((op === 'layer' || op === 'asset') && /pixel memory is full/.test(String(reason))) this._memRetry();
             if (this._gbcRefused(w, op, reason, ci)) { this._statusSoon(); return; }
             if (this._bsRefused(w, op, reason, line, ci)) { this._statusSoon(); return; }
             if (!this.refused) this.refused = (w || op) + ': ' + reason;   // the first one, until the next rebuild
@@ -1718,7 +1721,7 @@ class HudApp {
     }
 
     stop() {
-        clearInterval(this.healthT); clearTimeout(this.rebuildT); clearTimeout(this.memRetryT); clearTimeout(this.settleT);
+        clearInterval(this.healthT); clearTimeout(this.gtextRebuildT);
         clearInterval(this.tickTimer);
         clearInterval(this.themeTimer);
         clearInterval(this.statusTimer);
@@ -1834,18 +1837,31 @@ class HudApp {
         return { gc, gl };
     }
     /**
-     * Another theme: the assets kept across rebuilds (glyph atlases, Game Boi / Mario / Beerus pictures, envelopes) go too,
-     * after the layers that sample them. The owner's car, Dec 10 2026: the pictures of every theme visited stayed in the
-     * service's pixel memory, and with Waze's video SpiderMan's text was refused "pixel memory is full" on every try.
+     * Another theme: the assets kept across rebuilds (speed and glyph atlases, Game Boi / Mario / Beerus / City pictures,
+     * envelopes) go, after the layers that sample them. The owner's car, Dec 10 2026: every theme visited left its speed
+     * atlases in the service's pixel memory (10 of them by the end of a drive), new layers were refused "pixel memory is
+     * full", text went missing and a speed readout whose atlas was refused drew solid boxes.
      */
+    /** Whether a refusal is a gtext readout's: its atlas asset, or its layer or binding. */
+    _gtextRefused(ci, op, ref, wid) {
+        if (op === 'asset') {
+            let hit = false;
+            this.atlases.forEach((a, k) => { if (a.ci === ci && a.ref === ref && k.indexOf(':g:') > 0) hit = true; });
+            return hit;
+        }
+        const x = wid && this.widgets.get(wid);
+        return !!(x && x.w && x.w.type === 'gtext' && (op === 'layer' || op === 'bind'));
+    }
     _dropAssets() {
         let n = 0;
-        const drop = (ci, ref) => { const c = this.clients[ci]; if (c && c.ready && ref) { c.drop(ref); n++; } };
-        this.atlases.forEach((a) => { if (a.c && a.c.ready && a.ref) { a.c.drop(a.ref); n++; } });
+        this.atlases.forEach((a) => { if (a.c && a.c.ready && a.ref) { this._guard('drop atlas', () => a.c.drop(a.ref)); n++; } });
         this.atlases.clear();
         [this.bsTex, this.gbTex, this.marioTex, this.gEnvTex].forEach((m) => {
             if (!m) return;
-            m.forEach((ref, key) => drop(Number(String(key).split(':')[0]) || 0, ref));
+            m.forEach((ref, key) => {
+                const c = this.clients[Number(String(key).split(':')[0]) || 0];
+                if (c && c.ready && ref) { this._guard('drop asset', () => c.drop(ref)); n++; }
+            });
             m.clear();
         });
         if (n) this.log.info('another theme: ' + n + ' kept asset' + (n > 1 ? 's' : '') + ' of the last one freed');
@@ -3254,32 +3270,8 @@ class HudApp {
     /* ---------------- layers ---------------- */
 
     _rebuild() {
-        clearTimeout(this.rebuildT); this.rebuildT = null;
         this._guard('rebuild', () => this._rebuildInner());
         this._status();
-    }
-    /**
-     * A layer or asset refused "the service's pixel memory is full" (the owner's car, Dec 10 2026): the old theme's pixels
-     * are freed a while after their drop, so the new theme's first layers can be refused and stay missing. Built again
-     * once the service has had time to free them, at most MEM_RETRIES times per pick.
-     */
-    _memRetry() {
-        if (this.memRetryT || (this.memTries || 0) >= MEM_RETRIES) return;
-        this.memTries = (this.memTries || 0) + 1;
-        // the curtain still covers (its opening not played yet): it stays shut and opens once, after the build again
-        if (this.fxOpenT) { clearTimeout(this.fxOpenT); this.fxOpenT = null; this.fxReopen = true; }
-        this.log.info('pixel memory full: building again in ' + MEM_RETRY_MS * this.memTries + ' ms (try ' + this.memTries + ' of ' + MEM_RETRIES + ')');
-        this.memRetryT = setTimeout(() => { this.memRetryT = null; this.memSettle = true; this._rebuild(); }, 100);
-    }
-    /**
-     * A rebuild for settings changed together (the owner's car log, Dec 10 2026: a theme picked with "Change with drive mode"
-     * on saves it to Comfort, Sport and Eco Pro one after another, and each built the whole cluster again: three builds and
-     * a ~1.6 s freeze per switch). They come in within a few ms; one build after the last.
-     */
-    _rebuildSoon() {
-        this.memTries = 0;               // a new pick: its own retries (_memRetry)
-        clearTimeout(this.rebuildT);
-        this.rebuildT = setTimeout(() => { this.rebuildT = null; this._rebuild(); }, REBUILD_GATHER_MS);
     }
 
     _rebuildInner() {
@@ -3289,17 +3281,12 @@ class HudApp {
         // and the new one's are made under the curtain, then it opens in the new theme's style (the owner, Dec 9 2026:
         // smoother than watching the cluster load). Covered before the old layers are dropped.
         const next = this._layoutName();
-        const retry = !!this.memSettle; this.memSettle = false;
-        const swap = retry || (!!this.activeName && next !== this.activeName);
-        if (!retry && next !== this.activeName) this.memTries = 0;      // another theme: its own retries (the HUD follows the cluster's pick here)
-        if (this.fx && this.target === 'panel' && swap && !retry && this.activeName && next !== 'off' && this.setting('intro') !== false) {
+        if (this.fx && this.target === 'panel' && this.activeName && next !== this.activeName && next !== 'off' && this.setting('intro') !== false) {
             this.fxWelcome = true;
             this._guard('cover', () => this.fx.cover());
         }
-        clearTimeout(this.settleT); this.settleT = null;
-        const hadPixels = this.pixelBytes > 0;
         this._layerRefs().forEach((r) => r.c.drop(r.ref));
-        if (swap && !retry) this._dropAssets();
+        if (this.activeName && next !== this.activeName) this._dropAssets();
         this.placed = [];
         this.widgets.clear();
         this.bsFs.clear();
@@ -3311,17 +3298,6 @@ class HudApp {
         this.stallTimers.forEach((t) => clearTimeout(t)); this.stallTimers.clear();
         this.refused = null;
         clearTimeout(this.statusAskT); this.statusAskT = null;
-        // another theme (or a build again after "pixel memory is full"): the service frees the dropped images a while after
-        // the drop (the owner's car, Dec 10 2026: the new theme's layers refused, text missing until a later build), so the
-        // new layers are made once it has (under the welcome's curtain)
-        if (swap && hadPixels && next !== 'off') {
-            this.settleT = setTimeout(() => { this.settleT = null; this._guard('rebuild', () => this._buildNow()); this._status(); }, retry ? MEM_RETRY_MS * (this.memTries || 1) : SWAP_SETTLE_MS);
-            return;
-        }
-        this._buildNow();
-    }
-    _buildNow() {
-        if (!this.client.ready) return;
         this.car.setRedline(this.setting('redline'));
         const name = this._layoutName();
         if (name !== this.activeName) {
@@ -3351,15 +3327,16 @@ class HudApp {
             this._wazeWant();
             return;
         }
+        // the car refused a GPU readout (_gtextRefused): the same readouts drawn as plain text, as before 1.9.29
+        if (this.gtextOff && layout.widgets.some((w) => w.type === 'gtext')) {
+            layout = Object.assign({}, layout, { widgets: layout.widgets.map((w) => w.type === 'gtext' ? Object.assign({}, w, { type: 'text' }) : w) });
+        }
         this.problem = null;
         this.fxLayout = layout;
         if (this.fx && this.fxWelcome) {
             // the welcome: the curtain covers the theme while its layers are made, then opens in the theme's style
             this.fxWelcome = false;
-            if (this.setting('intro') !== false) { this.fx.cover(); clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => { this.fxOpenT = null; this._guard('welcome', () => this.fx.welcome()); }, 900); }
-        } else if (this.fx && this.fxReopen) {
-            this.fxReopen = false;
-            clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => { this.fxOpenT = null; this._guard('welcome', () => this.fx.welcome()); }, 900);
+            if (this.setting('intro') !== false) { this.fx.cover(); clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => this._guard('welcome', () => this.fx.welcome()), 900); }
         }
         this.mapWinCfg = this.target === 'panel' && layout.mapWin && Array.isArray(layout.mapWin.rect) ? layout.mapWin : null;
         this.mapMoversList = null; this.mapWinSent = null; this.mapShift = undefined;
