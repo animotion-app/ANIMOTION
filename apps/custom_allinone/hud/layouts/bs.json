@@ -96,7 +96,7 @@
     },
     {
       "id": "speed",
-      "type": "gtext",
+      "type": "text",
       "z": 10,
       "x": 250,
       "y": 287,
@@ -111,7 +111,8 @@
       "sportColor2": "bsFill2S",
       "outline": "bsLine",
       "sportOutline": "bsLineS",
-      "glow": true
+      "glow": true,
+      "rate": 100
     },
     {
       "id": "speed_u",
@@ -210,7 +211,7 @@
     },
     {
       "id": "rpm",
-      "type": "gtext",
+      "type": "text",
       "z": 10,
       "x": 1300,
       "y": 436,
@@ -225,7 +226,8 @@
       "sportColor2": "bsFill2S",
       "outline": "bsLine",
       "sportOutline": "bsLineS",
-      "glow": true
+      "glow": true,
+      "rate": 100
     },
     {
       "id": "rpm_l",

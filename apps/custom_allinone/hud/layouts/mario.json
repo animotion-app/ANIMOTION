@@ -244,7 +244,7 @@
     },
     {
       "id": "speed",
-      "type": "gtext",
+      "type": "text",
       "z": 60,
       "x": 766,
       "y": 278,
@@ -256,11 +256,12 @@
       "align": "center",
       "spacing": -4,
       "showWhen": "!mapUp",
+      "rate": 100,
       "conn": 0
     },
     {
       "id": "speed_map",
-      "type": "gtext",
+      "type": "text",
       "z": 60,
       "x": 455,
       "y": 333,
@@ -272,6 +273,7 @@
       "align": "center",
       "spacing": -3,
       "showWhen": "mapUp",
+      "rate": 100,
       "conn": 1
     },
     {

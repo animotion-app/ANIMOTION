@@ -16,7 +16,7 @@
     },
     {
       "id": "speed",
-      "type": "gtext",
+      "type": "text",
       "x": 462,
       "y": 198,
       "w": 200,
@@ -26,7 +26,8 @@
       "align": "center",
       "color": "fg",
       "glow": true,
-      "z": 12
+      "z": 12,
+      "rate": 100
     },
     {
       "id": "speed_u",

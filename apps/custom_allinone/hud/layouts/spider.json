@@ -121,7 +121,7 @@
     },
     {
       "id": "speed",
-      "type": "gtext",
+      "type": "text",
       "z": 10,
       "x": 104,
       "y": 258,
@@ -132,7 +132,8 @@
       "align": "center",
       "color": "fg",
       "glow": true,
-      "conn": 0
+      "conn": 0,
+      "rate": 100
     },
     {
       "id": "speed_u",
@@ -151,7 +152,7 @@
     },
     {
       "id": "rpm",
-      "type": "gtext",
+      "type": "text",
       "z": 10,
       "x": 1732,
       "y": 263,
@@ -162,7 +163,8 @@
       "align": "center",
       "color": "fg",
       "glow": true,
-      "conn": 0
+      "conn": 0,
+      "rate": 100
     },
     {
       "id": "rpm_l",

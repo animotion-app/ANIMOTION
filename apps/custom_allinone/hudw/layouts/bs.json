@@ -40,7 +40,7 @@
     },
     {
       "id": "speed",
-      "type": "gtext",
+      "type": "text",
       "x": 490,
       "y": 212,
       "w": 190,
@@ -52,7 +52,8 @@
       "color": "bsFill",
       "color2": "bsFill2",
       "outline": "bsLine",
-      "glow": true
+      "glow": true,
+      "rate": 100
     },
     {
       "id": "speed_u",
