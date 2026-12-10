@@ -1439,9 +1439,12 @@ class HudApp {
         });
         c.on('budget', (capKb, maxKb, reason) => this.log.info('budget' + tag + ' ' + capKb + '/' + maxKb + ' kb/s (' + reason + ')'));
         c.on('status', (text) => {
-            if (ci === 0) { const hb = this.hb || (this.hb = {}); hb.seen = true; hb.asked = 0; }      // the heartbeat's answer (_health)
+            // the heartbeat's answer (_health): not logged (every 2 s, ~4 KB each, it filled the log and pushed the drive out
+            // of it, the owner's car log Dec 10 2026); a status asked for anything else is still logged
+            const beat = ci === 0 && this.hb && this.hb.asked > 0;
+            if (ci === 0) { const hb = this.hb || (this.hb = {}); hb.seen = true; hb.asked = 0; }
             if (ci === 0 && this.popupWatch && this.popupWatch.expecting()) this._guard('pop-up watch', () => this.popupWatch.onStatus(text));
-            else this.log.info('cluster-render status: ' + text);
+            else if (!beat && !(ci === 0 && this.hb && this.hb.quiet > Date.now())) this.log.info('cluster-render status: ' + text);
             this._stallsFromStatus(text);
             const ids = sceneIdsOf(text);
             if (!ids) return;
@@ -1886,7 +1889,7 @@ class HudApp {
         const hb = this.hb || (this.hb = {});
         if (quiet || !this.client.ready) { this.hwWin = null; hb.asked = 0; return; }
         if (hb.seen && !hb.asked && now - (hb.lastAsk || 0) >= BEAT_MS) { hb.asked = hb.lastAsk = now; this.client.status(); }
-        else if (!hb.seen && now - (hb.lastAsk || 0) >= BEAT_MS * 5) { hb.lastAsk = now; this.client.status(); }      // does it answer?
+        else if (!hb.seen && now - (hb.lastAsk || 0) >= BEAT_MS * 5) { hb.lastAsk = now; hb.quiet = now + STALL_MS; this.client.status(); }      // does it answer?
         if (hb.seen && hb.asked && now - hb.asked > STALL_MS) {
             hb.asked = 0;
             this.log.warn('cluster health: cluster-render gave no answer for ' + (STALL_MS / 1000) + ' s while ' + name + ' showed (stalled)');
