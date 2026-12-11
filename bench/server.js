@@ -95,12 +95,25 @@ const PIXEL_BYTES = (process.env.BENCH_PIXEL_MIB === undefined ? 16 : Math.max(0
 // The car frees a dropped image's pixel memory a while after the drop (the owner's log, Dec 10 2026: a theme's new layers
 // refused "pixel memory is full" right after the old theme's were dropped), and other apps (Waze, BMW) hold some too:
 // BENCH_LATE_FREE_MS and BENCH_OTHER_MIB model both.
-const LATE_FREE_MS = Number(process.env.BENCH_LATE_FREE_MS) || 0, OTHER_BYTES = (Number(process.env.BENCH_OTHER_MIB) || 0) * 1048576;
+// Measured on the owner's X3 M (1.9.41's memory check, Mario, Dec 11 2026): ANIMOTION's own count plus the free memory
+// came to exactly 16 MiB with Waze off (assets count x2 like images); Waze-on-cluster's video held 3.24 MiB with its map
+// on its own slot and 0.85 MiB hosted in the theme's window (468x318: w*h*1.5 a frame, 2 buffers, counted twice);
+// dropped memory was back by the next request. With a car profile those are the defaults (BENCH_WAZE=0: no Waze).
+// (the 8-16 ms is the check's own round trip, drop then ask again: the service frees in order, so no delay by default)
+const LATE_FREE_MS = Number(process.env.BENCH_LATE_FREE_MS) || 0;
+const OTHER_BYTES = (Number(process.env.BENCH_OTHER_MIB) || 0) * 1048576;
+const WAZE_ON = process.env.BENCH_CAR && process.env.BENCH_WAZE !== '0';
+const WAZE_SLOT_BYTES = 3.24 * 1048576;
+function wazeBytes() {
+    if (!WAZE_ON) return 0;
+    if (mapHost && mapHost.state === 'live') { const m = mapHost.m; return Math.round((m.src_w || m.w) * (m.src_h || m.h) * 1.5 * 2 * 2); }
+    return WAZE_SLOT_BYTES;
+}
 let freeing = 0;
 // BENCH_ASSET_FACTOR: how many times an asset's bytes count (images count twice); 2 unless the car is found to differ
 const ASSET_FACTOR = Number(process.env.BENCH_ASSET_FACTOR) || 2;
 const costOf = (l) => l.iw * l.ih * (l.bpp || 4) * (l.kind === 'asset' ? ASSET_FACTOR : 2);
-function pixelBytes() { let n = freeing + OTHER_BYTES; layers.forEach((l) => { if (l.image) n += costOf(l); }); return n; }
+function pixelBytes() { let n = freeing + OTHER_BYTES + wazeBytes(); layers.forEach((l) => { if (l.image) n += costOf(l); }); return n; }
 function layerCount() { let n = 0; layers.forEach((l) => { if (l.kind !== 'asset') n++; }); return n; }
 const TOTAL_ASSETS = 32, ASSETS_PER_CLIENT = 16;   // CompositorLimits assets / assets_per_client
 const mib = (b) => (b / 1048576).toFixed(1) + ' MiB';

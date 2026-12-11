@@ -60,3 +60,6 @@ The page draws whichever target the app's `app.json` `config.target` names. One 
 ```
 
 (800x480 for the HUD.) `?dbg=1` shows whether it worked: `images N px N` means every image layer's pixels arrived.
+
+
+**Memory, calibrated to the owner's car (Dec 11 2026).** With a car profile (`BENCH_CAR`) the bench's pixel memory is the car's: 16 MiB, images and assets counted twice, freed in order (no delay), and Waze on Cluster's video held while it runs (`BENCH_WAZE=0` for none): 3.24 MiB with its map on its own slot, the hosted window's w*h*1.5*2*2 once in the theme (0.85 MiB for 468x318). Measured with the app's "Measure cluster memory" switch on Mario: free 7.21 / 3.97 / 6.36 MiB with Waze off / on / in the window; the bench gives 6.78 / 3.54 / 5.93 (the car's HUD sheet is cropped to its visible window, 0.43 MiB less). Checked both ways: 1.9.39 and 1.9.41 run clean through every theme with and without Waze (as on the car), and 1.9.30 fails as it did on the car (10 glyph atlases, 9.5 MiB, Mario, Game Boi and Charizard missing parts). Pick themes at the car's pace (the four settings of a pick about 150 ms apart): the car builds a pick's repeat builds 50-250 ms apart. Image layers stay stalled until their first pixels, as on the car, and the bench warns of any image or asset with no pixels after 5 s.
