@@ -188,6 +188,11 @@ function textFields(o) {
 /* Every connection this process opened (all apps in it), for the memory
  * accounting (memBytes()) and the memory check (mem_probe.js). One set for the
  * whole process: the HUD's engine loads its own copy of this file. */
+/* A new image layer's first picture as its drawn bands of this many rows
+ * (_pump, _bands): false sends it whole as before. */
+const SPARSE_FIRST = true, BAND = 16;
+/* A picture waiting longer than this goes before smaller ones (_pump). */
+const PUMP_AGE_MS = 1500;
 const ALL = global.__clusterRenderAll || (global.__clusterRenderAll = new Set());
 
 class ClusterRender extends EventEmitter {
@@ -300,6 +305,7 @@ class ClusterRender extends EventEmitter {
                 });
             Object.keys(l.uniforms).forEach((k) => this._send(l.uniforms[k]));
             if ((l.kind === 'image' || l.kind === 'asset') && l.have) { l.whole = true; l.dirty = []; l.dirtyBytes = 0; }
+            if (l.kind === 'image') l.fresh = true;      /* made again on the service: new, so drawn bands again */
         }));
         this.layers.forEach((l) => Object.keys(l.binds).forEach((k) => {
             if ((ClusterRender._late(l) || inCanvas(l.binds[k].asset)) === canvases) this._send(l.binds[k].msg);
@@ -416,14 +422,48 @@ class ClusterRender extends EventEmitter {
 
     /* Writes frames while the socket takes them: image changes first, then
      * the newest video frame of each layer. */
+    /* The pixels painted in one go (a theme's build) gathered, then sent in
+     * _pump's order: queued now, pumped once this turn is done. */
+    _pumpSoon() {
+        if (this.pumpT) return;
+        this.pumpT = setImmediate(() => { this.pumpT = null; this._pump(); });
+    }
+
     _pump() {
         if (!this.sock || !this.ready) return;
+        /* Smallest first: what the service reads waits behind every byte
+         * already sent (one queue a connection, slow behind Waze's video), so
+         * a theme's texts and digits go before its 3 MB sky picture (the
+         * owner's car, Dec 11 2026: speed 7 s and texts 9.5 s after a switch).
+         * Anything waiting over PUMP_AGE_MS goes first, so nothing starves. */
+        const now = Date.now(), wait = [];
         this.layers.forEach((l, ref) => {
-            if (this.blocked || (l.kind !== 'image' && l.kind !== 'asset') || !(l.whole || l.dirty.length) ||
-                this._held(ref)) return;
-            const rects = l.whole ? [] : l.dirty;
+            if ((l.kind !== 'image' && l.kind !== 'asset') || !(l.whole || l.dirty.length) || this._held(ref)) { l.pendSince = 0; return; }
+            if (!l.pendSince) l.pendSince = now;
+            wait.push([now - l.pendSince > PUMP_AGE_MS ? -1 : (l.whole ? l.image.length : l.dirtyBytes), ref, l]);
+        });
+        wait.sort((a, b) => a[0] - b[0]);
+        wait.forEach(([, ref, l]) => {
+            if (this.blocked) return;
+            let rects = l.whole ? [] : l.dirty;
             let px;
-            if (l.whole) {
+            if (l.whole && l.kind === 'image' && l.fresh && SPARSE_FIRST) {
+                /* A new image layer's first picture: only its drawn bands
+                 * (a sheet is mostly the room between its texts; Game Boi's
+                 * three sheets 1681 KB whole, 438 KB drawn), the rest left as
+                 * the new layer starts, transparent. Uploads queue behind
+                 * Waze's video (the owner's car, Dec 11 2026: text 7-10 s late
+                 * after a theme switch). Later whole writes go whole. */
+                rects = ClusterRender._bands(l.image, l.iw, l.ih);
+                const parts = [];
+                rects.forEach((r) => {
+                    for (let y = 0; y < r.h; y++) {
+                        const start = ((r.y + y) * l.iw + r.x) * 4;
+                        parts.push(l.image.slice(start, start + r.w * 4));
+                    }
+                });
+                px = Buffer.concat(parts);
+            } else if (l.whole) {
                 px = l.image;
             } else {
                 const parts = [];
@@ -436,6 +476,8 @@ class ClusterRender extends EventEmitter {
                 px = Buffer.concat(parts);
             }
             l.whole = false;
+            l.fresh = false;
+            l.pendSince = 0;
             l.dirty = [];
             l.dirtyBytes = 0;
             if (!this.sock.write(frameMessage(ref, 0, rects, px))) this.blocked = true;
@@ -530,6 +572,7 @@ class ClusterRender extends EventEmitter {
             l.iw = o.iw;
             l.ih = o.ih;
             l.bpp = 4;
+            l.fresh = true;          /* its first picture goes as its drawn bands (_pump) */
         } else if (kind === 'asset') {
             /* etc2rgba: 16 bytes a 4x4 block, etc2rgb: 8; sent whole. */
             const block = o.format === 'etc2rgba' ? 16 : o.format === 'etc2rgb' ? 8 : 0;
@@ -1085,7 +1128,7 @@ class ClusterRender extends EventEmitter {
             }
         }
         l.have = true;
-        this._pump();
+        this._pumpSoon();
         return true;
     }
 
@@ -1110,6 +1153,24 @@ class ClusterRender extends EventEmitter {
     }
     /* Every connection open in this process. */
     static all() { return Array.from(ALL); }
+
+    /* An RGBA image's drawn part as rects: BAND-row bands, each cut to the
+     * columns with any alpha; at least one rect (1x1) so the service has
+     * pixels. */
+    static _bands(img, w, h) {
+        const out = [], band = Math.max(BAND, Math.ceil(h / MAX_DIRTY));   /* never more rects than an update holds */
+        for (let y0 = 0; y0 < h; y0 += band) {
+            const y1 = Math.min(h, y0 + band);
+            let x0 = w, x1 = -1;
+            for (let y = y0; y < y1; y++) {
+                const row = y * w * 4;
+                for (let x = 0; x < x0; x++) if (img[row + x * 4 + 3]) { x0 = x; break; }
+                for (let x = w - 1; x > x1; x--) if (img[row + x * 4 + 3]) { x1 = x; break; }
+            }
+            if (x1 >= x0) out.push({ x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 });
+        }
+        return out.length ? out : [{ x: 0, y: 0, w: 1, h: 1 }];
+    }
 }
 
 module.exports = { ClusterRender, DEFAULT_PATH };

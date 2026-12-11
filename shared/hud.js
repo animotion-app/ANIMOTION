@@ -496,6 +496,8 @@ const TYRE_CORNERS = ['FL', 'FR', 'RL', 'RR'];
 const PLACE_KEYS = ['hudX', 'hudY', 'hudScale'];
 // settings that only change what a text shows (the next tick paints it), no rebuild
 const LIVE_KEYS = ['warnOil', 'warnCoolant', 'warnBoost', 'badge', 'badgeBMW', 'gFlipLat', 'gFlipLong', 'gRange', 'gTrail'];
+// the settings a theme pick writes (_settingName reads them): a write that leaves the shown theme as it is builds nothing
+const THEME_KEYS = ['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric'];
 // g (after cauliflowermossgrape's G-Force, MIT, idea only): a sample over G_BAD is a bad reading, not a corner;
 // the rest are averaged over G_AVG_MS so kerbs and potholes don't throw the dot about
 const G_BAD = 3;
@@ -911,8 +913,22 @@ class HudApp {
                 if (this.fx && this.fx.timer) { clearInterval(this.fx.timer); this.fx.timer = null; this.fx._clock(); }
                 this._rebuild();
             }
+            else if (THEME_KEYS.indexOf(key) >= 0 && this.activeName && this._layoutName() === this.activeName && this._themeFine()) {
+                // a theme pick writes up to four of these, 150 ms apart (hudLayout, inComfort, inSport, inEco): only the
+                // ones that change what this screen shows build it again. Each extra build sent the theme's pictures again
+                // behind Waze's video (Game Boi's 1.4 MB sheet four times a pick; the owner's car, Dec 11 2026: text 7-10 s
+                // late after a switch). Picked again while something of it failed: built again, as before.
+                this.log.info('theme setting ' + key + ': "' + this.activeName + '" stays, not built again');
+                this._status();
+            }
             else if (key !== 'demo') this._rebuild(); else this._status();
         });
+    }
+    /** The theme up now is whole: no problem loading it, nothing refused, no layer in error or stalled past its check. */
+    _themeFine() {
+        if (this.problem || this.refused) return false;
+        for (const st of this.layerStates.values()) if (st && (st.state === 'error' || (st.state === 'stalled' && st.long))) return false;
+        return true;
     }
 
     /* ---------------- readout slots ---------------- */
@@ -1826,19 +1842,52 @@ class HudApp {
         const x = wid && this.widgets.get(wid);
         return !!(x && x.w && x.w.type === 'gtext' && (op === 'layer' || op === 'bind'));
     }
-    _dropAssets() {
-        let n = 0;
-        this.atlases.forEach((a) => { if (a.c && a.c.ready && a.ref) { this._guard('drop atlas', () => a.c.drop(a.ref)); n++; } });
-        this.atlases.clear();
+    _dropAssets(next) {
+        // what the next theme will use again (its fonts' atlases, its pictures by connection and art): kept, so a switch
+        // between themes that share them (the three Game Boi consoles share their digits) doesn't upload them again
+        // behind Waze's video (the owner's car, Dec 11 2026: text 7-10 s late after a switch); the rest freed now,
+        // before the build, so the two themes' pictures never stand in memory together
+        const use = this._assetsOf(next);
+        const keep = (map, key) => {
+            if (map === 'atlases') {
+                const k = String(key), i = k.indexOf(':'), ci = k.slice(0, i), rest = k.slice(i + 1);
+                if (rest.startsWith('g:')) { const f = rest.split(':'); return use.has(ci + ':g:' + f[1] + ':' + f[2]); }
+                return use.has(ci + ':' + rest);
+            }
+            return use.has(String(key));
+        };
+        let n = 0, kept = 0;
+        this.atlases.forEach((a, key) => {
+            if (keep('atlases', key)) { kept++; return; }
+            if (a.c && a.c.ready && a.ref) { this._guard('drop atlas', () => a.c.drop(a.ref)); n++; }
+            this.atlases.delete(key);
+        });
         [this.bsTex, this.gbTex, this.marioTex, this.gEnvTex].forEach((m) => {
             if (!m) return;
-            m.forEach((ref, key) => {
-                const c = this.clients[Number(String(key).split(':')[0]) || 0];
+            Array.from(m.keys()).forEach((key) => {
+                if (keep(m, key)) { kept++; return; }
+                const ref = m.get(key), c = this.clients[Number(String(key).split(':')[0]) || 0];
                 if (c && c.ready && ref) { this._guard('drop asset', () => c.drop(ref)); n++; }
+                m.delete(key);
             });
-            m.clear();
         });
-        if (n) this.log.info('another theme: ' + n + ' kept asset' + (n > 1 ? 's' : '') + ' of the last one freed');
+        if (n || kept) this.log.info('another theme: ' + n + ' kept asset' + (n === 1 ? '' : 's') + ' of the last one freed' + (kept ? ', ' + kept + ' it uses too kept' : ''));
+    }
+    /** The assets a layout will use, as their keys' "<connection>:<name>" (fonts, arts; a speed atlas as ci:g:font:h). */
+    _assetsOf(name) {
+        const use = new Set();
+        let layout = null;
+        try { layout = name && name !== 'off' ? this.layouts.load(name) : null; } catch (e) { layout = null; }
+        if (!layout) return use;
+        const SKY = { bssky: 'bs-sky', bsaura: 'bs-sky', bsplanet: 'bs-pl', citysky: 'city-sky', spidersky: 'spider-sky' };
+        layout.widgets.forEach((w) => {
+            const ci = (w.conn || 0) + ':';
+            if (w.font) { use.add(ci + w.font); use.add(ci + 'g:' + w.font + ':' + w.h); }
+            if (w.art) { use.add(ci + w.art); use.add(ci + w.art + ':aura'); }
+            if (SKY[w.type]) use.add(ci + SKY[w.type]);
+            if (w.id) use.add(ci + w.id);
+        });
+        return use;
     }
     _atlasBytes() {
         let n = 0;
@@ -3204,7 +3253,7 @@ class HudApp {
             // and each was logged "still stalled" 5 s later though it was gone (the owner's logs, Dec 10-11 2026)
             clearTimeout(this.stallTimers.get(r.key)); this.stallTimers.delete(r.key); this.layerStates.delete(r.key);
         });
-        if (this.activeName && next !== this.activeName) this._dropAssets();
+        if (this.activeName && next !== this.activeName) this._dropAssets(next);
         this.placed = [];
         this.widgets.clear();
         this.bsFs.clear();

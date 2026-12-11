@@ -110,6 +110,19 @@ function wazeBytes() {
     return WAZE_SLOT_BYTES;
 }
 let freeing = 0;
+// BENCH_UPLOAD_KBS: the upload room left to the apps, KB/s, shared by every connection (0, default: unlimited). The car
+// takes 5500 KB/s in all and Waze's video takes about 4900 of it even with its window closed (the owner's car, Dec 11
+// 2026: 639,928 -> 693,744 KB in 11 s), so 600 is the car with Waze. Each image layer's wait for its first pixels is
+// logged ("first pixels after"), the time a theme switch shows empty boxes.
+const UPLOAD_BPS = (Number(process.env.BENCH_UPLOAD_KBS) || 0) * 1024;
+let uploadFree = 0, uploadedBytes = 0;
+// BENCH_TALLY=1: every 10 s, the bytes each kind of message took (app, op or frame target), biggest first
+const TALLY = process.env.BENCH_TALLY ? {} : null;
+if (TALLY) setInterval(() => {
+    const e = Object.entries(TALLY).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    log('info', 'tally 10 s: ' + e.map(([k, v]) => k + ' ' + Math.round(v / 1024) + ' KB').join(' | '));
+    Object.keys(TALLY).forEach((k) => delete TALLY[k]);
+}, 10000).unref();
 // BENCH_ASSET_FACTOR: how many times an asset's bytes count (images count twice); 2 unless the car is found to differ
 const ASSET_FACTOR = Number(process.env.BENCH_ASSET_FACTOR) || 2;
 const costOf = (l) => l.iw * l.ih * (l.bpp || 4) * (l.kind === 'asset' ? ASSET_FACTOR : 2);
@@ -310,6 +323,12 @@ const renderServer = net.createServer((sock) => {
             try { handle(type, body); } catch (e) { bad('handler threw: ' + e.stack); }
         }
         st.buf = st.buf.slice(off);
+        if (UPLOAD_BPS) {
+            const now = Date.now();
+            uploadedBytes += d.length;
+            uploadFree = Math.max(uploadFree, now) + d.length / UPLOAD_BPS * 1000;
+            if (uploadFree - now > 10) { sock.pause(); setTimeout(() => { if (!sock.destroyed) sock.resume(); }, uploadFree - now); }
+        }
     });
     sock.on('error', () => {});
     sock.on('close', () => {
@@ -332,6 +351,7 @@ const renderServer = net.createServer((sock) => {
     function onJson(body) {
         let m;
         try { m = JSON.parse(body.toString('utf8')); } catch (e) { return bad('JSON message does not parse: ' + e.message); }
+        if (TALLY) { const k = st.app + ' ' + m.op + (m.op === 'set' ? ':' + Object.keys(m).filter((x) => x !== 'op' && x !== 'ref').sort().join(',') : ''); TALLY[k] = (TALLY[k] || 0) + body.length + 5; }
         if (m.op === 'hello') {
             st.hello = true;
             st.app = m.app || '?';
@@ -401,6 +421,7 @@ const renderServer = net.createServer((sock) => {
                     // as the car: stalled until its first pixels arrive (onFrame), so an app that sends none is seen
                     // (1.9.40 sent no pixels at all and the bench still said shown: the owner's car, Dec 11 2026)
                     nl.awaitFrame = true;
+                    nl.madeAt = Date.now();
                     writeEv(sock, { ev: 'layer', ref: m.ref, state: 'stalled', reason: 'no pixels yet' });
                     setTimeout(() => { if (layers.get(key) === nl && nl.awaitFrame) log('warn', 'layer ' + m.ref + ' (' + conn + '): no pixels after 5 s'); }, 5000);
                 } else if (STALL_MS && m.kind === 'image') {
@@ -426,7 +447,7 @@ const renderServer = net.createServer((sock) => {
                 layers.set(key, {
                     key, conn, ref: m.ref, app: st.app, kind: 'asset', target: m.target, format, bpp, class: '-', z: 0,
                     x: 0, y: 0, w: m.w, h: m.h, iw: m.w, ih: m.h, visible: 0, opacity: 1, exclusive: 0, uniforms: {},
-                    image: Buffer.alloc(m.w * m.h * bpp), state: 'shown', reason: '',
+                    image: Buffer.alloc(m.w * m.h * bpp), state: 'shown', reason: '', madeAt: Date.now(),
                 });
                 log('info', 'asset ' + m.ref + ': ' + format + ' ' + m.w + 'x' + m.h + ' (' + mib(m.w * m.h * bpp * 2) + ' of pixel memory)');
                 { const al = layers.get(key); setTimeout(() => { if (CAR && layers.get(key) === al && !al.gotFrame) log('warn', 'asset ' + m.ref + ' (' + conn + '): no pixels after 5 s'); }, 5000); }
@@ -513,6 +534,7 @@ const renderServer = net.createServer((sock) => {
     }
 
     function onFrame(body) {
+        if (TALLY) { const l0 = layers.get(conn + ':' + body.readUInt32LE(0)), k = st.app + ' frame ' + (l0 ? l0.kind + ' ' + l0.iw + 'x' + l0.ih : '?'); TALLY[k] = (TALLY[k] || 0) + body.length + 5; }
         if (CAR) carStats.bytes += body.length;         // picture data the apps upload (what queues behind other apps' video on the car)
         if (body.length < 14) return bad('frame message too short');
         const ref = body.readUInt32LE(0);
@@ -535,8 +557,15 @@ const renderServer = net.createServer((sock) => {
             return;
         }
         if (l.kind !== 'image' && l.kind !== 'asset') return bad('frame for a ' + l.kind + ' layer (ref ' + ref + ')');
-        if (l.awaitFrame) { l.awaitFrame = false; writeEv(sock, { ev: 'layer', ref: ref, state: 'shown' }); }
-        if (l.kind === 'asset') l.gotFrame = true;
+        if (l.awaitFrame) {
+            l.awaitFrame = false;
+            if (UPLOAD_BPS) log('info', 'layer ' + ref + ' (' + st.app + ' ' + l.iw + 'x' + l.ih + '): first pixels after ' + (Date.now() - l.madeAt) + ' ms (at ' + Date.now() + ')');
+            writeEv(sock, { ev: 'layer', ref: ref, state: 'shown' });
+        }
+        if (l.kind === 'asset') {
+            if (!l.gotFrame && UPLOAD_BPS) log('info', 'asset ' + ref + ' (' + st.app + ' ' + l.iw + 'x' + l.ih + '): first pixels after ' + (Date.now() - l.madeAt) + ' ms (at ' + Date.now() + ')');
+            l.gotFrame = true;
+        }
         const head = 14 + n * 8, bpp = l.bpp || 4;
         const px = body.slice(head);
         if (n === 0) {
@@ -751,7 +780,7 @@ const web = http.createServer(async (req, res) => {
         const b = await body(req);
         if (!child) { res.writeHead(409); return res.end('app not running'); }
         child.send({ t: 'set', key: b.key, value: b.value });
-        log('info', 'bench: setting ' + b.key + ' = ' + JSON.stringify(b.value));
+        log('info', 'bench: setting ' + b.key + ' = ' + JSON.stringify(b.value) + (UPLOAD_BPS ? ' (at ' + Date.now() + ', uploaded ' + uploadedBytes + ')' : ''));
         res.writeHead(204); return res.end();
     }
     res.writeHead(404); res.end();
