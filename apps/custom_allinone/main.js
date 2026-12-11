@@ -151,7 +151,7 @@ mgu.run({
 function openPage(ctx, e, host) {
     const page = new Page(ctx, e.cluster, {
         title: ctx.spec.title, what: 'cluster', host: host || undefined,
-        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', bs: 'space · planet dials', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport' } },
+        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', bs: 'space · purple fire in Sport', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport' } },
         tabs: ['look', 'hud', 'screens', 'bmw', 'map', 'phone', 'settings'],
         settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'slowBg', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'demo', 'memCheck', 'wazePark'],
         // the Settings tab's filters (page.js settingsTab); the HUD's settings are here too (its page has no Settings tab)

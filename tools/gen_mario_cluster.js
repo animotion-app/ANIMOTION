@@ -14,7 +14,7 @@ const art = (n) => JSON.parse(fs.readFileSync(path.join(HUD, 'art', n + '.json')
 
 const W = [];
 // the Waze map's window (Show Waze map inside the theme): the sky is cut out over it, with a gold edge
-W.push({ id: 'sky', type: 'mariosky', class: 'ambient', z: 0, x: 0, y: 0, w: 1920, h: 660, hole: [700, 175, 480, 330], holeWhen: 'mapUp', holeInset: 6, holeRadius: 26 });
+W.push({ id: 'sky', type: 'mariosky', class: 'ambient', z: 0, x: 0, y: 0, w: 1920, h: 660, hole: [720, 175, 480, 330]   /* centred on the panel (x 960): was 700, 20 px left (the owner, Dec 11 2026) */, holeWhen: 'mapUp', holeInset: 6, holeRadius: 26 });
 // the static art, merged into a few images by tools/bake_mario_art.py (each carries its panel x, y and z)
 ['art-moon', 'art-trees', 'art-scale-l', 'art-scale-r', 'art-centre'].forEach((n) => {
     const a = art(n);

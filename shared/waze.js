@@ -124,7 +124,7 @@ class Waze {
         if (!s) return { text: 'Maps on cluster isn\'t running', up: false, ok: false };
         if (s.state === 'unsupported') return { text: 'Maps on cluster: this car isn\'t supported', up: false, ok: false };
         if (s.state === 'off') return { text: 'Waze map is turned off in the Waze app', up: false, ok: false };
-        if (!this.wanted) return { text: 'Off. Waze shows the map in BMW\'s own map view', up: false, ok: true };
+        if (!this.wanted) return { text: 'Window shut. A short press of the BC button opens it', up: false, ok: true };
         if (this.hostMode) return this._hostInfo(s);
         if (this.hostMode === null) return { text: 'Waiting for the cluster', up: false, ok: true };
         if (s.target !== 'panel') {

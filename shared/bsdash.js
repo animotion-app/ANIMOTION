@@ -23,8 +23,15 @@
  *
  * One sampler per layer (u_bstex, an R8 atlas: hud/art/bs-sky for the sky and the fire, bs-pl for the planets): the car's
  * cluster-render refused two or three with "effect did not compile" (Dec 3 2026), and every theme that runs there has one.
- * bssky uniforms:  u_bstex, u_clock, u_bsmode (sport 0/1, Sport Plus 0/1, 0, 0)
- * bsaura:          u_bstex, u_clock, u_bswisp[5] (the ten flames' feet, two per vec4, panel px)
+ * bssky uniforms:  u_bstex, u_clock, u_bsmode (sport 0/1, Sport Plus 0/1, 0, 0), u_cb (the Waze window opening: Beerus
+ *                  moving aside 0..1, the window 0..1, 0, 0; hud.js _mapStep)
+ * bsaura:          u_bstex, u_clock, u_bswisp[5] (the ten flames' feet, two per vec4, panel px), u_cb (as the sky's)
+ *
+ * The Waze window (the owner, Dec 11 2026: "animate Beerus to move to the left and a nice animation for the maps open on
+ * the right"): first the picture glides PAN px left (Beerus with it; right of PAN_X0 it moves less and less, so the
+ * picture's right edge stays put: no seam) while an orb of energy gathers where the map will open; then the window bursts
+ * open from it on the right (WIN) with a hot rim throwing sparks, which settles into a soft glow round it. Ice blue in
+ * Comfort, purple in Sport. The stars, galaxies and the drifting planet drawn over the picture stay where they are.
  * bsplanet:        u_bstex, u_clock, u_bsplan (disc 0..3, rings 0/1, pulse 0/1, moon radius px),
  *                  u_bsval (ring fill 0..1, bar fill 0..1, bar blink 0/1, 0), u_bszone (amber from, red from, redline from (0: none),
  *                  0), u_bsbar (bar red from, bar red to, 0, 0: fractions), u_bsorb (orbit a, b px, direction +-1, period s),
@@ -38,6 +45,10 @@ const PW = 760, PH = 480, PR = 208;
 const RING = { r: 226, w: 12, segs: 44, gap: 3 };      // the segmented gauge ring
 const BAR = [-60, 188, 120, 16];                       // the fuel / oil bar, relative to the planet's centre: x, y, w, h
 const AURA = [740, 112, 450, 548];                     // Sport's fire masks (tools/bake_bs_art.py AURA)
+// the Waze window: Beerus (x 830..1074) glides PAN px left, the window opens right of him, clear of the gear and revs
+const PAN = 170, PAN_X0 = 1090;
+const WIN = [940, 112, 360, 478];
+const AURA_L = [AURA[0] - PAN, AURA[1], AURA[2] + PAN, AURA[3]];   // the fire's layer: room for it to go with him
 // the flames' feet (printed by tools/bake_bs_art.py)
 const WISPS = [[859, 402], [808, 347], [865, 299], [839, 192], [1088, 195], [1091, 285], [1110, 347], [1073, 403], [845, 495], [1083, 493]];
 const ORBIT = { rpm: [300, 190, 1, 26, 28], speed: [335, 200, -1, 34, 22] };   // a, b, direction, period s, moon radius
@@ -70,7 +81,11 @@ function art(data, name) {
 const f = (n) => (+n).toFixed(4);
 const v2 = (a) => 'vec2(' + f(a[0]) + ', ' + f(a[1]) + ')';
 
+// where the picture's pixel at panel x comes from while Beerus moves aside (e 0..1): PAN px to the right of it, less and
+// less from PAN_X0 to the edge
+const PANX = 'float panx(float x, float e) { return x + ' + f(PAN) + ' * e * (1.0 - smoothstep(' + f(PAN_X0) + ', 1920.0, x)); }';
 const COMMON = [
+    PANX,
     'float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
     'float vnoise(vec2 p) {',
     '    vec2 i = floor(p), q = fract(p);',
@@ -88,7 +103,7 @@ const COMMON = [
 const SKY_FS = [
     'precision highp float;',
     'uniform sampler2D u_bstex;',
-    'uniform float u_clock;', 'uniform vec4 u_bsmode;',
+    'uniform float u_clock;', 'uniform vec4 u_bsmode;', 'uniform vec4 u_cb;',
     'varying vec2 v_uv;',
     COMMON,
     'const vec2 SZ = vec2(' + f(LW) + ', ' + f(LH) + ');',
@@ -102,14 +117,14 @@ const SKY_FS = [
     '    return ycc(y, texture2D(u_bstex, c).r, texture2D(u_bstex, c + vec2(0.5, 0.0)).r);',
     '}',
     // a twinkling star in some of the 110 px cells, kept off the planets, Beerus and the strip
-    'vec3 twinkle(vec2 p, float t, vec3 tint) {',
+    'vec3 twinkle(vec2 p, float t, vec3 tint, float pe) {',
     '    vec2 cell = floor(p / 110.0);',
     '    if (hash(cell) > 0.42) return vec3(0.0);',
     '    vec2 c = (cell + 0.2 + 0.6 * vec2(hash(cell + 3.1), hash(cell + 7.7))) * 110.0;',
     '    vec2 d = p - c;',
     '    if (max(abs(d.x), abs(d.y)) > 17.0) return vec3(0.0);',
     '    if (length(c - ' + v2(PLANET.speed) + ') < 262.0 || length(c - ' + v2(PLANET.rpm) + ') < 262.0) return vec3(0.0);',
-    '    if (c.x > 790.0 && c.x < 1140.0 && c.y > 110.0) return vec3(0.0);',
+    '    if (c.x + pe > 790.0 && c.x + pe < 1140.0 && c.y > 110.0) return vec3(0.0);',
     '    if (c.y > 630.0 || c.y < 24.0) return vec3(0.0);',
     '    float sz = 9.0 + 7.0 * hash(cell + 1.3);',
     '    float tw = 0.5 + 0.5 * sin(t * (1.3 + 2.0 * hash(cell + 5.5)) + TAU * hash(cell + 9.9));',
@@ -165,7 +180,7 @@ const SKY_FS = [
     'void main() {',
     '    vec2 p = v_uv * SZ;',
     '    float t = u_clock, s = u_bsmode.x;',
-    '    vec3 col = picture(p, s);',
+    '    vec3 col = picture(vec2(panx(p.x, u_cb.x), p.y), s);',
     '    float lum = dot(col, vec3(0.299, 0.587, 0.114));',
     // nebulae breathing (the bright cloud patches at the top)
     '    float b1 = 0.5 + 0.5 * sin(t * TAU / 8.4), b2 = 0.5 + 0.5 * sin(t * TAU / 11.2 + 1.7);',
@@ -187,10 +202,35 @@ const SKY_FS = [
     '    col = mix(col, g2.rgb, g2.a);',
     // twinkles and shooting stars on top of the sky
     '    vec3 tint = mix(vec3(0.67, 0.84, 1.0), vec3(0.92, 0.67, 1.0), s);',
-    '    col += twinkle(p, t, tint);',
+    '    col += twinkle(p, t, tint, ' + f(PAN) + ' * u_cb.x);',
     '    float sh = shoot(p, vec2(560.0, 70.0), vec2(330.0, 160.0), 7.0, 0.6, t) + shoot(p, vec2(1400.0, 75.0), vec2(1235.0, 160.0), 9.5, 3.1, t)',
     '        + shoot(p, vec2(235.0, 330.0), vec2(45.0, 420.0), 12.0, 5.9, t) + shoot(p, vec2(1250.0, 510.0), vec2(1105.0, 575.0), 8.5, 8.2, t);',
     '    col = mix(col, mix(tint, vec3(1.0), 0.5), clamp(sh, 0.0, 1.0));',
+    // the Waze window opening (u_cb.x: Beerus moving aside, u_cb.y: the window growing from its middle, as hud.js cuts it)
+    '    if (u_cb.x > 0.001) {',
+    '        vec3 ec = mix(vec3(0.42, 0.80, 1.0), vec3(0.84, 0.42, 1.0), s);',
+    '        vec2 wc = ' + v2([WIN[0] + WIN[2] / 2, WIN[1] + WIN[3] / 2]) + ';',
+    '        float e = u_cb.x, fo = u_cb.y;',
+    // the seed: an orb of energy gathering where the map will open while Beerus moves aside, crackling
+    '        if (fo < 0.999) {',
+    '            float r0 = 4.0 + 26.0 * e, dd = length(p - wc);',
+    '            float arcs = pow(0.5 + 0.5 * sin(atan(p.y - wc.y, p.x - wc.x) * 7.0 + t * 9.0 + 3.0 * sin(dd * 0.08 - t * 12.0)), 8.0) * exp(-dd / (r0 * 1.8));',
+    '            col += ec * (exp(-dd * dd / (r0 * r0)) * 1.2 + exp(-dd / (r0 * 2.5)) * 0.35 + arcs * 0.8) * e * (1.0 - fo);',
+    '        }',
+    // the rim as it grows: hot while it opens, throwing sparks, then a soft glow round the open window
+    '        if (fo > 0.001) {',
+    '            vec2 hs = ' + v2([WIN[2] / 2, WIN[3] / 2]) + ' * fo;',
+    '            float rr = min(44.0, min(hs.x, hs.y));',
+    '            vec2 q = abs(p - wc) - (hs - vec2(rr));',
+    '            float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rr;',
+    '            if (d > 0.0) {',
+    '                float hot = (1.0 - fo) * smoothstep(0.0, 0.15, fo);',
+    '                float glow = exp(-d / 14.0) * (0.25 + 1.6 * hot) + exp(-d / 46.0) * (0.12 + 0.5 * hot);',
+    '                float sp = step(0.985, hash(floor(p / 5.0) + floor(t * 24.0))) * exp(-d / (18.0 + 60.0 * hot)) * hot * 2.0;',
+    '                col += ec * glow + mix(ec, vec3(1.0), 0.6) * sp;',
+    '            }',
+    '        }',
+    '    }',
     '    gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);',
     '}',
 ].join('\n');
@@ -200,7 +240,7 @@ const SKY_FS = [
 const AURA_FS = [
     'precision highp float;',
     'uniform sampler2D u_bstex;',
-    'uniform float u_clock;', 'uniform vec4 u_bswisp[5];',
+    'uniform float u_clock;', 'uniform vec4 u_bswisp[5];', 'uniform vec4 u_cb;',
     'varying vec2 v_uv;',
     COMMON,
     'const vec2 SZ = vec2(' + f(LW) + ', ' + f(LH) + ');',
@@ -237,8 +277,12 @@ const AURA_FS = [
     '    return vec4(mix(vec3(0.78, 0.32, 1.0), vec3(1.0, 0.72, 1.0), hot * 0.7), core * op);',
     '}',
     'void main() {',
-    '    vec2 au = v_uv;',
-    '    vec2 p = vec2(' + f(AURA[0]) + ', ' + f(AURA[1]) + ') + au * vec2(' + f(AURA[2]) + ', ' + f(AURA[3]) + ');',
+    // the layer reaches PAN px left of the fire (AURA_L) so the fire goes with Beerus when he moves aside for the Waze
+    // window: p is where the fire's own pixel comes from (as the sky's picture, panx), au its place in the masks
+    '    vec2 pl = vec2(' + f(AURA_L[0]) + ', ' + f(AURA_L[1]) + ') + v_uv * vec2(' + f(AURA_L[2]) + ', ' + f(AURA_L[3]) + ');',
+    '    vec2 p = vec2(panx(pl.x, u_cb.x), pl.y);',
+    '    vec2 au = (p - vec2(' + f(AURA[0]) + ', ' + f(AURA[1]) + ')) / vec2(' + f(AURA[2]) + ', ' + f(AURA[3]) + ');',
+    '    float inside = step(0.0, au.x) * step(au.x, 1.0);',
     '    float t = u_clock;',
     '    vec3 base = picture(p, 1.0);',
     '    vec3 col = base;',
@@ -249,7 +293,7 @@ const AURA_FS = [
     '        texture2D(u_bstex, vec2((450.0 + mu.x) / 1440.0, (1486.0 + mu.y) / 1760.0)).r, 1.0);',
     '    float beat = 0.5 - 0.5 * cos(t * TAU / 1.52);',
     // the outer flare and the inner fire, on opposite beats
-    '    float kg = m.g * (0.9 - 0.85 * beat), kr = m.r * (0.2 + 0.8 * beat);',
+    '    float kg = m.g * (0.9 - 0.85 * beat) * inside, kr = m.r * (0.2 + 0.8 * beat) * inside;',
     '    col = mix(col, vec3(0.75, 0.30, 1.0), kg);',
     '    col = mix(col, vec3(0.85, 0.40, 1.0), kr);',
     // the lightning: the picture's own saturated magenta and its pink-white cores, flickering
@@ -260,7 +304,7 @@ const AURA_FS = [
     '    float m2 = clamp((base.r - 0.85) / 0.1, 0.0, 1.0) * clamp((base.b - 0.9) / 0.08, 0.0, 1.0);',
     '    float fl = 0.35 + 0.65 * clamp(abs(sin(t * 5.7)) * 0.7 + abs(sin(t * 13.1 + 1.3)) * 0.5 - 0.2, 0.0, 1.0);',
     '    vec3 hot = clamp(base * 1.25 + 0.15, 0.0, 1.0) * 0.6 + vec3(1.0, 0.75, 1.0) * 0.4;',
-    '    float kc = max(m1, m2) * m.b * 0.95 * fl;',
+    '    float kc = max(m1, m2) * m.b * 0.95 * fl * inside;',
     '    col = mix(col, hot, kc);',
     // as premultiplied cover over the sky (which is this same picture): what is left of the picture is (1 - a)
     '    float a = 1.0 - (1.0 - kg) * (1.0 - kr) * (1.0 - kc);',
@@ -406,10 +450,10 @@ function skyAt(level) {
         '}'].join('\n');
     return [
         level >= 2 ? 'precision mediump float;' : 'precision highp float;',
-        'uniform sampler2D u_bstex;', 'uniform float u_clock;', 'uniform vec4 u_bsmode;', 'varying vec2 v_uv;',
-        YCC,
+        'uniform sampler2D u_bstex;', 'uniform float u_clock;', 'uniform vec4 u_bsmode;', 'uniform vec4 u_cb;', 'varying vec2 v_uv;',
+        YCC, PANX,
         'void main() {',
-        '    vec2 u = clamp(v_uv, vec2(0.002), vec2(0.998));',
+        '    vec2 u = clamp(vec2(panx(v_uv.x * ' + f(LW) + ', u_cb.x) / ' + f(LW) + ', v_uv.y), vec2(0.002), vec2(0.998));',
         '    float s = u_bsmode.x;',
         '    float y = texture2D(u_bstex, vec2(u.x, (u.y + s) * 495.0 / 1760.0)).r;',
         '    vec2 c = vec2(u.x * 0.5, (990.0 + (u.y + s) * 248.0) / 1760.0);',
@@ -429,9 +473,12 @@ function auraAt(level) {
     if (!level) return AURA_FS;
     if (level >= 2) return null;             // no fire
     return [
-        'precision highp float;', 'uniform sampler2D u_bstex;', 'uniform float u_clock;', 'varying vec2 v_uv;',
+        'precision highp float;', 'uniform sampler2D u_bstex;', 'uniform float u_clock;', 'uniform vec4 u_cb;', 'varying vec2 v_uv;', PANX,
         'void main() {',
-        '    vec2 mu = clamp(v_uv, vec2(0.003), vec2(0.997)) * vec2(225.0, 274.0);',
+        '    float px = panx(' + f(AURA_L[0]) + ' + v_uv.x * ' + f(AURA_L[2]) + ', u_cb.x);',
+        '    vec2 au = vec2((px - ' + f(AURA[0]) + ') / ' + f(AURA[2]) + ', v_uv.y);',
+        '    if (au.x < 0.0 || au.x > 1.0) { gl_FragColor = vec4(0.0); return; }',
+        '    vec2 mu = clamp(au, vec2(0.003), vec2(0.997)) * vec2(225.0, 274.0);',
         '    float g = texture2D(u_bstex, vec2(mu.x / 1440.0, (1486.0 + mu.y) / 1760.0)).r;',
         '    float fl = texture2D(u_bstex, vec2((225.0 + mu.x) / 1440.0, (1486.0 + mu.y) / 1760.0)).r;',
         '    float beat = 0.5 - 0.5 * cos(u_clock * 4.1338);',
@@ -506,4 +553,4 @@ const LEVELS = { bssky: [skyAt, 3], bsaura: [auraAt, 2], bsplanet: [planetAt, 3]
 function shaderAt(type, level) { const e = LEVELS[type]; return e ? e[0](Math.min(level || 0, e[1])) : null; }
 const MAX_LEVEL = { bssky: 3, bsaura: 2, bsplanet: 3 };
 
-module.exports = { bssky: SKY_FS, bsaura: AURA_FS, bsplanet: PLANET_FS, shaderAt, MAX_LEVEL, art, palette, COLORS, layout: { LW, LH, PLANET, PW, PH, PR, RING, BAR, AURA, WISPS, ORBIT } };
+module.exports = { bssky: SKY_FS, bsaura: AURA_FS, bsplanet: PLANET_FS, shaderAt, MAX_LEVEL, art, palette, COLORS, layout: { LW, LH, PLANET, PW, PH, PR, RING, BAR, AURA, AURA_L, WISPS, ORBIT, PAN, WIN } };
