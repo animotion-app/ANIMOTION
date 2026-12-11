@@ -47,7 +47,7 @@ const BAR = [-60, 188, 120, 16];                       // the fuel / oil bar, re
 const AURA = [740, 112, 450, 548];                     // Sport's fire masks (tools/bake_bs_art.py AURA)
 // the Waze window: Beerus (x 830..1074) glides PAN px left, the window opens right of him, clear of the gear and revs
 const PAN = 170, PAN_X0 = 1090;
-const WIN = [940, 112, 360, 478];
+const WIN = [940, 150, 360, 460];      // its top under the driver camera's housing (the owner's photo, Dec 11 2026: at y 112 it was cut)
 const AURA_L = [AURA[0] - PAN, AURA[1], AURA[2] + PAN, AURA[3]];   // the fire's layer: room for it to go with him
 // the flames' feet (printed by tools/bake_bs_art.py)
 const WISPS = [[859, 402], [808, 347], [865, 299], [839, 192], [1088, 195], [1091, 285], [1110, 347], [1073, 403], [845, 495], [1083, 493]];
