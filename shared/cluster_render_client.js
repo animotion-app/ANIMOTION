@@ -185,9 +185,15 @@ function textFields(o) {
     return { align: o.align, spacing: o.spacing, size: o.size, color: [].concat(o.color).join(' ') };
 }
 
+/* Every connection this process opened (all apps in it), for the memory
+ * accounting (memBytes()) and the memory check (mem_probe.js). One set for the
+ * whole process: the HUD's engine loads its own copy of this file. */
+const ALL = global.__clusterRenderAll || (global.__clusterRenderAll = new Set());
+
 class ClusterRender extends EventEmitter {
     constructor(app, socketPath) {
         super();
+        ALL.add(this);
         this.app = app;
         this.path = socketPath || DEFAULT_PATH;
         this.sock = null;
@@ -216,6 +222,7 @@ class ClusterRender extends EventEmitter {
     }
 
     close() {
+        ALL.delete(this);
         this.closed = true;
         if (this.timer) clearTimeout(this.timer);
         this.timer = null;
@@ -1083,6 +1090,26 @@ class ClusterRender extends EventEmitter {
     }
 
     status() { this._send({ op: 'status' }); }
+
+    /* (Not pixels(): that name sends pixels, above. 1.9.40 called this
+     * pixels() and so replaced it: no pixels reached the car at all.)
+     * What this connection's images and assets hold of cluster-render's
+     * pixel memory, in raw bytes as sent (an image w*h*4, an asset its
+     * frame's bytes): { images, assets, n }. The service counts each image
+     * twice (Compositor::add_image); how it counts an asset, the memory
+     * check (mem_probe.js) measures on the car. Layers it refused are not
+     * held: they leave this.layers only when dropped, so a refused one is
+     * counted until then (rare, and dropped at the next rebuild). */
+    memBytes() {
+        let images = 0, assets = 0, n = 0;
+        this.layers.forEach((l) => {
+            if (l.kind === 'image' && l.iw && l.ih) { images += l.iw * l.ih * 4; n++; }
+            else if (l.kind === 'asset' && l.bytes) { assets += l.bytes; n++; }
+        });
+        return { images, assets, n };
+    }
+    /* Every connection open in this process. */
+    static all() { return Array.from(ALL); }
 }
 
 module.exports = { ClusterRender, DEFAULT_PATH };

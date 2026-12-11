@@ -315,7 +315,8 @@ const SC = require('./showcase');                    // the Showcase theme: the 
 const optional = (m) => { try { return require(m); } catch (e) { return {}; } };
 const { OemPicture } = optional('./oem_picture');   // that picture in the middle of BMW's own dash (theme off)
 const { OemTint, hueRgb } = optional('./oem_tint');         // BMW's own dash in a colour (theme off, the BMW colour wheel)
-const { ClusterFx } = optional('./cluster_fx');             // the themes' welcome and goodbye, the weather in the theme (1.7.0)
+const { ClusterFx } = optional('./cluster_fx');
+const memProbe = optional('./mem_probe');                  // "Measure cluster memory": cluster-render's pixel memory, measured (1.9.40)             // the themes' welcome and goodbye, the weather in the theme (1.7.0)
 const { Weather } = optional('./weather');                  // the weather where the car is (MET Norway)
 const { PopupWatch } = require('./popup_watch');
 const { Relay } = require('./relay');               // the phone link: pictures and clips through ntfy.sh, end to end encrypted
@@ -901,6 +902,7 @@ class HudApp {
             if (PLACE_KEYS.indexOf(key) >= 0) this._guard('place', () => this._place());
             else if (LIVE_KEYS.indexOf(key) >= 0) this.widgets.forEach((x) => { x.last = null; });
             else if (key === 'autoStart') { /* read by main.js at the next start only */ }
+            else if (key === 'memCheck') { if (this.target === 'panel' && this.setting('memCheck') === true) this._memCheck(); }
             else if (key === 'intro') { if (this.setting('intro') !== false) this._guard('welcome', () => this.fxPreview()); }
             else if (key === 'weather') { if (this.fx) this._guard('weather', () => this.fx.sync()); }
             else if (key === 'animRate') {
@@ -1395,6 +1397,7 @@ class HudApp {
                     this.stallTimers.delete(key);
                     const now = this.layerStates.get(key);
                     if (now !== st) return;
+                    if (!this._ownsLayer(ci, ref)) return;     // dropped since (its "stalled" came after the drop)
                     st.long = true;
                     this.log.warn(name() + ' still stalled after ' + STALL_WARN_MS / 1000 + ' s: no pixels reached cluster-render' + (reason ? ' (' + reason + ')' : ''));
                 }), STALL_WARN_MS));
@@ -1412,6 +1415,7 @@ class HudApp {
             this._statusSoon();
         });
         c.on('refused', (op, ref, reason, line) => {
+            if (/pixel memory is full/.test(String(reason))) this.memRefusals = (this.memRefusals || 0) + 1;
             const w = this._widgetOf(ci, ref);
             this.log.warn('refused ' + op + ' on ' + ref + tag + (w ? ' (' + w + ')' : '') + ': ' + reason + (line ? ' [' + line + ']' : ''));
             if (op === 'drop' && /no such layer/.test(String(reason))) return;      // a layer the service had refused anyway
@@ -2207,6 +2211,12 @@ class HudApp {
     }
 
     /** Every layer of the layout now (effects, sheets and own image layers), each once: { c, ci, ref, key }. */
+    /** Whether a layer is one of the current build's (a widget's or a sheet's), by connection and ref. */
+    _ownsLayer(ci, ref) {
+        let yes = false;
+        this.widgets.forEach((x) => { if (x.ci === ci && x.ref === ref) yes = true; });
+        return yes;
+    }
     _layerRefs() {
         const refs = [], seen = {};
         this.widgets.forEach((x) => {
@@ -3140,6 +3150,27 @@ class HudApp {
      * owner's car, Dec 11 2026, with "timeZone" on Automatic showed the middle of the US's clear night (shooting stars)
      * in the Game Boi box on a UK morning. Unknown, the theme shows no weather.
      */
+    /**
+     * "Measure cluster memory" (memCheck), parked only: mem_probe.js measures the room left in cluster-render's pixel
+     * memory, how it counts an asset and how soon a drop frees memory, with what this process holds, into the log; then
+     * the switch goes off again. Any of our layers refused for memory while it ran: built again.
+     */
+    _memCheck() {
+        const off = () => this._guard('memCheck off', () => this.ctx.settings.set('memCheck', false));
+        if (this.memChecking) return;
+        if (!memProbe || !memProbe.probe) { this.log.warn('memory check: not in this build'); return off(); }
+        if (!this._parkedSlow()) { this.log.warn('memory check: only while parked'); return off(); }
+        this.memChecking = true;
+        const t0 = Date.now(), before = this.memRefusals || 0;
+        this.log.info('memory check: starting (a few seconds; nothing is drawn)');
+        memProbe.probe({ ClusterRender, app: this.ctx.spec.id, socketPath: this.socketPath, target: this.target, log: this.log, stillOk: () => this._parkedSlow() })
+            .then((r) => {
+                this.log.info(memProbe.describe(r) + ' (' + (Date.now() - t0) + ' ms)');
+                if ((this.memRefusals || 0) > before) { this.log.info('memory check: a layer of ours was refused while it ran: building again'); this._rebuild(); }
+            })
+            .catch((e) => this.log.warn('memory check: ' + e.message))
+            .then(() => { this.memChecking = false; off(); });
+    }
     _weatherPlace() {
         const c = this.config.location;
         if (c && isNum(c.lat) && isNum(c.lon)) return [c.lat, c.lon];
@@ -3167,7 +3198,12 @@ class HudApp {
             this.fxWelcome = true;
             this._guard('cover', () => this.fx.cover());
         }
-        this._layerRefs().forEach((r) => r.c.drop(r.ref));
+        this._layerRefs().forEach((r) => {
+            r.c.drop(r.ref);
+            // a dropped layer's stall check goes too: the repeat builds of one pick dropped layers before their pixels,
+            // and each was logged "still stalled" 5 s later though it was gone (the owner's logs, Dec 10-11 2026)
+            clearTimeout(this.stallTimers.get(r.key)); this.stallTimers.delete(r.key); this.layerStates.delete(r.key);
+        });
         if (this.activeName && next !== this.activeName) this._dropAssets();
         this.placed = [];
         this.widgets.clear();
@@ -3350,6 +3386,10 @@ class HudApp {
             if (k > LAYER_BUDGET) this.log.warn('layout "' + layout.name + '" needs ' + k + ' layers on connection ' + (ci + 1) + ', cluster-render draws at most ' + LAYER_BUDGET + ' per connection');
         });
         if (px > PIXEL_BYTES) this.log.warn('layout "' + layout.name + '" needs ' + mib(px) + ' of pixel memory; cluster-render has 16 MiB for every app together (each image counts twice)');
+        // everything ANIMOTION holds now, every connection (cluster, HUD, curtain), art and atlases included (for the memory
+        // calibration: the memory check's line says how the service counts an asset)
+        { let im = 0, as = 0; ClusterRender.all().forEach((x) => { if (x.ready) { const q = x.memBytes(); im += q.images; as += q.assets; } });
+          this.log.info('memory held by ANIMOTION: images ' + mib(im) + ' (counted twice: ' + mib(im * 2) + '), assets ' + mib(as)); }
         this.statusAskT = setTimeout(() => { this.statusAskT = null; this._guard('status request', () => this.client.status()); }, STATUS_ASK_MS);
     }
 

@@ -95,9 +95,25 @@ const PIXEL_BYTES = (process.env.BENCH_PIXEL_MIB === undefined ? 16 : Math.max(0
 // The car frees a dropped image's pixel memory a while after the drop (the owner's log, Dec 10 2026: a theme's new layers
 // refused "pixel memory is full" right after the old theme's were dropped), and other apps (Waze, BMW) hold some too:
 // BENCH_LATE_FREE_MS and BENCH_OTHER_MIB model both.
-const LATE_FREE_MS = Number(process.env.BENCH_LATE_FREE_MS) || 0, OTHER_BYTES = (Number(process.env.BENCH_OTHER_MIB) || 0) * 1048576;
+// Measured on the owner's X3 M (1.9.41's memory check, Mario, Dec 11 2026): ANIMOTION's own count plus the free memory
+// came to exactly 16 MiB with Waze off (assets count x2 like images); Waze-on-cluster's video held 3.24 MiB with its map
+// on its own slot and 0.85 MiB hosted in the theme's window (468x318: w*h*1.5 a frame, 2 buffers, counted twice);
+// dropped memory was back by the next request. With a car profile those are the defaults (BENCH_WAZE=0: no Waze).
+// (the 8-16 ms is the check's own round trip, drop then ask again: the service frees in order, so no delay by default)
+const LATE_FREE_MS = Number(process.env.BENCH_LATE_FREE_MS) || 0;
+const OTHER_BYTES = (Number(process.env.BENCH_OTHER_MIB) || 0) * 1048576;
+const WAZE_ON = process.env.BENCH_CAR && process.env.BENCH_WAZE !== '0';
+const WAZE_SLOT_BYTES = 3.24 * 1048576;
+function wazeBytes() {
+    if (!WAZE_ON) return 0;
+    if (mapHost && mapHost.state === 'live') { const m = mapHost.m; return Math.round((m.src_w || m.w) * (m.src_h || m.h) * 1.5 * 2 * 2); }
+    return WAZE_SLOT_BYTES;
+}
 let freeing = 0;
-function pixelBytes() { let n = freeing + OTHER_BYTES; layers.forEach((l) => { if (l.image) n += l.iw * l.ih * (l.bpp || 4) * 2; }); return n; }
+// BENCH_ASSET_FACTOR: how many times an asset's bytes count (images count twice); 2 unless the car is found to differ
+const ASSET_FACTOR = Number(process.env.BENCH_ASSET_FACTOR) || 2;
+const costOf = (l) => l.iw * l.ih * (l.bpp || 4) * (l.kind === 'asset' ? ASSET_FACTOR : 2);
+function pixelBytes() { let n = freeing + OTHER_BYTES + wazeBytes(); layers.forEach((l) => { if (l.image) n += costOf(l); }); return n; }
 function layerCount() { let n = 0; layers.forEach((l) => { if (l.kind !== 'asset') n++; }); return n; }
 const TOTAL_ASSETS = 32, ASSETS_PER_CLIENT = 16;   // CompositorLimits assets / assets_per_client
 const mib = (b) => (b / 1048576).toFixed(1) + ' MiB';
@@ -381,7 +397,13 @@ const renderServer = net.createServer((sock) => {
                 }
                 layers.set(key, nl);   // its visibility warnings (hood, gear box, belt light, HUD window) ride along in sceneMeta()
                 if (nl.state === 'waiting') writeEv(sock, { ev: 'layer', ref: m.ref, state: 'waiting', reason: nl.reason });
-                else if (STALL_MS && m.kind === 'image') {
+                else if (CAR && m.kind === 'image') {
+                    // as the car: stalled until its first pixels arrive (onFrame), so an app that sends none is seen
+                    // (1.9.40 sent no pixels at all and the bench still said shown: the owner's car, Dec 11 2026)
+                    nl.awaitFrame = true;
+                    writeEv(sock, { ev: 'layer', ref: m.ref, state: 'stalled', reason: 'no pixels yet' });
+                    setTimeout(() => { if (layers.get(key) === nl && nl.awaitFrame) log('warn', 'layer ' + m.ref + ' (' + conn + '): no pixels after 5 s'); }, 5000);
+                } else if (STALL_MS && m.kind === 'image') {
                     writeEv(sock, { ev: 'layer', ref: m.ref, state: 'stalled', reason: 'bench: no frame yet' });
                     setTimeout(() => { if (layers.get(key) === nl && !sock.destroyed) writeEv(sock, { ev: 'layer', ref: m.ref, state: 'shown' }); }, STALL_MS);
                 } else writeEv(sock, { ev: 'layer', ref: m.ref, state: 'shown' });
@@ -400,13 +422,14 @@ const renderServer = net.createServer((sock) => {
                 let all = 0, mine = 0;
                 layers.forEach((o) => { if (o.kind === 'asset') { all++; if (o.conn === conn) mine++; } });
                 if (all >= TOTAL_ASSETS || mine >= ASSETS_PER_CLIENT) return refuse('asset', m.ref, 'too many assets');
-                if (PIXEL_BYTES && pixelBytes() + m.w * m.h * bpp * 2 > PIXEL_BYTES) return refuse('asset', m.ref, "the service's pixel memory is full");
+                if (PIXEL_BYTES && pixelBytes() + m.w * m.h * bpp * ASSET_FACTOR > PIXEL_BYTES) return refuse('asset', m.ref, "the service's pixel memory is full");
                 layers.set(key, {
                     key, conn, ref: m.ref, app: st.app, kind: 'asset', target: m.target, format, bpp, class: '-', z: 0,
                     x: 0, y: 0, w: m.w, h: m.h, iw: m.w, ih: m.h, visible: 0, opacity: 1, exclusive: 0, uniforms: {},
                     image: Buffer.alloc(m.w * m.h * bpp), state: 'shown', reason: '',
                 });
                 log('info', 'asset ' + m.ref + ': ' + format + ' ' + m.w + 'x' + m.h + ' (' + mib(m.w * m.h * bpp * 2) + ' of pixel memory)');
+                { const al = layers.get(key); setTimeout(() => { if (CAR && layers.get(key) === al && !al.gotFrame) log('warn', 'asset ' + m.ref + ' (' + conn + '): no pixels after 5 s'); }, 5000); }
                 writeEv(sock, { ev: 'layer', ref: m.ref, state: 'shown' });
                 sceneChanged();
                 return;
@@ -435,7 +458,7 @@ const renderServer = net.createServer((sock) => {
                     if (used) return refuse('drop', m.ref, 'asset in use');
                 }
                 layers.delete(key);
-                if (LATE_FREE_MS && l.image) { const b = l.iw * l.ih * (l.bpp || 4) * 2; freeing += b; setTimeout(() => { freeing -= b; }, LATE_FREE_MS); }
+                if (LATE_FREE_MS && l.image) { const b = costOf(l); freeing += b; setTimeout(() => { freeing -= b; }, LATE_FREE_MS); }
                 sceneChanged();
                 return;
             }
@@ -512,6 +535,8 @@ const renderServer = net.createServer((sock) => {
             return;
         }
         if (l.kind !== 'image' && l.kind !== 'asset') return bad('frame for a ' + l.kind + ' layer (ref ' + ref + ')');
+        if (l.awaitFrame) { l.awaitFrame = false; writeEv(sock, { ev: 'layer', ref: ref, state: 'shown' }); }
+        if (l.kind === 'asset') l.gotFrame = true;
         const head = 14 + n * 8, bpp = l.bpp || 4;
         const px = body.slice(head);
         if (n === 0) {
