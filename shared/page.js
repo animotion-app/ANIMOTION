@@ -154,7 +154,7 @@ class Page {
         const cats = this.cfg.look.cats || [];
         if (!cats.length) return x;
         if (!cats.some((c) => c.id === this.lookCat)) this.lookCat = cats[0].id;
-        cats.forEach((c) => { x += miniChip(cv, x, y - 19, c.name, c.id === this.lookCat, () => { this.lookCat = c.id; this.kick(); }, 'cat:' + c.id) + 8; });
+        cats.forEach((c) => { x += miniChip(cv, x, FILTER_Y, c.name, c.id === this.lookCat, () => { this.lookCat = c.id; this.kick(); }, 'cat:' + c.id, true) + 10; });
         return x;
     }
     /**
@@ -915,7 +915,7 @@ class Page {
             grp = groups.find((g) => g.id === this.setGroup) || groups[0];
             this.setGroup = grp.id;
             let gx = CX + cv.textWidth('SETTINGS', 14, { literal: true }) + 30;
-            groups.forEach((g) => { gx += miniChip(cv, gx, 70 - 19, g.name, g === grp, () => { this.setGroup = g.id; this.kick(); }, 'setgrp:' + g.id) + 8; });
+            groups.forEach((g) => { gx += miniChip(cv, gx, FILTER_Y, g.name, g === grp, () => { this.setGroup = g.id; this.kick(); }, 'setgrp:' + g.id, true) + 10; });
         }
         const keys = grp ? grp.keys : this.cfg.settings.filter((k) => this.item(k));
         const nameOf = (s) => (grp && grp.strip ? s.label.replace(grp.strip, '') : s.label);
@@ -1106,13 +1106,17 @@ function chip(cv, x, y, text, on, run, key) {
     return w;
 }
 /** A small chip (the HUD cards' drive modes). */
-function miniChip(cv, x, y, text, on, run, key) {
-    const w = cv.textWidth(text, 13, { font: 'bold', literal: true }) + 18, h = 28;
+function miniChip(cv, x, y, text, on, run, key, big) {
+    // big: the filter rows (themes, HUD layouts, screens, settings): bigger to tap while sitting in the car (the owner,
+    // Dec 11 2026: "a bit small to click"), 38 high from y (FILTER_Y: clear of the content under the heading)
+    const fs = big ? 16 : 13, h = big ? 38 : 28;
+    const w = cv.textWidth(text, fs, { font: 'bold', literal: true }) + (big ? 34 : 18);
     cv.roundRect(x, y, w, h, h / 2, on ? C.blue : C.cell2);
-    cv.text(text, x + w / 2, y + 19, 13, on ? '#ffffff' : C.off, { align: 'center', font: 'bold', literal: true });
+    cv.text(text, x + w / 2, y + (big ? 25 : 19), fs, on ? '#ffffff' : C.off, { align: 'center', font: 'bold', literal: true });
     cv.target(x, y, w, h, run, key, h / 2);
     return w;
 }
+const FILTER_Y = 43;      // a filter row's chips (big): 43..81, the heading's baseline 70, the content from 82
 function stepBtn(cv, x, y, sign, live, run, key) {
     cv.roundRect(x, y, 48, 38, 10, live ? C.cell2 : '#ffffff0a');
     const c = live ? C.text : '#ffffff30';

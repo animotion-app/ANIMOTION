@@ -156,9 +156,12 @@ function openPage(ctx, e, host) {
         settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'slowBg', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'demo', 'memCheck'],
         // the Settings tab's filters (page.js settingsTab); the HUD's settings are here too (its page has no Settings tab)
         settingGroups: [
-            { id: 'general', name: 'General', keys: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'shiftBefore', 'coldGuard', 'autoStart', 'demo'] },
-            { id: 'cluster', name: 'Cluster', keys: ['animRate', 'slowBg', 'intro', 'weather', 'nightDim', 'bcThemes', 'keepStrip', 'msgRoom', 'oemPicture', 'oemOverMap', 'oemTint', 'marioBpm', 'memCheck'] },
+            { id: 'general', name: 'General', keys: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'shiftBefore', 'coldGuard'] },
+            { id: 'cluster', name: 'Cluster', keys: ['animRate', 'slowBg', 'intro', 'weather', 'nightDim', 'bcThemes', 'keepStrip', 'msgRoom', 'oemPicture', 'oemOverMap', 'oemTint', 'marioBpm'] },
             { id: 'hud', name: 'HUD', strip: /^HUD: /, keys: ['hud_on', 'hud_follow', 'hud_navDirections', 'hud_lyricShift'] },
+            // tools for testing and checking a car (the owner, Dec 11 2026: kept apart from the everyday settings): the
+            // memory check, demo data (made-up readings without a car) and Start with the car (off only for testing)
+            { id: 'dev', name: 'Developer', keys: ['memCheck', 'demo', 'autoStart'] },
         ],
         screens: new Screens(ctx, e.cluster),
         pair: { go: () => { page.guestOn = true; }, value: () => (hudPage ? hudPage.layoutName(hudPage.shownName()) : 'not running') + (e.hud && e.hctx.settings.get('follow') ? ' · follows' : '') },
