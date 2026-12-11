@@ -38,6 +38,7 @@ function probe(o) {
         c.status();
     });
     const held = [];
+    let lastWhy = '', capped = false;     // an asset refused for another reason (the service's asset limits)
     // an asset of rows x W (r8): its ref if the service kept it, 0 if refused for memory, null if refused otherwise
     const tryAsset = async (rows) => {
         const ref = c.asset({ target, format: 'r8', w: W, h: rows, sampling: 'nearest' });
@@ -45,7 +46,9 @@ function probe(o) {
         if (!(await ask())) throw new Error('cluster-render did not answer');
         if (refused.has(ref)) {
             const why = refused.get(ref); c.drop(ref);
-            return /pixel memory/.test(why) ? 0 : null;
+            if (/pixel memory/.test(why)) return 0;
+            lastWhy = why;
+            return null;
         }
         return ref;
     };
@@ -57,7 +60,11 @@ function probe(o) {
                 if (o.stillOk && !o.stillOk()) throw new Error('the car moved off');
                 if (held.length >= MAX_ASSETS) return bytes;
                 const ref = await tryAsset(rows);
-                if (ref === null) throw new Error('an asset was refused for another reason than memory');
+                if (ref === null) {
+                    // the service's asset limits (16 a connection, 32 in all): what fitted so far is all we can say
+                    if (/too many assets/.test(lastWhy)) { capped = true; return bytes; }
+                    throw new Error('an asset was refused: ' + lastWhy);
+                }
                 if (!ref) break;
                 held.push({ ref, bytes: W * rows });
                 bytes += W * rows;
@@ -68,7 +75,7 @@ function probe(o) {
     const dropAll = () => { while (held.length) c.drop(held.pop().ref); };
     const ours = () => {
         let images = 0, assets = 0;
-        o.ClusterRender.all().forEach((x) => { if (x !== c && x.ready) { const p = x.pixels(); images += p.images; assets += p.assets; } });
+        o.ClusterRender.all().forEach((x) => { if (x !== c && x.ready) { const p = x.memBytes(); images += p.images; assets += p.assets; } });
         return { images, assets };
     };
     const ready = () => new Promise((res, rej) => {
@@ -113,7 +120,8 @@ function probe(o) {
         const f = assetFactor || 2;
         const roomBytes = room1 * f;
         const oursBytes = own.images * 2 + own.assets * f;
-        return { roomBytes, assetFactor, freeMs, ours: own, oursBytes, othersBytes: POOL - roomBytes - oursBytes, note: imgNote };
+        return { roomBytes, assetFactor, freeMs, ours: own, oursBytes, othersBytes: POOL - roomBytes - oursBytes,
+            note: imgNote + (capped ? ' (the service\'s asset limit stopped it: at least this much free, others at most this)' : '') };
     };
     return run().catch((e) => ({ error: e.message })).then((r) => {
         try { dropAll(); } catch (e) { /* closing frees them */ }

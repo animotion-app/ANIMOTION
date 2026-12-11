@@ -1397,6 +1397,7 @@ class HudApp {
                     this.stallTimers.delete(key);
                     const now = this.layerStates.get(key);
                     if (now !== st) return;
+                    if (!this._ownsLayer(ci, ref)) return;     // dropped since (its "stalled" came after the drop)
                     st.long = true;
                     this.log.warn(name() + ' still stalled after ' + STALL_WARN_MS / 1000 + ' s: no pixels reached cluster-render' + (reason ? ' (' + reason + ')' : ''));
                 }), STALL_WARN_MS));
@@ -2210,6 +2211,12 @@ class HudApp {
     }
 
     /** Every layer of the layout now (effects, sheets and own image layers), each once: { c, ci, ref, key }. */
+    /** Whether a layer is one of the current build's (a widget's or a sheet's), by connection and ref. */
+    _ownsLayer(ci, ref) {
+        let yes = false;
+        this.widgets.forEach((x) => { if (x.ci === ci && x.ref === ref) yes = true; });
+        return yes;
+    }
     _layerRefs() {
         const refs = [], seen = {};
         this.widgets.forEach((x) => {
@@ -3191,7 +3198,12 @@ class HudApp {
             this.fxWelcome = true;
             this._guard('cover', () => this.fx.cover());
         }
-        this._layerRefs().forEach((r) => r.c.drop(r.ref));
+        this._layerRefs().forEach((r) => {
+            r.c.drop(r.ref);
+            // a dropped layer's stall check goes too: the repeat builds of one pick dropped layers before their pixels,
+            // and each was logged "still stalled" 5 s later though it was gone (the owner's logs, Dec 10-11 2026)
+            clearTimeout(this.stallTimers.get(r.key)); this.stallTimers.delete(r.key); this.layerStates.delete(r.key);
+        });
         if (this.activeName && next !== this.activeName) this._dropAssets();
         this.placed = [];
         this.widgets.clear();
@@ -3376,7 +3388,7 @@ class HudApp {
         if (px > PIXEL_BYTES) this.log.warn('layout "' + layout.name + '" needs ' + mib(px) + ' of pixel memory; cluster-render has 16 MiB for every app together (each image counts twice)');
         // everything ANIMOTION holds now, every connection (cluster, HUD, curtain), art and atlases included (for the memory
         // calibration: the memory check's line says how the service counts an asset)
-        { let im = 0, as = 0; ClusterRender.all().forEach((x) => { if (x.ready) { const q = x.pixels(); im += q.images; as += q.assets; } });
+        { let im = 0, as = 0; ClusterRender.all().forEach((x) => { if (x.ready) { const q = x.memBytes(); im += q.images; as += q.assets; } });
           this.log.info('memory held by ANIMOTION: images ' + mib(im) + ' (counted twice: ' + mib(im * 2) + '), assets ' + mib(as)); }
         this.statusAskT = setTimeout(() => { this.statusAskT = null; this._guard('status request', () => this.client.status()); }, STATUS_ASK_MS);
     }

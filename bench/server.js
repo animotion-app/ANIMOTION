@@ -384,7 +384,13 @@ const renderServer = net.createServer((sock) => {
                 }
                 layers.set(key, nl);   // its visibility warnings (hood, gear box, belt light, HUD window) ride along in sceneMeta()
                 if (nl.state === 'waiting') writeEv(sock, { ev: 'layer', ref: m.ref, state: 'waiting', reason: nl.reason });
-                else if (STALL_MS && m.kind === 'image') {
+                else if (CAR && m.kind === 'image') {
+                    // as the car: stalled until its first pixels arrive (onFrame), so an app that sends none is seen
+                    // (1.9.40 sent no pixels at all and the bench still said shown: the owner's car, Dec 11 2026)
+                    nl.awaitFrame = true;
+                    writeEv(sock, { ev: 'layer', ref: m.ref, state: 'stalled', reason: 'no pixels yet' });
+                    setTimeout(() => { if (layers.get(key) === nl && nl.awaitFrame) log('warn', 'layer ' + m.ref + ' (' + conn + '): no pixels after 5 s'); }, 5000);
+                } else if (STALL_MS && m.kind === 'image') {
                     writeEv(sock, { ev: 'layer', ref: m.ref, state: 'stalled', reason: 'bench: no frame yet' });
                     setTimeout(() => { if (layers.get(key) === nl && !sock.destroyed) writeEv(sock, { ev: 'layer', ref: m.ref, state: 'shown' }); }, STALL_MS);
                 } else writeEv(sock, { ev: 'layer', ref: m.ref, state: 'shown' });
@@ -410,6 +416,7 @@ const renderServer = net.createServer((sock) => {
                     image: Buffer.alloc(m.w * m.h * bpp), state: 'shown', reason: '',
                 });
                 log('info', 'asset ' + m.ref + ': ' + format + ' ' + m.w + 'x' + m.h + ' (' + mib(m.w * m.h * bpp * 2) + ' of pixel memory)');
+                { const al = layers.get(key); setTimeout(() => { if (CAR && layers.get(key) === al && !al.gotFrame) log('warn', 'asset ' + m.ref + ' (' + conn + '): no pixels after 5 s'); }, 5000); }
                 writeEv(sock, { ev: 'layer', ref: m.ref, state: 'shown' });
                 sceneChanged();
                 return;
@@ -515,6 +522,8 @@ const renderServer = net.createServer((sock) => {
             return;
         }
         if (l.kind !== 'image' && l.kind !== 'asset') return bad('frame for a ' + l.kind + ' layer (ref ' + ref + ')');
+        if (l.awaitFrame) { l.awaitFrame = false; writeEv(sock, { ev: 'layer', ref: ref, state: 'shown' }); }
+        if (l.kind === 'asset') l.gotFrame = true;
         const head = 14 + n * 8, bpp = l.bpp || 4;
         const px = body.slice(head);
         if (n === 0) {
