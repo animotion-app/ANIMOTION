@@ -181,7 +181,7 @@ let nextConn = 1;
 // hosting from layers (BENCH_HOST_LAYERS=1): the map's host { conn, sock, app, m, state, reason }, one at most
 const HOST_LAYERS = process.env.BENCH_HOST_LAYERS === '1';
 const renderSocks = new Map();   // conn -> socket, for the "host" event every client gets
-let mapHost = null;
+let mapHost = null, unhostT = null;
 const HOSTED_FILE = process.env.WAZE_STATUS ? path.join(path.dirname(process.env.WAZE_STATUS), 'hosted') : null;
 function hostEval() {
     const h = mapHost;
@@ -527,8 +527,11 @@ const renderServer = net.createServer((sock) => {
                 if (m.x < 0 || m.y < 0 || m.x + m.w > tw || m.y + m.h > th) return fail('the rect is not inside ' + m.into);
                 if (m.src_w !== undefined && (m.src_x < 0 || m.src_y < 0 || m.src_x + m.src_w > mw || m.src_y + m.src_h > mh)) return fail('the part is not inside map');
                 if (mapHost && mapHost.conn !== conn) log('warn', 'renderer: a second app hosts map; the bench keeps only the newest');
+                clearTimeout(unhostT);
                 const prev = mapHost && mapHost.conn === conn && mapHost.state === 'live';
-                mapHost = { conn, sock, app: st.app, m, state: null, reason: null };
+                // a live host that only moves stays live with no "hosting" event, as the car's cluster-render does (the
+                // owner's log, Dec 11 2026 17:51: parked corner -> window, only the "host" event every client gets)
+                mapHost = { conn, sock, app: st.app, m, state: prev ? 'live' : null, reason: prev ? '' : null };
                 log('info', 'renderer: host from ' + st.app + ': map into ' + m.into + ' at ' + m.x + ',' + m.y + ' ' + m.w + 'x' + m.h);
                 hostEval();
                 if (prev && mapHost.state === 'live') hostBroadcast(m);   // moved: tell everyone the new rect
@@ -536,7 +539,13 @@ const renderServer = net.createServer((sock) => {
             }
             case 'unhost':
                 if (!HOST_LAYERS) return bad('unhost to a service without host_layers');
-                if (mapHost && mapHost.conn === conn && m.target === 'map') hostEnd('unhost');
+                // ended a moment later: an unhost with a host straight after it from the same connection is a move on the
+                // car (no "own slot" between, no "hosting" event; the owner's log, Dec 11 2026 17:51-17:53)
+                if (mapHost && mapHost.conn === conn && m.target === 'map') {
+                    const h = mapHost;
+                    clearTimeout(unhostT);
+                    unhostT = setTimeout(() => { if (mapHost === h) hostEnd('unhost'); }, 30);
+                }
                 return;
             default:
                 bad('op "' + m.op + '" not handled by the bench');

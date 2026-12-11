@@ -1397,6 +1397,12 @@ class HudApp {
             this.waze.hostState(ev.state, (ev.reason || '') + (ev.by ? ' (' + ev.by + ')' : ''));
         });
         c.on('host', (target, ev) => {
+            // the map now where our host asked: live. cluster-render sends no "hosting" event when a live host only moves
+            // (parked corner -> window, same connection), so the window waited for one forever (the owner's car, Dec 11
+            // 2026 17:51-17:53: BC opened nothing, or Game Boi's console widened round an empty window)
+            const hr = this.hostRect;
+            if (target === 'map' && this.waze && hr && ci === this.hostCi && ev.into === 'panel' && ev.shown !== 0 &&
+                ev.x === hr.x && ev.y === hr.y && ev.w === hr.w && ev.h === hr.h) this.waze.hostState('live', '');
             if (target !== 'map' || ci !== 0) return;
             this.log.info('cluster-render: the map ' + (ev.into ? 'hosted on ' + ev.into + ' at ' + ev.x + ',' + ev.y + ' ' + ev.w + 'x' + ev.h + (ev.shown === 0 ? ', shown nowhere' : '') : 'on its own slot'));
         });
@@ -1679,6 +1685,7 @@ class HudApp {
         const was = this.hostKey;
         this.hostKey = key;
         this.hostCi = r ? r.conn : null;
+        this.hostRect = r || null;
         this.waze.hostState(null);
         if (!r) { if (was) this.log.info('waze: map host ended'); return; }
         this._clientAt(r.conn).host('panel', { target: 'map', x: r.x, y: r.y, w: r.w, h: r.h, src_x: r.src_x, src_y: r.src_y, src_w: r.src_w, src_h: r.src_h });
