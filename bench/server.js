@@ -114,7 +114,17 @@ let freeing = 0;
 // takes 5500 KB/s in all and Waze's video takes about 4900 of it even with its window closed (the owner's car, Dec 11
 // 2026: 639,928 -> 693,744 KB in 11 s), so 600 is the car with Waze. Each image layer's wait for its first pixels is
 // logged ("first pixels after"), the time a theme switch shows empty boxes.
-const UPLOAD_BPS = (Number(process.env.BENCH_UPLOAD_KBS) || 0) * 1024;
+// BENCH_UPLOAD_KBS=car: the room our pictures got as the owner's car showed it (Dec 11 2026, 16:34-16:39): with Waze's map
+// on its own slot (nothing hosted; its frames "packed" and held for budget) about 250 KB/s, a theme's 3 MB taking 7-10 s;
+// with it hosted in the panel (in the window, or parked) a theme's pictures were all written within about 2 s, so 5000
+// here; no Waze (BENCH_WAZE=0), all 5500. A model of what got through, not of Waze's own rate (about 5 MB/s either way).
+const UPLOAD_CAR = process.env.BENCH_UPLOAD_KBS === 'car';
+const UPLOAD_BPS = UPLOAD_CAR ? 1 : (Number(process.env.BENCH_UPLOAD_KBS) || 0) * 1024;
+function uploadBps() {
+    if (!UPLOAD_CAR) return UPLOAD_BPS;
+    if (!WAZE_ON) return 5500 * 1024;
+    return (mapHost && mapHost.state === 'live' ? 5000 : 250) * 1024;
+}
 let uploadFree = 0, uploadedBytes = 0;
 // BENCH_TALLY=1: every 10 s, the bytes each kind of message took (app, op or frame target), biggest first
 const TALLY = process.env.BENCH_TALLY ? {} : null;
@@ -326,7 +336,7 @@ const renderServer = net.createServer((sock) => {
         if (UPLOAD_BPS) {
             const now = Date.now();
             uploadedBytes += d.length;
-            uploadFree = Math.max(uploadFree, now) + d.length / UPLOAD_BPS * 1000;
+            uploadFree = Math.max(uploadFree, now) + d.length / uploadBps() * 1000;
             if (uploadFree - now > 10) { sock.pause(); setTimeout(() => { if (!sock.destroyed) sock.resume(); }, uploadFree - now); }
         }
     });

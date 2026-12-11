@@ -877,6 +877,7 @@ class HudApp {
         this.mapShown = false;           // "mapUp" when the layout was built (or last opened / closed, mapLive)
         this.mapLive = false;            // the active layout opens and closes its map window without a rebuild
         this.mapRect = null;             // where the active layout hosts the map (_mapHostRect), null: no window
+        this.parkRect = null;            // where the map waits, hidden, while the window is shut (_parkRect), null: nowhere
         this.hostKey = '';               // the map host sent (_mapHost), '' none
         this.hostCi = null;              // the connection it went on
         // the screen shared with the other app (screen.js): stepping aside while the driver gave it to the other one
@@ -905,6 +906,7 @@ class HudApp {
             else if (LIVE_KEYS.indexOf(key) >= 0) this.widgets.forEach((x) => { x.last = null; });
             else if (key === 'autoStart') { /* read by main.js at the next start only */ }
             else if (key === 'memCheck') { if (this.target === 'panel' && this.setting('memCheck') === true) this._memCheck(); }
+            else if (key === 'wazePark') this._wazeWant();
             else if (key === 'intro') { if (this.setting('intro') !== false) this._guard('welcome', () => this.fxPreview()); }
             else if (key === 'weather') { if (this.fx) this._guard('weather', () => this.fx.sync()); }
             else if (key === 'animRate') {
@@ -1610,8 +1612,37 @@ class HudApp {
     _wazeWant() {
         if (!this.waze) return;
         const on = !!(this.started && (this._mapWanted() || (this.mapWinCfg && this.mapWinF > 0)) && this.mapLayout);
+        // Window shut, theme up: the map parked in a 64x32 corner under the hood instead of going home. At home (its
+        // 1088x480 slot under our theme, unseen) Waze's frames are "packed" and held for budget, and our pictures waited
+        // 7-10 s after a switch; hosted in the panel they went through in about 2 s (the owner's car, Dec 11 2026, 16:35-
+        // 16:39: Batman's digits and sky, waiting at 0 writes, all written 1.4 s after the window opened). 64x32 is also
+        // a sliver of the bytes. Off: Developer, "wazePark".
+        const park = !on && this.started && this.waze.hostMode === true && this.setting('wazePark') !== false ? this.parkRect : null;
+        // the host first, then want: a parked map is hosted too, so want(true) before the move would count it as in
+        // the window already (waze.js waits for the new host to go live and Waze to say so after that)
+        this._mapHost(on ? this.mapRect : park);
         this.waze.want(on);
-        this._mapHost(on ? this.mapRect : null);
+    }
+
+    /**
+     * A hidden place for the map while the window is shut: 64x32 (cluster-render's least) in a top corner the hood
+     * hides on every line (visible.hoodY at least 32 px lower), under a widget of ours that covers it there (the
+     * service hosts only under a layer of the same connection). Null when the layout has none: the map goes home as before.
+     */
+    _parkRect(layout) {
+        const W = 64, H = 32;
+        const hidden = (x) => { for (let i = 0; i <= W; i += 8) if (visible.hoodY(x + i) < H + 32) return false; return true; };
+        for (const x of [0, 1920 - W]) {
+            if (!hidden(x)) continue;
+            // a backdrop over the corner (the Waze window's own widget counts: its window is cut lower down); one shown
+            // by a setting only if every such one is on the same connection (Charizard's console or its safe twin)
+            const over = layout.widgets.filter((v) => isNum(v.x) && isNum(v.y) && isNum(v.w) && isNum(v.h) &&
+                v.x <= x && v.y <= 0 && v.x + v.w >= x + W && v.y + v.h >= H);
+            const fixed = over.find((v) => !v.toggle), conns = over.map((v) => this._connOf(v));
+            const conn = fixed ? this._connOf(fixed) : over.length && conns.every((c) => c === conns[0]) ? conns[0] : null;
+            if (conn !== null) return { conn, x, y: 0, w: W, h: H, src_x: 0, src_y: 0, src_w: W, src_h: H, park: true };
+        }
+        return null;
     }
 
     /**
@@ -1651,7 +1682,7 @@ class HudApp {
         this.waze.hostState(null);
         if (!r) { if (was) this.log.info('waze: map host ended'); return; }
         this._clientAt(r.conn).host('panel', { target: 'map', x: r.x, y: r.y, w: r.w, h: r.h, src_x: r.src_x, src_y: r.src_y, src_w: r.src_w, src_h: r.src_h });
-        this.log.info('waze: map host at ' + r.x + ',' + r.y + ' ' + r.w + 'x' + r.h + ', the map\'s ' + r.src_w + 'x' + r.src_h + ' at ' + r.src_x + ',' + r.src_y +
+        this.log.info('waze: map ' + (r.park ? 'parked (window shut: hidden, little to send)' : 'host') + ' at ' + r.x + ',' + r.y + ' ' + r.w + 'x' + r.h + ', the map\'s ' + r.src_w + 'x' + r.src_h + ' at ' + r.src_x + ',' + r.src_y +
             ', connection ' + (r.conn + 1) + (this.clients[r.conn].ready ? (this.clients[r.conn].hostLayers ? '' : ' (kept: this cluster-render can\'t host)') : ' (sent once connected)'));
     }
 
@@ -3279,6 +3310,7 @@ class HudApp {
         this.holidayAt = this._holidayNow();     // the light string's holiday (garland.js); the minute timer rebuilds when it changes
         this.mapLayout = false;
         this.mapRect = null;
+        this.parkRect = null;
         this.mapWinCfg = null;
         this.mapShown = this.setting('mapUp');
         if (name === 'off') {
@@ -3309,6 +3341,7 @@ class HudApp {
         this.mapMoversList = null; this.mapWinSent = null; this.mapShift = undefined;
         this.mapLayout = !!this.mapWinCfg || layout.widgets.some((w) => w.holeWhen === 'mapUp');
         this.mapRect = this.mapLayout ? this._mapHostRect(layout) : null;
+        this.parkRect = this.target === 'panel' ? this._parkRect(layout) : null;
         // "mapLive" holds only while nothing else changes with the map (a widget toggled on mapUp needs the rebuild); a
         // "mapWin" layout's window is always opened and closed live (_mapStep)
         this.mapLive = (layout.mapLive === true || !!this.mapWinCfg) && !layout.widgets.some((w) => typeof w.toggle === 'string' && w.toggle.indexOf('mapUp') >= 0);
