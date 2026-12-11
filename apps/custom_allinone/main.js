@@ -153,11 +153,11 @@ function openPage(ctx, e, host) {
         title: ctx.spec.title, what: 'cluster', host: host || undefined,
         look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', bs: 'space · planet dials', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport' } },
         tabs: ['look', 'hud', 'screens', 'bmw', 'map', 'phone', 'settings'],
-        settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'slowBg', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'demo'],
+        settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'slowBg', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'demo', 'memCheck'],
         // the Settings tab's filters (page.js settingsTab); the HUD's settings are here too (its page has no Settings tab)
         settingGroups: [
             { id: 'general', name: 'General', keys: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'shiftBefore', 'coldGuard', 'autoStart', 'demo'] },
-            { id: 'cluster', name: 'Cluster', keys: ['animRate', 'slowBg', 'intro', 'weather', 'nightDim', 'bcThemes', 'keepStrip', 'msgRoom', 'oemPicture', 'oemOverMap', 'oemTint', 'marioBpm'] },
+            { id: 'cluster', name: 'Cluster', keys: ['animRate', 'slowBg', 'intro', 'weather', 'nightDim', 'bcThemes', 'keepStrip', 'msgRoom', 'oemPicture', 'oemOverMap', 'oemTint', 'marioBpm', 'memCheck'] },
             { id: 'hud', name: 'HUD', strip: /^HUD: /, keys: ['hud_on', 'hud_follow', 'hud_navDirections', 'hud_lyricShift'] },
         ],
         screens: new Screens(ctx, e.cluster),

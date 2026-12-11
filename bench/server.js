@@ -97,7 +97,10 @@ const PIXEL_BYTES = (process.env.BENCH_PIXEL_MIB === undefined ? 16 : Math.max(0
 // BENCH_LATE_FREE_MS and BENCH_OTHER_MIB model both.
 const LATE_FREE_MS = Number(process.env.BENCH_LATE_FREE_MS) || 0, OTHER_BYTES = (Number(process.env.BENCH_OTHER_MIB) || 0) * 1048576;
 let freeing = 0;
-function pixelBytes() { let n = freeing + OTHER_BYTES; layers.forEach((l) => { if (l.image) n += l.iw * l.ih * (l.bpp || 4) * 2; }); return n; }
+// BENCH_ASSET_FACTOR: how many times an asset's bytes count (images count twice); 2 unless the car is found to differ
+const ASSET_FACTOR = Number(process.env.BENCH_ASSET_FACTOR) || 2;
+const costOf = (l) => l.iw * l.ih * (l.bpp || 4) * (l.kind === 'asset' ? ASSET_FACTOR : 2);
+function pixelBytes() { let n = freeing + OTHER_BYTES; layers.forEach((l) => { if (l.image) n += costOf(l); }); return n; }
 function layerCount() { let n = 0; layers.forEach((l) => { if (l.kind !== 'asset') n++; }); return n; }
 const TOTAL_ASSETS = 32, ASSETS_PER_CLIENT = 16;   // CompositorLimits assets / assets_per_client
 const mib = (b) => (b / 1048576).toFixed(1) + ' MiB';
@@ -400,7 +403,7 @@ const renderServer = net.createServer((sock) => {
                 let all = 0, mine = 0;
                 layers.forEach((o) => { if (o.kind === 'asset') { all++; if (o.conn === conn) mine++; } });
                 if (all >= TOTAL_ASSETS || mine >= ASSETS_PER_CLIENT) return refuse('asset', m.ref, 'too many assets');
-                if (PIXEL_BYTES && pixelBytes() + m.w * m.h * bpp * 2 > PIXEL_BYTES) return refuse('asset', m.ref, "the service's pixel memory is full");
+                if (PIXEL_BYTES && pixelBytes() + m.w * m.h * bpp * ASSET_FACTOR > PIXEL_BYTES) return refuse('asset', m.ref, "the service's pixel memory is full");
                 layers.set(key, {
                     key, conn, ref: m.ref, app: st.app, kind: 'asset', target: m.target, format, bpp, class: '-', z: 0,
                     x: 0, y: 0, w: m.w, h: m.h, iw: m.w, ih: m.h, visible: 0, opacity: 1, exclusive: 0, uniforms: {},
@@ -435,7 +438,7 @@ const renderServer = net.createServer((sock) => {
                     if (used) return refuse('drop', m.ref, 'asset in use');
                 }
                 layers.delete(key);
-                if (LATE_FREE_MS && l.image) { const b = l.iw * l.ih * (l.bpp || 4) * 2; freeing += b; setTimeout(() => { freeing -= b; }, LATE_FREE_MS); }
+                if (LATE_FREE_MS && l.image) { const b = costOf(l); freeing += b; setTimeout(() => { freeing -= b; }, LATE_FREE_MS); }
                 sceneChanged();
                 return;
             }
