@@ -778,7 +778,7 @@ class HudApp {
         // the welcome and goodbye animations and the weather in the theme (cluster_fx.js: its own connection, its own layers)
         this.weatherSrc = this.target === 'panel' && Weather && ctx.settings.item('weather') ? new Weather({
             dataDir: ctx.dataDir, log: this.log, ua: 'ANIMOTION/' + ((ctx.spec && ctx.spec.version) || '1') + ' (https://animotionapp.co.uk)',
-            place: () => this._sunPlace(), host: process.env.MGU_WEATHER_HOST || undefined,
+            place: () => this._weatherPlace(), host: process.env.MGU_WEATHER_HOST || undefined,
         }) : null;
         this.fx = this.target === 'panel' && ClusterFx && (ctx.settings.item('intro') || ctx.settings.item('weather')) ? new ClusterFx({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
@@ -3134,6 +3134,19 @@ class HudApp {
         return p ? [p.lat, p.lon] : [tz.FALLBACK.lat, tz.FALLBACK.lon];
     }
 
+    /**
+     * Where the weather is for, when the owner hasn't sent the phone's location: a layout author's config.location, or the
+     * middle of a zone the owner picked in "timeZone". Nothing else (no guess from the clock's offset, no fallback): the
+     * owner's car, Dec 11 2026, with "timeZone" on Automatic showed the middle of the US's clear night (shooting stars)
+     * in the Game Boi box on a UK morning. Unknown, the theme shows no weather.
+     */
+    _weatherPlace() {
+        const c = this.config.location;
+        if (c && isNum(c.lat) && isNum(c.lon)) return [c.lat, c.lon];
+        const setting = this.ctx.settings.item('timeZone') ? this.setting('timeZone') : TZ_AUTO;
+        const z = isNum(setting) && tz.ZONES[setting];
+        return z ? [z[3][0], z[3][1]] : null;
+    }
     _resolve(template) { return String(template).replace(/\{\{([a-zA-Z0-9:]+)\}\}/g, (_, t) => this._token(t)); }
 
     /* ---------------- layers ---------------- */
@@ -4256,7 +4269,8 @@ class HudApp {
         if (w && w.kind === 'fog') return { kind: 'fog', strength: 0.7 };
         // dry: the sun by the place (sun.js): a glow round sunrise and sunset, shooting stars on a clear night
         const p = this.weatherSrc && this.weatherSrc.where();
-        const pl = p ? [p.lat, p.lon] : this._sunPlace(), now = Date.now();
+        if (!p) return null;                     // nowhere known (_weatherPlace): no glow or stars from somewhere else either
+        const pl = [p.lat, p.lon], now = Date.now();
         for (const off of [-1, 0, 1]) {
             const t = sun.sunTimes(now + off * 86400000, pl[0], pl[1]);
             if (t && (Math.abs(now - t.sunrise) < 40 * 60000 || Math.abs(now - t.sunset) < 40 * 60000)) return { kind: 'dusk', strength: 1 };
