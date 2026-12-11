@@ -496,6 +496,8 @@ const TYRE_CORNERS = ['FL', 'FR', 'RL', 'RR'];
 const PLACE_KEYS = ['hudX', 'hudY', 'hudScale'];
 // settings that only change what a text shows (the next tick paints it), no rebuild
 const LIVE_KEYS = ['warnOil', 'warnCoolant', 'warnBoost', 'badge', 'badgeBMW', 'gFlipLat', 'gFlipLong', 'gRange', 'gTrail'];
+// the settings a theme pick writes (_settingName reads them): a write that leaves the shown theme as it is builds nothing
+const THEME_KEYS = ['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric'];
 // g (after cauliflowermossgrape's G-Force, MIT, idea only): a sample over G_BAD is a bad reading, not a corner;
 // the rest are averaged over G_AVG_MS so kerbs and potholes don't throw the dot about
 const G_BAD = 3;
@@ -875,6 +877,7 @@ class HudApp {
         this.mapShown = false;           // "mapUp" when the layout was built (or last opened / closed, mapLive)
         this.mapLive = false;            // the active layout opens and closes its map window without a rebuild
         this.mapRect = null;             // where the active layout hosts the map (_mapHostRect), null: no window
+        this.parkRect = null;            // where the map waits, hidden, while the window is shut (_parkRect), null: nowhere
         this.hostKey = '';               // the map host sent (_mapHost), '' none
         this.hostCi = null;              // the connection it went on
         // the screen shared with the other app (screen.js): stepping aside while the driver gave it to the other one
@@ -903,6 +906,7 @@ class HudApp {
             else if (LIVE_KEYS.indexOf(key) >= 0) this.widgets.forEach((x) => { x.last = null; });
             else if (key === 'autoStart') { /* read by main.js at the next start only */ }
             else if (key === 'memCheck') { if (this.target === 'panel' && this.setting('memCheck') === true) this._memCheck(); }
+            else if (key === 'wazePark') this._wazeWant();
             else if (key === 'intro') { if (this.setting('intro') !== false) this._guard('welcome', () => this.fxPreview()); }
             else if (key === 'weather') { if (this.fx) this._guard('weather', () => this.fx.sync()); }
             else if (key === 'animRate') {
@@ -911,8 +915,22 @@ class HudApp {
                 if (this.fx && this.fx.timer) { clearInterval(this.fx.timer); this.fx.timer = null; this.fx._clock(); }
                 this._rebuild();
             }
+            else if (THEME_KEYS.indexOf(key) >= 0 && this.activeName && this._layoutName() === this.activeName && this._themeFine()) {
+                // a theme pick writes up to four of these, 150 ms apart (hudLayout, inComfort, inSport, inEco): only the
+                // ones that change what this screen shows build it again. Each extra build sent the theme's pictures again
+                // behind Waze's video (Game Boi's 1.4 MB sheet four times a pick; the owner's car, Dec 11 2026: text 7-10 s
+                // late after a switch). Picked again while something of it failed: built again, as before.
+                this.log.info('theme setting ' + key + ': "' + this.activeName + '" stays, not built again');
+                this._status();
+            }
             else if (key !== 'demo') this._rebuild(); else this._status();
         });
+    }
+    /** The theme up now is whole: no problem loading it, nothing refused, no layer in error or stalled past its check. */
+    _themeFine() {
+        if (this.problem || this.refused) return false;
+        for (const st of this.layerStates.values()) if (st && (st.state === 'error' || (st.state === 'stalled' && st.long))) return false;
+        return true;
     }
 
     /* ---------------- readout slots ---------------- */
@@ -1379,6 +1397,12 @@ class HudApp {
             this.waze.hostState(ev.state, (ev.reason || '') + (ev.by ? ' (' + ev.by + ')' : ''));
         });
         c.on('host', (target, ev) => {
+            // the map now where our host asked: live. cluster-render sends no "hosting" event when a live host only moves
+            // (parked corner -> window, same connection), so the window waited for one forever (the owner's car, Dec 11
+            // 2026 17:51-17:53: BC opened nothing, or Game Boi's console widened round an empty window)
+            const hr = this.hostRect;
+            if (target === 'map' && this.waze && hr && ci === this.hostCi && ev.into === 'panel' && ev.shown !== 0 &&
+                ev.x === hr.x && ev.y === hr.y && ev.w === hr.w && ev.h === hr.h) this.waze.hostState('live', '');
             if (target !== 'map' || ci !== 0) return;
             this.log.info('cluster-render: the map ' + (ev.into ? 'hosted on ' + ev.into + ' at ' + ev.x + ',' + ev.y + ' ' + ev.w + 'x' + ev.h + (ev.shown === 0 ? ', shown nowhere' : '') : 'on its own slot'));
         });
@@ -1594,8 +1618,37 @@ class HudApp {
     _wazeWant() {
         if (!this.waze) return;
         const on = !!(this.started && (this._mapWanted() || (this.mapWinCfg && this.mapWinF > 0)) && this.mapLayout);
+        // Window shut, theme up: the map parked in a 64x32 corner under the hood instead of going home. At home (its
+        // 1088x480 slot under our theme, unseen) Waze's frames are "packed" and held for budget, and our pictures waited
+        // 7-10 s after a switch; hosted in the panel they went through in about 2 s (the owner's car, Dec 11 2026, 16:35-
+        // 16:39: Batman's digits and sky, waiting at 0 writes, all written 1.4 s after the window opened). 64x32 is also
+        // a sliver of the bytes. Off: Developer, "wazePark".
+        const park = !on && this.started && this.waze.hostMode === true && this.setting('wazePark') !== false ? this.parkRect : null;
+        // the host first, then want: a parked map is hosted too, so want(true) before the move would count it as in
+        // the window already (waze.js waits for the new host to go live and Waze to say so after that)
+        this._mapHost(on ? this.mapRect : park);
         this.waze.want(on);
-        this._mapHost(on ? this.mapRect : null);
+    }
+
+    /**
+     * A hidden place for the map while the window is shut: 64x32 (cluster-render's least) in a top corner the hood
+     * hides on every line (visible.hoodY at least 32 px lower), under a widget of ours that covers it there (the
+     * service hosts only under a layer of the same connection). Null when the layout has none: the map goes home as before.
+     */
+    _parkRect(layout) {
+        const W = 64, H = 32;
+        const hidden = (x) => { for (let i = 0; i <= W; i += 8) if (visible.hoodY(x + i) < H + 32) return false; return true; };
+        for (const x of [0, 1920 - W]) {
+            if (!hidden(x)) continue;
+            // a backdrop over the corner (the Waze window's own widget counts: its window is cut lower down); one shown
+            // by a setting only if every such one is on the same connection (Charizard's console or its safe twin)
+            const over = layout.widgets.filter((v) => isNum(v.x) && isNum(v.y) && isNum(v.w) && isNum(v.h) &&
+                v.x <= x && v.y <= 0 && v.x + v.w >= x + W && v.y + v.h >= H);
+            const fixed = over.find((v) => !v.toggle), conns = over.map((v) => this._connOf(v));
+            const conn = fixed ? this._connOf(fixed) : over.length && conns.every((c) => c === conns[0]) ? conns[0] : null;
+            if (conn !== null) return { conn, x, y: 0, w: W, h: H, src_x: 0, src_y: 0, src_w: W, src_h: H, park: true };
+        }
+        return null;
     }
 
     /**
@@ -1632,10 +1685,11 @@ class HudApp {
         const was = this.hostKey;
         this.hostKey = key;
         this.hostCi = r ? r.conn : null;
+        this.hostRect = r || null;
         this.waze.hostState(null);
         if (!r) { if (was) this.log.info('waze: map host ended'); return; }
         this._clientAt(r.conn).host('panel', { target: 'map', x: r.x, y: r.y, w: r.w, h: r.h, src_x: r.src_x, src_y: r.src_y, src_w: r.src_w, src_h: r.src_h });
-        this.log.info('waze: map host at ' + r.x + ',' + r.y + ' ' + r.w + 'x' + r.h + ', the map\'s ' + r.src_w + 'x' + r.src_h + ' at ' + r.src_x + ',' + r.src_y +
+        this.log.info('waze: map ' + (r.park ? 'parked (window shut: hidden, little to send)' : 'host') + ' at ' + r.x + ',' + r.y + ' ' + r.w + 'x' + r.h + ', the map\'s ' + r.src_w + 'x' + r.src_h + ' at ' + r.src_x + ',' + r.src_y +
             ', connection ' + (r.conn + 1) + (this.clients[r.conn].ready ? (this.clients[r.conn].hostLayers ? '' : ' (kept: this cluster-render can\'t host)') : ' (sent once connected)'));
     }
 
@@ -1826,19 +1880,52 @@ class HudApp {
         const x = wid && this.widgets.get(wid);
         return !!(x && x.w && x.w.type === 'gtext' && (op === 'layer' || op === 'bind'));
     }
-    _dropAssets() {
-        let n = 0;
-        this.atlases.forEach((a) => { if (a.c && a.c.ready && a.ref) { this._guard('drop atlas', () => a.c.drop(a.ref)); n++; } });
-        this.atlases.clear();
+    _dropAssets(next) {
+        // what the next theme will use again (its fonts' atlases, its pictures by connection and art): kept, so a switch
+        // between themes that share them (the three Game Boi consoles share their digits) doesn't upload them again
+        // behind Waze's video (the owner's car, Dec 11 2026: text 7-10 s late after a switch); the rest freed now,
+        // before the build, so the two themes' pictures never stand in memory together
+        const use = this._assetsOf(next);
+        const keep = (map, key) => {
+            if (map === 'atlases') {
+                const k = String(key), i = k.indexOf(':'), ci = k.slice(0, i), rest = k.slice(i + 1);
+                if (rest.startsWith('g:')) { const f = rest.split(':'); return use.has(ci + ':g:' + f[1] + ':' + f[2]); }
+                return use.has(ci + ':' + rest);
+            }
+            return use.has(String(key));
+        };
+        let n = 0, kept = 0;
+        this.atlases.forEach((a, key) => {
+            if (keep('atlases', key)) { kept++; return; }
+            if (a.c && a.c.ready && a.ref) { this._guard('drop atlas', () => a.c.drop(a.ref)); n++; }
+            this.atlases.delete(key);
+        });
         [this.bsTex, this.gbTex, this.marioTex, this.gEnvTex].forEach((m) => {
             if (!m) return;
-            m.forEach((ref, key) => {
-                const c = this.clients[Number(String(key).split(':')[0]) || 0];
+            Array.from(m.keys()).forEach((key) => {
+                if (keep(m, key)) { kept++; return; }
+                const ref = m.get(key), c = this.clients[Number(String(key).split(':')[0]) || 0];
                 if (c && c.ready && ref) { this._guard('drop asset', () => c.drop(ref)); n++; }
+                m.delete(key);
             });
-            m.clear();
         });
-        if (n) this.log.info('another theme: ' + n + ' kept asset' + (n > 1 ? 's' : '') + ' of the last one freed');
+        if (n || kept) this.log.info('another theme: ' + n + ' kept asset' + (n === 1 ? '' : 's') + ' of the last one freed' + (kept ? ', ' + kept + ' it uses too kept' : ''));
+    }
+    /** The assets a layout will use, as their keys' "<connection>:<name>" (fonts, arts; a speed atlas as ci:g:font:h). */
+    _assetsOf(name) {
+        const use = new Set();
+        let layout = null;
+        try { layout = name && name !== 'off' ? this.layouts.load(name) : null; } catch (e) { layout = null; }
+        if (!layout) return use;
+        const SKY = { bssky: 'bs-sky', bsaura: 'bs-sky', bsplanet: 'bs-pl', citysky: 'city-sky', spidersky: 'spider-sky' };
+        layout.widgets.forEach((w) => {
+            const ci = (w.conn || 0) + ':';
+            if (w.font) { use.add(ci + w.font); use.add(ci + 'g:' + w.font + ':' + w.h); }
+            if (w.art) { use.add(ci + w.art); use.add(ci + w.art + ':aura'); }
+            if (SKY[w.type]) use.add(ci + SKY[w.type]);
+            if (w.id) use.add(ci + w.id);
+        });
+        return use;
     }
     _atlasBytes() {
         let n = 0;
@@ -3204,7 +3291,7 @@ class HudApp {
             // and each was logged "still stalled" 5 s later though it was gone (the owner's logs, Dec 10-11 2026)
             clearTimeout(this.stallTimers.get(r.key)); this.stallTimers.delete(r.key); this.layerStates.delete(r.key);
         });
-        if (this.activeName && next !== this.activeName) this._dropAssets();
+        if (this.activeName && next !== this.activeName) this._dropAssets(next);
         this.placed = [];
         this.widgets.clear();
         this.bsFs.clear();
@@ -3230,6 +3317,7 @@ class HudApp {
         this.holidayAt = this._holidayNow();     // the light string's holiday (garland.js); the minute timer rebuilds when it changes
         this.mapLayout = false;
         this.mapRect = null;
+        this.parkRect = null;
         this.mapWinCfg = null;
         this.mapShown = this.setting('mapUp');
         if (name === 'off') {
@@ -3260,6 +3348,7 @@ class HudApp {
         this.mapMoversList = null; this.mapWinSent = null; this.mapShift = undefined;
         this.mapLayout = !!this.mapWinCfg || layout.widgets.some((w) => w.holeWhen === 'mapUp');
         this.mapRect = this.mapLayout ? this._mapHostRect(layout) : null;
+        this.parkRect = this.target === 'panel' ? this._parkRect(layout) : null;
         // "mapLive" holds only while nothing else changes with the map (a widget toggled on mapUp needs the rebuild); a
         // "mapWin" layout's window is always opened and closed live (_mapStep)
         this.mapLive = (layout.mapLive === true || !!this.mapWinCfg) && !layout.widgets.some((w) => typeof w.toggle === 'string' && w.toggle.indexOf('mapUp') >= 0);

@@ -71,6 +71,7 @@ class Waze {
         this.host = null;            // our host's state from cluster-render: { state: 'live'|'waiting', reason } or null
         this.downSince = 0;          // hosting: when the map left the window while it was open (DOWN_GRACE_MS)
         this.unhostedSince = 0;      // hosting: since when our host is live and the map shows, but not hosted
+        this.liveAt = 0;             // hosting: when our host last went live (a status read before it doesn't count)
         try { this.moved = JSON.parse(fs.readFileSync(this.memo, 'utf8')).moved === true; } catch (e) { /* first run */ }
         this.lastText = null;
         this.changePending = false;
@@ -110,6 +111,8 @@ class Waze {
     hostState(state, reason) {
         const h = state ? { state: String(state), reason: reason ? String(reason) : '' } : null;
         if (JSON.stringify(h) === JSON.stringify(this.host)) return;
+        // a host just gone live: "hosted" counts only from a status read after it (a parked map was hosted already)
+        if (h && h.state === 'live' && !(this.host && this.host.state === 'live')) this.liveAt = Date.now();
         this.host = h;
         if (h) this.log.info('waze: our host of the map is ' + h.state + (h.reason ? ' (' + h.reason + ')' : ''));
         this._refresh();
@@ -167,7 +170,7 @@ class Waze {
             if (err || Date.now() - st.mtime.getTime() > STALE_MS) return this._update(null);
             fs.readFile(this.statusPath, 'utf8', (e, txt) => {
                 let s = null;
-                try { if (!e) { const j = JSON.parse(txt); s = { state: String(j.state || ''), target: j.target == null ? null : String(j.target), hosted: j.hosted === 1 }; } } catch (x) { s = null; }
+                try { if (!e) { const j = JSON.parse(txt); s = { state: String(j.state || ''), target: j.target == null ? null : String(j.target), hosted: j.hosted === 1, at: Date.now() }; } } catch (x) { s = null; }
                 this._update(s);
             });
         });
@@ -187,7 +190,7 @@ class Waze {
         let up;
         if (this.hostMode) {
             const live = !!(this.host && this.host.state === 'live');
-            const there = !!(this.wanted && s && live && s.hosted && s.state === 'showing');
+            const there = !!(this.wanted && s && live && s.hosted && s.state === 'showing' && (s.at || 0) >= (this.liveAt || 0));
             const showing = !!(this.wanted && s && live && s.state === 'showing');
             this.unhostedSince = showing && !s.hosted ? (this.unhostedSince || now) : 0;
             if (there) { up = true; this.downSince = 0; }
