@@ -24,8 +24,10 @@ const ZONES = {
     10012: ['Central Europe', 60, 'eu', [48, 10]],
     10013: ['Eastern Europe', 120, 'eu', [46, 25]],
 };
-// no zone set ("Not set"): the middle of the contiguous US, where most of the apps' users are
-const FALLBACK = { lat: 39.8, lon: -98.6 };
+// no zone set ("Not set" / Automatic), for sunrise and sunset only (night colours; the weather uses no fallback):
+// the UK, where ANIMOTION is sold (animotionapp.co.uk). Was the middle of the US: a UK car's night colours and weather
+// followed Kansas (the owner's car, Dec 11 2026).
+const FALLBACK = { lat: 52, lon: -1.5 };
 
 /** Where to work out sunrise / sunset for a setting value: a zone's middle, or for a plain offset 15 degrees of
  *  longitude per hour at latitude 40; null for AUTO or anything unknown. */
