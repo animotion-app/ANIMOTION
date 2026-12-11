@@ -1657,8 +1657,10 @@ class HudApp {
 
     /**
      * Where the layout's map window hosts the map: the first widget with holeWhen "mapUp" and a hole, the hole inset
-     * by holeInset (what shows through), on that widget's connection. The map's part: MAP_SLOT's pixels under the
-     * window, 1:1, or scaled down to fit the map where the window is bigger, centred where it was. Null under 64x32.
+     * by holeInset (what shows through), on that widget's connection. The map's part: 1:1 (scaled down where the
+     * window is bigger than the map), across from the map's middle, where Waze draws the car (the owner, Dec 11 2026:
+     * Beerus's window right of centre showed the map's columns 524..884, the car 20 px from its left edge, cut off);
+     * up and down still the map's pixels under the window. Null under 64x32.
      */
     _mapHostRect(layout) {
         const mw = layout.mapWin && Array.isArray(layout.mapWin.rect) && layout.mapWin.rect.length === 4 && layout.mapWin.rect.every(isNum) ? layout.mapWin : null;
@@ -1672,7 +1674,7 @@ class HudApp {
         r.src_w = Math.min(MAP_SLOT[2], Math.round(r.w / k));
         r.src_h = Math.min(MAP_SLOT[3], Math.round(r.h / k));
         const clamp = (v, hi) => Math.max(0, Math.min(hi, Math.round(v)));
-        r.src_x = clamp(r.x + r.w / 2 - MAP_SLOT[0] - r.src_w / 2, MAP_SLOT[2] - r.src_w);
+        r.src_x = clamp((MAP_SLOT[2] - r.src_w) / 2, MAP_SLOT[2] - r.src_w);
         r.src_y = clamp(r.y + r.h / 2 - MAP_SLOT[1] - r.src_h / 2, MAP_SLOT[3] - r.src_h);
         return r;
     }
