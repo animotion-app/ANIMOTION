@@ -624,17 +624,20 @@ class Page {
         // live state from waze.js: the map showing, waiting, the Waze app busy, Waze on Cluster missing
         const info = this.hud.waze ? this.hud.waze.info() : { text: 'Not available in this app', up: false, ok: false };
         let text = info.text;
-        if (this.get('mapInTheme') && !this.hud.mapLayout && this.hud.activeName !== 'off') text = 'This theme has no map version (GT3, Sport, M, M view and Vector do)';
+        if (this.get('mapInTheme') && !this.hud.mapLayout && this.hud.activeName !== 'off') text = 'This theme has no map window';
         glass(cv, CX, y, w, 46, false);
         cv.circle(CX + 26, y + 23, 7, info.up ? C.live : info.ok ? C.dim : '#e0a340');
         cv.text(text, CX + 46, y + 30, 18, info.up ? C.live : C.text, { literal: true });
         y += 54;
+        // the owner (Dec 11 2026): the text named Custom Clusters' themes; every ANIMOTION theme has the window
         note(cv, CX, y + 26, [
-            'On: GT3, Sport, M, M view and Vector open a window in the middle and Waze\'s map shows in it,',
-            'above BMW\'s own map view, so nothing shows twice. When the map goes away the theme fills back in.',
-            'Needs robertnisipeanu\'s Maps on cluster (its waze-on-cluster part 0.14.5 or newer)',
+            'Every ANIMOTION theme has a window for Waze\'s map, each opening its own way: Game Boi\'s',
+            'console widens, Beerus steps aside, Batman\'s searchlight and SpiderMan\'s web open it.',
+            'On: the window stays open whenever Waze has a map to show.',
+            'Off: a short press of the BC button opens or closes it; hold BC for the next theme.',
+            'With the window shut the map waits out of sight, so themes keep loading quickly.',
+            'Needs robertnisipeanu\'s Maps on cluster (waze-on-cluster 0.14.5 or newer)',
             'with cluster-render 0.8.2 or newer.',
-            'Turning this off gives Waze its usual place back.',
         ]);
     }
 

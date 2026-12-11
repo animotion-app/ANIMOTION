@@ -435,6 +435,8 @@ const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
 const GB_CONSOLES = { gbdash: true, gbcdash: true, gbcheat: true };
 // the picture themes' effect layers and the atlas each one samples (Batman, SpiderMan): u_cm, u_cb and the clock as citysky
 const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky' };
+// Beerus Space layers that play the Waze window's opening (u_cb, as the skies above)
+const CB_BS = { bssky: true, bsaura: true };
 // theme levels (the owner, Dec 9 2026: every ID7 car): 0 full; 1 light: these decorative layers left out and the theme
 // clock at most 20 a second; 2 still: no theme clock at all (the picture holds, the readouts still update). A crash steps
 // the theme down a level (theme guard); one at still turns it off.
@@ -1574,8 +1576,10 @@ class HudApp {
         // Batman (citysky): its searchlight plays the widening part ("shift": 1 gives the layout that phase), then the window;
         // SpiderMan (spidersky) the same way: the man's web shot, then the window
         const cb = [Math.round(ease(this.mapExt) * 100) / 100, Math.round(f * 100) / 100, 0, 0], cbk = cb.join(',');
+        // Beerus Space: Beerus glides aside, then the window bursts open (bsdash.js); only to a level of its shader that has u_cb
         this.widgets.forEach((x) => {
-            if (!SKY_TYPES[x.w.type] || !x.c || !x.ref || x.cb === cbk) return;
+            if (!(SKY_TYPES[x.w.type] || CB_BS[x.w.type]) || !x.c || !x.ref || x.cb === cbk) return;
+            if (CB_BS[x.w.type] && (this.bsFs.get(x.w.id) || '').indexOf('u_cb') < 0) return;
             x.cb = cbk;
             x.c.uniform(x.ref, 'u_cb', cb, { type: 'vec4' });
         });
@@ -1653,8 +1657,10 @@ class HudApp {
 
     /**
      * Where the layout's map window hosts the map: the first widget with holeWhen "mapUp" and a hole, the hole inset
-     * by holeInset (what shows through), on that widget's connection. The map's part: MAP_SLOT's pixels under the
-     * window, 1:1, or scaled down to fit the map where the window is bigger, centred where it was. Null under 64x32.
+     * by holeInset (what shows through), on that widget's connection. The map's part: 1:1 (scaled down where the
+     * window is bigger than the map), across from the map's middle, where Waze draws the car (the owner, Dec 11 2026:
+     * Beerus's window right of centre showed the map's columns 524..884, the car 20 px from its left edge, cut off);
+     * up and down still the map's pixels under the window. Null under 64x32.
      */
     _mapHostRect(layout) {
         const mw = layout.mapWin && Array.isArray(layout.mapWin.rect) && layout.mapWin.rect.length === 4 && layout.mapWin.rect.every(isNum) ? layout.mapWin : null;
@@ -1668,7 +1674,7 @@ class HudApp {
         r.src_w = Math.min(MAP_SLOT[2], Math.round(r.w / k));
         r.src_h = Math.min(MAP_SLOT[3], Math.round(r.h / k));
         const clamp = (v, hi) => Math.max(0, Math.min(hi, Math.round(v)));
-        r.src_x = clamp(r.x + r.w / 2 - MAP_SLOT[0] - r.src_w / 2, MAP_SLOT[2] - r.src_w);
+        r.src_x = clamp((MAP_SLOT[2] - r.src_w) / 2, MAP_SLOT[2] - r.src_w);
         r.src_y = clamp(r.y + r.h / 2 - MAP_SLOT[1] - r.src_h / 2, MAP_SLOT[3] - r.src_h);
         return r;
     }
@@ -3924,6 +3930,7 @@ class HudApp {
             // the pictures and masks are assets, kept across rebuilds (one per connection and art)
             const bind = (u, art) => { if (!has(u)) return; const a = this._bsAsset(x, art); if (a) c.bind(ref, u, a); };
             // one atlas per layer: the car compiles an effect only with one sampler
+            if (CB_BS[w.type]) { c.uniform(ref, 'u_cb', [0, 0, 0, 0], { type: 'vec4' }); x.cb = null; }
             if (w.type === 'bssky') {
                 bind('u_bstex', 'bs-sky');
                 c.uniform(ref, 'u_bsmode', [0, 0, 0, 0], { type: 'vec4' });

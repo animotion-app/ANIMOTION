@@ -5,13 +5,15 @@
   "packWaste": 3,
   "mapWin": {
     "rect": [
-      770,
-      112,
-      380,
-      478
+      940,
+      150,
+      360,
+      460
     ],
     "conn": 1,
-    "winMs": 550,
+    "shift": 1,
+    "extMs": 900,
+    "winMs": 650,
     "radius": 44,
     "ring": "accent",
     "ringSport": "bsLineS"
@@ -35,9 +37,9 @@
       "type": "bsaura",
       "class": "content",
       "z": 1,
-      "x": 740,
+      "x": 570,
       "y": 112,
-      "w": 450,
+      "w": 620,
       "h": 548,
       "conn": 1,
       "mapWin": true
