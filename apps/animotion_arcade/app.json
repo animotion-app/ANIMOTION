@@ -1,0 +1,68 @@
+{
+  "id": "animotion_arcade",
+  "title": "ANIMOTION Arcade",
+  "description": "Party games on your BMW's centre screen while you're parked, with everyone's phone as the controller. Scan the code to join, up to four players: Kart Racer (race round a neon circuit), Sumo Bumpers (push everyone off a shrinking ring) and Draw & Guess (draw on your phone, the others guess). Games pause as soon as the car moves. Development build: test branch only.",
+  "version": "0.1.0",
+  "internet": true,
+  "maxDiskUsage": 10485760,
+  "vendor": "custom",
+  "loggingId": "CAAR",
+  "iconGlyph": "ARC",
+  "shared": [
+    "qr.js"
+  ],
+  "signals": {
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "statusGearboxDrive": "s",
+      "DataPowerTrain2": "s",
+      "_optional": "the gear selector: games play only in P"
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "ANIMOTION Arcade"
+    }
+  ],
+  "settings": [
+    {
+      "key": "parkedOnly",
+      "label": "Only while parked",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "kartLaps",
+      "label": "Kart Racer: laps",
+      "type": "number",
+      "default": 3,
+      "steps": [1, 2, 3, 4, 5]
+    },
+    {
+      "key": "drawSecs",
+      "label": "Draw & Guess: time to draw",
+      "type": "number",
+      "unit": "s",
+      "default": 80,
+      "steps": [45, 60, 80, 100, 120]
+    },
+    {
+      "key": "demo",
+      "label": "Demo data",
+      "type": "choice",
+      "default": "off",
+      "hidden": true,
+      "options": [["off", "Off"]]
+    }
+  ],
+  "config": {
+    "arcade": {
+      "host": "animotion-arcade-dev.abbas-03-aa.workers.dev",
+      "_comment": "the game rooms (server/arcade, the Worker animotion-arcade-dev). On the bench MGU_ARCADE_HOST=localhost:8790 points it at bench/arcade_relay.mjs."
+    }
+  }
+}

@@ -1,0 +1,18 @@
+name = "animotion-arcade-dev"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# the controller page goes into the worker as text (import PHONE_HTML from './phone.html')
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
+# one Durable Object per game room (SQLite-backed: on Cloudflare's free plan)
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "ArcadeRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ArcadeRoom"]

@@ -1,0 +1,31 @@
+# ANIMOTION Arcade (development)
+
+Party games on the centre screen while the car is parked, with everyone's phone as the controller: the idea of
+G's Games, with ANIMOTION's own games instead of an emulator. Scan the QR code on the car's screen and the phone
+becomes a controller; up to four players.
+
+| Game | Players | On the phone |
+|---|---|---|
+| **Kart Racer** | 1-4 (the car drives the other karts) | hold left / right (or tilt the phone), GAS, BRAKE |
+| **Sumo Bumpers** | 1-4 (the car adds bumpers below 2) | a joystick and DASH |
+| **Draw & Guess** | 2-4 | the artist draws the secret word; the others type guesses |
+
+- **Kart Racer:** a neon circuit with kerbs, two boost pads and a chequered line. Three laps (Settings: 1 to 5), a
+  3-2-1 start, positions and lap times beside the track; a phone buzzes on a bump, on the grass and at the line.
+- **Sumo Bumpers:** a round platform that starts shrinking after 8 s; dash to hit twice as hard (2.2 s to cool
+  down). Last one on wins the round, first to two rounds wins.
+- **Draw & Guess:** the drawing appears on the car's screen as it is drawn (colours, three brush sizes, undo, clear).
+  Guesses that are one letter off get "so close!" on that phone only; letters are given away at 45% and 70% of the
+  time. A guess scores 50 to 100 by how soon it came, +20 for the first, and the artist gets 20 a guess. Everyone
+  draws once (twice with two players). 80 s a drawing (Settings: 45 to 120).
+
+**Parked only:** games run only in P and standing still (on a car that doesn't report the gear: under 3 km/h). When
+the car moves, the game freezes, the screen says PAUSED and the phones wait; it carries on when parked again.
+
+**Apart from ANIMOTION:** its own app (`animotion_arcade`), drawn only on the centre screen through the kit's
+renderer; it never connects to cluster-render, so it can't affect the cluster or the HUD.
+
+**The phones:** they reach the car through a game room on the internet (`server/arcade`), so they work on any network;
+the car needs the internet (the Store's uplink). The controller page is served by that worker.
+
+Development build on the `arcade` branch: no activation code yet (to add before release, from ANIMOTION's licence).

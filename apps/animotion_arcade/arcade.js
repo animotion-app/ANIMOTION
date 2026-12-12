@@ -1,0 +1,307 @@
+'use strict';
+/**
+ * arcade.js - ANIMOTION Arcade on the centre screen: the lobby (the QR code phones scan, who has joined, the games),
+ * the game being played, the results; and the phones' side of it, through link.js and the game room.
+ *
+ * Games only run while the car is parked: in P (or, on a car that doesn't say, under 3 km/h). As soon as the car
+ * moves the game freezes, the screen says PAUSED and the phones wait; parking again carries on.
+ *
+ * A game (kart.js, sumo.js, draw.js) gets an api: send(p, msg), status(p, text), buzz(p, ms), mode(p) (send that
+ * phone its page again), setting(key). Plain Node 8 (the car's 8.16.2).
+ */
+const G = require('./kit/gauges');
+const R = require('./kit/record');
+const Car = require('./kit/car');
+const qr = require('./qr');
+const A = require('./art');
+const { Link } = require('./link');
+const Kart = require('./kart');
+const Sumo = require('./sumo');
+const Draw = require('./draw');
+
+const GAMES = [Kart, Sumo, Draw];
+const BLURB = { kart: 'Race round a neon circuit. Steer with your phone.', sumo: 'Bump everyone off the shrinking ring.', draw: 'Draw on your phone, the others guess.' };
+const PLAYERS = { kart: '1-4 players', sumo: '1-4 players', draw: '2-4 players' };
+const STEP = 1 / 60;
+const RESULTS_HOLD = 30;            // seconds the results stay before the lobby comes back by itself
+
+class Arcade {
+    constructor(ctx, cfg) {
+        this.ctx = ctx; this.log = ctx.log;
+        this.players = {};                   // slot -> { p, name, color, on }
+        this.pick = 'kart'; this.game = null; this.Game = null; this.view = 'lobby'; this.result = null; this.resultAt = 0;
+        this.acc = 0; this.last = Date.now(); this.frames = 0;
+        this.car = new Car(ctx, ['speed', 'gear']);
+        this.wasMoving = false;
+        const host = process.env.MGU_ARCADE_HOST || cfg.host;
+        this.link = new Link({ dataDir: ctx.dataDir, log: ctx.log, host, insecure: !!process.env.MGU_ARCADE_HOST, on: (m) => this._event(m) });
+        this.link.start();
+        this.api = {
+            send: (p, m) => this.link.send(Object.assign({ to: p || 0 }, m)),
+            status: (p, text) => this.link.send({ to: p, t: 'status', text }),
+            buzz: (p, ms) => this.link.send({ to: p, t: 'buzz', ms }),
+            mode: (p) => this._phoneMode(p),
+            setting: (k) => ctx.settings.get(k),
+            online: (p) => !!(this.players[p] && this.players[p].on),
+            // a cached picture that replaces the last one (old): the renderer keeps each as a texture, so a picture that
+            // changes (Draw & Guess's drawing) mustn't pile up new ones
+            layer: (w, h, draw, old) => {
+                if (old) {
+                    R.dropLayer(old);
+                    try { if (ctx.display && ctx.display.gpu) ctx.display.gpu.dropLayer(old.layerId); } catch (e) { /* renderer gone */ }
+                }
+                return draw ? R.makeLayer(w, h, draw, 1) : null;
+            },
+        };
+    }
+
+    stop() { this.link.stop(); }
+
+    /* ---------- the car ---------- */
+    /** Parked: in P and standing (under 3 km/h); on a car that doesn't report the gear, under 3 km/h; no car at all
+     *  (a bench): yes. Both have to agree where both are known, so one stale signal can't let a game run on the move. */
+    parked() {
+        if (this.ctx.settings.get('parkedOnly') === false) return true;
+        const d = this.car.data();
+        const slow = typeof d.speed === 'number' ? d.speed < 3 : true;
+        if (d.stage) return d.stage === 'P' && slow;
+        return slow;
+    }
+
+    /* ---------- the room ---------- */
+    _event(m) {
+        if (m.t === 'hello') {
+            // the room's own list is the truth (a new room after a restart of the server has nobody from the old one)
+            const was = this.players;
+            this.players = {};
+            (m.players || []).forEach((pl) => { this.players[pl.p] = { p: pl.p, name: pl.name, color: pl.color, on: pl.on }; });
+            Object.keys(was).forEach((p) => { if (!this.players[p] && this.game && this.game.leave) this.game.leave(Number(p)); });
+            Object.keys(this.players).forEach((p) => this._phoneMode(Number(p)));
+            return;
+        }
+        const p = Number(m.p);
+        if (!(p >= 1 && p <= 4)) return;
+        if (m.t === 'join') {
+            this.players[p] = { p, name: m.name, color: m.color, on: true };
+            this.log.info('arcade: P' + p + ' ' + m.name + (m.back ? ' back' : ' joined'));
+            if (this.game && this.game.join) this.game.join(this.players[p]);
+            this._lobbyAll(); this._phoneMode(p);
+            return;
+        }
+        if (m.t === 'leave') {
+            if (!this.players[p]) return;
+            if (m.gone) delete this.players[p]; else this.players[p].on = false;
+            this.log.info('arcade: P' + p + (m.gone ? ' removed' : ' left'));
+            if (this.game && this.game.leave) this.game.leave(p);
+            this._lobbyAll();
+            return;
+        }
+        if (m.t === 'name') { if (this.players[p]) this.players[p].name = m.name; this._lobbyAll(); return; }
+        if (!this.players[p]) return;
+        if (m.t === 'in') { if (this.game && this.view === 'game' && this.parked()) this.game.input(p, m.d); return; }
+        if (m.t === 'start') { if (p === this._leader()) this.start(); return; }
+        if (this.game && this.game.message && this.view === 'game' && this.parked()) this.game.message(p, m);
+    }
+
+    _on() { return Object.keys(this.players).map((k) => this.players[k]).filter((pl) => pl.on).sort((a, b) => a.p - b.p); }
+    _leader() { const on = this._on(); return on.length ? on[0].p : 0; }
+    canStart() {
+        const G0 = GAMES.find((g) => g.ID === this.pick);
+        return this.link.state === 'on' && this._on().length >= G0.MIN && this.parked();
+    }
+
+    _phoneMode(p) {
+        if (!this.players[p]) return;
+        let m;
+        if (!this.parked() && (this.view === 'game')) m = { mode: 'wait', text: 'Paused', sub: 'The game carries on when the car is parked.' };
+        else if (this.view === 'game' && this.game) m = this.game.phoneMode(p);
+        else if (this.view === 'results' && this.result) m = { mode: 'results', title: this.result.title, rows: this.result.rows.map((r) => ({ name: r.name, color: r.color, score: String(r.score) })), sub: this.result.sub };
+        else {
+            const G0 = GAMES.find((g) => g.ID === this.pick);
+            m = { mode: 'lobby', game: this.pick, gameName: G0.NAME, players: this._on().map((pl) => ({ p: pl.p, name: pl.name, color: pl.color, on: pl.on })),
+                canStart: this.canStart(), leader: this._leader(),
+                hint: this.canStart() ? 'Start it here or on the car\'s screen.' : this._on().length < G0.MIN ? G0.NAME + ' needs ' + G0.MIN + ' phones.' : !this.parked() ? 'Park the car to play.' : 'Pick a game on the car\'s screen.' };
+        }
+        this.link.send(Object.assign({ to: p, t: 'mode', keep: true }, m));
+    }
+    _lobbyAll() { if (this.view !== 'game') Object.keys(this.players).forEach((p) => this._phoneMode(Number(p))); }
+
+    /* ---------- games ---------- */
+    choose(id) { if (this.pick !== id) { this.pick = id; this._lobbyAll(); } }
+    start() {
+        if (!this.canStart() || this.view === 'game') return;
+        const G0 = GAMES.find((g) => g.ID === this.pick);
+        this.Game = G0;
+        this.game = new G0(this.api, this._on());
+        this.view = 'game'; this.acc = 0;
+        this.log.info('arcade: ' + G0.NAME + ' with ' + this._on().map((x) => x.name).join(', '));
+        Object.keys(this.players).forEach((p) => this._phoneMode(Number(p)));
+    }
+    _end() { if (this.game && this.game.dispose) { try { this.game.dispose(); } catch (e) { /* gone */ } } this.game = null; }
+    quit() { this._end(); this.view = 'lobby'; this._lobbyAll(); }
+    again() { this.view = 'lobby'; this.result = null; this.start(); if (this.view !== 'game') this._lobbyAll(); }
+    newRoom() { this.link.newRoom(); this.players = {}; }
+
+    /** Called every frame before drawing: the game's clock, paused while the car moves. */
+    tick() {
+        const now = Date.now();
+        let dt = (now - this.last) / 1000;
+        this.last = now;
+        if (dt > 0.25) dt = 0.25;
+        const moving = !this.parked();
+        if (moving !== this.wasMoving) {
+            this.wasMoving = moving;
+            this.log.info('arcade: ' + (moving ? 'car moving, paused' : 'parked again'));
+            Object.keys(this.players).forEach((p) => this._phoneMode(Number(p)));
+        }
+        if (this.view === 'results' && now - this.resultAt > RESULTS_HOLD * 1000) { this.view = 'lobby'; this._lobbyAll(); }
+        if (this.view !== 'game' || !this.game || moving) return;
+        this.acc += dt;
+        let n = 0;
+        while (this.acc >= STEP && n < 8) { this.game.step(STEP); if (this.game.tick) this.game.tick(); this.acc -= STEP; n++; }
+        if (this.acc > STEP) this.acc = 0;
+        if (this.game.over()) {
+            this.result = this.game.result();
+            this.view = 'results'; this.resultAt = now; this._end();
+            this.log.info('arcade: ' + this.result.title);
+            Object.keys(this.players).forEach((p) => this._phoneMode(Number(p)));
+        }
+    }
+
+    /* ---------- the screen ---------- */
+    render(cv) {
+        const bottom = G.pageBottom(cv);
+        const box = { x: 14, y: 44, w: 1572, h: bottom - 50 };
+        cv.fillRect(0, 0, 1600, bottom + (cv.extra || 0), A.C.bg0);
+        if (this.view === 'game' && this.game) {
+            this.game.draw(cv, box);
+            // quit, small, top left of the side panel
+            const qx = box.x + box.w - 118 - 50, qy = box.y + box.h - 58;
+            cv.roundRect(qx, qy, 100, 40, 20, '#2a2050');
+            cv.text('Quit', qx + 50, qy + 27, 18, A.C.txt, A.T({ align: 'center' }));
+            cv.target(qx, qy, 100, 40, () => this.quit(), 'arc:quit', 20);
+        } else if (this.view === 'results' && this.result) this._results(cv, box);
+        else this._lobby(cv, box);
+        if (!this.parked() && this.view === 'game') A.parkedOverlay(cv, box);
+    }
+
+    _bg(cv) {
+        const L = G.layer('arcade-lobby-bg', 1600, 520, (c) => {
+            c.gradientRect(0, 0, 1600, 520, ['#1a0f3d', '#0d0820']);
+            for (let x = 0; x < 1600; x += 48) c.line(x, 300, 800 + (x - 800) * 3, 560, 1, '#ff3fa422');
+            for (let i = 0; i < 6; i++) c.line(0, 330 + i * i * 7, 1600, 330 + i * i * 7, 1, '#ff3fa422');
+        });
+        cv.blit(L, 0, 0);
+    }
+
+    _lobby(cv, box) {
+        this._bg(cv);
+        const lx = box.x + 16, lw = 1000;
+        cv.text('ANIMOTION', lx, box.y + 46, 44, A.C.pink, A.T({ font: 'bold' }));
+        cv.text('ARCADE', lx + cv.textWidth('ANIMOTION ', 44, A.T({ font: 'bold' })), box.y + 46, 44, A.C.cyan, A.T({ font: 'bold' }));
+        cv.text('Scan the code with your phone. Your phone is the controller.', lx, box.y + 80, 20, A.C.dim, A.T());
+        // the games
+        const cw = 316, chh = 214, gy = box.y + 102;
+        GAMES.forEach((Gm, i) => {
+            const x = lx + i * (cw + 18), sel = this.pick === Gm.ID;
+            if (sel) cv.roundRect(x - 5, gy - 5, cw + 10, chh + 10, 24, A.C.pink + '66');
+            cv.roundRect(x, gy, cw, chh, 20, sel ? '#2a1a58' : A.C.card);
+            cv.strokeRoundRect(x, gy, cw, chh, 20, 2, sel ? A.C.pink : A.C.line);
+            this._icon(cv, Gm.ID, x + cw / 2, gy + 74);
+            cv.text(Gm.NAME, x + cw / 2, gy + 150, 26, A.C.txt, A.T({ font: 'bold', align: 'center' }));
+            cv.text(PLAYERS[Gm.ID], x + cw / 2, gy + 178, 17, sel ? A.C.pink : A.C.dim, A.T({ align: 'center' }));
+            cv.text(A.fit(cv, BLURB[Gm.ID], cw - 24, 15), x + cw / 2, gy + 201, 15, A.C.dim, A.T({ align: 'center' }));
+            cv.target(x, gy, cw, chh, () => this.choose(Gm.ID), 'arc:game:' + Gm.ID, 20);
+        });
+        // start
+        const ok = this.canStart(), by = gy + chh + 24, bw = 300;
+        A.button(cv, lx, by, bw, 64, 'START', { on: ok, glow: ok });
+        if (ok) cv.target(lx, by, bw, 64, () => this.start(), 'arc:start', 32);
+        const G0 = GAMES.find((g) => g.ID === this.pick), n = this._on().length;
+        const why = this.link.state !== 'on' ? 'Connecting to the game room…' : !this.parked() ? 'Park the car to play.' : n < G0.MIN ? (G0.MIN - n) + ' more phone' + (G0.MIN - n > 1 ? 's' : '') + ' to play ' + G0.NAME : n === 1 && G0.ID !== 'draw' ? 'Ready! The car drives the other ' + (G0.ID === 'kart' ? 'karts.' : 'bumpers.') : 'Ready to play!';
+        cv.text(why, lx + bw + 24, by + 40, 22, ok ? A.C.green : A.C.dim, A.T());
+        this._joinPanel(cv, box);
+    }
+
+    _joinPanel(cv, box) {
+        const pw = 520, x = box.x + box.w - pw, y = box.y, h = box.h;
+        A.panel(cv, x, y, pw, h);
+        const url = this.link.join;
+        const side = 220, qx = x + 24, qy = y + 24;
+        cv.roundRect(qx, qy, side, side, 14, '#ffffff');
+        if (url) {
+            if (!this.qrM || this.qrM.url !== url) { try { const m = qr.encode(url); this.qrM = { url, m, runs: qr.runs(m) }; } catch (e) { this.qrM = { url, m: null }; } }
+            const m = this.qrM.m;
+            if (m) {
+                const s = (side - 24) / m.size, ox = qx + 12, oy = qy + 12;
+                this.qrM.runs.forEach((r) => cv.fillRect(ox + r[0] * s, oy + r[1] * s, r[2] * s + 0.6, s + 0.6, '#000000'));
+            }
+        } else cv.text(this.link.status(), qx + side / 2, qy + side / 2 + 6, 16, '#6a5f90', A.T({ align: 'center' }));
+        const tx = qx + side + 22;
+        cv.text('JOIN', tx, qy + 34, 30, A.C.yellow, A.T({ font: 'bold' }));
+        cv.text('Scan with the', tx, qy + 66, 19, A.C.txt, A.T());
+        cv.text('phone camera', tx, qy + 90, 19, A.C.txt, A.T());
+        if (this.link.room) {
+            cv.text('Room', tx, qy + 136, 16, A.C.dim, A.T());
+            cv.text(this.link.room, tx, qy + 166, 30, A.C.txt, A.T({ font: 'bold', spacing: 2 }));
+        }
+        const onl = this.link.state === 'on';
+        cv.circle(tx + 6, qy + 198, 6, onl ? A.C.green : A.C.yellow);
+        cv.text(A.fit(cv, onl ? 'online' : this.link.status(), pw - side - 90, 16), tx + 18, qy + 204, 16, onl ? A.C.green : A.C.yellow, A.T());
+        // the four places
+        for (let s = 1; s <= 4; s++) {
+            const pl = this.players[s], yy = qy + side + 18 + (s - 1) * 46, xx = x + 24, ww = pw - 48;
+            cv.roundRect(xx, yy, ww, 38, 19, pl ? '#24184a' : '#140c2e');
+            cv.circle(xx + 22, yy + 19, 10, pl ? (pl.on ? pl.color : pl.color + '55') : '#2a2050');
+            cv.text(pl ? A.fit(cv, pl.name, 300, 19) + (pl.on ? '' : '  (away)') : 'Player ' + s + ': free', xx + 44, yy + 26, 19, pl ? A.C.txt : '#6a5f90', A.T());
+            if (pl && s === this._leader()) cv.text('leader', xx + ww - 16, yy + 25, 15, A.C.dim, A.T({ align: 'right' }));
+        }
+        // a new room: every phone scans again (when the code has been shared too widely)
+        const ny = y + h - 46;
+        cv.text('New code', x + pw - 24, ny + 24, 16, '#8a7fb0', A.T({ align: 'right' }));
+        cv.target(x + pw - 120, ny, 104, 36, () => this.newRoom(), 'arc:newroom', 12);
+    }
+
+    _icon(cv, id, cx, cy) {
+        if (id === 'kart') {
+            cv.arc(cx, cy + 56, 70, 92, -62, 62, '#2a2638');
+            cv.arc(cx, cy + 56, 92, 97, -62, 62, A.C.pink);
+            cv.arc(cx, cy + 56, 65, 70, -62, 62, '#f4efff');
+            const k = (x, y, c, a) => { const ca = Math.cos(a), sa = Math.sin(a), P = (fx, fy) => [x + ca * fx - sa * fy, y + sa * fx + ca * fy]; cv.quad([P(-16, -10), P(16, -8), P(16, 8), P(-16, 10)], c); cv.circle(x, y, 5, '#ffffff'); };
+            k(cx - 34, cy - 18, A.C.cyan, -0.38); k(cx + 24, cy - 25, A.C.pink, 0.12);
+        } else if (id === 'sumo') {
+            cv.circle(cx, cy, 62, '#241a4e'); cv.arc(cx, cy, 58, 62, 0, 360, A.C.pink);
+            cv.circle(cx - 22, cy + 4, 20, A.C.cyan); cv.circle(cx + 24, cy - 6, 20, A.C.yellow);
+            [[cx - 16, cy - 2], [cx - 8, cy + 6]].forEach((e) => { cv.circle(e[0], e[1], 4.5, '#fff'); cv.circle(e[0] + 1.5, e[1], 2.2, '#0d0820'); });
+            [[cx + 18, cy - 10], [cx + 18, cy]].forEach((e) => { cv.circle(e[0], e[1], 4.5, '#fff'); cv.circle(e[0] - 1.5, e[1], 2.2, '#0d0820'); });
+        } else {
+            cv.roundRect(cx - 70, cy - 50, 140, 100, 10, '#ffffff');
+            cv.polyline([[cx - 48, cy + 20], [cx - 30, cy - 18], [cx - 10, cy + 14], [cx + 8, cy - 22], [cx + 30, cy + 10]], 5, A.C.pink);
+            cv.circle(cx + 42, cy - 24, 12, A.C.yellow);
+            const P = (fx, fy) => [cx + 46 + fx * 0.7 - fy * 0.7, cy + 30 + fx * 0.7 + fy * 0.7];
+            cv.quad([P(-40, -6), P(10, -6), P(10, 6), P(-40, 6)], A.C.cyan); cv.quad([P(10, -6), P(22, 0), P(22, 0), P(10, 6)], '#f4c69a');
+        }
+    }
+
+    _results(cv, box) {
+        const r = this.result;
+        this._bg(cv);
+        const cx = box.x + box.w / 2;
+        cv.text(r.title.toUpperCase(), cx, box.y + 66, 54, A.C.yellow, A.T({ font: 'bold', align: 'center' }));
+        cv.text(r.sub, cx, box.y + 100, 20, A.C.dim, A.T({ align: 'center' }));
+        r.rows.forEach((row, i) => {
+            const w = 620, x = cx - w / 2, y = box.y + 124 + i * 58;
+            cv.roundRect(x, y, w, 48, 16, i === 0 ? '#2a1a58' : A.C.card);
+            cv.roundRect(x, y, 10, 48, 5, row.color);
+            cv.text((i + 1) + '.  ' + row.name, x + 30, y + 33, 24, A.C.txt, A.T({ font: 'bold' }));
+            cv.text(String(row.score), x + w - 24, y + 33, 24, i === 0 ? A.C.yellow : A.C.dim, A.T({ font: 'bold', align: 'right' }));
+        });
+        const by = box.y + box.h - 84, bw = 260;
+        A.button(cv, cx - bw - 12, by, bw, 60, 'PLAY AGAIN', { on: this.canStart(), glow: true });
+        if (this.canStart()) cv.target(cx - bw - 12, by, bw, 60, () => this.again(), 'arc:again', 30);
+        A.button(cv, cx + 12, by, bw, 60, 'GAMES', { color: A.C.cyan });
+        cv.target(cx + 12, by, bw, 60, () => { this.view = 'lobby'; this._lobbyAll(); }, 'arc:games', 30);
+    }
+}
+
+module.exports = { Arcade, GAMES };
