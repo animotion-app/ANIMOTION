@@ -137,6 +137,20 @@ if (TALLY) setInterval(() => {
 const ASSET_FACTOR = Number(process.env.BENCH_ASSET_FACTOR) || 2;
 const costOf = (l) => l.iw * l.ih * (l.bpp || 4) * (l.kind === 'asset' ? ASSET_FACTOR : 2);
 function pixelBytes() { let n = freeing + OTHER_BYTES + wazeBytes(); layers.forEach((l) => { if (l.image) n += costOf(l); }); return n; }
+// who holds the pixel memory, for the refusal log: each connection's images and assets (biggest named), freeing, Waze, other
+function memBreakdown() {
+    const by = {};
+    layers.forEach((l) => {
+        if (!l.image) return;
+        const b = by[l.app] || (by[l.app] = { n: 0, big: [] });
+        const c = costOf(l); b.n += c; b.big.push([c, l.kind + ' ' + l.ref + ' ' + l.iw + 'x' + l.ih]);
+    });
+    const parts = Object.keys(by).map((a) => a + ' ' + mib(by[a].n) + ' (' + by[a].big.sort((x, y) => y[0] - x[0]).slice(0, 3).map((x) => x[1] + ' ' + mib(x[0])).join(', ') + ')');
+    if (freeing) parts.push('freeing ' + mib(freeing));
+    if (wazeBytes()) parts.push('Waze ' + mib(wazeBytes()));
+    if (OTHER_BYTES) parts.push('other ' + mib(OTHER_BYTES));
+    return mib(pixelBytes()) + ' of ' + mib(PIXEL_BYTES) + ': ' + parts.join('; ');
+}
 function layerCount() { let n = 0; layers.forEach((l) => { if (l.kind !== 'asset') n++; }); return n; }
 const TOTAL_ASSETS = 32, ASSETS_PER_CLIENT = 16;   // CompositorLimits assets / assets_per_client
 const mib = (b) => (b / 1048576).toFixed(1) + ' MiB';
@@ -385,6 +399,7 @@ const renderServer = net.createServer((sock) => {
                 const [tw, th] = TARGETS[m.target];
                 if (layerCount() >= TOTAL_LAYERS) return refuse('layer', m.ref, 'too many layers');
                 if (m.kind === 'image' && PIXEL_BYTES && m.iw > 0 && m.ih > 0 && pixelBytes() + m.iw * m.ih * 8 > PIXEL_BYTES) {
+                    log('warn', 'bench: pixel memory at the refusal: ' + memBreakdown() + '; this layer ' + m.iw + 'x' + m.ih + ' wants ' + mib(m.iw * m.ih * 8));
                     return refuse('layer', m.ref, "the service's pixel memory is full");
                 }
                 const nl = {

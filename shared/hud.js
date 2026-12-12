@@ -1452,6 +1452,7 @@ class HudApp {
             const w = this._widgetOf(ci, ref);
             this.log.warn('refused ' + op + ' on ' + ref + tag + (w ? ' (' + w + ')' : '') + ': ' + reason + (line ? ' [' + line + ']' : ''));
             if (op === 'drop' && /no such layer/.test(String(reason))) return;      // a layer the service had refused anyway
+            if (this._memRetry(op, reason)) return;
             if (!this.gtextOff && this._gtextRefused(ci, op, ref, w)) {
                 this.gtextOff = true;
                 this.log.warn('speed readouts: the car refused a GPU readout\'s ' + (op === 'asset' ? 'atlas' : op) + ' (' + reason + '); the plain readouts until the app restarts');
@@ -1882,6 +1883,25 @@ class HudApp {
             pen += g.advance + sp;
         });
         return { gc, gl };
+    }
+    /**
+     * "pixel memory is full" right after a theme switch: the last theme's pictures were dropped, but on other connections,
+     * and the service reads each connection on its own, so the new theme's pictures can arrive before those drops are
+     * done (the bench, Dec 12 2026: Beerus's 4.8 MiB sky on connection 2 still held when Batman's 6.1 MiB sky came on
+     * connection 0, with the HUD and Waze's map on its own slot 16.0 of 16 MiB: Batman's rpm_l and gear refused, 7.9 MiB
+     * once settled), and the car frees dropped memory late too (the owner's log, Dec 10 2026). So the theme is built once
+     * more 600 ms later, under the welcome, instead of showing without those layers (or the speed readouts falling back to
+     * the plain ones for good). Once per switch: a refusal within 10 s of the retry is handled as before.
+     */
+    _memRetry(op, reason) {
+        if (!/pixel memory is full/.test(String(reason)) || (op !== 'layer' && op !== 'asset')) return false;
+        if (!this.switchAt || Date.now() - this.switchAt > 5000) return false;
+        if (this.memRetryAt && Date.now() - this.memRetryAt < 10000) return false;
+        this.memRetryAt = Date.now();
+        this.log.info('pixel memory full during the switch to "' + this.activeName + '" (the last theme\'s pictures not freed yet): built again in 0.6 s');
+        clearTimeout(this.memRetryT);
+        this.memRetryT = setTimeout(() => { this.memRetryT = null; this._rebuild(); }, 600);
+        return true;
     }
     /** Whether a refusal is a gtext readout's: its atlas asset, or its layer or binding. */
     _gtextRefused(ci, op, ref, wid) {
@@ -3319,6 +3339,7 @@ class HudApp {
         this.car.setRedline(this.setting('redline'));
         const name = this._layoutName();
         if (name !== this.activeName) {
+            this.switchAt = Date.now();      // _memRetry: a refusal soon after is the last theme's memory not freed yet
             // a theme change while the cluster already shows counts as this theme showing (the guard and its marker)
             const shown = this.targetState && this.targetState.state === 'shown';
             if (shown && name !== 'off') { this.guardShown = { name, at: Date.now() }; this._guardLive(name); } else this._guardLive(null);
