@@ -14,7 +14,7 @@
  *     z the lightning flash, w the pixel size (the Game Boi window). Made again only when the kind changes.
  *
  * Styles (look().style): 'searchlight' (Batman), 'ghosts' (Mario), 'warp' (Beerus Space), 'boot' (the Game Boi
- * consoles: a CRT powering on and off), 'spots' (Dark Man: the helicopters' searchlights), and 'iris' for any other theme (a ring of the theme's colour). A layout may
+ * consoles: a CRT powering on and off), 'spots' (Joker: the helicopters' searchlights), and 'iris' for any other theme (a ring of the theme's colour). A layout may
  * carry its own: "intro": { "style", "color" } and "weather": { "rect": [x, y, w, h], "z", "pixel", "color" }.
  *
  * The clock is ours (16 ms while something moves): the renderer's u_time didn't move effects on the car (mario.js).
@@ -76,7 +76,7 @@ void main() {
     vec3 night = vec3(0.012, 0.016, 0.04) + vec3(0.02, 0.03, 0.07) * (1.0 - v_uv.y);
     gl_FragColor = vec4(mix(night * cover, u_col.rgb, glow / a), a);
 }`,
-    // Dark Man: the two helicopters' searchlights switch on, their beams reach down to the pools, and the city opens out
+    // Joker: the two helicopters' searchlights switch on, their beams reach down to the pools, and the city opens out
     // from the two pools of light until they meet
     spots: `
 float seg(vec2 p, vec2 a, vec2 b, float w0, float w1) {
@@ -86,7 +86,7 @@ float seg(vec2 p, vec2 a, vec2 b, float w0, float w1) {
 void main() {
     vec2 p = v_uv * vec2(${W}.0, ${CH}.0);
     float ph = u_ph.x;
-    vec2 A = vec2(625.0, 430.0), B = vec2(1255.0, 430.0);
+    vec2 A = vec2(612.0, 430.0), B = vec2(1240.0, 430.0);
     float reach = smoothstep(0.02, 0.3, ph);
     float on = step(0.002, ph) * (1.0 - smoothstep(0.75, 1.0, ph));
     float beam = (seg(p, vec2(400.0, 200.0), mix(vec2(400.0, 200.0), A, reach), 4.0, 60.0) + seg(p, vec2(1480.0, 200.0), mix(vec2(1480.0, 200.0), B, reach), 4.0, 60.0)) * 0.55 * on;

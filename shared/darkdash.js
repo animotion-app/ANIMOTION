@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Dark Man cluster theme (Dec 12 2026): the owner's neon night city (a man in a long coat on a rooftop, the moon behind
+ * Joker cluster theme (Dec 12 2026): the owner's neon night city (a man in a long coat on a rooftop, the moon behind
  * him, a storm), carried out to the whole panel with its colours pushed to neon, and two helicopters whose searchlights
  * end in pools of light facing the driver: the gauges are stencilled into those pools, so they look part of the picture
  * (the owner: "blend in with the background ... not like overlays"). Ported from the owner's idv7lol theme "Dark Man".
@@ -12,8 +12,8 @@
  *             blinking, the three lightning bolts striking now and then (more often in Sport), the coat swaying in the
  *             wind (faster with the speed), the two searchlight beams with the rain falling through them and through the
  *             pools, the two helicopters hovering (rotors spinning, tail lights blinking, the lamps flaring) and in Sport a
- *             red-magenta gel on the pools. The Waze window (BC button): a shaft of moonlight falls from the moon to the
- *             middle and the window opens in its pool, over the man.
+ *             red-magenta gel on the pools. The Waze window (BC button): a third helicopter flies in from the top right and
+ *             shines its searchlight down between the pools; the window opens in its pool of light, over the man.
  *   darkring  a gauge cut into a pool's gobo: "segments" segments of a ring (or a straight strip) that let the light
  *             through from the start with the value (speed, rpm, fuel, oil); "at": the light's amber from, red from
  *             (fractions of the gauge; a negative first: all of it red under that fraction, for the fuel).
@@ -27,15 +27,15 @@
  * half size), 990..1407 the city lights for panel rows LY0..LY1 (1..63 a light that flickers off now and then, 64..127 one
  * that flashes, by id; 128..255 a red rooftop light and its glow, 128 + 127 x how much), from R0 the moving parts (AT below): the coat (brightness, alpha, Cb, Cr), the helicopter
  * (brightness, alpha, Cb, Cr) and the bolts' light.
- * darksky uniforms: u_ctex, u_clock, u_cm (sport 0..1, speed 0..1, revs 0..1, 0), u_cb (the moonlight 0..1, the window 0..1, 0, 0)
+ * darksky uniforms: u_ctex, u_clock, u_cm (sport 0..1, speed 0..1, revs 0..1, 0), u_cb (the third helicopter's flight and light 0..1, the window 0..1, 0, 0)
  * darkring:         u_size, u_value 0..1, u_seg (segments, gap: degrees on a ring / px on a strip, start degrees, sweep
  *                   degrees), u_ring (a ring: centre x, y in the layer, r0, r1; a strip: x, y, w, -h), u_at, u_lit u_amb u_red
  */
 
 const LW = 1920, LH = 660;
 const AT_H = 1680, LROW = 990, LY0 = 228, LY1 = 646, R0 = 1408;   // tools/bake_dark_art.py
-const POOL = { left: [625, 430], right: [1255, 430], r: 145 };    // the two pools of light (the lenses)
-const RING = { r0: 117, r1: 132, start: 135, sweep: 270, segs: 40, gap: 1.6 };
+const POOL = { left: [612, 430], right: [1240, 430], r: 165 };    // the two pools of light (the lenses); 1.9.51: bigger (was 145)
+const RING = { r0: 133, r1: 150, start: 135, sweep: 270, segs: 40, gap: 1.6 };
 const COAT = [822, 318, 224, 234];                                // the coat's box on the panel
 const HELI = { w: 228, h: 104, lamp: [88, 88], hub: [112, 30], tail: [210, 37] };   // the helicopter sprite (its own px)
 const LAMP = { left: [400, 200], right: [1480, 200] };            // the searchlights; the left helicopter is mirrored
@@ -43,11 +43,13 @@ const BOLTS = [[372, 168, 218, 182], [1436, 132, 184, 160], [786, 196, 98, 138]]
 const AT = { coat: [0, R0], heli: [680, R0], bolts: [[1380, R0], [680, R0 + 112], [870, R0 + 112]] };
 const BEACONS = [[36, 276], [83, 267], [213, 271], [260, 276], [324, 457], [1155, 568]];
 const MOON = [960, 214];
-// the Waze window (the layout's mapWin): over the man, between the pools
-const MAP_RECT = [786, 170, 308, 420], MAP_MID = [940, 380];
+// the Waze window (the layout's mapWin): over the man, between the pools, under the third helicopter (1.9.51) that flies in
+// from the top right (HELI3: from, to: its searchlight's place) and shines its searchlight down for the window to open in
+const MAP_RECT = [796, 232, 288, 372], MAP_MID = [940, 418];
+const HELI3 = { from: [1640, 10], to: [1200, 190] };
 // what the layout places in the pools (tools/gen_dark_cluster.js): bars (x, y, w, h), text centres / right edges (panel px)
-const BAR = { fuel: [585, 517, 48, 10], oil: [1209, 517, 36, 10] };
-const SPOT = { speed: [625, 418], unit: [625, 482], fuelRight: [680, 522], rpm: [1255, 350], gear: [1255, 422], mode: [1255, 486], oilRight: [1330, 522] };
+const BAR = { fuel: [560, 525, 50, 11], oil: [1188, 525, 40, 11] };
+const SPOT = { speed: [612, 414], unit: [612, 492], fuelRight: [690, 530], rpm: [1240, 336], gear: [1240, 418], mode: [1240, 496], oilRight: [1324, 530] };
 
 const f = (n) => (+n).toFixed(4);
 const v2 = (a) => 'vec2(' + f(a[0]) + ', ' + f(a[1]) + ')';
@@ -68,17 +70,24 @@ const COMMON = [
     '    return clamp(a, 0.0, 1.0);',
     '}',
     // a searchlight's beam at p (lamp L, pool C): its haze (0..1) and where rain in it shows (0..1)
-    'vec2 beam(vec2 p, vec2 L, vec2 C, float t) {',
+    'vec2 beam(vec2 p, vec2 L, vec2 C, float R, float t) {',
     '    vec2 v = C - L; float dd = length(v); vec2 u = v / dd;',
     '    vec2 q = p - L; float al = dot(q, u), pe = dot(q, vec2(-u.y, u.x));',
-    '    float tb = ' + f(POOL.r) + ' / sqrt(dd * dd - ' + f(POOL.r * POOL.r) + ');',
+    '    float tb = R / sqrt(dd * dd - R * R);',
     '    float e = clamp((al * tb - abs(pe)) / (2.0 + al * 0.05), 0.0, 1.0);',
     '    float dc = length(p - C);',
-    '    float stop = dd - ' + f(POOL.r * POOL.r) + ' / dd;',
-    '    float m = e * smoothstep(' + f(POOL.r - 14) + ', ' + f(POOL.r + 12) + ', dc) * smoothstep(stop + 6.0, stop - 6.0, al) * smoothstep(0.0, 8.0, al);',
+    '    float stop = dd - R * R / dd;',
+    '    float m = e * smoothstep(R - 14.0, R + 12.0, dc) * smoothstep(stop + 6.0, stop - 6.0, al) * smoothstep(0.0, 8.0, al);',
     '    float core = exp(-pow(pe / (al * tb * 0.45 + 0.1), 2.0));',
     '    float fl = 0.93 + 0.07 * sin(t * 9.0 + L.x);',
-    '    return vec2(m * (0.20 + 0.16 * core + 0.10 * al / dd) * fl, max(m * (0.45 + 0.4 * core), smoothstep(' + f(POOL.r + 6) + ', ' + f(POOL.r - 14) + ', dc) * 0.55));',
+    '    return vec2(m * (0.20 + 0.16 * core + 0.10 * al / dd) * fl, max(m * (0.45 + 0.4 * core), smoothstep(R + 6.0, R - 14.0, dc) * 0.55));',
+    '}',
+    // rain catching the light: streaks falling, slanted
+    'float rainAt(vec2 p, float t) {',
+    '    vec2 rq = vec2(p.x + p.y * 0.25, p.y - t * 260.0) / vec2(11.0, 34.0);',
+    '    vec2 rc = floor(rq), rf = fract(rq);',
+    '    float rh = hs(rc.x * 7.13 + rc.y * 1.37);',
+    '    return step(0.72, rh) * smoothstep(0.13, 0.02, abs(rf.x - 0.2 - 0.6 * fract(rh * 17.0))) * smoothstep(0.0, 0.25, rf.y) * smoothstep(0.75, 0.45, rf.y);',
     '}',
     // a helicopter (its searchlight at L, mirrored when mir is 1) laid over col: the picture's helicopter, a bob, the rotor
     // spinning (a faint disc and two blade pairs), the tail light blinking, the lamp flaring
@@ -172,30 +181,33 @@ const SKY_FS = [
     '        cc *= 1.0 + 0.12 * wg * sin(t * 4.36 - (968.0 - p.x) / 46.0 - (p.y - 400.0) / 70.0 + 1.0);',
     '        col = mix(col, cc, a);',
     '    }',
-    // the two searchlight beams and the rain falling through them and the pools (one rain for both)
+    // the Waze window (1.9.51, the owner: another helicopter shines a spotlight for it): u_cb.x 0..1, the third helicopter
+    // flies in from the top right (to 0.55), then its searchlight comes on and a pool of light swells in the middle, and the
+    // window opens in it (u_cb.y); closing plays it backwards: the light goes out and the helicopter flies off
+    '    float fly = smoothstep(0.0, 0.55, u_cb.x), lit = smoothstep(0.5, 1.0, u_cb.x) * (1.0 - 0.4 * u_cb.y);',
+    '    vec2 L3 = mix(' + v2(HELI3.from) + ', ' + v2(HELI3.to) + ', fly) - vec2(0.0, 26.0 * sin(fly * 3.14159));',
+    '    float wz = step(0.001, u_cb.x);',
+    // the side helicopters' beams and the rain falling through them and their pools (one routine for both)
     '    if (p.y < ' + f(POOL.left[1] + POOL.r + 8) + ' && (p.x < ' + f(POOL.left[0] + POOL.r + 8) + ' || p.x > ' + f(POOL.right[0] - POOL.r - 8) + ')) {',
     '        float lf = step(p.x, 960.0);',
-    '        vec2 bm = beam(p, mix(' + v2(LAMP.right) + ', ' + v2(LAMP.left) + ', lf), mix(' + v2(POOL.right) + ', ' + v2(POOL.left) + ', lf), t);',
-    '        vec2 rq = vec2(p.x + p.y * 0.25, p.y - t * 260.0) / vec2(11.0, 34.0);',
-    '        vec2 rc = floor(rq), rf = fract(rq);',
-    '        float rh = hs(rc.x * 7.13 + rc.y * 1.37);',
-    '        float rain = step(0.72, rh) * smoothstep(0.13, 0.02, abs(rf.x - 0.2 - 0.6 * fract(rh * 17.0))) * smoothstep(0.0, 0.25, rf.y) * smoothstep(0.75, 0.45, rf.y);',
-    '        float a = clamp(bm.x + rain * bm.y * 0.8, 0.0, 0.85);',
-    '        col = mix(col, vec3(0.839, 0.894, 1.0), a);',
+    '        vec2 bm = beam(p, mix(' + v2(LAMP.right) + ', ' + v2(LAMP.left) + ', lf), mix(' + v2(POOL.right) + ', ' + v2(POOL.left) + ', lf), ' + f(POOL.r) + ', t);',
+    '        col = mix(col, vec3(0.839, 0.894, 1.0), clamp(bm.x + rainAt(p, t) * bm.y * 0.8, 0.0, 0.85));',
     '    }',
-    // the helicopters
-    '    if (p.y < 240.0 && (p.x < 560.0 || p.x > 1320.0)) {',
+    // the third helicopter's beam and its own pool of light in the middle (the side pools are painted in the picture), over
+    // the side beams where they cross
+    '    if (lit > 0.001 && p.x > 760.0 && p.x < 1225.0 && p.y > 150.0 && p.y < 612.0) {',
+    '        float br = mix(20.0, 175.0, lit);',
+    '        vec2 b3 = beam(p, L3, ' + v2(MAP_MID) + ', br, t);',
+    '        float pool = smoothstep(br + 26.0, br - 34.0, length(p - ' + v2(MAP_MID) + ')) * 0.6;',
+    '        col = mix(col, vec3(0.839, 0.894, 1.0), clamp((b3.x * 1.5 + pool + rainAt(p, t) * b3.y * 0.8) * min(1.0, lit * 1.6), 0.0, 0.85));',
+    '    }',
+    // the helicopters (the third while it flies in, hovers or flies off)
+    '    bool h3 = wz > 0.5 && abs(p.x - L3.x - 26.0) < 128.0 && p.y > L3.y - 104.0 && p.y < L3.y + 32.0;',
+    '    if (h3 || (p.y < 240.0 && (p.x < 560.0 || p.x > 1320.0))) {',
     '        float lh = step(p.x, 960.0);',
-    '        col = heli(col, p, mix(' + v2(LAMP.right) + ', ' + v2(LAMP.left) + ', lh), lh, t);',
-    '    }',
-    // the Waze window opening (u_cb.x 0..1, then the window grows: u_cb.y): a shaft of moonlight falls from the moon to the
-    // middle and a pool of it swells there for the window to open in; closing, it goes back
-    '    if (u_cb.x > 0.001) {',
-    '        vec2 M = ' + v2(MOON) + ', C = ' + v2(MAP_MID) + ', v = C - M;',
-    '        float bu = dot(p - M, v) / dot(v, v), bt = clamp(bu, 0.0, 1.0);',
-    '        float shaft = exp(-pow(length(p - M - bt * v) / (10.0 + bt * 120.0 * u_cb.x), 2.0)) * step(0.0, bu) * smoothstep(1.3, 1.0, bu) * 0.55;',
-    '        float spot = exp(-pow(length((p - C) * vec2(1.0, 0.8)) / (30.0 + 190.0 * u_cb.x), 2.0)) * smoothstep(0.5, 1.0, u_cb.x) * 0.7 * (1.0 - u_cb.y);',
-    '        col = mix(col, vec3(0.80, 0.86, 1.0), clamp((shaft + spot) * mix(1.0, 0.5, u_cb.y), 0.0, 0.9) * min(1.0, u_cb.x * 4.0));',
+    '        vec2 hl = mix(' + v2(LAMP.right) + ', ' + v2(LAMP.left) + ', lh);',
+    '        if (h3) { hl = L3; lh = 0.0; }',
+    '        col = heli(col, p, hl, lh, t);',
     '    }',
     '    gl_FragColor = vec4(col, 1.0);',
     '}',
@@ -235,4 +247,4 @@ const RING_FS = [
     '}',
 ].join('\n');
 
-module.exports = { darksky: SKY_FS, darkring: RING_FS, layout: { LW, LH, POOL, RING, COAT, HELI, LAMP, BOLTS, BEACONS, MOON, MAP_RECT, MAP_MID, BAR, SPOT } };
+module.exports = { darksky: SKY_FS, darkring: RING_FS, layout: { LW, LH, POOL, RING, COAT, HELI, LAMP, BOLTS, BEACONS, MOON, MAP_RECT, MAP_MID, HELI3, BAR, SPOT } };

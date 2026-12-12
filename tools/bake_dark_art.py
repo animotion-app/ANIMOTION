@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bake the Dark Man cluster's art and fonts (shared/darkdash.js draws them), from the owner's idv7lol theme "Dark Man"
+"""Bake the Joker cluster's art and fonts (shared/darkdash.js draws them), from the owner's idv7lol theme "Dark Man"
 (Dec 12 2026): the owner's neon night-city picture (a man in a long coat on a rooftop, the moon behind him, a storm),
 carried out to the whole panel, its colours pushed to neon, and two helicopters whose searchlights end in pools of light
 facing the driver: the gauges are stencilled into those pools (speed and fuel left; revs, gear, drive mode and oil right).
@@ -16,6 +16,13 @@ facing the driver: the gauges are stencilled into those pools (speed and fuel le
                          light: the bolt and its glow on the clouds)
   apps/custom_allinone/hud/fonts/dm_*.json     the font traced from the owner's font sheet, soft-edged like a shadow
                                                thrown by a stencil in the searchlight
+  apps/custom_allinone/hudw/art/dark-card(-sport).json  the HUD's emblem: a Joker playing card in neon, a purple card with
+                                               a green J (RGBA 96 x 112; Sport: brighter, a red-magenta glow)
+  apps/custom_allinone/hudw/fonts/dm_h_*.json  the HUD's sizes of the font
+  apps/custom_allinone/art/dark-screen-*.json   the centre screen's pictures (shared/dark_screen.js): the panel at rest with
+                                               the helicopters' beams, Comfort and Sport (the red-magenta gel), 1600 x 520
+                                               (brightness) + 1600 x 260 (Cb | Cr)
+  apps/custom_allinone/art/dm_c_*.json          the screen's sizes of the font
 
     python3 tools/bake_dark_art.py              # needs Pillow, numpy, opencv (cv2)
     DARK_PREVIEW=/tmp/dark python3 tools/bake_dark_art.py     # also saves the full-size pictures there
@@ -35,16 +42,16 @@ W, H, LH = 1920, 720, 660
 # shared/darkdash.js
 AT_H, LROW, LY0, LY1, R0 = 1680, 990, 228, 646, 1408
 S, OX, OY = 0.80, 148, 120                       # the picture (2048 x 768) on the panel: scale and place
-CL, CR, R = (625, 430), (1255, 430), 145         # the two pools of light (the lenses), their radius
-RING_R0, RING_R1, A0, SWEEP, NSEG, SEG_GAP = 117, 132, 135.0, 270.0, 40, 1.6
+CL, CR, R = (612, 430), (1240, 430), 165         # the two pools of light (the lenses), their radius (1.9.51: was 145)
+RING_R0, RING_R1, A0, SWEEP, NSEG, SEG_GAP = 133, 150, 135.0, 270.0, 40, 1.6
 COAT = (822, 318, 224, 234)                      # the coat's box on the panel
 HELI_W, HELI_H = 228, 104                        # the helicopter (the picture's own, 0.8 of its size)
 BEACONS = [(36, 276), (83, 267), (213, 271), (260, 276), (324, 457), (1155, 568)]
 BOLTS = {'left': (372, 168, 218, 182), 'right': (1436, 132, 184, 160), 'mid': (786, 196, 98, 138)}
 # where each moving part sits in the atlas (x, y)
 AT = {'coat': (0, R0), 'heli': (680, R0), 'bolt_left': (1380, R0), 'bolt_right': (680, R0 + 112), 'bolt_mid': (870, R0 + 112)}
-FUEL_BAR = (585, 517, 48, 10)                    # the fuel and oil strips (darkring bars in the layout)
-OIL_BAR = (1209, 517, 36, 10)
+FUEL_BAR = (560, 525, 50, 11)                    # the fuel and oil strips (darkring bars in the layout)
+OIL_BAR = (1188, 525, 40, 11)
 BEAM = np.array([214, 228, 255], np.float32)     # the searchlights' cool white (RGB)
 SHADOW = np.array([14, 16, 34], np.float32)      # what a stencil leaves in the light: the dark rainy night
 rng = np.random.default_rng(11)
@@ -559,8 +566,98 @@ def bake_font(sheet, name, cap, chars, track=0.06, folder=None):
 
 DIG = '0123456789'
 AZ = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-FONTS = [('dm_speed', 76, DIG + '-'), ('dm_rpm', 26, DIG + '-'), ('dm_gear', 86, DIG + 'PRND-'),
-         ('dm_label', 17, ' ' + AZ + '/+'), ('dm_val', 17, DIG + '-%°CF')]
+FONTS = [('dm_speed', 90, DIG + '-'), ('dm_rpm', 31, DIG + '-'), ('dm_gear', 100, DIG + 'PRND-'),
+         ('dm_label', 20, ' ' + AZ + '/+'), ('dm_val', 20, DIG + '-%°CF')]
+
+
+# ------------------------------------------------------------------------------------------------- the HUD's emblem
+PURPLE = np.array([178, 70, 255]) / 255.0
+GREEN = np.array([57, 255, 120]) / 255.0
+
+
+def bake_card(sheet, sport, w=96, h=112):
+    """A Joker playing card in neon (the owner: the Joker colours): a purple card outline with small purple diamonds in two
+    corners and a big green J in the traced font; Sport brighter, its glow red-magenta."""
+    s = 4
+    m = np.zeros((h * s, w * s), np.uint8)
+    cw, ch = int(w * 0.70 * s), int(h * 0.84 * s)
+    x0, y0 = (w * s - cw) // 2, (h * s - ch) // 2
+    r = int(9 * s)
+    cv2.rectangle(m, (x0 + r, y0), (x0 + cw - r, y0 + ch), 255, -1)
+    cv2.rectangle(m, (x0, y0 + r), (x0 + cw, y0 + ch - r), 255, -1)
+    for cx, cy in ((x0 + r, y0 + r), (x0 + cw - r, y0 + r), (x0 + r, y0 + ch - r), (x0 + cw - r, y0 + ch - r)):
+        cv2.circle(m, (cx, cy), r, 255, -1)
+    inner = cv2.erode(m, np.ones((int(3.2 * s), int(3.2 * s)), np.uint8))
+    frame = (m.astype(np.float32) - inner) / 255
+    pip = np.zeros_like(m)
+    for cx, cy in ((x0 + int(11 * s), y0 + int(13 * s)), (x0 + cw - int(11 * s), y0 + ch - int(13 * s))):
+        d = int(5 * s)
+        cv2.fillPoly(pip, [np.array([(cx, cy - d), (cx + int(d * .7), cy), (cx, cy + d), (cx - int(d * .7), cy)])], 255)
+    frame = cv2.resize(np.maximum(frame, pip / 255.0), (w, h), interpolation=cv2.INTER_AREA)
+    J = sheet.cell('J', int(h * 0.56))
+    jm = np.zeros((h, w), np.float32)
+    jy, jx = (h - J.shape[0]) // 2, (w - J.shape[1]) // 2
+    jm[jy:jy + J.shape[0], jx:jx + J.shape[1]] = J
+    gl_c = np.array([1.0, 0.25, 0.65]) if sport else PURPLE
+    k = 1.25 if sport else 1.0
+    glow = np.clip((cv2.GaussianBlur(frame, (0, 0), 4) * 1.4 + cv2.GaussianBlur(jm, (0, 0), 4) * 0.9) * k, 0, 0.8 if sport else 0.6)
+    A = np.clip(np.maximum.reduce([frame, jm, glow]), 0, 1)
+    rgb = (PURPLE * (frame * (1 - jm))[..., None] + GREEN * jm[..., None] + gl_c * (glow * (1 - np.maximum(frame, jm)))[..., None])
+    rgb = rgb / np.maximum(np.maximum(frame * (1 - jm) + jm + glow * (1 - np.maximum(frame, jm)), 1e-4), 1e-4)[..., None]
+    rgb = np.clip(rgb + 0.25 * np.maximum(frame, jm)[..., None], 0, 1)        # a white-hot core in the tubes
+    rgba = np.dstack([rgb, A])
+    folder = os.path.join(APP, 'hudw', 'art')
+    save_art('dark-card' + ('-sport' if sport else ''), w, h, (rgba * 255 + 0.5).astype(np.uint8).tobytes(), None, folder)
+    if PREVIEW: Image.fromarray((rgba * 255).astype(np.uint8), 'RGBA').save(os.path.join(PREVIEW, 'dark-card%s.png' % ('-sport' if sport else '')))
+
+
+# ------------------------------------------------------------------------------------------------- the centre screen
+SCR_K, SCR_DY = 1600 / 1920, 40      # panel px -> screen px: x * K, y * K - DY (shared/dark_screen.js)
+
+
+def beam_alpha(P, C, r=None):
+    """A searchlight's haze from lamp P to pool C (as shared/darkdash.js beam(), still): alpha 0..1, panel size."""
+    r = r or R
+    vx, vy = C[0] - P[0], C[1] - P[1]
+    dd = math.hypot(vx, vy); ux, uy = vx / dd, vy / dd
+    qx, qy = xx - P[0], yy - P[1]
+    al = qx * ux + qy * uy; pe = -qx * uy + qy * ux
+    tb = r / math.sqrt(dd * dd - r * r)
+    e = np.clip((al * tb - np.abs(pe)) / (2 + al * 0.05), 0, 1)
+    dc = np.hypot(xx - C[0], yy - C[1])
+    stop = dd - r * r / dd
+    m = e * ss((dc - (r - 14)) / 26) * ss((stop + 6 - al) / 12) * ss(al / 8)
+    core = np.exp(-(pe / (al * tb * 0.45 + 0.1)) ** 2)
+    return m * (0.20 + 0.16 * core + 0.10 * al / dd)
+
+
+def gel(P):
+    """Sport: the pools take on the red-magenta gel (as the shader), P BGR float."""
+    dp = np.minimum(np.hypot(xx - CL[0], yy - CL[1]), np.hypot(xx - CR[0], yy - CR[1]))
+    pw = (ss((R + 30 - dp) / 40.0) * 0.32 + np.exp(-np.clip(dp - R, 0, None) / 30.0) * 0.12)[..., None]
+    tint = P * np.array([1.05, 0.55, 1.15]) + np.array([0.08, 0.0, 0.12]) * 255
+    return P * (1 - pw) + tint * pw
+
+
+def bake_screen(rest, tag):
+    P = rest.astype(np.float32)
+    a = np.clip(beam_alpha((400, 200), CL) + beam_alpha((1480, 200), CR), 0, 0.85)[..., None]
+    P = P * (1 - a) + BEAM[::-1] * a
+    if tag == 'sport': P = gel(P)
+    rgb = np.clip(P[..., ::-1], 0, 255).astype(np.uint8)
+    im = Image.fromarray(rgb).resize((1600, round(H * SCR_K)), Image.LANCZOS).crop((0, SCR_DY, 1600, SCR_DY + 520))
+    Y, Cb, Cr = ycc(np.asarray(im).astype(np.float32) / 255)
+    folder = os.path.join(APP, 'art')
+    save_art('dark-screen-%s-y' % tag, 1600, 520, plane(Y, 1600, 520).tobytes(), 'r8', folder)
+    Cc = np.zeros((260, 1600), np.uint8)
+    Cc[:, :800] = plane(Cb, 800, 260); Cc[:, 800:] = plane(Cr, 800, 260)
+    save_art('dark-screen-%s-c' % tag, 1600, 260, Cc.tobytes(), 'r8', folder)
+    if PREVIEW: im.save(os.path.join(PREVIEW, 'dark-screen-%s.png' % tag))
+
+
+SCREEN_FONTS = [('dm_c_speed', 76, DIG + '-'), ('dm_c_rpm', 26, DIG + '-'), ('dm_c_gear', 84, DIG + 'PRND-'),
+                ('dm_c_val', 17, DIG + '-%°CF/ '), ('dm_c_label', 16, ' ' + AZ + '/-+')]
+HUD_FONTS = [('dm_h_speed', 50, DIG + '-'), ('dm_h_gear', 44, DIG + 'PRND-'), ('dm_h_label', 14, ' ' + AZ + '/-'), ('dm_h_rpm', 26, DIG + '-')]
 
 
 def preview(panel, coat, heli, bolts):
@@ -589,14 +686,21 @@ if __name__ == '__main__':
     for C in (CL, CR): bg = pool(bg, C)
     for C in (CL, CR): bg = ring_shadow(bg, C)
     bg = strip_shadow(bg, FUEL_BAR); bg = strip_shadow(bg, OIL_BAR)
-    bg = icon(bg, 'fuel', 18, CL[0] - 68, CL[1] + 92 - 15)
-    bg = icon(bg, 'oil', 16, CR[0] - 72, CR[1] + 92 - 14)
+    bg = icon(bg, 'fuel', 20, CL[0] - 82, CL[1] + 100 - 16)
+    bg = icon(bg, 'oil', 18, CR[0] - 82, CR[1] + 100 - 15)
     panel = np.clip(bg, 0, 255).astype(np.uint8)
     heli = helicopter(src)
     bake_sky(panel, lights, coat, heli, bolts)
     sheet = Sheet(os.path.join(SRC, 'font-sheet.png'))
     for name, cap, chars in FONTS:
         bake_font(sheet, name, cap, chars)
+    for name, cap, chars in HUD_FONTS:
+        bake_font(sheet, name, cap, chars, folder=os.path.join(APP, 'hudw', 'fonts'))
+    bake_card(sheet, False); bake_card(sheet, True)
+    for name, cap, chars in SCREEN_FONTS:
+        bake_font(sheet, name, cap, chars, folder=os.path.join(APP, 'art'))
+    rest = preview(panel, coat, heli, bolts)
+    bake_screen(rest, 'comfort'); bake_screen(rest, 'sport')
     if PREVIEW:
         cv2.imwrite(os.path.join(PREVIEW, 'dark-panel.png'), panel)
-        cv2.imwrite(os.path.join(PREVIEW, 'dark-rest.png'), preview(panel, coat, heli, bolts))
+        cv2.imwrite(os.path.join(PREVIEW, 'dark-rest.png'), rest)
