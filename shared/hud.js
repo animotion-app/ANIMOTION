@@ -4410,16 +4410,38 @@ class HudApp {
         // the owner, Dec 9 2026: the phone kept saying the car wasn't parked while it was: for testing, uploads are taken
         // whatever the car's speed and gear; what the car read is logged, to find why the check failed (_parkedSlow)
         if (kind !== 'clear') { const d = this.car.data(); this.log.info('phone upload (' + kind + '): speed ' + d.speed + ' km/h, gear ' + (d.stage || 'not known') + ', parked check ' + (this._parkedSlow() ? 'passes' : 'fails')); }
-        if (kind === 'pic') return this.shows.savePicture(buf) ? null : 'The picture is the wrong size: update the phone page';
-        if (kind === 'clip') { if (typeof buf !== 'string') return 'Broken clip'; return this.shows.takeClip(buf) ? null : 'The clip is the wrong size: update the phone page'; }
+        if (kind === 'pic') { if (!this.shows.savePicture(buf)) return 'The picture is the wrong size: update the phone page'; this._hudShowcase(true); return null; }
+        if (kind === 'clip') { if (typeof buf !== 'string') return 'Broken clip'; if (!this.shows.takeClip(buf)) return 'The clip is the wrong size: update the phone page'; this._hudShowcase(true); return null; }
         if (kind === 'clear') {
             // the phone's Remove buttons: the picture or the clip
             const what = h && h.what;
-            if (what === 'pic' || what === 'clip') { this.shows.clear(what === 'pic' ? 'picture' : 'clip'); return null; }
+            if (what === 'pic' || what === 'clip') {
+                this.shows.clear(what === 'pic' ? 'picture' : 'clip');
+                if (!this.shows.hasPicture() && !this.shows.hasClip()) this._hudShowcase(false);
+                return null;
+            }
             return 'Nothing to remove';
         }
         gone();
         return 'This car does not know "' + kind + '": update Custom Clusters';
+    }
+    /**
+     * The HUD's phone link (the owner, Dec 12 2026: a video sent to the HUD never showed, because "Match the cluster theme"
+     * kept the theme's HUD up and came back on at every start). on: a picture or clip arrived, so the HUD shows Showcase
+     * (matching off, Showcase for every drive mode); main.js leaves matching off at the next start while the HUD is on
+     * Showcase. off: the phone removed the last of them, so the HUD matches the cluster again. The clip still plays only in Park.
+     */
+    _hudShowcase(on) {
+        if (this.target !== 'hud') return;
+        const s = this.ctx.settings, has = (k) => { try { return !!s.item(k); } catch (e) { return false; } };
+        if (on) {
+            if (has('follow')) s.set('follow', false);
+            ['hudLayout', 'inComfort', 'inSport', 'inEco'].forEach((k) => { if (has(k) && this.setting(k) !== 'sc') s.set(k, 'sc'); });
+            this.log.info('phone: picture or clip for the HUD, the HUD shows Showcase (Match the cluster theme off until another HUD is picked)');
+        } else if (has('follow') && this.setting('hudLayout') === 'sc') {
+            s.set('follow', true);
+            this.log.info('phone: nothing left to show, the HUD matches the cluster theme again');
+        }
     }
     /** Waze on Cluster's map showing on its own slot (the middle of BMW's dash): the picture there keeps out of its way. */
     _wazeOnMap() {
