@@ -298,6 +298,13 @@ THEMES.city = Object.assign({}, THEMES.rs, { name: 'Batman', fg: [255, 211, 106,
 THEMES.spider = Object.assign({}, THEMES.rs, { name: 'SpiderMan', fg: [255, 204, 100, 255], dim: [160, 120, 60, 255], label: [214, 160, 80, 255],
     accent: [255, 204, 100, 255], arc: [255, 204, 100, 255], line: [255, 204, 100, 255], head: [255, 204, 100, 255], gear: [255, 204, 100, 255],
     track: [40, 34, 48, 255], cityAmber: [255, 154, 31, 255], hot: [255, 59, 47, 255], cityOff: [0, 0, 0, 0], spiderWeb: [236, 242, 255, 255], glow: 0.35 });
+// Dark Man (layout dark): the numbers and words are the shadows a stencil throws into the searchlights (a dark night blue);
+// dmSpeed / dmRev the light through the speed and rev rings (the searchlights' cool white with a hint of green / pink),
+// dmAmb / dmRed the revs near the limit, low fuel and hot oil; dmMoon the Waze window's moonlight
+THEMES.dark = Object.assign({}, THEMES.rs, { name: 'Dark Man', fg: [14, 16, 34, 235], dim: [30, 32, 56, 220], label: [14, 16, 34, 235],
+    accent: [205, 220, 255, 255], arc: [145, 240, 203, 255], line: [145, 240, 203, 255], head: [14, 16, 34, 255], gear: [14, 16, 34, 235],
+    track: [14, 16, 34, 160], dmSpeed: [145, 240, 203, 255], dmRev: [206, 167, 255, 255], dmAmb: [233, 205, 155, 255], dmRed: [255, 120, 130, 255],
+    hot: [255, 120, 130, 255], cityAmber: [233, 205, 155, 255], cityOff: [0, 0, 0, 0], dmMoon: [205, 220, 255, 255], glow: 0 });
 // SpiderMan HUD (layouts spider / spider_sport): the cluster's LED amber, the unit a deeper amber; Sport a little brighter
 (function () {
     const mk = (name, fg, glow) => Object.assign({}, THEMES.mario, { name, fg, dim: [160, 120, 60, 255], label: [220, 168, 90, 255], gold: fg, arc: fg,

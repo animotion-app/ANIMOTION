@@ -185,6 +185,13 @@
  *             the owner's sunset city, at night in Sport (moon, stars, lit and flashing windows), aircraft lights blinking,
  *             and the swinging man with his web lines rippling in the wind (one R8 asset from tools/bake_spider_art.py, kept
  *             per connection and dropped when another theme shows; on the clock below). Its gauges are citywin columns.
+ *   darksky / darkring  effect layers, the Dark Man theme (shared/darkdash.js, layout from tools/gen_dark_cluster.js): the
+ *             owner's neon night city with its lights flickering, lightning, the coat swaying, two helicopters and their
+ *             searchlights ending in pools of light (one R8 asset from tools/bake_dark_art.py, kept per connection and
+ *             dropped when another theme shows; on the clock below), and a gauge cut into a pool's gobo ("signal", "min",
+ *             "max" like meter; "segments", "gap"; a ring: "ring": [cx, cy, r0, r1] in the layer, "start", "sweep"
+ *             degrees; a strip: "strip": [x, y, w, h] in the layer; "at": amber from, red from as fractions, a negative
+ *             first: all red under that fraction; "lit" / "amb" / "red": theme roles).
  * Text "outline" (a two-tone font with a fill atlas, hud_text.js): the glyph in that role, its fill in "color" / "color2";
  *   "sportOutline" / "sportColor" / "sportColor2": the roles while the car is in Sport.
  * Any image widget: "own": true gives it its own image layer instead of a place in a packed sheet (above).
@@ -434,7 +441,7 @@ const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
 // the Game Boi consoles that widen for the Waze window (u_e.x / u_gbm.z: px each way, hud.js mapShift)
 const GB_CONSOLES = { gbdash: true, gbcdash: true, gbcheat: true };
 // the picture themes' effect layers and the atlas each one samples (Batman, SpiderMan): u_cm, u_cb and the clock as citysky
-const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky' };
+const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky' };
 // Beerus Space layers that play the Waze window's opening (u_cb, as the skies above)
 const CB_BS = { bssky: true, bsaura: true };
 // theme levels (the owner, Dec 9 2026: every ID7 car): 0 full; 1 light: these decorative layers left out and the theme
@@ -451,7 +458,7 @@ const PROVE_MS = Number(process.env.ANIMOTION_PROVE_MS) || 10 * 60000;   // caut
 // choppy at 30), fire, heat shimmer, the pictures' sparks, the ghosts (cheap), the HUDs, the needles or the readouts.
 const SLOW_TYPES = { gbcdash: true, bssky: true, bsplanet: true };
 const SLOW_LOW = { gbcdash: true, bsplanet: true };
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
@@ -1923,7 +1930,7 @@ class HudApp {
         let layout = null;
         try { layout = name && name !== 'off' ? this.layouts.load(name) : null; } catch (e) { layout = null; }
         if (!layout) return use;
-        const SKY = { bssky: 'bs-sky', bsaura: 'bs-sky', bsplanet: 'bs-pl', citysky: 'city-sky', spidersky: 'spider-sky' };
+        const SKY = { bssky: 'bs-sky', bsaura: 'bs-sky', bsplanet: 'bs-pl', citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky' };
         layout.widgets.forEach((w) => {
             const ci = (w.conn || 0) + ':';
             if (w.font) { use.add(ci + w.font); use.add(ci + 'g:' + w.font + ':' + w.h); }
@@ -3368,6 +3375,7 @@ class HudApp {
             if (layout.widgets.some((w) => BS_TYPES[w.type])) { keep['bs-sky'] = true; keep['bs-pl'] = true; }
             if (layout.widgets.some((w) => w.type === 'citysky')) keep['city-sky'] = true;
             if (layout.widgets.some((w) => w.type === 'spidersky')) keep['spider-sky'] = true;
+            if (layout.widgets.some((w) => w.type === 'darksky')) keep['dark-sky'] = true;
             Array.from(this.bsTex.keys()).forEach((k) => {
                 const ref = this.bsTex.get(k), name = k.slice(k.indexOf(':') + 1);
                 if (keep[name]) return;
@@ -3922,6 +3930,18 @@ class HudApp {
             c.uniform(ref, 'u_amb', v4c('cityAmber'), { type: 'vec4' });
             c.uniform(ref, 'u_red', v4c('hot'), { type: 'vec4' });
             c.uniform(ref, 'u_off', v4c('cityOff'), { type: 'vec4' });
+        } else if (w.type === 'darkring') {
+            // a gauge cut into a Dark Man pool: a ring (centre, radii in the layer) or a strip (x, y, w, h in the layer)
+            const v4c = (k) => { const q = color(t, k); return [q[0] / 255, q[1] / 255, q[2] / 255, (isNum(q[3]) ? q[3] : 255) / 255]; };
+            const s = w.strip;
+            c.uniform(ref, 'u_size', [w.w, w.h]);
+            c.uniform(ref, 'u_value', [0]);
+            c.uniform(ref, 'u_seg', [w.segments || 10, isNum(w.gap) ? w.gap : 2, w.start || 0, w.sweep || 360], { type: 'vec4' });
+            c.uniform(ref, 'u_ring', s ? [s[0], s[1], s[2], -s[3]] : w.ring, { type: 'vec4' });
+            c.uniform(ref, 'u_at', w.at || [2, 2]);
+            c.uniform(ref, 'u_lit', v4c(w.lit || 'fg'), { type: 'vec4' });
+            c.uniform(ref, 'u_amb', v4c(w.amb || 'cityAmber'), { type: 'vec4' });
+            c.uniform(ref, 'u_red', v4c(w.red || 'hot'), { type: 'vec4' });
         } else if (w.type === 'bssky' || w.type === 'bsaura' || w.type === 'bsplanet') {
             // a simpler level may not declare every uniform or the sampler: only what its shader has is sent
             const fs = this.bsFs.get(w.id) || '', has = (u) => fs.indexOf(u) >= 0;
@@ -4773,7 +4793,7 @@ class HudApp {
             x.last = key;
             x.c.uniform(x.ref, 'u_value', [q]);
             x.c.uniform(x.ref, 'u_flash', [this.flash ? 1 : 0]);
-        } else if (w.type === 'arc' || w.type === 'meter' || w.type === 'citywin') {
+        } else if (w.type === 'arc' || w.type === 'meter' || w.type === 'citywin' || w.type === 'darkring') {
             // a meter with a "slot" (Dyno) shows the bar of whatever sensor that readout slot shows (TILE_BAR)
             let sig = w.signal, mn = w.min, mx = w.max, ab = false;
             if (w.slot) {

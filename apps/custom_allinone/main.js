@@ -32,7 +32,7 @@ const ActivatePage = require('./activate_page');
 const { Screens } = require('./screens_tab');
 
 // the theme categories: chips on the Themes and HUD layouts tabs (page.js catChips); BMW's own shows in every one
-const CATS = [{ id: 'all', name: 'All' }, { id: 'anime', name: 'Anime', themes: ['bs'] }, { id: 'gameboi', name: 'Game Boi', themes: ['gb', 'gbc', 'gbb'] }, { id: 'games', name: 'Games', themes: ['mario'] }, { id: 'heroes', name: 'Heroes', themes: ['city', 'spider'] }];
+const CATS = [{ id: 'all', name: 'All' }, { id: 'anime', name: 'Anime', themes: ['bs'] }, { id: 'gameboi', name: 'Game Boi', themes: ['gb', 'gbc', 'gbb'] }, { id: 'games', name: 'Games', themes: ['mario'] }, { id: 'heroes', name: 'Heroes', themes: ['city', 'spider', 'dark'] }];
 
 /** The HUD's copy of the engine and page modules, reading hudw.pack. */
 function hudModules() {
@@ -151,7 +151,7 @@ mgu.run({
 function openPage(ctx, e, host) {
     const page = new Page(ctx, e.cluster, {
         title: ctx.spec.title, what: 'cluster', host: host || undefined,
-        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', bs: 'space · purple fire in Sport', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport' } },
+        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', bs: 'space · purple fire in Sport', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport', dark: 'neon city · searchlights' } },
         tabs: ['look', 'hud', 'screens', 'bmw', 'map', 'phone', 'settings'],
         settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'slowBg', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'demo', 'memCheck', 'wazePark'],
         // the Settings tab's filters (page.js settingsTab); the HUD's settings are here too (its page has no Settings tab)

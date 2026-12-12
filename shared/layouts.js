@@ -37,6 +37,8 @@ const TYPES = {
     citysky: [],
     citywin: ['signal', 'min', 'max'],
     spidersky: [],
+    darksky: [],
+    darkring: ['signal', 'min', 'max'],
     bsaura: [],
     bsplanet: ['planet'],
     photo: [],
