@@ -98,8 +98,15 @@ let engines = null;
 function startEngines(ctx) {
     if (engines) return engines;
     dropGone(ctx.settings);
-    // the HUD matches the cluster theme again at every start, even if a layout picked by hand turned it off
-    try { if (ctx.settings.item('hud_follow') && ctx.settings.get('hud_follow') !== true) { ctx.settings.set('hud_follow', true); ctx.log.info('HUD: Match the cluster theme back on (app start)'); } } catch (err) { /* settings not ready */ }
+    // the HUD matches the cluster theme again at every start, even if a layout picked by hand turned it off; except on
+    // Showcase (the owner, Dec 12 2026: a picture or video sent to the HUD puts it on Showcase, and it stays until another
+    // HUD is picked or matching is turned back on)
+    try {
+        if (ctx.settings.item('hud_follow') && ctx.settings.get('hud_follow') !== true) {
+            if (ctx.settings.item('hud_hudLayout') && ctx.settings.get('hud_hudLayout') === 'sc') ctx.log.info('HUD: stays on Showcase (app start)');
+            else { ctx.settings.set('hud_follow', true); ctx.log.info('HUD: Match the cluster theme back on (app start)'); }
+        }
+    } catch (err) { /* settings not ready */ }
     const one = (make, what) => {
         try { const e = make(); e.start(); process.on('exit', () => { try { e.stop(); } catch (err) { /* exiting */ } }); return e; } catch (err) {
             ctx.log.error(what + ' failed to start: ' + (err && err.stack || err));
