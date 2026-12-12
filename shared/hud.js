@@ -1452,6 +1452,7 @@ class HudApp {
             const w = this._widgetOf(ci, ref);
             this.log.warn('refused ' + op + ' on ' + ref + tag + (w ? ' (' + w + ')' : '') + ': ' + reason + (line ? ' [' + line + ']' : ''));
             if (op === 'drop' && /no such layer/.test(String(reason))) return;      // a layer the service had refused anyway
+            if (this._memRetry(op, reason)) return;
             if (!this.gtextOff && this._gtextRefused(ci, op, ref, w)) {
                 this.gtextOff = true;
                 this.log.warn('speed readouts: the car refused a GPU readout\'s ' + (op === 'asset' ? 'atlas' : op) + ' (' + reason + '); the plain readouts until the app restarts');
@@ -1882,6 +1883,25 @@ class HudApp {
             pen += g.advance + sp;
         });
         return { gc, gl };
+    }
+    /**
+     * "pixel memory is full" right after a theme switch: the last theme's pictures were dropped, but on other connections,
+     * and the service reads each connection on its own, so the new theme's pictures can arrive before those drops are
+     * done (the bench, Dec 12 2026: Beerus's 4.8 MiB sky on connection 2 still held when Batman's 6.1 MiB sky came on
+     * connection 0, with the HUD and Waze's map on its own slot 16.0 of 16 MiB: Batman's rpm_l and gear refused, 7.9 MiB
+     * once settled), and the car frees dropped memory late too (the owner's log, Dec 10 2026). So the theme is built once
+     * more 600 ms later, under the welcome, instead of showing without those layers (or the speed readouts falling back to
+     * the plain ones for good). Once per switch: a refusal within 10 s of the retry is handled as before.
+     */
+    _memRetry(op, reason) {
+        if (!/pixel memory is full/.test(String(reason)) || (op !== 'layer' && op !== 'asset')) return false;
+        if (!this.switchAt || Date.now() - this.switchAt > 5000) return false;
+        if (this.memRetryAt && Date.now() - this.memRetryAt < 10000) return false;
+        this.memRetryAt = Date.now();
+        this.log.info('pixel memory full during the switch to "' + this.activeName + '" (the last theme\'s pictures not freed yet): built again in 0.6 s');
+        clearTimeout(this.memRetryT);
+        this.memRetryT = setTimeout(() => { this.memRetryT = null; this._rebuild(); }, 600);
+        return true;
     }
     /** Whether a refusal is a gtext readout's: its atlas asset, or its layer or binding. */
     _gtextRefused(ci, op, ref, wid) {
@@ -3319,6 +3339,7 @@ class HudApp {
         this.car.setRedline(this.setting('redline'));
         const name = this._layoutName();
         if (name !== this.activeName) {
+            this.switchAt = Date.now();      // _memRetry: a refusal soon after is the last theme's memory not freed yet
             // a theme change while the cluster already shows counts as this theme showing (the guard and its marker)
             const shown = this.targetState && this.targetState.state === 'shown';
             if (shown && name !== 'off') { this.guardShown = { name, at: Date.now() }; this._guardLive(name); } else this._guardLive(null);
@@ -4389,16 +4410,38 @@ class HudApp {
         // the owner, Dec 9 2026: the phone kept saying the car wasn't parked while it was: for testing, uploads are taken
         // whatever the car's speed and gear; what the car read is logged, to find why the check failed (_parkedSlow)
         if (kind !== 'clear') { const d = this.car.data(); this.log.info('phone upload (' + kind + '): speed ' + d.speed + ' km/h, gear ' + (d.stage || 'not known') + ', parked check ' + (this._parkedSlow() ? 'passes' : 'fails')); }
-        if (kind === 'pic') return this.shows.savePicture(buf) ? null : 'The picture is the wrong size: update the phone page';
-        if (kind === 'clip') { if (typeof buf !== 'string') return 'Broken clip'; return this.shows.takeClip(buf) ? null : 'The clip is the wrong size: update the phone page'; }
+        if (kind === 'pic') { if (!this.shows.savePicture(buf)) return 'The picture is the wrong size: update the phone page'; this._hudShowcase(true); return null; }
+        if (kind === 'clip') { if (typeof buf !== 'string') return 'Broken clip'; if (!this.shows.takeClip(buf)) return 'The clip is the wrong size: update the phone page'; this._hudShowcase(true); return null; }
         if (kind === 'clear') {
             // the phone's Remove buttons: the picture or the clip
             const what = h && h.what;
-            if (what === 'pic' || what === 'clip') { this.shows.clear(what === 'pic' ? 'picture' : 'clip'); return null; }
+            if (what === 'pic' || what === 'clip') {
+                this.shows.clear(what === 'pic' ? 'picture' : 'clip');
+                if (!this.shows.hasPicture() && !this.shows.hasClip()) this._hudShowcase(false);
+                return null;
+            }
             return 'Nothing to remove';
         }
         gone();
         return 'This car does not know "' + kind + '": update Custom Clusters';
+    }
+    /**
+     * The HUD's phone link (the owner, Dec 12 2026: a video sent to the HUD never showed, because "Match the cluster theme"
+     * kept the theme's HUD up and came back on at every start). on: a picture or clip arrived, so the HUD shows Showcase
+     * (matching off, Showcase for every drive mode); main.js leaves matching off at the next start while the HUD is on
+     * Showcase. off: the phone removed the last of them, so the HUD matches the cluster again. The clip still plays only in Park.
+     */
+    _hudShowcase(on) {
+        if (this.target !== 'hud') return;
+        const s = this.ctx.settings, has = (k) => { try { return !!s.item(k); } catch (e) { return false; } };
+        if (on) {
+            if (has('follow')) s.set('follow', false);
+            ['hudLayout', 'inComfort', 'inSport', 'inEco'].forEach((k) => { if (has(k) && this.setting(k) !== 'sc') s.set(k, 'sc'); });
+            this.log.info('phone: picture or clip for the HUD, the HUD shows Showcase (Match the cluster theme off until another HUD is picked)');
+        } else if (has('follow') && this.setting('hudLayout') === 'sc') {
+            s.set('follow', true);
+            this.log.info('phone: nothing left to show, the HUD matches the cluster theme again');
+        }
     }
     /** Waze on Cluster's map showing on its own slot (the middle of BMW's dash): the picture there keeps out of its way. */
     _wazeOnMap() {

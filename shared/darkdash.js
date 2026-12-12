@@ -45,7 +45,9 @@ const BEACONS = [[36, 276], [83, 267], [213, 271], [260, 276], [324, 457], [1155
 const MOON = [960, 214];
 // the Waze window (the layout's mapWin): over the man, between the pools, under the third helicopter (1.9.51) that flies in
 // from the top right (HELI3: from, to: its searchlight's place) and shines its searchlight down for the window to open in
-const MAP_RECT = [796, 232, 288, 372], MAP_MID = [940, 418];
+// 1.9.53: centred between the two gauges (their rings 762..1090, so 20 px clear of each) and at their height (430);
+// 1.9.51 grew the gauges round new centres but left the window at 796,232, 6 px from the rev ring and 34 from the speed one
+const MAP_RECT = [782, 244, 288, 372], MAP_MID = [926, 430];
 const HELI3 = { from: [1640, 10], to: [1200, 190] };
 // what the layout places in the pools (tools/gen_dark_cluster.js): bars (x, y, w, h), text centres / right edges (panel px)
 const BAR = { fuel: [560, 525, 50, 11], oil: [1188, 525, 40, 11] };
@@ -195,7 +197,7 @@ const SKY_FS = [
     '    }',
     // the third helicopter's beam and its own pool of light in the middle (the side pools are painted in the picture), over
     // the side beams where they cross
-    '    if (lit > 0.001 && p.x > 760.0 && p.x < 1225.0 && p.y > 150.0 && p.y < 612.0) {',
+    '    if (lit > 0.001 && p.x > ' + (MAP_MID[0] - 180).toFixed(1) + ' && p.x < 1225.0 && p.y > 150.0 && p.y < ' + (MAP_MID[1] + 194).toFixed(1) + ') {',
     '        float br = mix(20.0, 175.0, lit);',
     '        vec2 b3 = beam(p, L3, ' + v2(MAP_MID) + ', br, t);',
     '        float pool = smoothstep(br + 26.0, br - 34.0, length(p - ' + v2(MAP_MID) + ')) * 0.6;',
