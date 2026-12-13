@@ -1076,6 +1076,12 @@ class HudApp {
         if (!this.wzHud) return;
         const n = this._layoutName();
         const keep = this.wzHud.enabled() && this.size[0] === 800 && this.size[1] === 480 && !!n && n !== 'off';
+        if (!keep && this.wzHud.want) {
+            // why (for the car's log: a start-up blip let go of the window for a second, Dec 13 2026)
+            this.log.info('waze HUD: our window lets go (' + (!this.wzHud.enabled() ? 'the map on the HUD is off' : !n || n === 'off' ?
+                'our HUD off: ' + (this.screen && this.screen.yielded ? 'another app has the HUD' : this.claimBy ? this.claimBy + ' claims the HUD' :
+                    this.mergedYield ? 'the all-in-one app draws it' : this.vstate.hold() ? 'the switch-off guard' : 'layout off') : 'not an 800x480 HUD') + ')');
+        }
         this.wzHud.place(keep ? this._wzPlace() : null);
     }
     /**
@@ -1372,15 +1378,12 @@ class HudApp {
         if (!this.wzActive) return { x: o.x, y: o.y, scale: this._scale(), box: this._placedBox(), mx: o.x, my: o.y };
         // Waze's map in its window: the layout as _place puts it beside the window, and the window (the Position tab draws both)
         const b = this._placedBox(), f = this._wzFit(b), g = this._wzGeom();
-        const clip = (cb, xf) => {
-            if (!cb) return null;
-            const cx = b.x + b.w / 2, cy = b.y + b.h / 2, t = (x, y) => ({ x: cx + xf.sc * (x - cx) + xf.off.x, y: cy + xf.sc * (y - cy) + xf.off.y });
-            const a = t(cb.x, cb.y), z = t(cb.x + cb.w, cb.y + cb.h);
-            return { x: a.x - 2, y: a.y - 2, w: z.x - a.x + 4, h: z.y - a.y + 4 };
-        };
-        const band = f.band ? { x: f.band.off.x, y: f.band.off.y, scale: f.band.sc, clip: clip(this._contentBox(true), f.band) } : null;
+        // the parts placed apart, as boxes of the unmoved layout (a little room round them for glows): page.js cuts them
+        // out of the picture (previews.crop) and draws each where its own move and size put it
+        const pad = (cb) => cb ? { x: cb.x - 8, y: cb.y - 8, w: cb.w + 16, h: cb.h + 16 } : null;
+        const band = f.band ? { x: f.band.off.x, y: f.band.off.y, scale: f.band.sc, part: pad(this._contentBox(true)) } : null;
         return { x: f.off.x, y: f.off.y, scale: f.sc, box: b, mx: g.move.x, my: g.move.y, wz: Object.assign({ line: this.wzLine || '#ffffff', pct: g.pct }, g.map),
-            clip: band ? clip(this._contentBox(false), f) : null, band };
+            part: band ? pad(this._contentBox(false)) : null, band };
     }
 
     /** Whether `kind` ('temp', 'pressure', 'power', else speed and the rest) shows in US units (sensors.imperial). */

@@ -592,14 +592,18 @@ class Page {
         if (pic) {
             // the picture is the whole 800x480 HUD with the layout unmoved: move it, and scale it about the layout's centre
             const b = p.box, cx = b.w ? b.x + b.w / 2 : 400, cy = b.h ? b.y + b.h / 2 : 240;
-            const draw = (xf, c) => {
-                if (c) cv.clip(bx + Math.max(0, c.x) * k, by + Math.max(0, c.y) * k, Math.min(800, c.w) * k, Math.min(480, c.h) * k); else cv.clip(bx, by, bw, bh);
-                cv.image(pic.id, bx + (cx * (1 - xf.scale) + xf.x) * k, by + (cy * (1 - xf.scale) + xf.y) * k, 800 * k * xf.scale, 480 * k * xf.scale);
+            // a part of the layout (its box in the unmoved layout, or the whole HUD) where its move and size put it
+            const draw = (xf, part) => {
+                const im = part ? previews.crop(shown, part) : pic, r = part ? (im && im.rect) : { x: 0, y: 0, w: 800, h: 480 };
+                if (!im || !r) return;
+                cv.clip(bx, by, bw, bh);
+                cv.image(im.id, bx + (cx + xf.scale * (r.x - cx) + xf.x) * k, by + (cy + xf.scale * (r.y - cy) + xf.y) * k, r.w * k * xf.scale, r.h * k * xf.scale);
                 cv.noclip();
             };
-            // with Waze's window in Sport the rev bar sits above it on its own (hud.js placeInfo: band), the rest beside it
-            draw(p, p.band ? p.clip : null);
-            if (p.band) draw(p.band, p.band.clip);
+            // with Waze's window in Sport the rev bar sits above it on its own (hud.js placeInfo: band), the rest beside it:
+            // each cut out of the picture and drawn apart (no clip needed: the bench's software drawing ignores clips)
+            draw(p, p.band ? p.part : null);
+            if (p.band) draw(p.band, p.band.part);
         } else cv.text(shown === 'off' ? "BMW's own HUD" : 'no picture', bx + bw / 2, by + bh / 2 + 7, 18, C.dim, { align: 'center', literal: true });
         if (p.wz) {
             // Waze's map on the HUD now: its window where the HUD puts it, moved and sized with the rest (hud.js _wzGeom)

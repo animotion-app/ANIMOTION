@@ -39,7 +39,8 @@ const STALE_MS = 10000;          // a status file older than this: the tool isn'
 const RETRY_MS = 5000;           // between two sends (busy, error, or the status not showing it yet)
 const LINGER_MS = 800;           // connected this long after the command (its answer), then closed
 const OFF_GRACE_MS = 4000;       // the map gone this long before our HUD takes its room back (a reconnect, a pop-up)
-const SETTLE_MS = 3000;          // after a send, the status may round or clamp what we sent: what it says then is ours
+const SETTLE_MS = 3000;
+const RELEASE_MS = 3000;         // the window let go this long before the driver's own size goes back (start-up blips)          // after a send, the status may round or clamp what we sent: what it says then is ours
 const LIVE = { showing: true, starting: true, frozen: true };
 
 class WazeHud {
@@ -96,6 +97,9 @@ class WazeHud {
     place(p) {
         p = p ? WazeHud._p(p) : null;
         if (WazeHud._same(p, this.want) && !!p === !!this.want) return;
+        // let go: the driver's own back only if it stays let go (on the owner's car, Dec 13 2026, each start gave his 60 % back
+        // for a second and then asked for the window again: the map jumped)
+        if (!p && this.want) this.releaseAt = Date.now() + RELEASE_MS;
         this.want = p;
         this.ours = null;
         this.nextTry = 0;
@@ -110,13 +114,14 @@ class WazeHud {
         fs.stat(this.statusPath, (err, st) => {
             if (err || Date.now() - st.mtime.getTime() > STALE_MS) return this._update(null);
             fs.readFile(this.statusPath, 'utf8', (e, txt) => {
-                let s = null;
-                try {
-                    if (!e) {
-                        const j = JSON.parse(txt);
-                        if (j.hud !== undefined) s = { hud: j.hud === 1, state: String(j.hud_state || ''), pct: Number(j.hud_width_pct) || 0, x: Number(j.hud_x) || 0, y: Number(j.hud_y) || 0 };
-                    }
-                } catch (x) { s = null; }
+                // a read while the tool rewrites the file (cut short, not JSON yet) is skipped, not taken for the tool
+                // gone: on the owner's car (Dec 13 2026) one such read a second after the start made the map on the
+                // HUD look turned off, gave the driver's own size back and then asked for the window again
+                let j = null;
+                try { j = e ? null : JSON.parse(txt); } catch (x) { j = null; }
+                if (!j || typeof j !== 'object') return;
+                const s = j.hud === undefined ? null :
+                    { hud: j.hud === 1, state: String(j.hud_state || ''), pct: Number(j.hud_width_pct) || 0, x: Number(j.hud_x) || 0, y: Number(j.hud_y) || 0 };
                 this._update(s);
             });
         });
@@ -166,6 +171,7 @@ class WazeHud {
             this.ours = null;
             this._send(this.want, 'in our HUD\'s window');
         } else if (this.own) {
+            if (this.releaseAt && Date.now() < this.releaseAt) return;
             if (WazeHud._same(s, this.own)) { this.own = null; this._save(); this.log.info('waze HUD: the driver\'s own map on the HUD is back'); return; }
             this._send(this.own, 'the driver\'s own back');
         }
