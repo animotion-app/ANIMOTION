@@ -26,7 +26,7 @@
         "args": ["animotion_arcade"],
         "sdk": "oap-sdk",
         "output": "dist/animotion_arcade@{version}.tgz",
-        "shared": ["kit", "shared/qr.js"]
+        "shared": ["kit", "shared/qr.js", "shared/licence.js", "shared/licence_config.js", "shared/activate_page.js"]
       }
     }
   ]
