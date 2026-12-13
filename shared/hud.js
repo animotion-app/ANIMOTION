@@ -505,11 +505,23 @@ const TYRE_CORNERS = ['FL', 'FR', 'RL', 'RR'];
 // the HUD's place (the page's Position tab): settings that move / scale the layers already there, no rebuild
 const PLACE_KEYS = ['hudX', 'hudY', 'hudScale'];
 // Waze's map in a window of our HUD (waze_hud.js; the owner, Dec 13 2026): while Maps on cluster shows its map on the HUD,
-// the map goes top left of the part of the HUD the driver sees (visible.HUD_WINDOW 120..680 x 100..380), above BMW's own
-// speed and limit sign (visible.HUD_BMW, from y 235), at 34 % of the HUD's width (272 x 120, the 1088x480 picture's
-// shape), framed in the theme's line colour; our layout moves into the column right of it, made smaller only if it
-// doesn't fit. The driver's own move (hudX / hudY) moves the window and the column together.
-const WZ_HUD = { pct: 34, x: 128, y: 112, frame: 4, radius: 12, col: { x: 420, y: 104, w: 256, h: 272 } };
+// the map goes top left of the part of the HUD the driver sees (visible.HUD_WINDOW 120..680 x 100..380), sized in % of
+// the HUD's width (the 1088x480 picture's shape), framed in the theme's line colour; our layout moves into the room
+// left beside it (the region where it comes out biggest), made smaller only if it doesn't fit. The driver's own move
+// (hudX / hudY) moves the window and our layout together. The setting "With Waze's map on the HUD" (wazeOnHud) picks:
+//   big    54 %, 432 x 190 at the HUD's own size (the owner, Dec 13 2026: 34 % "too small, very hard to read"; his HUD
+//          Size is 80 %, which makes it 43 %; on the car BMW's own speed and limit sign sat under the window, y ~325..380,
+//          Dec 13 photo); its bottom left reaches BMW's Sport rev band (y ~245..280), which draws over it. Our layout: the
+//          column right of it, or the strip under it right of BMW's speed, whichever shows it bigger.
+//   small  34 %, 272 x 120 (1.9.55), above BMW's items; our layout in the column right of it.
+//   hide   our HUD draws nothing while the map shows, and the map keeps the driver's own size and place.
+const WZ_HUD = {
+    frame: 4, radius: 12,
+    sizes: {
+        big: { pct: 54, x: 128, y: 108, rooms: [{ x: 576, y: 104, w: 100, h: 272 }, { x: 360, y: 312, w: 316, h: 64 }] },
+        small: { pct: 34, x: 128, y: 112, rooms: [{ x: 420, y: 104, w: 256, h: 272 }] },
+    },
+};
 // settings that only change what a text shows (the next tick paints it), no rebuild
 const LIVE_KEYS = ['warnOil', 'warnCoolant', 'warnBoost', 'badge', 'badgeBMW', 'gFlipLat', 'gFlipLong', 'gRange', 'gTrail'];
 // the settings a theme pick writes (_settingName reads them): a write that leaves the shown theme as it is builds nothing
@@ -905,8 +917,12 @@ class HudApp {
         this.scenesApart = null;
         // Waze's map on the HUD in a window of ours (waze_hud.js): the HUD of the all-in-one app only
         this.wzHud = this.target === 'hud' && this.config.wazeHud ? new WazeHud(Object.assign({ dataDir: ctx.dataDir }, this.config.wazeHud), this.log,
-            () => this._guard('waze HUD', () => { if (!this.started) return; if (this._wzOn() !== this.wzActive) this._rebuild(); else this._wzWant(); })) : null;
+            () => this._guard('waze HUD', () => {
+                if (!this.started) return;
+                if (this._wzOn() !== this.wzActive || this._wzHide() !== this.wzHidden) this._rebuild(); else this._wzWant();
+            })) : null;
         this.wzActive = false;           // the layout was built with Waze's map in its window
+        this.wzHidden = false;           // our HUD steps aside while Waze's map shows (wazeOnHud "hide")
         this.claimBy = null;             // the id of another kit app holding the HUD now (hud_claim), we step aside
         this.testAt = null;              // the shift-light test's start (Date.now()), while it runs
         this.nightOn = false;            // the layout was built with the night colours (nightDim)
@@ -1018,6 +1034,10 @@ class HudApp {
             l.c.set(l.ref, o);
         });
     }
+    /** The window's size and the rooms for our layout, from the setting (big unless small). */
+    _wzSize() { return WZ_HUD.sizes[this.setting('wazeOnHud') === 'small' ? 'small' : 'big']; }
+    /** Waze's map shows on the HUD now and the setting says ours steps aside for it. */
+    _wzHide() { return !!(this.wzHud && this.wzHud.showing() && this.setting('wazeOnHud') === 'hide'); }
     /** Waze's map shows on the HUD now and gets a window here: the 800x480 HUD, a layout on it. */
     _wzOn() {
         if (!this.wzHud || !this.wzHud.showing()) return false;
@@ -1036,22 +1056,38 @@ class HudApp {
         const keep = this.wzHud.enabled() && this.size[0] === 800 && this.size[1] === 480 && !!n && n !== 'off';
         this.wzHud.place(keep ? this._wzPlace() : null);
     }
-    /** The driver's own move (hudX / hudY), held so the window stays on the HUD. */
-    _wzMove() {
+    /**
+     * The window and the rooms for our layout on the HUD, with the driver's Position (hudX / hudY, hudScale) applied to
+     * all of it as to a layout (the owner, Dec 13 2026: "hud position setting needs to be counted for"): scaled about
+     * the middle of the window and the rooms together, then moved, held on the HUD. Waze takes its size in whole % of
+     * the HUD's width (30 to 85), so the map is the nearest it gives, centred where the scaled window's middle lands.
+     * { pct, map: { x, y, w, h }, rooms: [...], move: { x, y }, scale }
+     */
+    _wzGeom() {
+        const z = this._wzSize(), f = WZ_HUD.frame, s = this._scale();
+        const bw = Math.floor(800 * z.pct / 100), bh = Math.floor((bw * 480 + 544) / 1088);
+        let x0 = z.x - f, y0 = z.y - f, x1 = z.x + bw + f, y1 = z.y + bh + f;
+        z.rooms.forEach((c) => { x0 = Math.min(x0, c.x); y0 = Math.min(y0, c.y); x1 = Math.max(x1, c.x + c.w); y1 = Math.max(y1, c.y + c.h); });
+        const px = (x0 + x1) / 2, py = (y0 + y1) / 2;
         const want = this.ctx.settings.item('hudX') ? { x: this.setting('hudX') || 0, y: this.setting('hudY') || 0 } : { x: 0, y: 0 };
-        const w = Math.floor(800 * WZ_HUD.pct / 100), h = Math.floor((w * 480 + 544) / 1088), f = WZ_HUD.frame;
-        const c = WZ_HUD.col, x0 = WZ_HUD.x - f, y0 = Math.min(WZ_HUD.y, c.y) - f, x1 = c.x + c.w, y1 = Math.max(WZ_HUD.y + h, c.y + c.h) + f;
-        return { x: Math.round(Math.max(-x0, Math.min(this.size[0] - x1, want.x))), y: Math.round(Math.max(-y0, Math.min(this.size[1] - y1, want.y))) };
+        const lo = (v0, p) => p + s * (v0 - p);
+        const mv = {
+            x: Math.round(Math.max(-lo(x0, px), Math.min(this.size[0] - lo(x1, px), want.x))),
+            y: Math.round(Math.max(-lo(y0, py), Math.min(this.size[1] - lo(y1, py), want.y))),
+        };
+        const T = (x, y) => ({ x: px + s * (x - px) + mv.x, y: py + s * (y - py) + mv.y });
+        const pct = Math.max(30, Math.min(85, Math.round(z.pct * s)));
+        const w = Math.floor(800 * pct / 100), h = Math.floor((w * 480 + 544) / 1088), c = T(z.x + bw / 2, z.y + bh / 2);
+        const map = { x: Math.max(0, Math.min(800 - w, Math.round(c.x - w / 2))), y: Math.max(0, Math.min(480 - h, Math.round(c.y - h / 2))), w, h };
+        const rooms = z.rooms.map((r) => { const a = T(r.x, r.y); return { x: a.x, y: a.y, w: r.w * s, h: r.h * s }; });
+        return { pct, map, rooms, move: mv, scale: s };
     }
     /** The map's rect on the HUD: { x, y, w, h } (as the tool works it out from the % and the move, map_feed.cpp quad()). */
-    _wzRect() {
-        const m = this._wzMove(), w = Math.floor(800 * WZ_HUD.pct / 100), h = Math.floor((w * 480 + 544) / 1088);
-        return { x: WZ_HUD.x + m.x, y: WZ_HUD.y + m.y, w, h };
-    }
+    _wzRect() { return this._wzGeom().map; }
     /** What to ask Maps on cluster for: its width in % and its move from the HUD's centre. */
     _wzPlace() {
-        const r = this._wzRect();
-        return { pct: WZ_HUD.pct, x: r.x - Math.floor((800 - r.w) / 2), y: r.y - Math.floor((480 - r.h) / 2) };
+        const g = this._wzGeom(), r = g.map;
+        return { pct: g.pct, x: r.x - Math.floor((800 - r.w) / 2), y: r.y - Math.floor((480 - r.h) / 2) };
     }
     /** The window's frame: a box in the theme's line colour round the map, see-through inside, on top of the map. */
     _wzFrame() {
@@ -1061,7 +1097,8 @@ class HudApp {
         this._create(w, null);
         const x = this.widgets.get('_wzframe');
         if (x) this.placed = this.placed.filter((p) => !(p.ref === x.ref && p.c === x.c));
-        this.log.info('waze HUD: the map in a window at ' + r.x + ',' + r.y + ' ' + r.w + 'x' + r.h + ', the layout in the column right of it');
+        try { const L = color(this.theme, 'line'); this.wzLine = '#' + [L[0], L[1], L[2]].map((v) => ('0' + Math.round(v).toString(16)).slice(-2)).join(''); } catch (e) { this.wzLine = '#ffffff'; }
+        this.log.info('waze HUD: the map in a ' + (this.setting('wazeOnHud') === 'small' ? 'small' : 'big') + ' window at ' + r.x + ',' + r.y + ' ' + r.w + 'x' + r.h + ', the layout beside it');
     }
     /** The layout's drawn part: its widgets' boxes, less blank texts (frames of nothing) and the window's frame. */
     _contentBox() {
@@ -1074,10 +1111,12 @@ class HudApp {
         });
         return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
     }
-    /** The layout into the column right of the window: { sc, off } for _place (scaled about the placed box's centre). */
+    /** The layout into the room beside the window where it comes out biggest: { sc, off } for _place (scaled about the placed box's centre). */
     _wzFit(b) {
-        const cb = this._contentBox() || b, m = this._wzMove(), col = WZ_HUD.col;
-        const sc = Math.min(1, col.w / cb.w, col.h / cb.h);
+        const cb = this._contentBox() || b, g = this._wzGeom(), m = { x: 0, y: 0 };      // the rooms are moved already
+        let col = null, sc = 0;
+        g.rooms.forEach((r) => { const s1 = Math.min(g.scale, r.w / cb.w, r.h / cb.h); if (s1 > sc + 0.001) { sc = s1; col = r; } });
+        this.wzScale = sc;
         const cx = b.x + b.w / 2, cy = b.y + b.h / 2, ccx = cb.x + cb.w / 2, ccy = cb.y + cb.h / 2;
         const tx = col.x + col.w / 2, half = sc * cb.h / 2;
         const ty = Math.max(col.y + half, Math.min(col.y + col.h - half, ccy));      // where it is, if it fits there
@@ -1297,7 +1336,13 @@ class HudApp {
         };
     }
     /** Where the HUD sits now, for the page: { x, y, scale, box } (box: the layout's own, unmoved). */
-    placeInfo() { return { x: this._offset().x, y: this._offset().y, scale: this._scale(), box: this._placedBox() }; }
+    placeInfo() {
+        const o = this._offset();
+        if (!this.wzActive) return { x: o.x, y: o.y, scale: this._scale(), box: this._placedBox(), mx: o.x, my: o.y };
+        // Waze's map in its window: the layout as _place puts it beside the window, and the window (the Position tab draws both)
+        const b = this._placedBox(), f = this._wzFit(b), g = this._wzGeom();
+        return { x: f.off.x, y: f.off.y, scale: f.sc, box: b, mx: g.move.x, my: g.move.y, wz: Object.assign({ line: this.wzLine || '#ffffff', pct: g.pct }, g.map) };
+    }
 
     /** Whether `kind` ('temp', 'pressure', 'power', else speed and the rest) shows in US units (sensors.imperial). */
     _us(kind) { return sensors.imperial((k) => this.setting(k), kind); }
@@ -2330,6 +2375,7 @@ class HudApp {
     }
     _settingName() {
         if (this.config.merged && this.target === 'hud' && this.setting('on') === false) return 'off';   // "HUD from this app" off
+        if (this._wzHide()) return 'off';                                                // Waze's map on the HUD, ours hidden
         if (this.follow && this.setting('follow') === true) {                             // "HUD matches the cluster"
             const m = FOLLOW[this.follow()];
             if (m !== undefined) return m;
@@ -3452,8 +3498,10 @@ class HudApp {
         if (name === 'off') {
             this._wazeWant();
             this.wzActive = false; this._wzWant();
+            this.wzHidden = this._wzHide();
             this.problem = null; this.layoutTheme = null; this.needsBoost = false; this.needsIntake = false; this.needsHv = false; this.needsFuel = false;
-            this.log.info('off: nothing drawn, BMW\'s own ' + (this.target === 'panel' ? 'cluster' : 'HUD') + ' shows');
+            this.log.info(this.wzHidden ? 'off while Waze\'s map is on the HUD (HUD setting: hide our HUD), Waze at its own size' :
+                'off: nothing drawn, BMW\'s own ' + (this.target === 'panel' ? 'cluster' : 'HUD') + ' shows');
             return;
         }
         let layout;
@@ -3594,6 +3642,7 @@ class HudApp {
             }
         });
         this.wzActive = this._wzOn();
+        this.wzHidden = false;
         if (this.wzActive) this._guard('waze HUD window', () => this._wzFrame());
         this._wzWant();
         if (this.wzActive || this._offset().x || this._offset().y || this._scale() !== 1) this._place();

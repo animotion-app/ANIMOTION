@@ -43,9 +43,16 @@ const fakeNav = require('./fake-nav').install(hu, log);
 
 // the app's HudApp instance, for the values the page shows (hud.js is loaded by the app's main.js)
 let hud = null;
+const pages = [];
 const realLoad = Module._load;
 Module._load = function (req) {
     const m = realLoad.apply(this, arguments);
+    if (req === './page' && typeof m === 'function' && !m.__bench) {
+        // the pages (the cluster's, the HUD's), for POST /pageshot
+        const P = class extends m { constructor(...a) { super(...a); pages.push(this); } };
+        P.__bench = true;
+        return P;
+    }
     if (req === './hud' && typeof m === 'function' && !m.__bench) {
         // the status line: the engine's own (the page shows it on its Settings tab; there is no STATUS row any more)
         const Wrapped = class extends m { constructor(ctx) { super(ctx); hud = this; this.onStatus((s) => { status = s; send({ t: 'status', s }); }); } };
@@ -154,8 +161,31 @@ process.on('message', (m) => {
         setTimeout(() => hu.feed('de.bmw.body.Light', 'IndicatorSteeringColumn', { operationColumnStalks: 0 }), m.ms || 200);
     }
     else if (m.t === 'nav') fakeNav.set(m.scenario);
+    else if (m.t === 'pageshot') pageShot(m);
     else if (m.t === 'demo' && hud) { if (m.play) log.info('bench: play demo ' + (hud.playDemo(m.at) ? 'started' : 'refused (' + hud.demoBlocked() + ')')); else hud.stopDemo(); }
 });
+/** POST /pageshot: the cluster's page (or the HUD's, its guest) on a tab, drawn once more and written to a PNG. */
+function pageShot(m) {
+    const page = pages.find((p) => p.cfg && p.cfg.tabs && p.cfg.tabs.indexOf('hud') >= 0) || pages[0];
+    if (!page) return log.warn('bench: page shot: no page');
+    const K = path.join(stage, 'source', 'javascript', 'kit');
+    const { play } = require(path.join(K, 'record.js'));
+    const { Canvas } = require(path.join(K, 'canvas.js'));
+    const ui = page.ctx.ui, img = ui.image;
+    let done = false;
+    ui.image = function (id, cv) {
+        if (!done && cv && cv.words) {
+            done = true; ui.image = img;
+            try { const c = new Canvas(cv.w, cv.h); play(cv.words(), c); fs.writeFileSync(m.file, c.png()); log.info('bench: page shot written ' + m.file); } catch (e) { log.warn('bench: page shot failed: ' + e.message); }
+        }
+        return img.apply(this, arguments);
+    };
+    page.guestOn = !!m.hud;
+    if (m.hud && page.guest) page.guest.tab = m.tab; else page.tab = m.tab;
+    page.picker = null;
+    if (page.kick) page.kick();
+    setTimeout(() => { if (!done) { ui.image = img; log.warn('bench: page shot: no frame drawn'); } }, 4000);
+}
 process.on('disconnect', () => process.exit(0));
 process.on('SIGTERM', () => process.exit(0));
 

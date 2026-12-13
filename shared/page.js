@@ -594,11 +594,20 @@ class Page {
             cv.image(pic.id, bx + (cx * (1 - s) + p.x) * k, by + (cy * (1 - s) + p.y) * k, 800 * k * s, 480 * k * s);
             cv.noclip();
         } else cv.text(shown === 'off' ? "BMW's own HUD" : 'no picture', bx + bw / 2, by + bh / 2 + 7, 18, C.dim, { align: 'center', literal: true });
+        if (p.wz) {
+            // Waze's map on the HUD now: its window where the HUD puts it, moved and sized with the rest (hud.js _wzGeom)
+            const r = p.wz;
+            cv.roundRect(bx + r.x * k, by + r.y * k, r.w * k, r.h * k, 6, '#0d1a26');
+            cv.strokeRoundRect(bx + (r.x - 4) * k, by + (r.y - 4) * k, (r.w + 8) * k, (r.h + 8) * k, 8, 2, r.line);
+            cv.text('Waze · ' + r.pct + ' %', bx + (r.x + r.w / 2) * k, by + (r.y + r.h / 2) * k + 7, 18, A(r.line, 0.9), { align: 'center', font: 'bold', literal: true });
+        }
         const v = visible.HUD_WINDOW;
         dashed(cv, bx + v.x * k, by + v.y * k, v.w * k, v.h * k, A(C.blueHi, 0.9));
         cv.strokeRoundRect(bx, by, bw, bh, 10, 1, '#ffffff14');
         // the pad
-        const rx = bx + bw + 60, pad = 84, gap = 10, mx = rx + pad + gap, my = by + 40;
+        // with Waze's row too (hud.js wzHud) the pad is a little smaller, so the column still ends where it did
+        const wz = !!(this.hud.wzHud && this.item('wazeOnHud'));
+        const rx = bx + bw + 60, pad = wz ? 72 : 84, gap = 10, mx = rx + pad + gap, my = by + 40;
         label(cv, rx, my - 14, 'Move');
         const step = (dx, dy) => () => {
             if (dx) this.set('hudX', clampStep(this.item('hudX'), (this.get('hudX') || 0) + dx));
@@ -610,9 +619,19 @@ class Page {
         padBtn(cv, mx + pad + gap, my + pad + gap, pad, 'right', step(10, 0), 'move:right');
         padBtn(cv, mx, my + 2 * (pad + gap), pad, 'down', step(0, 10), 'move:down');
         const sy = my + 3 * (pad + gap) + 16, w = CR - rx;
-        this.stepRow(cv, rx, sy, w, 'Size', 'hudScale', (val) => val + ' %');
-        cv.text('x ' + p.x + '  y ' + p.y, rx, sy + 92, 16, C.dim, { literal: true });
-        note(cv, rx, sy + 122, ['The dashed frame is the part of the HUD you can see.', 'Every tap moves the real HUD right away.']);
+        const xy = 'x ' + (p.mx !== undefined ? p.mx : p.x) + '  y ' + (p.my !== undefined ? p.my : p.y);
+        if (!wz) {
+            this.stepRow(cv, rx, sy, w, 'Size', 'hudScale', (val) => val + ' %');
+            cv.text(xy, rx, sy + 92, 16, C.dim, { literal: true });
+            note(cv, rx, sy + 122, ['The dashed frame is the part of the HUD you can see.', 'Every tap moves the real HUD right away.']);
+            return;
+        }
+        // Waze's map on the HUD (hud.js, waze_hud.js): its window's size, or our HUD hidden while it shows; the move and
+        // the size move and size Waze's window with the rest (the owner, Dec 13 2026)
+        let ny = this.stepRow(cv, rx, sy, w, 'Size', 'hudScale', (val) => val + ' %', 50);
+        ny = this.pickRow(cv, rx, ny, w, 'Waze on the HUD', 'wazeOnHud', (val) => ({ big: 'Big window', small: 'Small window', hide: 'Hide our HUD' })[val] || val, 50);
+        cv.text(xy + (p.wz ? '   ·   Waze ' + p.wz.pct + ' %' : ''), rx, ny + 20, 16, C.dim, { literal: true });
+        note(cv, rx, ny + 48, ['Dashed: the part of the HUD you can see. Every tap', 'moves the real HUD' + (p.wz ? ' and Waze\'s window' : '') + ' right away.']);
     }
 
     /* ---------- Map (cluster) ---------- */
