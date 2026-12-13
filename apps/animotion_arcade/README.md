@@ -85,3 +85,7 @@ as a hash) and opens the Arcade on that car. An unlock kept before 0.9.3 is forg
 shows again. Remove `admin.js` and its use in `main.js` before release.
 
 Development build on the `arcade` branch.
+
+**Look (0.9.4):** while a Retro game plays, the game itself fills the screen behind it, blurred and dimmed (`retro.js`
+`_blurBack`, a 40-row picture redone about 8 times a second). The phone's controller takes each game's look and is laid
+out from the phone's own screen (`server/arcade/phone.html` `layoutPad`), with the ANIMOTION logo in the middle.

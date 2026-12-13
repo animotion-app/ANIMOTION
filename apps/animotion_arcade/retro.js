@@ -27,6 +27,8 @@ const GAME_EXTS = ['nes', 'gb', 'gbc', 'gba', 'agb', 'sfc', 'smc', 'sms', 'gg'];
 
 const MAX_ROM = 32 * 1024 * 1024, MAX_LIB = 256 * 1024 * 1024;
 const IMG = 0x52545230;                  // the pixel image id of the game's picture ('RTR0')
+const BACK = 0x52545231;                 // the game again, blurred and dimmed, filling the screen behind it ('RTR1')
+const BACK_H = 40, BACK_MS = 120;         // its height in pixels (the width follows the screen's shape); redone ~8 a second
 const SYS = RetroCore.SYS;
 const SYS_NAME = {}, SYS_COL = {};
 Object.keys(SYS).forEach((k) => { SYS_NAME[k] = SYS[k].name; SYS_COL[k] = SYS[k].col; });
@@ -72,6 +74,7 @@ class Retro {
         mkdirs(path.join(this.dir, 'covers')); mkdirs(path.join(this.dir, 'incoming'));
         try { fs.readdirSync(path.join(this.dir, 'incoming')).forEach((f) => fs.unlinkSync(path.join(this.dir, 'incoming', f))); } catch (e) { /* none */ }
         this.cost = 0; this.skip = false; this.skipOdd = false;
+        this.backAt = 0; this.backOk = false; this.backAspect = 1600 / 690; this.back = null; this.backTmp = null;
         this.covers = {};                    // id -> { img, w, h } once loaded
         this.coverJob = null;                // a game being played in the background for its cover
         this.coverImgSeq = 0;
@@ -271,7 +274,7 @@ class Retro {
             try { sram = JSON.parse(fs.readFileSync(this._sramPath(id), 'utf8')); } catch (e) { /* none */ }
             const core = RetroCore.open(g.sys, rom, sram && sram.length ? sram : null);
             if (!fresh) { try { core.load(JSON.parse(fs.readFileSync(this._savePath(id), 'utf8'))); } catch (e) { /* no save: from the start */ } }
-            this.core = core; this.game = g; this.acc = 0; this.frames = 0; this.restartAsk = false;
+            this.core = core; this.game = g; this.acc = 0; this.frames = 0; this.restartAsk = false; this.backOk = false; this.backAt = 0;
             this.cost = 0; this.skip = false;
             g.played = Date.now(); this._saveLib();
             this.log.info('retro: playing ' + g.name + (fresh ? ' from the start' : ''));
@@ -308,7 +311,7 @@ class Retro {
         const c = this.controllerOf(p);
         const sy = SYS[KIND(this.game)];
         if (!c) return { mode: 'wait', text: 'Watching ' + this.game.name, sub: sy.players > 1 ? 'Two players can play at once.' : 'The ' + sy.name + ' has one player.' };
-        return { mode: 'pad', sys: this.game.sys, pad: sy.pad, text: this.game.name, sub: 'Player ' + c };
+        return { mode: 'pad', sys: this.game.sys, kind: KIND(this.game), pad: sy.pad, text: this.game.name, sub: 'Player ' + c };
     }
 
     /** The console's clock: about 60 frames a second, frozen while the car moves. Only the last frame of a tick is
@@ -335,13 +338,65 @@ class Retro {
             else if (this.skip && this.cost < SLOW_MS * 0.6) this.skip = false;
             if (was !== this.skip) this.log.info('retro: ' + (this.skip ? 'drawing every other frame' : 'drawing every frame') + ' (' + this.cost.toFixed(1) + ' ms a drawn frame)');
         }
-        if (drew) R.setImage(IMG, this.core.w, this.core.h, this.core.rgba);
+        if (drew) {
+            R.setImage(IMG, this.core.w, this.core.h, this.core.rgba);
+            const now = Date.now();
+            if (now - this.backAt >= BACK_MS) { this.backAt = now; this._blurBack(); }
+        }
+    }
+    /** The picture behind the game: the middle of the game's picture, shaped like the screen, shrunk to BACK_H rows,
+     *  blurred (two box blurs each way) and dimmed. A small picture, scaled up by the screen: under a millisecond. */
+    _blurBack() {
+        const core = this.core, sw = core.w, sh = core.h, src = core.rgba;
+        const bh = BACK_H, bw = Math.max(8, Math.min(160, Math.round(bh * this.backAspect)));
+        if (!this.back || this.back.length !== bw * bh * 4) { this.back = new Uint8Array(bw * bh * 4); this.backTmp = new Float32Array(bw * bh * 3); }
+        const out = this.back, t = this.backTmp;
+        // the part of the game picture shaped like the screen (its middle), averaged into bw x bh blocks (4 samples each)
+        let cw = sw, ch = sw * bh / bw;
+        if (ch > sh) { ch = sh; cw = sh * bw / bh; }
+        const ox = (sw - cw) / 2, oy = (sh - ch) / 2, kx = cw / bw, ky = ch / bh;
+        for (let y = 0; y < bh; y++) {
+            for (let x = 0; x < bw; x++) {
+                let r = 0, g = 0, b = 0;
+                for (let s2 = 0; s2 < 4; s2++) {
+                    const px = Math.min(sw - 1, (ox + (x + 0.25 + (s2 & 1) * 0.5) * kx) | 0), py = Math.min(sh - 1, (oy + (y + 0.25 + (s2 >> 1) * 0.5) * ky) | 0);
+                    const i = (py * sw + px) * 4;
+                    r += src[i]; g += src[i + 1]; b += src[i + 2];
+                }
+                const o = (y * bw + x) * 3;
+                t[o] = r / 4; t[o + 1] = g / 4; t[o + 2] = b / 4;
+            }
+        }
+        if (!this.backLine || this.backLine.length < Math.max(bw, bh) * 3) this.backLine = new Float32Array(Math.max(bw, bh) * 3);
+        const line = this.backLine;
+        const blur = (n, stride, start) => {          // a box blur (radius 2) along one row or column of t, in place
+            for (let i = 0; i < n; i++) { const o = (start + i * stride) * 3; line[i * 3] = t[o]; line[i * 3 + 1] = t[o + 1]; line[i * 3 + 2] = t[o + 2]; }
+            for (let i = 0; i < n; i++) {
+                let r = 0, g = 0, b = 0, c = 0;
+                for (let k = -2; k <= 2; k++) { const j = i + k; if (j < 0 || j >= n) continue; r += line[j * 3]; g += line[j * 3 + 1]; b += line[j * 3 + 2]; c++; }
+                const o = (start + i * stride) * 3; t[o] = r / c; t[o + 1] = g / c; t[o + 2] = b / c;
+            }
+        };
+        for (let pass = 0; pass < 2; pass++) {
+            for (let y = 0; y < bh; y++) blur(bw, 1, y * bw);
+            for (let x = 0; x < bw; x++) blur(bh, bw, x);
+        }
+        // dimmed to 45% and tinted toward the Arcade's purple, so the game and the buttons stay what you look at
+        for (let i = 0, o = 0; i < bw * bh; i++, o += 4) {
+            out[o] = t[i * 3] * 0.45 + 13 * 0.55; out[o + 1] = t[i * 3 + 1] * 0.45 + 8 * 0.55; out[o + 2] = t[i * 3 + 2] * 0.45 + 32 * 0.55; out[o + 3] = 255;
+        }
+        R.setImage(BACK, bw, bh, out);
+        this.backOk = true;
     }
 
     /* ---------- drawing ---------- */
     /** The game across the middle, its name and controllers on the left, its buttons on the right. */
     render(cv, box) {
-        cv.fillRect(box.x - 14, box.y - 44, 1600, box.h + 100, '#05030d');
+        // behind the game: the game itself, blurred and dimmed, filling the space round it (plain dark until it has run)
+        const ax = box.x - 14, ay = box.y - 44, aw = 1600, ah = box.h + 100;
+        this.backAspect = aw / ah;
+        if (this.core && this.frames && this.backOk) { cv.image(BACK, ax, ay, aw, ah); cv.fillRect(ax, ay, aw, ah, '#05030d40'); }
+        else cv.fillRect(ax, ay, aw, ah, '#05030d');
         const g = this.game;
         if (!this.core) { A.banner(cv, box.x + box.w / 2, box.y + box.h / 2, 'GAME STOPPED', A.C.red, this.saveMsg || ''); this._sideButtons(cv, box); return; }
         // the picture: Original (the console's own shape: the NES as a TV showed it, 4:3; the Game Boy 10:9), Wide (16:9)
