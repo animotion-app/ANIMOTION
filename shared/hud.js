@@ -1074,11 +1074,15 @@ class HudApp {
      */
     _wzWant() {
         if (!this.wzHud) return;
-        const n = this._layoutName();
+        let n = this._layoutName();
+        // the switch-off guard (the car switching off, 12, or not on yet, 8): the window keeps the map, so a quick off and on
+        // doesn't give the driver's own size back and take the window again 5 s later (the owner's car, 1.9.58, Dec 13 2026,
+        // 19:31: the map jumped twice); if the car does switch off, the app stops and stop() gives the driver's own back
+        if (n === 'off' && this.vstate.hold() && !(this.screen && this.screen.yielded) && !this.claimBy && !this.mergedYield) n = this._chosenName();
         const keep = this.wzHud.enabled() && this.size[0] === 800 && this.size[1] === 480 && !!n && n !== 'off';
         if (!keep && this.wzHud.want) {
             // why (for the car's log: a start-up blip let go of the window for a second, Dec 13 2026)
-            this.log.info('waze HUD: our window lets go (' + (!this.wzHud.enabled() ? 'the map on the HUD is off' : !n || n === 'off' ?
+            this.log.info('waze HUD: our window lets go (' + (!this.wzHud.known() ? 'Maps on cluster not reporting' : !this.wzHud.enabled() ? 'the map on the HUD is off' : !n || n === 'off' ?
                 'our HUD off: ' + (this.screen && this.screen.yielded ? 'another app has the HUD' : this.claimBy ? this.claimBy + ' claims the HUD' :
                     this.mergedYield ? 'the all-in-one app draws it' : this.vstate.hold() ? 'the switch-off guard' : 'layout off') : 'not an 800x480 HUD') + ')');
         }
