@@ -515,16 +515,18 @@ export default {
     async fetch(req, env, ctx) {
         const url = new URL(req.url), p = url.pathname, m = req.method;
         try {
-            if (m === 'GET' && p === '/') return form(env);
-            if (m === 'POST' && p === '/lookup') return lookup(req, env);
-            if (m === 'POST' && p === '/v1/activate') return activate(req, env, ctx);
-            if (m === 'POST' && p === '/v1/lyrics') return lyrics(req, env);
-            if (m === 'GET' && p === '/v1/public-key') return new Response(await publicPem(env), { headers: { 'content-type': 'text/plain' } });
-            if (m === 'POST' && p === '/shopify/orders-paid') return ordersPaid(req, env);
-            if (m === 'GET' && (p === '/admin' || p === '/admin/')) return adminPage(env);
-            if (p.indexOf('/admin/') === 0) return admin(req, env, p.slice(7));
+            if (m === 'GET' && p === '/') return await form(env);
+            if (m === 'POST' && p === '/lookup') return await lookup(req, env);
+            if (m === 'POST' && p === '/v1/activate') return await activate(req, env, ctx);
+            if (m === 'POST' && p === '/v1/lyrics') return await lyrics(req, env);
+            if (m === 'GET' && p === '/v1/public-key') return await new Response(await publicPem(env), { headers: { 'content-type': 'text/plain' } });
+            if (m === 'POST' && p === '/shopify/orders-paid') return await ordersPaid(req, env);
+            if (m === 'GET' && (p === '/admin' || p === '/admin/')) return await adminPage(env);
+            if (p.indexOf('/admin/') === 0) return await admin(req, env, p.slice(7));
             return json({ error: 'not found' }, 404);
         } catch (e) {
+            // the admin sees what went wrong (e.g. Shopify's answer); everyone else a plain message
+            if (p.indexOf('/admin/') === 0 && isAdmin(req, env)) return json({ error: 'Server error: ' + String(e && e.message || e).slice(0, 300) }, 500);
             return json({ error: 'Server error, try again shortly' }, 500);
         }
     },

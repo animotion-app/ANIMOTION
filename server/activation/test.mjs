@@ -265,6 +265,13 @@ const k13 = (await r.json()).code;
 assert.equal(recOf(k13).order, '7013');
 r = await callC('POST', '/admin/issue', JSON.stringify({ orderName: '9999' }), ADM);
 assert.equal(r.status, 404);
+// a Shopify failure on the admin page comes back as JSON with the reason, not Cloudflare's error page
+const keep = globalThis.fetch;
+globalThis.fetch = async (u) => String(u).includes('access_token') ? new Response(JSON.stringify({ error: 'shop_not_permitted' }), { status: 400 }) : keep(u);
+await kv.delete('shop:token');
+r = await callC('POST', '/admin/issue', JSON.stringify({ orderName: '1113' }), ADM);
+assert.equal(r.status, 500); assert.match((await r.json()).error, /shop_not_permitted/);
+globalThis.fetch = keep;
 const testHtml = await (await callC('GET', '/admin')).text();
 assert.ok(testHtml.includes('TEST SERVER')); new Function(testHtml.split('<script>')[1].split('</script>')[0]);
 delete env.TEST_SERVER;
