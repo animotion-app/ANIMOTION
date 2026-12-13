@@ -89,13 +89,13 @@ Setup (Shopify no longer gives a store a fixed token: the server swaps the app's
    `ANIMOTION fulfilment`.
 2. Its version: scopes `read_orders,write_merchant_managed_fulfillment_orders`, no app URL needed. Release it, then
    **Install** it on the store.
-3. From the app's **Settings**: the Worker's **Settings → Variables and Secrets**, add `SHOPIFY_CLIENT_ID` (text) = the
-   Client ID and `SHOPIFY_CLIENT_SECRET` (secret) = the Client secret. `SHOP_DOMAIN` is in `wrangler.toml`.
+3. From the app's **Settings**, copy the **Client secret** into the Worker's **Settings → Variables and Secrets** as
+   `SHOPIFY_CLIENT_SECRET` (secret). `SHOP_DOMAIN` and `SHOPIFY_CLIENT_ID` are in `wrangler.toml`.
 4. Optional: `FULFIL_NOTIFY` = `1` (text) to have Shopify email the customer its "fulfilled" email.
 
 **The test copy:** Worker `animotion-activate-test`, built from the **testing** branch, root `server/activation`,
 deploy command `npx wrangler deploy --env test` (https://animotion-activate-test.abbas-03-aa.workers.dev). Its own code store (`LICENCES_TEST`), no webhook, and `TEST_SERVER`
-lets its admin make a code for a given order (`POST /admin/issue {"order": "<order id>"}`) to try fulfilling end to end.
+lets its admin page make a code for a given order number to try fulfilling end to end.
 
 ## Managing codes
 

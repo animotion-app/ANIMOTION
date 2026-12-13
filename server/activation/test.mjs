@@ -258,6 +258,15 @@ r = await callC('POST', '/admin/issue', JSON.stringify({ order: '7012', orderNam
 const k12 = (await r.json()).code;
 await act(k12, 'WBA5R1C50LFH70122'); await settle();
 assert.equal(recOf(k12).fulfil, 'done');
+addOrder(7013);
+globalThis.fetch = ((f) => async (u, o) => { if (o && o.body && String(o.body).includes('orders(first:1')) { const q = JSON.parse(o.body).variables.q; return new Response(JSON.stringify({ data: { orders: { nodes: q === 'name:#1113' ? [{ id: 'gid://shopify/Order/7013', name: '#1113' }] : [] } } })); } return f(u, o); })(globalThis.fetch);
+r = await callC('POST', '/admin/issue', JSON.stringify({ orderName: '#1113' }), ADM);
+const k13 = (await r.json()).code;
+assert.equal(recOf(k13).order, '7013');
+r = await callC('POST', '/admin/issue', JSON.stringify({ orderName: '9999' }), ADM);
+assert.equal(r.status, 404);
+const testHtml = await (await callC('GET', '/admin')).text();
+assert.ok(testHtml.includes('TEST SERVER')); new Function(testHtml.split('<script>')[1].split('</script>')[0]);
 delete env.TEST_SERVER;
 // the admin page's script still parses
 const adminHtml = await (await callC('GET', '/admin')).text();

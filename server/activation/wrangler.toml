@@ -13,7 +13,8 @@ SHOP_NAME = "ANIMOTION"
 SHOP_URL = "https://animotionapp.co.uk/#pricing"   # the website's buy section, shown on the code page
 GUIDE_URL = "https://cdn.shopify.com/s/files/1/1120/4087/0220/files/Animotion_Installation_and_Activation_Guide.pdf"   # the PDF guide (Shopify Files), linked on the code page
 PRODUCT_MATCH = "ANIMOTION"   # optional: only orders with a line whose title or SKU contains this get a code
-SHOP_DOMAIN = "erdafx-ef.myshopify.com"   # for fulfilling orders (with SHOPIFY_CLIENT_ID and the SHOPIFY_CLIENT_SECRET secret)
+SHOP_DOMAIN = "erdafx-ef.myshopify.com"   # for fulfilling orders, with the app's Client ID here and its secret as a secret
+SHOPIFY_CLIENT_ID = "d459ed4ccc84990eedfa2e58a30dbc3c"   # Dev Dashboard app "ANIMOTION fulfilment" (an id, not a secret)
 # FULFIL_NOTIFY = "1"   # Shopify emails the customer its "fulfilled" email when the car activates (off: they have the code)
 
 # hourly: orders that could not be fulfilled at activation are tried again
@@ -23,7 +24,7 @@ crons = ["23 * * * *"]
 # Secrets (never in this file):
 #   npx wrangler secret put ADMIN_KEY
 #   npx wrangler secret put SHOPIFY_WEBHOOK_SECRET
-#   SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET (the Dev Dashboard app "ANIMOTION fulfilment", for fulfilling orders)
+#   SHOPIFY_CLIENT_SECRET (the Dev Dashboard app "ANIMOTION fulfilment" -> Settings -> Client secret), for fulfilling orders
 #   optional email: npx wrangler secret put RESEND_API_KEY   and MAIL_FROM in [vars], e.g. "ANIMOTION <codes@yourdomain.com>"
 
 # The test copy: Worker animotion-activate-test, built from the testing branch with `npx wrangler deploy --env test`.
@@ -39,4 +40,5 @@ SHOP_NAME = "ANIMOTION (test)"
 SHOP_URL = "https://animotionapp.co.uk/#pricing"
 GUIDE_URL = "https://cdn.shopify.com/s/files/1/1120/4087/0220/files/Animotion_Installation_and_Activation_Guide.pdf"
 SHOP_DOMAIN = "erdafx-ef.myshopify.com"
+SHOPIFY_CLIENT_ID = "d459ed4ccc84990eedfa2e58a30dbc3c"
 TEST_SERVER = "1"

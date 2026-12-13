@@ -413,9 +413,11 @@ async function lookup(req, env) {
 /* ---------- admin ---------- */
 /** GET /admin: a page to manage codes from a phone. The key is typed on the page and sent with each call; never stored. */
 function adminPage(env) {
-    return page(env, '<h1>Codes</h1><p>Type the admin key, then pick what to do.</p>'
+    const test = env.TEST_SERVER === '1';
+    return page(env, '<h1>Codes' + (test ? ' (TEST SERVER)' : '') + '</h1><p>Type the admin key, then pick what to do.</p>'
         + '<label for="k">Admin key</label><input id="k" type="password" autocomplete="current-password">'
         + '<label for="n">Note (for a new code)</label><input id="n" placeholder="my X3">'
+        + (test ? '<label for="on">Shopify order number (test server: the new code belongs to it)</label><input id="on" placeholder="1009">' : '')
         + '<button id="mk">Make a code</button>'
         + '<label for="c">Code (to reset or switch off)</label><input id="c" placeholder="ANIM-XXXX-XXXX">'
         + '<button id="rs" style="background:#2a1f4d">Free from its car</button><button id="rv" style="background:#2a1f4d">Switch off</button><button id="ur" style="background:#2a1f4d">Switch back on</button>'
@@ -430,7 +432,7 @@ function adminPage(env) {
         + 'if(path==="fulfil")return show(j.code.code+": "+(j.code.fulfil||"nothing to do")+(j.code.fulfilError?" ("+j.code.fulfilError+")":""));'
         + 'if(path==="list")return show(j.codes.map(function(c){return c.code+"  "+(c.revoked?"OFF ":"")+(c.vin?"car "+c.vin.slice(-6):"not used")+"  "+(c.order?(c.fulfilled?(c.fulfil==="cancelled"?"order cancelled ":c.fulfil==="gone"?"order gone ":"fulfilled "):c.fulfil==="failed"?"FULFIL FAILED ":c.vin?"to fulfil ":"open "):"")+(c.orderName?"#"+c.orderName+" ":"")+(c.email||c.note||"")}).join("\\n")||"No codes yet");'
         + 'show("Done: "+j.code.code+(j.code.revoked?" is off":" is on")+(j.code.vin?", on car "+j.code.vin.slice(-6):", free"))}).catch(function(e){show("Error: "+e)})}'
-        + '$("mk").onclick=function(){call("issue",{note:$("n").value})};'
+        + '$("mk").onclick=function(){var b={note:$("n").value};if($("on")&&$("on").value)b.orderName=$("on").value;call("issue",b)};'
         + '$("rs").onclick=function(){call("reset",{code:$("c").value})};'
         + '$("rv").onclick=function(){call("revoke",{code:$("c").value})};'
         + '$("ur").onclick=function(){call("unrevoke",{code:$("c").value})};'
@@ -458,8 +460,19 @@ async function admin(req, env, what) {
     try { body = await req.json(); } catch (e) { /* empty */ }
     if (what === 'issue') {
         const fields = { email: String(body.email || '').toLowerCase(), note: String(body.note || ''), source: 'admin' };
-        // the test copy only (TEST_SERVER = "1", no webhook points at it): a code tied to a Shopify order by hand
-        if (env.TEST_SERVER === '1' && /^\d+$/.test(String(body.order || ''))) Object.assign(fields, { order: String(body.order), orderName: String(body.orderName || ''), source: 'test' });
+        // the test copy only (TEST_SERVER = "1", no webhook points at it): a code tied to a Shopify order by hand,
+        // by its id or its number (#1009 -> looked up in Shopify)
+        if (env.TEST_SERVER === '1' && (body.order || body.orderName)) {
+            let id = String(body.order || ''), name = String(body.orderName || '').replace(/[#\s]/g, '');
+            if (!/^\d+$/.test(id) && name) {
+                if (!shopOn(env)) return json({ error: 'Shopify is not set up here' }, 400);
+                const d = await shopGql(env, 'query($q:String!){orders(first:1,query:$q){nodes{id name}}}', { q: 'name:#' + name });
+                const o = d.orders.nodes[0];
+                if (!o) return json({ error: 'no order #' + name }, 404);
+                id = o.id.split('/').pop();
+            }
+            if (/^\d+$/.test(id)) Object.assign(fields, { order: id, orderName: name, source: 'test' });
+        }
         const rec = await makeCode(env, fields);
         return json({ code: rec.code });
     }
