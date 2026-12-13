@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0d0820">
+<title>ANIMOTION Arcade</title>
+<style>
+  :root { --bg: #0d0820; --card: #1a1236; --line: #3a2a6e; --pink: #ff3fa4; --cyan: #39d2ff; --yellow: #ffd23f; --green: #5dff6a; --me: #ff3fa4; --txt: #f4efff; --dim: #a99bd6; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--txt); font: 16px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; overscroll-behavior: none; }
+  body { -webkit-user-select: none; user-select: none; touch-action: none; }
+  #top { position: fixed; left: 0; right: 0; top: 0; height: calc(46px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 12px 0; display: flex; align-items: center; gap: 10px; background: #0a0618; border-bottom: 1px solid var(--line); z-index: 5; }
+  #dot { width: 14px; height: 14px; border-radius: 50%; background: var(--me); box-shadow: 0 0 10px var(--me); flex: none; }
+  #who { font-weight: 800; letter-spacing: .5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #stat { margin-left: auto; color: var(--dim); font-size: 13px; white-space: nowrap; }
+  #main { position: fixed; left: 0; right: 0; top: calc(46px + env(safe-area-inset-top)); bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
+  .view { position: absolute; inset: 0; display: none; }
+  .view.on { display: block; }
+  .center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; gap: 14px; height: 100%; }
+  h1 { margin: 0; font-size: 30px; letter-spacing: 1px; background: linear-gradient(90deg, var(--pink), var(--cyan)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .big { font-size: 22px; font-weight: 800; }
+  .dim { color: var(--dim); }
+  input[type=text] { font: inherit; font-size: 20px; padding: 12px 14px; border-radius: 14px; border: 2px solid var(--line); background: var(--card); color: var(--txt); width: min(320px, 90vw); text-align: center; user-select: text; -webkit-user-select: text; touch-action: manipulation; }
+  button { font: inherit; font-weight: 800; color: var(--txt); background: var(--card); border: 2px solid var(--line); border-radius: 16px; padding: 12px 20px; touch-action: manipulation; }
+  button.go { background: linear-gradient(135deg, var(--pink), #b246ff); border: 0; font-size: 20px; padding: 14px 34px; }
+  #roster { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .chip { padding: 6px 12px; border-radius: 999px; background: var(--card); border: 2px solid currentColor; font-weight: 700; font-size: 15px; }
+  /* kart */
+  #kart .pad { position: absolute; top: 0; bottom: 0; display: flex; }
+  .key { flex: 1; margin: 10px; border-radius: 22px; background: var(--card); border: 3px solid var(--line); display: flex; align-items: center; justify-content: center; font-size: 44px; font-weight: 900; color: var(--dim); }
+  .key.down { background: var(--me); color: #0d0820; border-color: var(--me); box-shadow: 0 0 24px var(--me); }
+  #kart .left { left: 0; width: 50%; } #kart .right { right: 0; width: 50%; flex-direction: column; }
+  #kart .right .key { font-size: 26px; }
+  #kart .right .gas { flex: 2; }
+  #tiltbtn { position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 2; font-size: 14px; padding: 8px 14px; }
+  #kart.tilt .left .key { display: none; }
+  #kart .wheel { display: none; flex: 1; margin: 10px; border-radius: 22px; border: 3px dashed var(--line); align-items: center; justify-content: center; flex-direction: column; color: var(--dim); font-weight: 700; }
+  #kart.tilt .wheel { display: flex; }
+  #wheelbar { width: 80%; height: 16px; border-radius: 8px; background: #0a0618; position: relative; margin-top: 12px; }
+  #wheelknob { position: absolute; top: -6px; width: 28px; height: 28px; margin-left: -14px; border-radius: 50%; background: var(--me); left: 50%; }
+  #kinfo { position: absolute; left: 0; right: 0; top: 8px; text-align: center; font-weight: 800; font-size: 18px; z-index: 2; pointer-events: none; }
+  /* sumo */
+  #stick { position: absolute; left: 0; top: 0; bottom: 0; width: 58%; }
+  #base { position: absolute; width: 170px; height: 170px; margin: -85px 0 0 -85px; border-radius: 50%; border: 3px solid var(--line); background: radial-gradient(circle, #24184a, #120b28); display: none; }
+  #knob { position: absolute; width: 76px; height: 76px; margin: -38px 0 0 -38px; border-radius: 50%; background: var(--me); box-shadow: 0 0 20px var(--me); display: none; }
+  #stickhint { position: absolute; left: 0; width: 58%; top: 45%; text-align: center; color: var(--dim); font-weight: 700; pointer-events: none; }
+  #dash { position: absolute; right: 18px; top: 50%; width: 36%; aspect-ratio: 1; max-width: 220px; transform: translateY(-50%); border-radius: 50%; font-size: 26px; background: var(--card); border: 4px solid var(--me); color: var(--txt); }
+  #dash.down { background: var(--me); color: #0d0820; }
+  #dash.cool { opacity: .4; }
+  #sinfo { position: absolute; right: 0; width: 42%; top: 10px; text-align: center; font-weight: 800; pointer-events: none; }
+  /* draw */
+  #draw { display: none; flex-direction: column; }
+  #draw.on { display: flex; }
+  #word { text-align: center; padding: 8px 10px 4px; font-weight: 900; font-size: 22px; letter-spacing: 2px; }
+  #timer { text-align: center; color: var(--dim); font-size: 13px; }
+  #padwrap { flex: 1; display: flex; align-items: center; justify-content: center; padding: 6px; min-height: 0; }
+  #pad { background: #fff; border-radius: 12px; touch-action: none; max-width: 100%; max-height: 100%; }
+  #tools { display: flex; gap: 6px; padding: 6px 8px 10px; align-items: center; justify-content: center; flex-wrap: wrap; }
+  .sw { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #0d0820; outline: 2px solid transparent; }
+  .sw.sel { outline-color: #fff; }
+  .sz { width: 40px; height: 40px; padding: 0; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
+  .sz.sel { border-color: #fff; }
+  .sz i { display: block; background: #fff; border-radius: 50%; }
+  #tools button.t { padding: 8px 12px; font-size: 14px; }
+  /* guess */
+  #guess .center { justify-content: flex-start; padding-top: 18px; }
+  #hint { font-size: 30px; font-weight: 900; letter-spacing: 6px; }
+  #glist { width: min(360px, 92vw); display: flex; flex-direction: column-reverse; gap: 6px; max-height: 40vh; overflow: hidden; }
+  .g { padding: 8px 12px; border-radius: 12px; background: var(--card); text-align: left; }
+  .g.ok { background: #1f5a2a; } .g.close { background: #5a4a14; }
+  /* results */
+  #rows { width: min(380px, 92vw); display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--card); font-weight: 800; }
+  .row .n { margin-left: auto; font-size: 20px; }
+  /* golf */
+  #golf, #tank, #four { display: none; flex-direction: column; }
+  #golf.on, #tank.on, #four.on { display: flex; }
+  .gtop { text-align: center; padding: 10px 10px 4px; font-weight: 800; font-size: 19px; }
+  .gsub { text-align: center; color: var(--dim); font-size: 13px; padding-bottom: 6px; }
+  #gpad { flex: 1; margin: 8px; border-radius: 22px; background: radial-gradient(circle, #1d6b45, #0f3a24); border: 3px solid var(--line); position: relative; touch-action: none; }
+  #gpad.off { opacity: .35; }
+  #gcv { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #ghint { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; color: #ffffffcc; font-weight: 700; pointer-events: none; }
+  /* four */
+  #fcols { flex: 1; display: flex; gap: 8px; padding: 10px; }
+  #fcols button { flex: 1; border-radius: 18px; font-size: 26px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 14px; background: var(--card); }
+  #fcols button i { width: 70%; aspect-ratio: 1; border-radius: 50%; background: var(--me); margin-bottom: auto; margin-top: 14px; opacity: .9; }
+  #fcols.off button { opacity: .35; }
+  #fcols button:disabled { opacity: .2; }
+  /* tank */
+  .trow { display: flex; align-items: center; gap: 10px; padding: 8px 16px; }
+  .trow label { width: 74px; font-weight: 800; }
+  .trow input[type=range] { flex: 1; height: 40px; accent-color: var(--me); touch-action: pan-x; }
+  .trow .v { width: 52px; text-align: right; font-weight: 800; font-size: 20px; }
+  .trow button { padding: 8px 14px; font-size: 20px; }
+  #twind { text-align: center; color: var(--cyan); font-weight: 800; padding: 4px; }
+  #tfire { margin: 10px 16px 16px; font-size: 30px; padding: 18px; border-radius: 22px; background: linear-gradient(135deg, #ff7a1a, var(--pink)); border: 0; }
+  #tank.off .trow, #tank.off #tfire { opacity: .35; pointer-events: none; }
+  /* retro: add a game, and the gamepad */
+  #addgame { display: none; flex-direction: column; align-items: center; gap: 8px; }
+  #addgame.on { display: flex; }
+  #addbtn { background: linear-gradient(135deg, var(--yellow), #ff9a3f); color: #0d0820; border: 0; }
+  #addbar { width: min(300px, 80vw); height: 10px; border-radius: 5px; background: var(--card); overflow: hidden; display: none; }
+  #addbar i { display: block; height: 100%; width: 0; background: var(--yellow); }
+  #addmsg { font-size: 14px; color: var(--dim); min-height: 18px; text-align: center; }
+  #joy { touch-action: none; }
+  #joy .dpad { position: absolute; left: 4%; top: 50%; transform: translateY(-50%); width: 42vmin; height: 42vmin; }
+  #joy .d { position: absolute; width: 33.3%; height: 33.3%; background: var(--card); border: 3px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 6vmin; font-weight: 900; }
+  #joy .d.down, #joy .ab.down, #joy .ss.down { background: var(--me); color: #0d0820; border-color: var(--me); }
+  #joy .du { left: 33.3%; top: 0; border-radius: 14px 14px 4px 4px; } #joy .dd { left: 33.3%; bottom: 0; border-radius: 4px 4px 14px 14px; }
+  #joy .dl { left: 0; top: 33.3%; border-radius: 14px 4px 4px 14px; } #joy .dr { right: 0; top: 33.3%; border-radius: 4px 14px 14px 4px; }
+  #joy .dc { left: 33.3%; top: 33.3%; background: #140c2e; border: 0; }
+  #joy .ab { position: absolute; width: 19vmin; height: 19vmin; border-radius: 50%; background: var(--card); border: 4px solid var(--me); display: flex; align-items: center; justify-content: center; font-size: 7vmin; font-weight: 900; color: var(--txt); }
+  #joy .ba { right: 5%; top: 26%; } #joy .bb { right: calc(5% + 22vmin); top: 46%; }
+  #joy .ss { position: absolute; bottom: 9%; width: 16vmin; height: 7vmin; border-radius: 4vmin; background: var(--card); border: 2px solid var(--line); display: flex; align-items: center; justify-content: center; font-size: 3vmin; font-weight: 800; color: var(--dim); }
+  #joy .sel { left: 38%; } #joy .sta { left: calc(38% + 19vmin); }
+  /* the extra buttons some consoles need: shoulders L and R (GBA, SNES), X and Y (SNES: the four face buttons as a diamond) */
+  #joy .sh { position: absolute; top: 40px; width: 22vmin; height: 9vmin; border-radius: 3vmin 3vmin 2vmin 2vmin; background: var(--card); border: 3px solid var(--line); display: none; align-items: center; justify-content: center; font-size: 4.5vmin; font-weight: 900; color: var(--txt); }
+  #joy .bl { left: 4%; } #joy .br { right: 4%; }
+  #joy.lr .sh { display: flex; }
+  #joy .bx, #joy .by { display: none; }
+  #joy.xy .bx, #joy.xy .by { display: flex; }
+  #joy.xy .bx { right: calc(5% + 20vmin); top: 19%; } #joy.xy .by { right: calc(5% + 40vmin); top: 39%; }
+  #joy.xy .ba { right: 5%; top: 39%; } #joy.xy .bb { right: calc(5% + 20vmin); top: 59%; }
+  #joy .sh.down { background: var(--me); color: #0d0820; border-color: var(--me); }
+  #padinfo { position: absolute; left: 0; right: 0; top: 8px; text-align: center; font-weight: 800; pointer-events: none; }
+  #rotate { display: none; position: fixed; inset: 0; background: rgba(13,8,32,.92); z-index: 9; align-items: center; justify-content: center; text-align: center; font-weight: 800; font-size: 20px; padding: 30px; }
+  @media (orientation: portrait) { body.wide #rotate { display: flex; } }
+</style>
+</head>
+<body>
+<div id="top"><div id="dot"></div><div id="who">ANIMOTION Arcade</div><div id="stat">connecting…</div></div>
+<div id="main">
+  <div class="view on" id="lobby"><div class="center">
+    <h1>ANIMOTION ARCADE</h1>
+    <div id="lmsg" class="big">Joining the car…</div>
+    <input id="name" type="text" maxlength="12" placeholder="Your name" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+    <div id="roster"></div>
+    <button id="start" class="go" style="display:none">START</button>
+    <div id="lhint" class="dim">Pick a game on the car's screen.</div>
+    <div id="addgame"><button id="addbtn">Add a game</button><input id="addfile" type="file" accept=".nes,.gb,.gbc,.gba,.sfc,.smc,.sms,.gg,.zip" style="display:none"><div id="addbar"><i></i></div><div id="addmsg">Your own game file (or a .zip of one), up to 32 MB</div><div id="storeline" style="font-size:13px;opacity:.8"></div>
+      <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button><pre id="probeout" style="display:none;white-space:pre-wrap;font-size:11px;max-width:92vw;text-align:left;user-select:text;-webkit-user-select:text"></pre></div>
+  </div></div>
+
+  <div class="view" id="wait"><div class="center"><div id="wmsg" class="big"></div><div id="wsub" class="dim"></div></div></div>
+
+  <div class="view" id="kart">
+    <div id="kinfo"></div>
+    <div class="pad left"><div class="key" id="kl">◀</div><div class="key" id="kr">▶</div><div class="wheel">Tilt to steer<div id="wheelbar"><div id="wheelknob"></div></div></div></div>
+    <div class="pad right"><div class="key gas" id="kg">GAS</div><div class="key" id="kb">BRAKE</div></div>
+    <button id="tiltbtn">Tilt steering: off</button>
+  </div>
+
+  <div class="view" id="sumo">
+    <div id="stick"></div><div id="base"></div><div id="knob"></div>
+    <div id="stickhint">Drag here to move</div>
+    <div id="sinfo"></div>
+    <button id="dash">DASH</button>
+  </div>
+
+  <div class="view" id="draw">
+    <div id="word"></div><div id="timer"></div>
+    <div id="padwrap"><canvas id="pad"></canvas></div>
+    <div id="tools"></div>
+  </div>
+
+  <div class="view" id="guess"><div class="center">
+    <div class="dim" id="gwho"></div>
+    <div id="hint"></div>
+    <div id="gtimer" class="dim"></div>
+    <form id="gform" style="display:flex;gap:8px"><input id="gin" type="text" maxlength="24" placeholder="Your guess" autocomplete="off" autocorrect="off" enterkeyhint="send"><button>Go</button></form>
+    <div id="glist"></div>
+  </div></div>
+
+  <div class="view" id="golf"><div class="gtop" id="gtext"></div><div class="gsub" id="gsub"></div>
+    <div id="gpad"><canvas id="gcv"></canvas><div id="ghint">Touch, pull back, let go</div></div></div>
+
+  <div class="view" id="four"><div class="gtop" id="ftext"></div><div class="gsub" id="fsub"></div><div id="fcols"></div></div>
+
+  <div class="view" id="tank"><div class="gtop" id="ttext"></div><div class="gsub" id="tsub"></div><div id="twind"></div>
+    <div class="trow"><label>Angle</label><button data-k="a" data-d="-1">−</button><input id="ta" type="range" min="0" max="90" step="1"><button data-k="a" data-d="1">+</button><span class="v" id="tav"></span></div>
+    <div class="trow"><label>Power</label><button data-k="p" data-d="-1">−</button><input id="tp" type="range" min="0" max="100" step="1"><button data-k="p" data-d="1">+</button><span class="v" id="tpv"></span></div>
+    <button id="tfire">FIRE</button></div>
+
+  <div class="view" id="joy"><div id="padinfo"></div>
+    <div class="dpad"><div class="d du" data-b="1">▲</div><div class="d dl" data-b="4">◀</div><div class="d dc"></div><div class="d dr" data-b="8">▶</div><div class="d dd" data-b="2">▼</div></div>
+    <div class="ab bb" data-b="32">B</div><div class="ab ba" data-b="16">A</div>
+    <div class="ab bx" data-b="256">X</div><div class="ab by" data-b="512">Y</div>
+    <div class="sh bl" data-b="1024">L</div><div class="sh br" data-b="2048">R</div>
+    <div class="ss sel" data-b="128">SELECT</div><div class="ss sta" data-b="64">START</div></div>
+
+  <div class="view" id="results"><div class="center"><h1 id="rtitle">Results</h1><div id="rows"></div><div id="rsub" class="dim"></div></div></div>
+</div>
+<div id="rotate">Turn your phone sideways to play</div>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var room = (location.pathname.match(/\/j\/([^/]+)/) || [])[1] || '';
+  var store = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+  var pid = store.get('arcade.pid');
+  if (!pid) { pid = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(12)), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); store.set('arcade.pid', pid); }
+  var me = { p: 0, color: '#ff3fa4', name: store.get('arcade.name') || '' };
+  var ws = null, tries = 0, pingAt = 0, rtt = 0, host = false, mode = 'lobby', lastMode = null;
+
+  /* ---------- the link ---------- */
+  function connect() {
+    var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    var u = proto + '//' + location.host + '/v1/rooms/' + room + '/ws?pid=' + pid + (me.name ? '&name=' + encodeURIComponent(me.name) : '');
+    try { ws = new WebSocket(u); } catch (e) { retry(); return; }
+    ws.onopen = function () { tries = 0; stat(); };
+    ws.onmessage = function (ev) { var m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
+    ws.onclose = function (ev) { ws = null; stat(); if (ev.code === 4001) { show('wait'); $('wmsg').textContent = 'The game is full'; $('wsub').textContent = 'Four players at most.'; return; } if (ev.code === 4002) { show('wait'); $('wmsg').textContent = 'Opened on another tab'; $('wsub').textContent = ''; return; } if (gone) return; retry(); };
+  }
+  var gone = false;
+  function retry() { tries++; stat(); setTimeout(connect, Math.min(5000, 400 * tries)); }
+  function send(o) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } return false; }
+  function stat() {
+    var s = !ws || ws.readyState !== 1 ? (tries ? 'reconnecting…' : 'connecting…') : !host ? 'car offline' : (rtt ? rtt + ' ms' : 'connected');
+    $('stat').textContent = s;
+  }
+  setInterval(function () { pingAt = performance.now(); send({ t: 'ping', c: Math.round(pingAt) }); }, 2000);
+
+  function onMsg(m) {
+    if (m.t === 'pong') { rtt = Math.round(performance.now() - m.c); stat(); return; }
+    if (m.t === 'you') { me.p = m.p; me.color = m.color; me.name = m.name; host = m.host; paint(); stat(); return; }
+    if (m.t === 'host') { host = m.on; stat(); if (!host && mode !== 'lobby') { show('wait'); $('wmsg').textContent = 'The car went offline'; $('wsub').textContent = 'It comes back by itself.'; } return; }
+    if (m.t === 'bye') { gone = true; show('wait'); $('wmsg').textContent = 'You left the game'; $('wsub').textContent = 'Scan the car\'s code again to play.'; return; }
+    if (m.t === 'mode') { setMode(m); return; }
+    if (m.t === 'status') { if (mode === 'kart') $('kinfo').textContent = m.text || ''; if (mode === 'sumo') $('sinfo').textContent = m.text || ''; return; }
+    if (m.t === 'buzz') { try { navigator.vibrate && navigator.vibrate(m.ms || 40); } catch (e) {} return; }
+    if (m.t === 'cool') { coolUntil = performance.now() + (m.ms || 0); return; }
+    if (m.t === 'guessed') { addGuess(m.text, m.ok ? 'ok' : m.close ? 'close' : ''); return; }
+    if (m.t === 'romprog') { $('addbar').style.display = 'block'; $('addbar').firstChild.style.width = (m.pct || 0) + '%'; return; }
+    if (m.t === 'probe') { $('probeout').style.display = 'block'; $('probeout').textContent = m.text || ''; return; }
+    if (m.t === 'romack') { if (m.u === romU) romAcked = Math.max(romAcked, +m.i || 0); return; }
+    if (m.t === 'romdone') { uploading = false; $('addbtn').disabled = false; $('addbar').style.display = 'none'; $('addmsg').textContent = m.msg || (m.ok ? 'Added' : 'Not added'); $('addmsg').style.color = m.ok ? 'var(--green)' : 'var(--pink)'; return; }
+    if (m.t === 'timer') { var s = m.s > 0 ? m.s + ' s left' : ''; $('timer').textContent = s; $('gtimer').textContent = s; return; }
+  }
+  function paint() {
+    document.documentElement.style.setProperty('--me', me.color);
+    $('dot').style.background = me.color; $('dot').style.boxShadow = '0 0 10px ' + me.color;
+    $('who').textContent = me.p ? 'P' + me.p + ' · ' + me.name : 'ANIMOTION Arcade';
+    if (document.activeElement !== $('name')) $('name').value = me.name || '';
+  }
+
+  /* ---------- views ---------- */
+  function show(id) {
+    ['lobby', 'wait', 'kart', 'sumo', 'draw', 'guess', 'results', 'golf', 'four', 'tank', 'joy'].forEach(function (v) { $(v).classList.toggle('on', v === id); });
+    document.body.classList.toggle('wide', id === 'kart' || id === 'sumo' || id === 'joy');
+    mode = id;
+  }
+  function setMode(m) {
+    lastMode = m;
+    releaseAll();
+    if (m.mode === 'lobby') {
+      show('lobby');
+      $('lmsg').textContent = m.game ? m.gameName + ' is next' : 'You\'re in!';
+      var r = $('roster'); r.innerHTML = '';
+      (m.players || []).forEach(function (p) { var c = document.createElement('div'); c.className = 'chip'; c.style.color = p.color; c.textContent = 'P' + p.p + ' ' + p.name + (p.on ? '' : ' (away)'); r.appendChild(c); });
+      $('start').style.display = m.canStart && me.p === m.leader ? '' : 'none';
+      $('lhint').textContent = m.hint || 'Pick a game on the car\'s screen.';
+      $('addgame').classList.toggle('on', !!m.retro);
+      if (m.store) $('storeline').textContent = 'Car storage: ' + m.store;
+      return;
+    }
+    if (m.mode === 'wait') { show('wait'); $('wmsg').textContent = m.text || ''; $('wsub').textContent = m.sub || ''; return; }
+    if (m.mode === 'kart') { show('kart'); $('kinfo').textContent = m.text || ''; return; }
+    if (m.mode === 'sumo') { show('sumo'); $('sinfo').textContent = m.text || ''; return; }
+    if (m.mode === 'draw') { show('draw'); $('word').textContent = m.word || ''; $('timer').textContent = ''; startPad(m.round); return; }
+    if (m.mode === 'guess') {
+      show('guess'); $('hint').textContent = m.hint || ''; $('gwho').textContent = m.drawer ? m.drawer + ' is drawing' : '';
+      if (m.round !== guessRound) { guessRound = m.round; $('glist').innerHTML = ''; }
+      $('gform').style.display = m.done ? 'none' : 'flex';
+      if (m.done) addGuess(m.done, 'ok');
+      return;
+    }
+    if (m.mode === 'pad') {
+      show('joy'); $('padinfo').textContent = (m.text || '') + (m.sub ? '  ·  ' + m.sub : '');
+      var extra = String(m.pad || ''); $('joy').classList.toggle('lr', extra.indexOf('lr') >= 0); $('joy').classList.toggle('xy', extra.indexOf('xy') >= 0);
+      padBits = 0; padPaint(); return;
+    }
+    if (m.mode === 'golf') { show('golf'); $('gtext').textContent = m.text || ''; $('gsub').textContent = m.sub || ''; golfTurn = !!m.turn; $('gpad').classList.toggle('off', !golfTurn); $('ghint').textContent = golfTurn ? 'Touch, pull back, let go' : ''; setTimeout(sizeGolf, 0); return; }
+    if (m.mode === 'four') { show('four'); $('ftext').textContent = m.text || ''; $('fsub').textContent = m.sub || ''; fourTurn = !!m.turn; buildFour(m); return; }
+    if (m.mode === 'tank') {
+      show('tank'); $('ttext').textContent = m.text || ''; $('tsub').textContent = m.sub || ''; tankTurn = !!m.turn; tankLeft = !!m.left;
+      $('tank').classList.toggle('off', !tankTurn);
+      var w = m.wind || 0; $('twind').textContent = 'Wind ' + (w === 0 ? 'calm' : (w < 0 ? '◀ ' : '') + Math.abs(w) + (w > 0 ? ' ▶' : ''));
+      if (typeof m.a === 'number' && !tankTouched) { $('ta').value = Math.round(tankLeft ? m.a : 180 - m.a); $('tp').value = Math.round((m.p || 0) * 100); }
+      if (!tankTurn) tankTouched = false;
+      tankShow(); return;
+    }
+    if (m.mode === 'results') {
+      show('results'); $('rtitle').textContent = m.title || 'Results'; $('rsub').textContent = m.sub || '';
+      var rows = $('rows'); rows.innerHTML = '';
+      (m.rows || []).forEach(function (r, i) { var d = document.createElement('div'); d.className = 'row'; d.style.border = '2px solid ' + r.color; d.innerHTML = '<span></span><span class="n"></span>'; d.firstChild.textContent = (i + 1) + '. ' + r.name; d.lastChild.textContent = r.score; rows.appendChild(d); });
+    }
+  }
+
+  /* ---------- lobby ---------- */
+  $('name').addEventListener('change', function () { me.name = this.value.trim().slice(0, 12); store.set('arcade.name', me.name); send({ t: 'name', name: me.name }); this.blur(); paint(); });
+  $('name').addEventListener('keydown', function (e) { if (e.key === 'Enter') this.blur(); });
+  $('start').addEventListener('click', function () { send({ t: 'start' }); });
+
+  /* ---------- kart: hold to steer, gas, brake; or tilt ---------- */
+  var kin = { s: 0, g: 0, b: 0 }, held = {}, tilt = false, tiltS = 0, lastSent = '', lastSentAt = 0;
+  function hold(id, on) {
+    held[id] = on; $(id).classList.toggle('down', on);
+    kin.s = tilt ? tiltS : (held.kl ? -1 : 0) + (held.kr ? 1 : 0);
+    kin.g = held.kg ? 1 : 0; kin.b = held.kb ? 1 : 0;
+    sendKart();
+  }
+  function sendKart(force) {
+    var s = JSON.stringify(kin), now = performance.now();
+    if (!force && s === lastSent && now - lastSentAt < 400) return;
+    lastSent = s; lastSentAt = now; send({ t: 'in', d: kin });
+  }
+  ['kl', 'kr', 'kg', 'kb'].forEach(function (id) {
+    var el = $(id);
+    el.addEventListener('touchstart', function (e) { e.preventDefault(); hold(id, true); }, { passive: false });
+    el.addEventListener('touchend', function (e) { e.preventDefault(); hold(id, false); }, { passive: false });
+    el.addEventListener('touchcancel', function () { hold(id, false); });
+    el.addEventListener('mousedown', function () { hold(id, true); });
+    el.addEventListener('mouseup', function () { hold(id, false); });
+    el.addEventListener('mouseleave', function () { if (held[id]) hold(id, false); });
+  });
+  $('tiltbtn').addEventListener('click', function () {
+    var turnOn = function () { tilt = true; $('kart').classList.add('tilt'); $('tiltbtn').textContent = 'Tilt steering: on'; window.addEventListener('deviceorientation', onTilt); };
+    if (tilt) { tilt = false; tiltS = 0; $('kart').classList.remove('tilt'); $('tiltbtn').textContent = 'Tilt steering: off'; window.removeEventListener('deviceorientation', onTilt); hold('kl', false); return; }
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      DeviceOrientationEvent.requestPermission().then(function (r) { if (r === 'granted') turnOn(); else $('tiltbtn').textContent = 'Tilt not allowed'; }).catch(function () { $('tiltbtn').textContent = 'Tilt not allowed'; });
+    } else turnOn();
+  });
+  function onTilt(e) {
+    // landscape: the phone held like a wheel; beta tips it left and right
+    var a = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+    var v = a === 90 ? e.beta : a === -90 || a === 270 ? -e.beta : e.gamma;
+    if (typeof v !== 'number') return;
+    var s = Math.max(-1, Math.min(1, v / 30));
+    if (Math.abs(s) < 0.08) s = 0;
+    tiltS = Math.round(s * 20) / 20;
+    $('wheelknob').style.left = (50 + tiltS * 45) + '%';
+    kin.s = tiltS; sendKart();
+  }
+  setInterval(function () { if (mode === 'kart') sendKart(); if (mode === 'sumo') sendSumo(); }, 120);
+
+  /* ---------- sumo: a joystick and a dash ---------- */
+  var sin = { x: 0, y: 0, d: 0 }, stickId = null, sx = 0, sy = 0, coolUntil = 0, lastS = '', lastSAt = 0;
+  var stick = $('stick'), base = $('base'), knob = $('knob');
+  function stickAt(cx, cy) {
+    var dx = cx - sx, dy = cy - sy, r = Math.sqrt(dx * dx + dy * dy), R = 70;
+    if (r > R) { dx = dx / r * R; dy = dy / r * R; }
+    knob.style.left = (sx + dx) + 'px'; knob.style.top = (sy + dy) + 'px';
+    sin.x = Math.round(dx / R * 100) / 100; sin.y = Math.round(dy / R * 100) / 100;
+    sendSumo();
+  }
+  function rel(t) { var b = $('main').getBoundingClientRect(); return [t.clientX - b.left, t.clientY - b.top]; }
+  stick.addEventListener('touchstart', function (e) {
+    e.preventDefault(); if (stickId !== null) return;
+    var t = e.changedTouches[0]; stickId = t.identifier; var p = rel(t); sx = p[0]; sy = p[1];
+    base.style.left = sx + 'px'; base.style.top = sy + 'px'; base.style.display = 'block'; knob.style.display = 'block'; $('stickhint').style.display = 'none';
+    stickAt(p[0], p[1]);
+  }, { passive: false });
+  stick.addEventListener('touchmove', function (e) { e.preventDefault(); for (var i = 0; i < e.changedTouches.length; i++) { var t = e.changedTouches[i]; if (t.identifier === stickId) { var p = rel(t); stickAt(p[0], p[1]); } } }, { passive: false });
+  function stickEnd(e) { for (var i = 0; i < e.changedTouches.length; i++) if (e.changedTouches[i].identifier === stickId) { stickId = null; base.style.display = 'none'; knob.style.display = 'none'; sin.x = 0; sin.y = 0; sendSumo(true); } }
+  stick.addEventListener('touchend', stickEnd); stick.addEventListener('touchcancel', stickEnd);
+  // a mouse, for trying it on a computer
+  var mdown = false;
+  stick.addEventListener('mousedown', function (e) { mdown = true; var p = rel(e); sx = p[0]; sy = p[1]; base.style.left = sx + 'px'; base.style.top = sy + 'px'; base.style.display = 'block'; knob.style.display = 'block'; stickAt(p[0], p[1]); });
+  window.addEventListener('mousemove', function (e) { if (mdown) { var p = rel(e); stickAt(p[0], p[1]); } });
+  window.addEventListener('mouseup', function () { if (mdown) { mdown = false; base.style.display = 'none'; knob.style.display = 'none'; sin.x = 0; sin.y = 0; sendSumo(true); } });
+  function dash(on) { if (on && performance.now() < coolUntil) return; sin.d = on ? 1 : 0; $('dash').classList.toggle('down', on); sendSumo(true); }
+  $('dash').addEventListener('touchstart', function (e) { e.preventDefault(); dash(true); }, { passive: false });
+  $('dash').addEventListener('touchend', function (e) { e.preventDefault(); dash(false); }, { passive: false });
+  $('dash').addEventListener('mousedown', function () { dash(true); });
+  $('dash').addEventListener('mouseup', function () { dash(false); });
+  setInterval(function () { $('dash').classList.toggle('cool', performance.now() < coolUntil); }, 100);
+  function sendSumo(force) {
+    var s = JSON.stringify(sin), now = performance.now();
+    if (!force && s === lastS && now - lastSAt < 400) return;
+    if (!force && now - lastSAt < 45) return;        // about 20 a second at most while the stick moves
+    lastS = s; lastSAt = now; send({ t: 'in', d: sin });
+  }
+
+  /* ---------- draw ---------- */
+  var COLORS = ['#111111', '#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#8e24aa', '#6d4c41', '#ffffff'];
+  var SIZES = [6, 14, 30];
+  var pad = $('pad'), pctx = pad.getContext('2d'), pen = { c: COLORS[0], w: SIZES[0] }, strokes = [], cur = null, padRound = null, seq = 0, flushT = null;
+  (function tools() {
+    var t = $('tools');
+    COLORS.forEach(function (c, i) { var b = document.createElement('button'); b.className = 'sw' + (i ? '' : ' sel'); b.style.background = c; b.onclick = function () { pen.c = c; sel('.sw', b); }; t.appendChild(b); });
+    SIZES.forEach(function (s, i) { var b = document.createElement('button'); b.className = 'sz' + (i ? '' : ' sel'); var d = document.createElement('i'); d.style.width = d.style.height = Math.max(5, s * 0.8) + 'px'; b.appendChild(d); b.onclick = function () { pen.w = s; sel('.sz', b); }; t.appendChild(b); });
+    var u = document.createElement('button'); u.className = 't'; u.textContent = 'Undo'; u.onclick = function () { strokes.pop(); redraw(); send({ t: 'undo' }); }; t.appendChild(u);
+    var c = document.createElement('button'); c.className = 't'; c.textContent = 'Clear'; c.onclick = function () { strokes = []; redraw(); send({ t: 'clear' }); }; t.appendChild(c);
+    function sel(q, b) { Array.prototype.forEach.call(t.querySelectorAll(q), function (x) { x.classList.toggle('sel', x === b); }); }
+  })();
+  function sizePad() {
+    var w = $('padwrap').clientWidth - 12, h = $('padwrap').clientHeight - 12, s = Math.max(120, Math.min(w, h * 4 / 3));
+    var dpr = window.devicePixelRatio || 1;
+    pad.style.width = s + 'px'; pad.style.height = (s * 3 / 4) + 'px';
+    pad.width = Math.round(s * dpr); pad.height = Math.round(s * 3 / 4 * dpr);
+    redraw();
+  }
+  function startPad(round) { if (round !== padRound) { padRound = round; strokes = []; } setTimeout(sizePad, 0); }
+  window.addEventListener('resize', function () { if (mode === 'draw') sizePad(); });
+  function redraw() {
+    pctx.fillStyle = '#fff'; pctx.fillRect(0, 0, pad.width, pad.height);
+    strokes.forEach(function (s) { drawStroke(s, 0); });
+  }
+  // points are 0..1000 across, 0..750 down (the car's drawing is 4:3)
+  function drawStroke(s, from) {
+    var k = pad.width / 1000, p = s.pts;
+    pctx.strokeStyle = s.c; pctx.fillStyle = s.c; pctx.lineWidth = s.w * k * 1.0; pctx.lineCap = 'round'; pctx.lineJoin = 'round';
+    if (p.length === 2) { pctx.beginPath(); pctx.arc(p[0] * k, p[1] * k, s.w * k / 2, 0, 7); pctx.fill(); return; }
+    pctx.beginPath(); var i = Math.max(0, from - 2); pctx.moveTo(p[i] * k, p[i + 1] * k);
+    for (i += 2; i < p.length; i += 2) pctx.lineTo(p[i] * k, p[i + 1] * k);
+    pctx.stroke();
+  }
+  function padPt(e) { var b = pad.getBoundingClientRect(); return [Math.round(Math.max(0, Math.min(1000, (e.clientX - b.left) / b.width * 1000))), Math.round(Math.max(0, Math.min(750, (e.clientY - b.top) / b.height * 750)))]; }
+  function penDown(e) { e.preventDefault(); var p = padPt(e.touches ? e.touches[0] : e); cur = { id: ++seq, c: pen.c, w: pen.w, pts: p.slice(), sent: 0 }; strokes.push(cur); drawStroke(cur, 0); flush(); }
+  function penMove(e) {
+    if (!cur) return; e.preventDefault();
+    var p = padPt(e.touches ? e.touches[0] : e), q = cur.pts, n = q.length;
+    if (Math.abs(q[n - 2] - p[0]) + Math.abs(q[n - 1] - p[1]) < 4) return;
+    q.push(p[0], p[1]); drawStroke(cur, n);
+    if (!flushT) flushT = setTimeout(flush, 50);
+  }
+  function penUp() { if (cur) { flush(); cur = null; } }
+  function flush() {
+    flushT = null; if (!cur) return;
+    var from = cur.sent, pts = cur.pts.slice(from);
+    if (!pts.length) return;
+    if (send({ t: 'stroke', id: cur.id, c: cur.c, w: cur.w, at: from / 2, pts: pts })) cur.sent = cur.pts.length;
+  }
+  pad.addEventListener('touchstart', penDown, { passive: false }); pad.addEventListener('touchmove', penMove, { passive: false });
+  pad.addEventListener('touchend', penUp); pad.addEventListener('touchcancel', penUp);
+  pad.addEventListener('mousedown', penDown); window.addEventListener('mousemove', function (e) { if (cur && e.buttons) penMove(e); }); window.addEventListener('mouseup', penUp);
+
+  /* ---------- guess ---------- */
+  var guessRound = null;
+  $('gform').addEventListener('submit', function (e) { e.preventDefault(); var v = $('gin').value.trim(); if (!v) return; send({ t: 'guess', text: v.slice(0, 24) }); $('gin').value = ''; });
+  function addGuess(text, cls) { var d = document.createElement('div'); d.className = 'g ' + (cls || ''); d.textContent = text; var l = $('glist'); l.appendChild(d); while (l.children.length > 8) l.removeChild(l.firstChild); }
+
+
+  /* ---------- golf: a slingshot ---------- */
+  var golfTurn = false, gStart = null, gAim = { a: 0, p: 0 }, gLast = 0, gcv = $('gcv'), gctx = gcv.getContext('2d');
+  function sizeGolf() { var r = $('gpad').getBoundingClientRect(), d = window.devicePixelRatio || 1; gcv.width = r.width * d; gcv.height = r.height * d; drawGolf(null); }
+  function gPt(e) { var t = e.touches ? (e.touches[0] || e.changedTouches[0]) : e, r = $('gpad').getBoundingClientRect(); return [t.clientX - r.left, t.clientY - r.top]; }
+  function drawGolf(cur) {
+    var d = window.devicePixelRatio || 1; gctx.setTransform(d, 0, 0, d, 0, 0); gctx.clearRect(0, 0, gcv.width, gcv.height);
+    if (!gStart || !cur) return;
+    gctx.strokeStyle = '#ffffff88'; gctx.lineWidth = 3; gctx.setLineDash([6, 6]);
+    gctx.beginPath(); gctx.moveTo(gStart[0], gStart[1]); gctx.lineTo(cur[0], cur[1]); gctx.stroke(); gctx.setLineDash([]);
+    var len = 40 + gAim.p * 140, ex = gStart[0] + Math.cos(gAim.a) * len, ey = gStart[1] + Math.sin(gAim.a) * len;
+    gctx.strokeStyle = me.color; gctx.lineWidth = 8; gctx.lineCap = 'round';
+    gctx.beginPath(); gctx.moveTo(gStart[0], gStart[1]); gctx.lineTo(ex, ey); gctx.stroke();
+    gctx.fillStyle = '#fff'; gctx.beginPath(); gctx.arc(gStart[0], gStart[1], 12, 0, 7); gctx.fill();
+    gctx.fillStyle = '#fff'; gctx.font = '800 18px system-ui'; gctx.fillText(Math.round(gAim.p * 100) + '%', gStart[0] + 18, gStart[1] - 16);
+  }
+  function gMove(e, end) {
+    if (!golfTurn || !gStart) return; e.preventDefault();
+    var c = gPt(e), dx = c[0] - gStart[0], dy = c[1] - gStart[1], r = $('gpad').getBoundingClientRect();
+    var len = Math.sqrt(dx * dx + dy * dy), full = Math.min(r.width, r.height) * 0.45;
+    gAim = { a: Math.atan2(-dy, -dx), p: Math.min(1, len / full) };
+    drawGolf(c);
+    var now = performance.now();
+    if (end) { if (gAim.p > 0.03) send({ t: 'putt', a: gAim.a, p: gAim.p }); else send({ t: 'in', d: { a: gAim.a, p: 0 } }); gStart = null; drawGolf(null); return; }
+    if (now - gLast > 66) { gLast = now; send({ t: 'in', d: gAim }); }
+  }
+  $('gpad').addEventListener('touchstart', function (e) { if (!golfTurn) return; e.preventDefault(); gStart = gPt(e); gAim = { a: 0, p: 0 }; }, { passive: false });
+  $('gpad').addEventListener('touchmove', function (e) { gMove(e, false); }, { passive: false });
+  $('gpad').addEventListener('touchend', function (e) { gMove(e, true); }, { passive: false });
+  $('gpad').addEventListener('mousedown', function (e) { if (golfTurn) { gStart = gPt(e); gAim = { a: 0, p: 0 }; } });
+  window.addEventListener('mousemove', function (e) { if (gStart && e.buttons) gMove(e, false); });
+  window.addEventListener('mouseup', function (e) { if (gStart) gMove(e, true); });
+  window.addEventListener('resize', function () { if (mode === 'golf') sizeGolf(); });
+
+  /* ---------- four in a row ---------- */
+  var fourTurn = false;
+  function buildFour(m) {
+    var f = $('fcols'); f.classList.toggle('off', !fourTurn); f.innerHTML = '';
+    for (var c = 0; c < 7; c++) (function (c) {
+      var b = document.createElement('button'); b.innerHTML = '<i></i>' + (c + 1); b.disabled = !!(m.full && m.full[c]);
+      b.addEventListener('click', function () { if (!fourTurn) return; fourTurn = false; f.classList.add('off'); send({ t: 'drop', c: c }); });
+      f.appendChild(b);
+    })(c);
+  }
+
+  /* ---------- tank duel ---------- */
+  var tankTurn = false, tankLeft = true, tankTouched = false, tLast = 0;
+  function tankAim() { var e = +$('ta').value; return { a: tankLeft ? e : 180 - e, p: +$('tp').value / 100 }; }
+  function tankShow() { $('tav').textContent = $('ta').value + '°'; $('tpv').textContent = $('tp').value; }
+  function tankSend(force) { tankShow(); var now = performance.now(); if (!tankTurn) return; if (force || now - tLast > 80) { tLast = now; send({ t: 'in', d: tankAim() }); } }
+  ['ta', 'tp'].forEach(function (id) { $(id).addEventListener('input', function () { tankTouched = true; tankSend(); }); $(id).addEventListener('change', function () { tankSend(true); }); });
+  Array.prototype.forEach.call(document.querySelectorAll('.trow button'), function (b) {
+    b.addEventListener('click', function () { var el = $(b.dataset.k === 'a' ? 'ta' : 'tp'); el.value = Math.max(+el.min, Math.min(+el.max, +el.value + (+b.dataset.d))); tankTouched = true; tankSend(true); });
+  });
+  $('tfire').addEventListener('click', function () { if (!tankTurn) return; tankTurn = false; $('tank').classList.add('off'); var a = tankAim(); send({ t: 'fire', a: a.a, p: a.p }); });
+
+
+  /* ---------- retro: add a game from this phone ---------- */
+  var uploading = false, romAcked = 0, romU = '';
+  $('addbtn').addEventListener('click', function () { if (!uploading) $('addfile').click(); });
+  // the Car check (testing build): what the car offers for sound and bigger emulators; text to copy and send
+  $('probebtn').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car…'; send({ t: 'probe' }); });
+  $('addfile').addEventListener('change', function () {
+    var f = this.files && this.files[0]; this.value = '';
+    if (!f) return;
+    if (!/\.(nes|gb|gbc|gba|sfc|smc|sms|gg|zip)$/i.test(f.name)) { $('addmsg').textContent = 'Only .nes, .gb, .gbc, .gba, .sfc, .smc, .sms, .gg or .zip files'; return; }
+    if (f.size > 32 * 1024 * 1024) { $('addmsg').textContent = 'Too big: 32 MB at most'; return; }
+    var rd = new FileReader();
+    rd.onload = function () {
+      var bytes = new Uint8Array(rd.result), u = Math.random().toString(36).slice(2), CH = 32768, n = Math.ceil(bytes.length / CH), i = 0;
+      romAcked = 0; romU = u;
+      uploading = true; $('addbtn').disabled = true; $('addmsg').style.color = ''; $('addmsg').textContent = 'Sending ' + f.name + '…';
+      send({ t: 'romstart', u: u, name: f.name, size: bytes.length });
+      (function next() {
+        if (!uploading) return;
+        if (!ws || ws.readyState !== 1) { uploading = false; $('addbtn').disabled = false; $('addmsg').textContent = 'Lost the connection: try again'; return; }
+        // no more than 16 pieces (512 KB) on their way before the car says it has them: a big game can't pile up between
+        if (ws.bufferedAmount > 262144 || i - romAcked >= 16) { setTimeout(next, 30); return; }
+        if (i >= n) { send({ t: 'romend', u: u }); return; }
+        var part = bytes.subarray(i * CH, Math.min(bytes.length, (i + 1) * CH)), bin = '';
+        for (var k = 0; k < part.length; k += 8192) bin += String.fromCharCode.apply(null, part.subarray(k, k + 8192));
+        send({ t: 'rom', u: u, i: i, d: btoa(bin) }); i++;
+        setTimeout(next, 0);
+      })();
+    };
+    rd.readAsArrayBuffer(f);
+  });
+
+  /* ---------- retro: the gamepad (every finger counts: slide between buttons) ---------- */
+  var padBits = 0, padSent = -1, padAt = 0;
+  var padEls = Array.prototype.slice.call(document.querySelectorAll('#joy [data-b]'));
+  function padPaint() { padEls.forEach(function (el) { el.classList.toggle('down', !!(padBits & +el.dataset.b)); }); }
+  function padFrom(touches) {
+    var bits = 0, shown = padEls.filter(function (el) { return el.offsetParent !== null; });
+    for (var i = 0; i < touches.length; i++) {
+      var t = touches[i];
+      shown.forEach(function (el) { var r = el.getBoundingClientRect(), pad = 6; if (t.clientX >= r.left - pad && t.clientX <= r.right + pad && t.clientY >= r.top - pad && t.clientY <= r.bottom + pad) bits |= +el.dataset.b; });
+      // the d-pad's middle and its corners: the nearest directions, so a thumb rolling round it works
+      var dp = document.querySelector('#joy .dpad').getBoundingClientRect();
+      if (t.clientX >= dp.left && t.clientX <= dp.right && t.clientY >= dp.top && t.clientY <= dp.bottom) {
+        var cx = (t.clientX - dp.left) / dp.width - 0.5, cy = (t.clientY - dp.top) / dp.height - 0.5;
+        if (Math.abs(cx) > 0.12 || Math.abs(cy) > 0.12) {
+          if (cy < -Math.abs(cx) * 0.4) bits |= 1; if (cy > Math.abs(cx) * 0.4) bits |= 2;
+          if (cx < -Math.abs(cy) * 0.4) bits |= 4; if (cx > Math.abs(cy) * 0.4) bits |= 8;
+        }
+      }
+    }
+    return bits;
+  }
+  function padSend(force) {
+    var now = performance.now();
+    if (!force && padBits === padSent && now - padAt < 400) return;
+    padSent = padBits; padAt = now; send({ t: 'in', d: { b: padBits } });
+  }
+  function padTouch(e) {
+    e.preventDefault();
+    var b = padFrom(e.touches);
+    if (b !== padBits) { if (b & ~padBits) { try { navigator.vibrate && navigator.vibrate(8); } catch (x) {} } padBits = b; padPaint(); padSend(true); }
+  }
+  ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(function (ev) { $('joy').addEventListener(ev, padTouch, { passive: false }); });
+  // a mouse, for trying it on a computer
+  $('joy').addEventListener('mousedown', function (e) { padBits = padFrom([e]); padPaint(); padSend(true); });
+  window.addEventListener('mouseup', function () { if (mode === 'joy' && padBits) { padBits = 0; padPaint(); padSend(true); } });
+  setInterval(function () { if (mode === 'joy') padSend(false); }, 120);
+
+  function padRel() { try { padPaint(); } catch (e) {} }
+  /* ---------- the rest ---------- */
+  function releaseAll() { padBits = 0; padRel(); held = {}; ['kl', 'kr', 'kg', 'kb'].forEach(function (id) { $(id).classList.remove('down'); }); kin = { s: tilt ? tiltS : 0, g: 0, b: 0 }; sin = { x: 0, y: 0, d: 0 }; stickId = null; base.style.display = 'none'; knob.style.display = 'none'; cur = null; }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) { releaseAll(); if (mode === 'kart') sendKart(true); if (mode === 'sumo') sendSumo(true); if (mode === 'joy') padSend(true); } });
+  // keep the screen on while playing, where the browser can
+  var lock = null;
+  function wake() { try { if (navigator.wakeLock && !lock) navigator.wakeLock.request('screen').then(function (l) { lock = l; l.addEventListener('release', function () { lock = null; }); }).catch(function () {}); } catch (e) {} }
+  document.addEventListener('touchstart', wake, { passive: true });
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+  if (!/^[2-9A-HJ-NP-Z]{8}$/.test(room)) { show('wait'); $('wmsg').textContent = 'This link isn\'t a game room'; $('wsub').textContent = 'Scan the code on the car\'s screen.'; }
+  else { paint(); connect(); }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,81 @@
+# ANIMOTION Arcade (development)
+
+Party games on the centre screen while the car is parked, with everyone's phone as the controller: the idea of
+G's Games, with ANIMOTION's own games instead of an emulator. Scan the QR code on the car's screen and the phone
+becomes a controller; up to four players.
+
+| Game | Players | On the phone |
+|---|---|---|
+| **Kart Racer** | 1-4 (the car drives the other karts) | hold left / right (or tilt the phone), GAS, BRAKE |
+| **Sumo Bumpers** | 1-4 (the car adds bumpers below 2) | a joystick and DASH |
+| **Draw & Guess** | 2-4 | the artist draws the secret word; the others type guesses |
+| **Mini Golf** | 1-4, taking turns | pull back like a slingshot and let go |
+| **Four in a Row** | 2 (others watch) | tap a column |
+| **Tank Duel** | 2 (others watch) | angle and power sliders, FIRE |
+
+- **Kart Racer:** a neon circuit with kerbs, two boost pads and a chequered line. Three laps (Settings: 1 to 5), a
+  3-2-1 start, positions and lap times beside the track; a phone buzzes on a bump, on the grass and at the line.
+- **Sumo Bumpers:** a round platform that starts shrinking after 8 s; dash to hit twice as hard (2.2 s to cool
+  down). Last one on wins the round, first to two rounds wins.
+- **Draw & Guess:** the drawing appears on the car's screen as it is drawn (colours, three brush sizes, undo, clear).
+  Guesses that are one letter off get "so close!" on that phone only; letters are given away at 45% and 70% of the
+  time. A guess scores 50 to 100 by how soon it came, +20 for the first, and the artist gets 20 a guess. Everyone
+  draws once (twice with two players). 80 s a drawing (Settings: 45 to 120).
+
+- **Mini Golf:** six neon holes (par 18) with walls, bumpers, sand (slows the ball) and water (back where you putted, +1). Furthest from the cup plays next; a hole stops at 7 strokes. The car shows your aim as you pull.
+- **Four in a Row:** a 7 x 6 board, counters drop on the car's screen, four in a line wins the game, first to two games wins. 45 s a turn, then a random column.
+- **Tank Duel:** rolling hills, wind that changes every turn (shown as an arrow and on the phone), angle and power on the phone. Every shell digs a crater; three hits destroy a tank. A shell above the screen shows as a marker on the top edge. 40 s a turn, then it fires as set.
+
+## Retro (steps 1 to 3)
+
+The lobby's **Retro** tab: your own **NES**, **Game Boy / Game Boy Color**, **Game Boy Advance**, **SNES**, **Master
+System** and **Game Gear** games on the centre screen, with phones as gamepads, like G's Games. Nothing is included and
+nothing is downloaded: on the phone page (Retro tab open) tap **Add a game** and send a `.nes`, `.gb`, `.gbc`, `.gba`,
+`.sfc`, `.smc`, `.sms` or `.gg` file, or a `.zip` with one in it (the car unpacks it, `unzip.js`, and keeps only the
+game; 32 MB at most, 256 MB in all; it goes to a file on the car piece by piece as it arrives). The car checks it really is a game
+(its header) and keeps it. Tap a game on the car to play; the first phone is player 1, the second player 2 (NES and
+SNES). The phone's gamepad grows the buttons the console needs: L and R for the GBA, X, Y, L and R for the SNES.
+**Save & quit**, **Save**, **Restart**; it also saves every minute and as soon as the car moves, and the library shows
+"Carry on where you left off"; a game's own saves (its battery memory) are kept too. Each game gets a **cover**: right
+after it arrives the car plays it for about 12 s in the background (in the lobby only, a few milliseconds a frame) and
+keeps its busiest title-screen picture; **Use as cover** while playing picks the picture on screen instead. **Screen**
+cycles the picture's shape: Original (4:3 for the NES and SNES as a TV showed them, 10:9 for the Game Boy, 3:2 for the
+GBA), Wide (16:9) and Full (the whole screen, buttons hidden; Menu brings them back for 5 s); the choice is remembered.
+No sound yet (finding the car's sound path).
+
+Emulators, plain JavaScript on the car's Node 8 (no native code), made by `tools/bake_retro_cores.js` from pinned
+upstream versions: `nes_core.js` (jsnes, Apache-2.0), `gb_core.js` (GameBoy-Online, MIT), `gba_core.js` (IodineGBA,
+MIT) with `gba_bios.js` (the Cult-of-GBA BIOS, MIT: an open replacement, so nobody needs Nintendo's), `snes_core.js`
+(SnesJs, MIT), `sms_core.js` (JSMoo's Master System / Game Gear, MIT; games start straight from the cartridge, no Sega
+BIOS; one player; about 6 ms a frame on the bench PC; the Game Gear is less tested: no free Game Gear program to try was
+at hand). `retro_core.js` gives them one face; `snap.js` saves the whole machine for the GBA, SNES, Master System and Game Gear; `retro.js` is the section. The SNES is the heavy one (about 8 ms a frame on the bench PC,
+3 ms without drawing): if it costs over 11 ms a drawn frame on the car, the picture is drawn every other frame while
+the game runs at full speed. SNES games with add-on chips (Super FX, DSP-1 and the like: Star Fox, Super Mario Kart,
+Yoshi's Island, Pilotwings) don't run. No Genesis yet: every Genesis emulator found is GPL or non-commercial.
+
+**Storage and Manage**: above the games, a bar shows how much of the Arcade's 256 MB game space is used (coloured by
+console) and what's free; each card shows what its game takes up (the game, its saves and its cover). **Manage** turns
+the cards into a list, biggest first: each game's file, save and cover sizes and when it was last played, with
+**Delete save** (starts it afresh) and **Delete game**, each asking for a second tap. The phone page's Retro tab shows
+the same storage line under Add a game.
+
+**Car check** (phone page, Retro tab; testing build): the car reports, read only, its processor, memory, whether it runs
+WebAssembly and other programs, and what sound devices and players it has (`probe.js`); the answer shows on the phone
+and goes to the log. It decides the next steps: sound, and the bigger consoles. The kit's Doom already runs a C game
+compiled to WebAssembly on the car, so PlayStation, Genesis and DS emulators (all GPL) could come the same way, as a
+separate open-source app (GPL needs its source published) rather than a native helper.
+
+**Parked only:** games run only in P and standing still (on a car that doesn't report the gear: under 3 km/h). When
+the car moves, the game freezes, the screen says PAUSED and the phones wait; it carries on when parked again.
+
+**Apart from ANIMOTION:** its own app (`animotion_arcade`), drawn only on the centre screen through the kit's
+renderer; it never connects to cluster-render, so it can't affect the cluster or the HUD.
+
+**The phones:** they reach the car through a game room on the internet (`server/arcade`), so they work on any network;
+the car needs the internet (the Store's uplink). The controller page is served by that worker.
+
+**Locked (testing build, 0.6.0):** the Arcade opens on a number pad and only the admin code (`admin.js`, kept as a
+hash) opens it; it is then remembered on that car. Customers' ANIMOTION codes don't open it for now (0.2.0 added that
+through `shared/licence.js`; bring it back, and take the admin code out, before release). No game room opens while locked.
+
+Development build on the `arcade` branch.
