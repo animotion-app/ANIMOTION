@@ -666,7 +666,7 @@ class Page {
             'console widens, Beerus steps aside, Batman\'s searchlight and SpiderMan\'s web open it.',
             'On: the window stays open whenever Waze has a map to show.',
             'Off: a short press of the BC button opens or closes it; hold BC for the next theme.',
-            'Three quick presses of BC turn Waze\'s map on the HUD on or off.',
+            'Three quick presses of BC turn Waze\'s map on the HUD on or off, on BMW\'s own cluster too.',
             'With the window shut the map waits out of sight, so themes keep loading quickly.',
             'Needs robertnisipeanu\'s Maps on cluster (waze-on-cluster 0.14.5 or newer)',
             'with cluster-render 0.8.2 or newer.',
