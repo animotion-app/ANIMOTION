@@ -968,7 +968,10 @@ class HudApp {
                 this.log.info('theme setting ' + key + ': "' + this.activeName + '" stays, not built again');
                 this._status();
             }
-            else if (key !== 'demo') this._rebuild(); else this._status();
+            // the HUD's own settings (hud_..., the all-in-one app's HUD): nothing of the cluster's, so not built again (the
+            // owner's car, Dec 13 2026: each three BC presses set hud_wazeShow and built the whole Mario cluster again)
+            else if (/^hud_/.test(key) || key === 'demo') this._status();
+            else this._rebuild();
         });
     }
     /** The theme up now is whole: no problem loading it, nothing refused, no layer in error or stalled past its check. */
@@ -1071,7 +1074,8 @@ class HudApp {
     /**
      * Where we want Waze's HUD map: in our window while its map on the HUD is turned on and a layout of ours shows, also
      * while the phone's map is away (so it comes back in the window, and the driver's settings aren't changed back and
-     * forth with every reconnect); the driver's own back once it is turned off or our HUD is.
+     * forth with every reconnect) and while its map on the HUD is turned off (so it comes back on in the window); the
+     * driver's own back once our HUD is off.
      */
     _wzWant() {
         if (!this.wzHud) return;
@@ -1080,7 +1084,10 @@ class HudApp {
         // doesn't give the driver's own size back and take the window again 5 s later (the owner's car, 1.9.58, Dec 13 2026,
         // 19:31: the map jumped twice); if the car does switch off, the app stops and stop() gives the driver's own back
         if (n === 'off' && this.vstate.hold() && !(this.screen && this.screen.yielded) && !this.claimBy && !this.mergedYield) n = this._chosenName();
-        const keep = this.wzHud.enabled() && this.size[0] === 800 && this.size[1] === 480 && !!n && n !== 'off';
+        // the map on the HUD turned off (three BC presses, the setting or the Waze app): the window keeps its size and place,
+        // so the map comes back on in it at once, not at the driver's own size first (the owner's car, 1.9.64, Dec 13 2026,
+        // 20:53: it came back at his 60 %, moved 0,-50 for 1 to 4 s before the window's 49 %); stop() still gives it back
+        const keep = this.wzHud.known() && this.size[0] === 800 && this.size[1] === 480 && !!n && n !== 'off';
         if (!keep && this.wzHud.want) {
             // why (for the car's log: a start-up blip let go of the window for a second, Dec 13 2026)
             this.log.info('waze HUD: our window lets go (' + (!this.wzHud.known() ? 'Maps on cluster not reporting' : !this.wzHud.enabled() ? 'the map on the HUD is off' : !n || n === 'off' ?
