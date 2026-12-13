@@ -73,6 +73,30 @@
   #rows { width: min(380px, 92vw); display: flex; flex-direction: column; gap: 8px; }
   .row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--card); font-weight: 800; }
   .row .n { margin-left: auto; font-size: 20px; }
+  /* golf */
+  #golf, #tank, #four { display: none; flex-direction: column; }
+  #golf.on, #tank.on, #four.on { display: flex; }
+  .gtop { text-align: center; padding: 10px 10px 4px; font-weight: 800; font-size: 19px; }
+  .gsub { text-align: center; color: var(--dim); font-size: 13px; padding-bottom: 6px; }
+  #gpad { flex: 1; margin: 8px; border-radius: 22px; background: radial-gradient(circle, #1d6b45, #0f3a24); border: 3px solid var(--line); position: relative; touch-action: none; }
+  #gpad.off { opacity: .35; }
+  #gcv { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #ghint { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; color: #ffffffcc; font-weight: 700; pointer-events: none; }
+  /* four */
+  #fcols { flex: 1; display: flex; gap: 8px; padding: 10px; }
+  #fcols button { flex: 1; border-radius: 18px; font-size: 26px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 14px; background: var(--card); }
+  #fcols button i { width: 70%; aspect-ratio: 1; border-radius: 50%; background: var(--me); margin-bottom: auto; margin-top: 14px; opacity: .9; }
+  #fcols.off button { opacity: .35; }
+  #fcols button:disabled { opacity: .2; }
+  /* tank */
+  .trow { display: flex; align-items: center; gap: 10px; padding: 8px 16px; }
+  .trow label { width: 74px; font-weight: 800; }
+  .trow input[type=range] { flex: 1; height: 40px; accent-color: var(--me); touch-action: pan-x; }
+  .trow .v { width: 52px; text-align: right; font-weight: 800; font-size: 20px; }
+  .trow button { padding: 8px 14px; font-size: 20px; }
+  #twind { text-align: center; color: var(--cyan); font-weight: 800; padding: 4px; }
+  #tfire { margin: 10px 16px 16px; font-size: 30px; padding: 18px; border-radius: 22px; background: linear-gradient(135deg, #ff7a1a, var(--pink)); border: 0; }
+  #tank.off .trow, #tank.off #tfire { opacity: .35; pointer-events: none; }
   #rotate { display: none; position: fixed; inset: 0; background: rgba(13,8,32,.92); z-index: 9; align-items: center; justify-content: center; text-align: center; font-weight: 800; font-size: 20px; padding: 30px; }
   @media (orientation: portrait) { body.wide #rotate { display: flex; } }
 </style>
@@ -118,6 +142,16 @@
     <form id="gform" style="display:flex;gap:8px"><input id="gin" type="text" maxlength="24" placeholder="Your guess" autocomplete="off" autocorrect="off" enterkeyhint="send"><button>Go</button></form>
     <div id="glist"></div>
   </div></div>
+
+  <div class="view" id="golf"><div class="gtop" id="gtext"></div><div class="gsub" id="gsub"></div>
+    <div id="gpad"><canvas id="gcv"></canvas><div id="ghint">Touch, pull back, let go</div></div></div>
+
+  <div class="view" id="four"><div class="gtop" id="ftext"></div><div class="gsub" id="fsub"></div><div id="fcols"></div></div>
+
+  <div class="view" id="tank"><div class="gtop" id="ttext"></div><div class="gsub" id="tsub"></div><div id="twind"></div>
+    <div class="trow"><label>Angle</label><button data-k="a" data-d="-1">−</button><input id="ta" type="range" min="0" max="90" step="1"><button data-k="a" data-d="1">+</button><span class="v" id="tav"></span></div>
+    <div class="trow"><label>Power</label><button data-k="p" data-d="-1">−</button><input id="tp" type="range" min="0" max="100" step="1"><button data-k="p" data-d="1">+</button><span class="v" id="tpv"></span></div>
+    <button id="tfire">FIRE</button></div>
 
   <div class="view" id="results"><div class="center"><h1 id="rtitle">Results</h1><div id="rows"></div><div id="rsub" class="dim"></div></div></div>
 </div>
@@ -172,7 +206,7 @@
 
   /* ---------- views ---------- */
   function show(id) {
-    ['lobby', 'wait', 'kart', 'sumo', 'draw', 'guess', 'results'].forEach(function (v) { $(v).classList.toggle('on', v === id); });
+    ['lobby', 'wait', 'kart', 'sumo', 'draw', 'guess', 'results', 'golf', 'four', 'tank'].forEach(function (v) { $(v).classList.toggle('on', v === id); });
     document.body.classList.toggle('wide', id === 'kart' || id === 'sumo');
     mode = id;
   }
@@ -198,6 +232,16 @@
       $('gform').style.display = m.done ? 'none' : 'flex';
       if (m.done) addGuess(m.done, 'ok');
       return;
+    }
+    if (m.mode === 'golf') { show('golf'); $('gtext').textContent = m.text || ''; $('gsub').textContent = m.sub || ''; golfTurn = !!m.turn; $('gpad').classList.toggle('off', !golfTurn); $('ghint').textContent = golfTurn ? 'Touch, pull back, let go' : ''; setTimeout(sizeGolf, 0); return; }
+    if (m.mode === 'four') { show('four'); $('ftext').textContent = m.text || ''; $('fsub').textContent = m.sub || ''; fourTurn = !!m.turn; buildFour(m); return; }
+    if (m.mode === 'tank') {
+      show('tank'); $('ttext').textContent = m.text || ''; $('tsub').textContent = m.sub || ''; tankTurn = !!m.turn; tankLeft = !!m.left;
+      $('tank').classList.toggle('off', !tankTurn);
+      var w = m.wind || 0; $('twind').textContent = 'Wind ' + (w === 0 ? 'calm' : (w < 0 ? '◀ ' : '') + Math.abs(w) + (w > 0 ? ' ▶' : ''));
+      if (typeof m.a === 'number' && !tankTouched) { $('ta').value = Math.round(tankLeft ? m.a : 180 - m.a); $('tp').value = Math.round((m.p || 0) * 100); }
+      if (!tankTurn) tankTouched = false;
+      tankShow(); return;
     }
     if (m.mode === 'results') {
       show('results'); $('rtitle').textContent = m.title || 'Results'; $('rsub').textContent = m.sub || '';
@@ -349,6 +393,62 @@
   var guessRound = null;
   $('gform').addEventListener('submit', function (e) { e.preventDefault(); var v = $('gin').value.trim(); if (!v) return; send({ t: 'guess', text: v.slice(0, 24) }); $('gin').value = ''; });
   function addGuess(text, cls) { var d = document.createElement('div'); d.className = 'g ' + (cls || ''); d.textContent = text; var l = $('glist'); l.appendChild(d); while (l.children.length > 8) l.removeChild(l.firstChild); }
+
+
+  /* ---------- golf: a slingshot ---------- */
+  var golfTurn = false, gStart = null, gAim = { a: 0, p: 0 }, gLast = 0, gcv = $('gcv'), gctx = gcv.getContext('2d');
+  function sizeGolf() { var r = $('gpad').getBoundingClientRect(), d = window.devicePixelRatio || 1; gcv.width = r.width * d; gcv.height = r.height * d; drawGolf(null); }
+  function gPt(e) { var t = e.touches ? (e.touches[0] || e.changedTouches[0]) : e, r = $('gpad').getBoundingClientRect(); return [t.clientX - r.left, t.clientY - r.top]; }
+  function drawGolf(cur) {
+    var d = window.devicePixelRatio || 1; gctx.setTransform(d, 0, 0, d, 0, 0); gctx.clearRect(0, 0, gcv.width, gcv.height);
+    if (!gStart || !cur) return;
+    gctx.strokeStyle = '#ffffff88'; gctx.lineWidth = 3; gctx.setLineDash([6, 6]);
+    gctx.beginPath(); gctx.moveTo(gStart[0], gStart[1]); gctx.lineTo(cur[0], cur[1]); gctx.stroke(); gctx.setLineDash([]);
+    var len = 40 + gAim.p * 140, ex = gStart[0] + Math.cos(gAim.a) * len, ey = gStart[1] + Math.sin(gAim.a) * len;
+    gctx.strokeStyle = me.color; gctx.lineWidth = 8; gctx.lineCap = 'round';
+    gctx.beginPath(); gctx.moveTo(gStart[0], gStart[1]); gctx.lineTo(ex, ey); gctx.stroke();
+    gctx.fillStyle = '#fff'; gctx.beginPath(); gctx.arc(gStart[0], gStart[1], 12, 0, 7); gctx.fill();
+    gctx.fillStyle = '#fff'; gctx.font = '800 18px system-ui'; gctx.fillText(Math.round(gAim.p * 100) + '%', gStart[0] + 18, gStart[1] - 16);
+  }
+  function gMove(e, end) {
+    if (!golfTurn || !gStart) return; e.preventDefault();
+    var c = gPt(e), dx = c[0] - gStart[0], dy = c[1] - gStart[1], r = $('gpad').getBoundingClientRect();
+    var len = Math.sqrt(dx * dx + dy * dy), full = Math.min(r.width, r.height) * 0.45;
+    gAim = { a: Math.atan2(-dy, -dx), p: Math.min(1, len / full) };
+    drawGolf(c);
+    var now = performance.now();
+    if (end) { if (gAim.p > 0.03) send({ t: 'putt', a: gAim.a, p: gAim.p }); else send({ t: 'in', d: { a: gAim.a, p: 0 } }); gStart = null; drawGolf(null); return; }
+    if (now - gLast > 66) { gLast = now; send({ t: 'in', d: gAim }); }
+  }
+  $('gpad').addEventListener('touchstart', function (e) { if (!golfTurn) return; e.preventDefault(); gStart = gPt(e); gAim = { a: 0, p: 0 }; }, { passive: false });
+  $('gpad').addEventListener('touchmove', function (e) { gMove(e, false); }, { passive: false });
+  $('gpad').addEventListener('touchend', function (e) { gMove(e, true); }, { passive: false });
+  $('gpad').addEventListener('mousedown', function (e) { if (golfTurn) { gStart = gPt(e); gAim = { a: 0, p: 0 }; } });
+  window.addEventListener('mousemove', function (e) { if (gStart && e.buttons) gMove(e, false); });
+  window.addEventListener('mouseup', function (e) { if (gStart) gMove(e, true); });
+  window.addEventListener('resize', function () { if (mode === 'golf') sizeGolf(); });
+
+  /* ---------- four in a row ---------- */
+  var fourTurn = false;
+  function buildFour(m) {
+    var f = $('fcols'); f.classList.toggle('off', !fourTurn); f.innerHTML = '';
+    for (var c = 0; c < 7; c++) (function (c) {
+      var b = document.createElement('button'); b.innerHTML = '<i></i>' + (c + 1); b.disabled = !!(m.full && m.full[c]);
+      b.addEventListener('click', function () { if (!fourTurn) return; fourTurn = false; f.classList.add('off'); send({ t: 'drop', c: c }); });
+      f.appendChild(b);
+    })(c);
+  }
+
+  /* ---------- tank duel ---------- */
+  var tankTurn = false, tankLeft = true, tankTouched = false, tLast = 0;
+  function tankAim() { var e = +$('ta').value; return { a: tankLeft ? e : 180 - e, p: +$('tp').value / 100 }; }
+  function tankShow() { $('tav').textContent = $('ta').value + '°'; $('tpv').textContent = $('tp').value; }
+  function tankSend(force) { tankShow(); var now = performance.now(); if (!tankTurn) return; if (force || now - tLast > 80) { tLast = now; send({ t: 'in', d: tankAim() }); } }
+  ['ta', 'tp'].forEach(function (id) { $(id).addEventListener('input', function () { tankTouched = true; tankSend(); }); $(id).addEventListener('change', function () { tankSend(true); }); });
+  Array.prototype.forEach.call(document.querySelectorAll('.trow button'), function (b) {
+    b.addEventListener('click', function () { var el = $(b.dataset.k === 'a' ? 'ta' : 'tp'); el.value = Math.max(+el.min, Math.min(+el.max, +el.value + (+b.dataset.d))); tankTouched = true; tankSend(true); });
+  });
+  $('tfire').addEventListener('click', function () { if (!tankTurn) return; tankTurn = false; $('tank').classList.add('off'); var a = tankAim(); send({ t: 'fire', a: a.a, p: a.p }); });
 
   /* ---------- the rest ---------- */
   function releaseAll() { held = {}; ['kl', 'kr', 'kg', 'kb'].forEach(function (id) { $(id).classList.remove('down'); }); kin = { s: tilt ? tiltS : 0, g: 0, b: 0 }; sin = { x: 0, y: 0, d: 0 }; stickId = null; base.style.display = 'none'; knob.style.display = 'none'; cur = null; }

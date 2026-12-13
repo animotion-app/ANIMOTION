@@ -18,10 +18,12 @@ const { Link } = require('./link');
 const Kart = require('./kart');
 const Sumo = require('./sumo');
 const Draw = require('./draw');
+const Golf = require('./golf');
+const Four = require('./four');
+const Tank = require('./tank');
 
-const GAMES = [Kart, Sumo, Draw];
-const BLURB = { kart: 'Race round a neon circuit. Steer with your phone.', sumo: 'Bump everyone off the shrinking ring.', draw: 'Draw on your phone, the others guess.' };
-const PLAYERS = { kart: '1-4 players', sumo: '1-4 players', draw: '2-4 players' };
+const GAMES = [Kart, Sumo, Draw, Golf, Four, Tank];
+const PLAYERS = { kart: '1-4 players', sumo: '1-4 players', draw: '2-4 players', golf: '1-4 players', four: '2 players', tank: '2 players' };
 const STEP = 1 / 60;
 const RESULTS_HOLD = 30;            // seconds the results stay before the lobby comes back by itself
 
@@ -203,20 +205,20 @@ class Arcade {
         cv.text('ARCADE', lx + cv.textWidth('ANIMOTION ', 44, A.T({ font: 'bold' })), box.y + 46, 44, A.C.cyan, A.T({ font: 'bold' }));
         cv.text('Scan the code with your phone. Your phone is the controller.', lx, box.y + 80, 20, A.C.dim, A.T());
         // the games
-        const cw = 316, chh = 214, gy = box.y + 102;
+        const cw = 316, chh = 150, gy = box.y + 98, gap = 14;
         GAMES.forEach((Gm, i) => {
-            const x = lx + i * (cw + 18), sel = this.pick === Gm.ID;
-            if (sel) cv.roundRect(x - 5, gy - 5, cw + 10, chh + 10, 24, A.C.pink + '66');
-            cv.roundRect(x, gy, cw, chh, 20, sel ? '#2a1a58' : A.C.card);
-            cv.strokeRoundRect(x, gy, cw, chh, 20, 2, sel ? A.C.pink : A.C.line);
-            this._icon(cv, Gm.ID, x + cw / 2, gy + 74);
-            cv.text(Gm.NAME, x + cw / 2, gy + 150, 26, A.C.txt, A.T({ font: 'bold', align: 'center' }));
-            cv.text(PLAYERS[Gm.ID], x + cw / 2, gy + 178, 17, sel ? A.C.pink : A.C.dim, A.T({ align: 'center' }));
-            cv.text(A.fit(cv, BLURB[Gm.ID], cw - 24, 15), x + cw / 2, gy + 201, 15, A.C.dim, A.T({ align: 'center' }));
-            cv.target(x, gy, cw, chh, () => this.choose(Gm.ID), 'arc:game:' + Gm.ID, 20);
+            const x = lx + (i % 3) * (cw + 18), y = gy + Math.floor(i / 3) * (chh + gap), sel = this.pick === Gm.ID;
+            if (sel) cv.roundRect(x - 5, y - 5, cw + 10, chh + 10, 24, A.C.pink + '66');
+            cv.roundRect(x, y, cw, chh, 20, sel ? '#2a1a58' : A.C.card);
+            cv.strokeRoundRect(x, y, cw, chh, 20, 2, sel ? A.C.pink : A.C.line);
+            this._icon(cv, Gm.ID, x + 72, y + chh / 2);
+            cv.text(Gm.NAME, x + 140, y + chh / 2 - 4, 24, A.C.txt, A.T({ font: 'bold' }));
+            cv.text(PLAYERS[Gm.ID], x + 140, y + chh / 2 + 26, 17, sel ? A.C.pink : A.C.dim, A.T());
+            cv.target(x, y, cw, chh, () => this.choose(Gm.ID), 'arc:game:' + Gm.ID, 20);
         });
+        const chh2 = chh * 2 + gap;
         // start
-        const ok = this.canStart(), by = gy + chh + 24, bw = 300;
+        const ok = this.canStart(), by = gy + chh2 + 18, bw = 300;
         A.button(cv, lx, by, bw, 64, 'START', { on: ok, glow: ok });
         if (ok) cv.target(lx, by, bw, 64, () => this.start(), 'arc:start', 32);
         const G0 = GAMES.find((g) => g.ID === this.pick), n = this._on().length;
@@ -264,24 +266,36 @@ class Arcade {
         cv.target(x + pw - 120, ny, 104, 36, () => this.newRoom(), 'arc:newroom', 12);
     }
 
+    /** A game's picture on its card, about 100 px across, centred on cx, cy. */
     _icon(cv, id, cx, cy) {
+        const C = A.C;
+        cv.circle(cx, cy, 50, '#0d0820');
         if (id === 'kart') {
-            cv.arc(cx, cy + 56, 70, 92, -62, 62, '#2a2638');
-            cv.arc(cx, cy + 56, 92, 97, -62, 62, A.C.pink);
-            cv.arc(cx, cy + 56, 65, 70, -62, 62, '#f4efff');
-            const k = (x, y, c, a) => { const ca = Math.cos(a), sa = Math.sin(a), P = (fx, fy) => [x + ca * fx - sa * fy, y + sa * fx + ca * fy]; cv.quad([P(-16, -10), P(16, -8), P(16, 8), P(-16, 10)], c); cv.circle(x, y, 5, '#ffffff'); };
-            k(cx - 34, cy - 18, A.C.cyan, -0.38); k(cx + 24, cy - 25, A.C.pink, 0.12);
+            cv.arc(cx, cy + 36, 40, 56, -62, 62, '#2a2638'); cv.arc(cx, cy + 36, 56, 60, -62, 62, C.pink); cv.arc(cx, cy + 36, 36, 40, -62, 62, '#f4efff');
+            const k = (x, y, c, a) => { const ca = Math.cos(a), sa = Math.sin(a), P = (fx, fy) => [x + ca * fx - sa * fy, y + sa * fx + ca * fy]; cv.quad([P(-12, -7), P(12, -6), P(12, 6), P(-12, 7)], c); cv.circle(x, y, 3.5, '#ffffff'); };
+            k(cx - 20, cy - 12, C.cyan, -0.38); k(cx + 16, cy - 16, C.pink, 0.12);
         } else if (id === 'sumo') {
-            cv.circle(cx, cy, 62, '#241a4e'); cv.arc(cx, cy, 58, 62, 0, 360, A.C.pink);
-            cv.circle(cx - 22, cy + 4, 20, A.C.cyan); cv.circle(cx + 24, cy - 6, 20, A.C.yellow);
-            [[cx - 16, cy - 2], [cx - 8, cy + 6]].forEach((e) => { cv.circle(e[0], e[1], 4.5, '#fff'); cv.circle(e[0] + 1.5, e[1], 2.2, '#0d0820'); });
-            [[cx + 18, cy - 10], [cx + 18, cy]].forEach((e) => { cv.circle(e[0], e[1], 4.5, '#fff'); cv.circle(e[0] - 1.5, e[1], 2.2, '#0d0820'); });
-        } else {
-            cv.roundRect(cx - 70, cy - 50, 140, 100, 10, '#ffffff');
-            cv.polyline([[cx - 48, cy + 20], [cx - 30, cy - 18], [cx - 10, cy + 14], [cx + 8, cy - 22], [cx + 30, cy + 10]], 5, A.C.pink);
-            cv.circle(cx + 42, cy - 24, 12, A.C.yellow);
-            const P = (fx, fy) => [cx + 46 + fx * 0.7 - fy * 0.7, cy + 30 + fx * 0.7 + fy * 0.7];
-            cv.quad([P(-40, -6), P(10, -6), P(10, 6), P(-40, 6)], A.C.cyan); cv.quad([P(10, -6), P(22, 0), P(22, 0), P(10, 6)], '#f4c69a');
+            cv.circle(cx, cy, 40, '#241a4e'); cv.arc(cx, cy, 37, 40, 0, 360, C.pink);
+            cv.circle(cx - 14, cy + 3, 13, C.cyan); cv.circle(cx + 15, cy - 4, 13, C.yellow);
+        } else if (id === 'draw') {
+            cv.roundRect(cx - 40, cy - 30, 80, 60, 8, '#ffffff');
+            cv.polyline([[cx - 28, cy + 12], [cx - 16, cy - 10], [cx - 4, cy + 8], [cx + 8, cy - 12], [cx + 20, cy + 6]], 4, C.pink);
+            cv.circle(cx + 26, cy - 16, 7, C.yellow);
+        } else if (id === 'golf') {
+            cv.roundRect(cx - 40, cy - 30, 80, 60, 14, '#155c3a');
+            cv.circle(cx + 18, cy + 8, 8, '#05070a'); cv.line(cx + 20, cy + 8, cx + 20, cy - 24, 2.5, '#f4efff');
+            cv.quad([[cx + 21, cy - 24], [cx + 36, cy - 19], [cx + 36, cy - 19], [cx + 21, cy - 14]], C.pink);
+            cv.circle(cx - 20, cy + 10, 6, '#ffffff');
+            for (let k = 1; k <= 4; k++) cv.circle(cx - 20 + k * 7, cy + 10 - k * 1, 1.8, '#ffffffaa');
+        } else if (id === 'four') {
+            cv.strokeRoundRect(cx - 38, cy - 32, 76, 64, 10, 3, C.cyan);
+            const cols = [C.pink, C.yellow];
+            for (let c = 0; c < 4; c++) for (let r = 0; r < 3; r++) cv.circle(cx - 27 + c * 18, cy - 16 + r * 18, 7, (c + r) % 3 === 0 ? cols[0] : (c * r) % 2 ? cols[1] : '#2a2050');
+        } else if (id === 'tank') {
+            cv.fillUnder([[cx - 46, cy + 22], [cx - 20, cy + 10], [cx + 10, cy + 18], [cx + 46, cy + 8]], cy + 40, '#3b1d6e');
+            cv.roundRect(cx - 34, cy + 2, 26, 10, 4, C.pink); cv.circle(cx - 21, cy + 2, 7, C.pink); cv.line(cx - 21, cy + 2, cx - 6, cy - 10, 4, '#f4efff');
+            cv.roundRect(cx + 14, cy - 4, 26, 10, 4, C.cyan); cv.circle(cx + 27, cy - 4, 7, C.cyan);
+            for (let k = 0; k < 6; k++) cv.circle(cx - 2 + k * 6, cy - 20 - Math.sin(k / 5 * Math.PI) * 16, 2, '#ffd23f');
         }
     }
 

@@ -9,6 +9,9 @@ becomes a controller; up to four players.
 | **Kart Racer** | 1-4 (the car drives the other karts) | hold left / right (or tilt the phone), GAS, BRAKE |
 | **Sumo Bumpers** | 1-4 (the car adds bumpers below 2) | a joystick and DASH |
 | **Draw & Guess** | 2-4 | the artist draws the secret word; the others type guesses |
+| **Mini Golf** | 1-4, taking turns | pull back like a slingshot and let go |
+| **Four in a Row** | 2 (others watch) | tap a column |
+| **Tank Duel** | 2 (others watch) | angle and power sliders, FIRE |
 
 - **Kart Racer:** a neon circuit with kerbs, two boost pads and a chequered line. Three laps (Settings: 1 to 5), a
   3-2-1 start, positions and lap times beside the track; a phone buzzes on a bump, on the grass and at the line.
@@ -18,6 +21,10 @@ becomes a controller; up to four players.
   Guesses that are one letter off get "so close!" on that phone only; letters are given away at 45% and 70% of the
   time. A guess scores 50 to 100 by how soon it came, +20 for the first, and the artist gets 20 a guess. Everyone
   draws once (twice with two players). 80 s a drawing (Settings: 45 to 120).
+
+- **Mini Golf:** six neon holes (par 18) with walls, bumpers, sand (slows the ball) and water (back where you putted, +1). Furthest from the cup plays next; a hole stops at 7 strokes. The car shows your aim as you pull.
+- **Four in a Row:** a 7 x 6 board, counters drop on the car's screen, four in a line wins the game, first to two games wins. 45 s a turn, then a random column.
+- **Tank Duel:** rolling hills, wind that changes every turn (shown as an arrow and on the phone), angle and power on the phone. Every shell digs a crater; three hits destroy a tank. A shell above the screen shows as a marker on the top edge. 40 s a turn, then it fires as set.
 
 **Parked only:** games run only in P and standing still (on a car that doesn't report the gear: under 3 km/h). When
 the car moves, the game freezes, the screen says PAUSED and the phones wait; it carries on when parked again.
