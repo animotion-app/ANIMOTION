@@ -619,31 +619,33 @@ class Page {
         // with Waze's row too (hud.js wzHud) the pad is a little smaller, so the column still ends where it did
         const wz = !!(this.hud.wzHud && this.item('wazeOnHud'));
         const rx = bx + bw + 60, pad = wz ? 66 : 84, gap = 10, mx = rx + pad + gap, my = by + 40;
-        label(cv, rx, my - 14, 'Move');
+        // the view showing now (hud.js posView): with Waze's window, or without it; each keeps its own place and size
+        const K = p.view === 'wz' ? { x: 'wzX', y: 'wzY', s: 'wzScale' } : { x: 'hudX', y: 'hudY', s: 'hudScale' };
+        label(cv, rx, my - 14, p.view === 'wz' ? 'Move · with Waze' : this.item('wzX') ? 'Move · without Waze' : 'Move');
         const step = (dx, dy) => () => {
-            if (dx) this.set('hudX', clampStep(this.item('hudX'), (this.get('hudX') || 0) + dx));
-            if (dy) this.set('hudY', clampStep(this.item('hudY'), (this.get('hudY') || 0) + dy));
+            if (dx) this.set(K.x, clampStep(this.item(K.x), (this.get(K.x) || 0) + dx));
+            if (dy) this.set(K.y, clampStep(this.item(K.y), (this.get(K.y) || 0) + dy));
         };
         padBtn(cv, mx, my, pad, 'up', step(0, -10), 'move:up');
         padBtn(cv, rx, my + pad + gap, pad, 'left', step(-10, 0), 'move:left');
-        padBtn(cv, mx, my + pad + gap, pad, 'centre', () => { this.set('hudX', 0); this.set('hudY', 0); }, 'move:centre');
+        padBtn(cv, mx, my + pad + gap, pad, 'centre', () => { this.set(K.x, 0); this.set(K.y, 0); }, 'move:centre');
         padBtn(cv, mx + pad + gap, my + pad + gap, pad, 'right', step(10, 0), 'move:right');
         padBtn(cv, mx, my + 2 * (pad + gap), pad, 'down', step(0, 10), 'move:down');
         const sy = my + 3 * (pad + gap) + 16, w = CR - rx;
         const xy = 'x ' + (p.mx !== undefined ? p.mx : p.x) + '  y ' + (p.my !== undefined ? p.my : p.y);
         if (!wz) {
-            this.stepRow(cv, rx, sy, w, 'Size', 'hudScale', (val) => val + ' %');
+            this.stepRow(cv, rx, sy, w, 'Size', K.s, (val) => val + ' %');
             cv.text(xy, rx, sy + 92, 16, C.dim, { literal: true });
             note(cv, rx, sy + 122, ['The dashed frame is the part of the HUD you can see.', 'Every tap moves the real HUD right away.']);
             return;
         }
         // Waze's map on the HUD (hud.js, waze_hud.js): its window's size, or our HUD hidden while it shows; the move and
         // the size move and size Waze's window with the rest (the owner, Dec 13 2026)
-        let ny = this.stepRow(cv, rx, sy, w, 'Size', 'hudScale', (val) => val + ' %', 50);
+        let ny = this.stepRow(cv, rx, sy, w, 'Size', K.s, (val) => val + ' %', 50);
         // Waze's own switch for its map on the HUD (hud.js _wzShowFollow), then how ours goes with it
         if (this.item('wazeShow')) ny = this.toggleRow(cv, rx, ny, w, 'Waze\'s map on the HUD', 'wazeShow', 50);
         ny = this.pickRow(cv, rx, ny, w, 'With Waze', 'wazeOnHud', (val) => ({ big: 'Big window', small: 'Small window', hide: 'Hide our HUD' })[val] || val, 50);
-        cv.text(xy + (p.wz ? '  ·  Waze ' + p.wz.pct + ' %' : '') + '  ·  dashed: the part you can see', rx, ny + 20, 16, C.dim, { literal: true });
+        cv.text(xy + (p.wz ? '  ·  Waze ' + p.wz.pct + ' %' : this.item('wzX') ? '  ·  view without Waze' : '') + '  ·  dashed: the part you can see', rx, ny + 20, 16, C.dim, { literal: true });
     }
 
     /* ---------- Map (cluster) ---------- */
@@ -666,6 +668,7 @@ class Page {
             'console widens, Beerus steps aside, Batman\'s searchlight and SpiderMan\'s web open it.',
             'On: the window stays open whenever Waze has a map to show.',
             'Off: a short press of the BC button opens or closes it; hold BC for the next theme.',
+            'Three quick presses of BC turn Waze\'s map on the HUD on or off.',
             'With the window shut the map waits out of sight, so themes keep loading quickly.',
             'Needs robertnisipeanu\'s Maps on cluster (waze-on-cluster 0.14.5 or newer)',
             'with cluster-render 0.8.2 or newer.',

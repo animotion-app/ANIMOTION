@@ -138,6 +138,10 @@ class WazeHud {
             if (!this.offSince) this.offSince = now;
             if (now - this.offSince >= OFF_GRACE_MS || !s || !s.hud) on = false;
         }
+        // the first status after the start (or after the tool came back): no give-back until the HUD has had RELEASE_MS to
+        // say what it wants (the owner's car, 1.9.58, Dec 13 2026: the first read gave his 60 % back before the HUD asked for
+        // its window, and the map jumped for 3 s at every start)
+        if (!was && s) this.releaseAt = Math.max(this.releaseAt || 0, Date.now() + RELEASE_MS);
         const turned = !!(was && was.hud) !== !!(s && s.hud) || (!was && !!s);
         if (s && this.wantOn !== null && s.hud === this.wantOn) { this.log.info('waze HUD: the map on the HUD is ' + (s.hud ? 'on' : 'off')); this.wantOn = null; }
         if (turned && on === this.on) setImmediate(() => this.onChange());     // turned on or off, not shown yet: our wish
