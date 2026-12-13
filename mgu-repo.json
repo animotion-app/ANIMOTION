@@ -1,14 +1,33 @@
 {
   "schema": 1,
-  "apps": {
-    "path": "apps/*",
-    "manifest": "app.json",
-    "mguHmi": ["ID7"],
-    "build": {
-      "python": "kit/tools/build.py",
-      "args": ["{id}"],
-      "sdk": "oap-sdk",
-      "output": "dist/{id}@{version}.tgz"
+  "components": [
+    {
+      "id": "custom_allinone",
+      "kind": "app",
+      "path": "apps/custom_allinone",
+      "manifest": "app.json",
+      "mguHmi": ["ID7"],
+      "build": {
+        "python": "kit/tools/build.py",
+        "args": ["custom_allinone"],
+        "sdk": "oap-sdk",
+        "output": "dist/custom_allinone@{version}.tgz",
+        "shared": ["kit", "shared"]
+      }
+    },
+    {
+      "id": "animotion_arcade",
+      "kind": "app",
+      "path": "apps/animotion_arcade",
+      "manifest": "app.json",
+      "mguHmi": ["ID7"],
+      "build": {
+        "python": "kit/tools/build.py",
+        "args": ["animotion_arcade"],
+        "sdk": "oap-sdk",
+        "output": "dist/animotion_arcade@{version}.tgz",
+        "shared": ["kit", "shared/qr.js"]
+      }
     }
-  }
+  ]
 }
