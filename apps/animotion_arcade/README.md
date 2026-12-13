@@ -26,12 +26,13 @@ becomes a controller; up to four players.
 - **Four in a Row:** a 7 x 6 board, counters drop on the car's screen, four in a line wins the game, first to two games wins. 45 s a turn, then a random column.
 - **Tank Duel:** rolling hills, wind that changes every turn (shown as an arrow and on the phone), angle and power on the phone. Every shell digs a crater; three hits destroy a tank. A shell above the screen shows as a marker on the top edge. 40 s a turn, then it fires as set.
 
-## Retro (steps 1 and 2)
+## Retro (steps 1 to 3)
 
-The lobby's **Retro** tab: your own **NES**, **Game Boy / Game Boy Color**, **Game Boy Advance** and **SNES** games on
-the centre screen, with phones as gamepads, like G's Games. Nothing is included and nothing is downloaded: on the
-phone page (Retro tab open) tap **Add a game** and send a `.nes`, `.gb`, `.gbc`, `.gba`, `.sfc` or `.smc` file (32 MB
-at most, 256 MB in all; it goes to a file on the car piece by piece as it arrives). The car checks it really is a game
+The lobby's **Retro** tab: your own **NES**, **Game Boy / Game Boy Color**, **Game Boy Advance**, **SNES**, **Master
+System** and **Game Gear** games on the centre screen, with phones as gamepads, like G's Games. Nothing is included and
+nothing is downloaded: on the phone page (Retro tab open) tap **Add a game** and send a `.nes`, `.gb`, `.gbc`, `.gba`,
+`.sfc`, `.smc`, `.sms` or `.gg` file, or a `.zip` with one in it (the car unpacks it, `unzip.js`, and keeps only the
+game; 32 MB at most, 256 MB in all; it goes to a file on the car piece by piece as it arrives). The car checks it really is a game
 (its header) and keeps it. Tap a game on the car to play; the first phone is player 1, the second player 2 (NES and
 SNES). The phone's gamepad grows the buttons the console needs: L and R for the GBA, X, Y, L and R for the SNES.
 **Save & quit**, **Save**, **Restart**; it also saves every minute and as soon as the car moves, and the library shows
@@ -45,12 +46,18 @@ No sound yet (finding the car's sound path).
 Emulators, plain JavaScript on the car's Node 8 (no native code), made by `tools/bake_retro_cores.js` from pinned
 upstream versions: `nes_core.js` (jsnes, Apache-2.0), `gb_core.js` (GameBoy-Online, MIT), `gba_core.js` (IodineGBA,
 MIT) with `gba_bios.js` (the Cult-of-GBA BIOS, MIT: an open replacement, so nobody needs Nintendo's), `snes_core.js`
-(SnesJs, MIT). `retro_core.js` gives them one face; `snap.js` saves the whole machine for the GBA and SNES (their cores
-have no save of their own); `retro.js` is the section. The SNES is the heavy one (about 8 ms a frame on the bench PC,
+(SnesJs, MIT), `sms_core.js` (JSMoo's Master System / Game Gear, MIT; games start straight from the cartridge, no Sega
+BIOS; one player; about 6 ms a frame on the bench PC; the Game Gear is less tested: no free Game Gear program to try was
+at hand). `retro_core.js` gives them one face; `snap.js` saves the whole machine for the GBA, SNES, Master System and Game Gear; `retro.js` is the section. The SNES is the heavy one (about 8 ms a frame on the bench PC,
 3 ms without drawing): if it costs over 11 ms a drawn frame on the car, the picture is drawn every other frame while
 the game runs at full speed. SNES games with add-on chips (Super FX, DSP-1 and the like: Star Fox, Super Mario Kart,
-Yoshi's Island, Pilotwings) don't run. No Genesis: every Genesis emulator found is GPL or non-commercial, so it would
-have to come with the native helper planned for PlayStation. Next steps: sound, then that helper (PlayStation).
+Yoshi's Island, Pilotwings) don't run. No Genesis yet: every Genesis emulator found is GPL or non-commercial.
+
+**Car check** (phone page, Retro tab; testing build): the car reports, read only, its processor, memory, whether it runs
+WebAssembly and other programs, and what sound devices and players it has (`probe.js`); the answer shows on the phone
+and goes to the log. It decides the next steps: sound, and the bigger consoles. The kit's Doom already runs a C game
+compiled to WebAssembly on the car, so PlayStation, Genesis and DS emulators (all GPL) could come the same way, as a
+separate open-source app (GPL needs its source published) rather than a native helper.
 
 **Parked only:** games run only in P and standing still (on a car that doesn't report the gear: under 3 km/h). When
 the car moves, the game freezes, the screen says PAUSED and the phones wait; it carries on when parked again.

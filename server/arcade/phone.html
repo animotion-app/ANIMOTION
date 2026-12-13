@@ -139,7 +139,8 @@
     <div id="roster"></div>
     <button id="start" class="go" style="display:none">START</button>
     <div id="lhint" class="dim">Pick a game on the car's screen.</div>
-    <div id="addgame"><button id="addbtn">Add a game</button><input id="addfile" type="file" accept=".nes,.gb,.gbc,.gba,.sfc,.smc" style="display:none"><div id="addbar"><i></i></div><div id="addmsg">Your own NES, Game Boy, GBA or SNES game file, up to 32 MB</div></div>
+    <div id="addgame"><button id="addbtn">Add a game</button><input id="addfile" type="file" accept=".nes,.gb,.gbc,.gba,.sfc,.smc,.sms,.gg,.zip" style="display:none"><div id="addbar"><i></i></div><div id="addmsg">Your own game file (or a .zip of one), up to 32 MB</div>
+      <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button><pre id="probeout" style="display:none;white-space:pre-wrap;font-size:11px;max-width:92vw;text-align:left;user-select:text;-webkit-user-select:text"></pre></div>
   </div></div>
 
   <div class="view" id="wait"><div class="center"><div id="wmsg" class="big"></div><div id="wsub" class="dim"></div></div></div>
@@ -232,6 +233,7 @@
     if (m.t === 'cool') { coolUntil = performance.now() + (m.ms || 0); return; }
     if (m.t === 'guessed') { addGuess(m.text, m.ok ? 'ok' : m.close ? 'close' : ''); return; }
     if (m.t === 'romprog') { $('addbar').style.display = 'block'; $('addbar').firstChild.style.width = (m.pct || 0) + '%'; return; }
+    if (m.t === 'probe') { $('probeout').style.display = 'block'; $('probeout').textContent = m.text || ''; return; }
     if (m.t === 'romack') { if (m.u === romU) romAcked = Math.max(romAcked, +m.i || 0); return; }
     if (m.t === 'romdone') { uploading = false; $('addbtn').disabled = false; $('addbar').style.display = 'none'; $('addmsg').textContent = m.msg || (m.ok ? 'Added' : 'Not added'); $('addmsg').style.color = m.ok ? 'var(--green)' : 'var(--pink)'; return; }
     if (m.t === 'timer') { var s = m.s > 0 ? m.s + ' s left' : ''; $('timer').textContent = s; $('gtimer').textContent = s; return; }
@@ -499,10 +501,12 @@
   /* ---------- retro: add a game from this phone ---------- */
   var uploading = false, romAcked = 0, romU = '';
   $('addbtn').addEventListener('click', function () { if (!uploading) $('addfile').click(); });
+  // the Car check (testing build): what the car offers for sound and bigger emulators; text to copy and send
+  $('probebtn').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car…'; send({ t: 'probe' }); });
   $('addfile').addEventListener('change', function () {
     var f = this.files && this.files[0]; this.value = '';
     if (!f) return;
-    if (!/\.(nes|gb|gbc|gba|sfc|smc)$/i.test(f.name)) { $('addmsg').textContent = 'Only .nes, .gb, .gbc, .gba, .sfc or .smc files'; return; }
+    if (!/\.(nes|gb|gbc|gba|sfc|smc|sms|gg|zip)$/i.test(f.name)) { $('addmsg').textContent = 'Only .nes, .gb, .gbc, .gba, .sfc, .smc, .sms, .gg or .zip files'; return; }
     if (f.size > 32 * 1024 * 1024) { $('addmsg').textContent = 'Too big: 32 MB at most'; return; }
     var rd = new FileReader();
     rd.onload = function () {

@@ -5,9 +5,10 @@
  *   Game Boy / Game Boy Color   gb_core.js   (GameBoy-Online, MIT; a .gbc is 'gb': the core picks colour itself)
  *   Game Boy Advance            gba_core.js  (IodineGBA, MIT) with gba_bios.js (the Cult-of-GBA open BIOS, MIT)
  *   SNES                        snes_core.js (SnesJs, MIT; no add-on chips: Super FX, DSP-1 and the like don't run)
+ *   Master System / Game Gear   sms_core.js  (JSMoo's sms_gg, MIT; started straight from the cartridge: no Sega BIOS)
  * Sound is off in all of them (the car's sound path is still to be found).
  *
- *   const c = RetroCore.open(sys, romBuffer, sram)  sys: 'nes' | 'gb' | 'gba' | 'snes'
+ *   const c = RetroCore.open(sys, romBuffer, sram)  sys: 'nes' | 'gb' | 'gba' | 'snes' | 'sms' | 'gg'
  *   c.w, c.h, c.rgba                              the picture (RGBA, opaque), updated by frame()
  *   c.frame(draw)                                 one frame (about 1/60 s of the console); draw false: the picture may be
  *                                                 left as it was (the SNES then skips its drawing: the game runs on)
@@ -15,7 +16,8 @@
  *   c.save() -> object (JSON) ; c.load(object)    the whole machine, for "where you left off"
  *   c.sram() -> array                             the cartridge's battery memory (saved games inside the game)
  *   RetroCore.SYS[sys]                            what the library and the phone need to know about each console
- *   RetroCore.sysOf(name, buf)                    'nes' | 'gb' | 'gba' | 'snes' | null, from the file's own header
+ *   RetroCore.sysOf(name, buf)                    'nes' | 'gb' | 'gba' | 'snes' | 'sms' | 'gg' | null, from the file's
+ *                                                 own header (and, for the SNES, Master System and Game Gear, its name)
  *
  * Plain Node 8.
  */
@@ -31,6 +33,10 @@ const SYS = {
     gbc: { label: 'GBC', name: 'Game Boy Color', players: 1, fps: 59.7275, aspect: 10 / 9, pad: '', col: '#39d2ff' },
     gba: { label: 'GBA', name: 'Game Boy Advance', players: 1, fps: 59.7275, aspect: 3 / 2, pad: 'lr', col: '#a77bff' },
     snes: { label: 'SNES', name: 'SNES', players: 2, fps: 60.0988, aspect: 4 / 3, pad: 'xylr', col: '#ffd23f' },
+    // JSMoo reads only the first Master System pad; the phone's B is button 1, A button 2, Start the Master System's
+    // Pause button (on the console itself) and the Game Gear's Start
+    sms: { label: 'SMS', name: 'Master System', players: 1, fps: 59.9227, aspect: 4 / 3, pad: '', col: '#ff7a3d' },
+    gg: { label: 'GG', name: 'Game Gear', players: 1, fps: 59.9227, aspect: 10 / 9, pad: '', col: '#5dff6a' },
 };
 
 function changed(was, bits, map, fn) { map.forEach(([bit, key]) => { if ((bits & bit) !== (was & bit)) fn(key, !!(bits & bit)); }); }
@@ -192,6 +198,86 @@ class SnesCore {
     }
 }
 
+/** Master System and Game Gear: JSMoo's sms_gg machine, started straight from the cartridge (as if the console's BIOS
+ *  had handed over; no Sega BIOS is used or needed). Its picture: the Master System's 256 x 192, the Game Gear's
+ *  160 x 144 middle of it. */
+class SmsCore {
+    constructor(rom, sys) {
+        const M = require('./sms_core');
+        this.sys = sys;
+        const gg = sys === 'gg';
+        this.w = gg ? 160 : 256; this.h = gg ? 144 : 192;
+        this.rgba = new Uint8Array(this.w * this.h * 4);
+        for (let i = 3; i < this.rgba.length; i += 4) this.rgba[i] = 255;
+        const m = this.m = new M.SMSGG({ loaded: false, BIOS: null }, gg ? M.SMSGG_variants.GG : M.SMSGG_variants.SMS2, 0);
+        m.sn76489.output.set_audio_params(179208, 48000, 800, 5);           // its sound buffers (no sound played yet)
+        m.load_ROM_from_RAM('game', new Uint8Array(rom.buffer, rom.byteOffset, rom.length));
+        this._cart();
+        this.pad = m.controller1_in;
+        if (gg) m.bus.gg_joymap.start = 1;                                   // Game Gear Start: 0 when pressed
+        this.bits = 0;
+    }
+    _cart() { const mp = this.m.bus.mapper; mp.enable_bios = 0; mp.enable_cart = 1; }
+    frame(draw) {
+        const m = this.m;
+        m.run_frame();
+        if (draw === false) return;
+        const v = m.vdp, px = v.output[v.last_used_buffer], o = this.rgba;
+        if (this.sys === 'gg') {
+            const dy = Math.max(0, ((m.clock.timing.bottom_rendered_line + 1 - 144) >> 1));
+            for (let y = 0, j = 0; y < 144; y++) {
+                for (let x = 0, i = (y + dy) * 256 + 48; x < 160; x++, i++, j += 4) {
+                    const c = px[i];
+                    o[j] = (c & 15) * 17; o[j + 1] = ((c >> 4) & 15) * 17; o[j + 2] = ((c >> 8) & 15) * 17;
+                }
+            }
+        } else {
+            for (let i = 0, j = 0; i < 49152; i++, j += 4) {
+                const c = px[i];
+                o[j] = (c & 3) * 85; o[j + 1] = ((c >> 2) & 3) * 85; o[j + 2] = ((c >> 4) & 3) * 85;
+            }
+        }
+    }
+    buttons(player, bits) {
+        if (player !== 1) return;
+        const p = this.pad, m = this.m;
+        p.up = bits & BTN.up ? 1 : 0; p.down = bits & BTN.down ? 1 : 0; p.left = bits & BTN.left ? 1 : 0; p.right = bits & BTN.right ? 1 : 0;
+        p.b1 = bits & BTN.b ? 1 : 0; p.b2 = bits & BTN.a ? 1 : 0;
+        if (this.sys === 'gg') m.bus.gg_joymap.start = bits & BTN.start ? 0 : 1;
+        else p.start = bits & BTN.start ? 1 : 0;                              // the Master System's Pause (NMI)
+        m.bus.update_inputs(p, null);
+        this.bits = bits;
+    }
+    _snapOpts() {
+        const m = this.m;
+        // current_instruction: the Z80's entry in its shared opcode table: not saved (loading into it would change the
+        // table), looked up again after loading, as JSMoo's own deserialize does
+        return { skip: ['current_instruction', 'trace_peek'], drop: [m.bus.mapper.ROM, m.vdp.output && m.vdp.output[0], m.vdp.output && m.vdp.output[1]] };
+    }
+    save() { return { sys: this.sys, s: Snap.save(this.m, this._snapOpts()) }; }
+    load(o) {
+        if (!(o && o.sys === this.sys && o.s)) return;
+        Snap.load(this.m, o.s, this._snapOpts());
+        const M = require('./sms_core'), cpu = this.m.cpu;
+        if (cpu.regs.IR !== M.Z80_S_DECODE) cpu.current_instruction = M.Z80_fetch_decoded(cpu.regs.IR, cpu.prefix_was);
+        const v = this.m.vdp;
+        v.cur_output = v.output[v.cur_output_num];                 // the picture buffer it draws into next (not saved)
+        this.buttons(1, 0);
+    }
+}
+
+function smsRegion(buf) {
+    // "TMR SEGA" at 0x7FF0 (or 0x3FF0 / 0x1FF0 in smaller cartridges); the high nibble of the last header byte is the region:
+    // 3 / 4 Master System, 5 / 6 / 7 Game Gear
+    for (const o of [0x7FF0, 0x3FF0, 0x1FF0]) {
+        if (buf.length < o + 16) continue;
+        if (buf.toString('latin1', o, o + 8) !== 'TMR SEGA') continue;
+        const r = buf[o + 15] >> 4;
+        return r >= 5 && r <= 7 ? 'gg' : 'sms';
+    }
+    return null;
+}
+
 function snesHeaderScore(rom, o) {
     if (rom.length < o + 0x40) return -1;
     let score = 0;
@@ -221,6 +307,7 @@ const RetroCore = {
         if (sys === 'nes') return new NesCore(rom);
         if (sys === 'gba') return new GbaCore(rom, sram);
         if (sys === 'snes') return new SnesCore(rom, sram);
+        if (sys === 'sms' || sys === 'gg') return new SmsCore(rom, sys);
         return new GbCore(rom, sram);
     },
     /** What a file is, from its header: a Game Boy Advance header (fixed byte + checksum), an iNES header, a Game Boy
@@ -238,6 +325,10 @@ const RetroCore = {
             const d = buf.length % 0x8000 === 512 ? buf.subarray(512) : buf;
             if (Math.max(snesHeaderScore(d, 0x7FC0), snesHeaderScore(d, 0xFFC0)) >= 4) return 'snes';
         }
+        // Master System / Game Gear: by the file's name (a Japanese cartridge often has no header), checked against the
+        // header when there is one; at least 8 KB and a whole number of KB
+        const smsName = /\.(sms|gg)$/i.exec(String(name || ''));
+        if (smsName && buf.length >= 0x2000 && buf.length % 1024 === 0) return smsRegion(buf) || smsName[1].toLowerCase();
         return null;
     },
     /** A SNES game's memory layout: HiROM when its header at 0xFFC0 looks better than the one at 0x7FC0. */

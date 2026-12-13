@@ -22,6 +22,8 @@ const crypto = require('crypto');
 const R = require('./kit/record');
 const A = require('./art');
 const RetroCore = require('./retro_core');
+const Unzip = require('./unzip');
+const GAME_EXTS = ['nes', 'gb', 'gbc', 'gba', 'agb', 'sfc', 'smc', 'sms', 'gg'];
 
 const MAX_ROM = 32 * 1024 * 1024, MAX_LIB = 256 * 1024 * 1024;
 const IMG = 0x52545230;                  // the pixel image id of the game's picture ('RTR0')
@@ -104,8 +106,15 @@ class Retro {
     }
     _dropUpload(p) { const up = this.uploads[p]; delete this.uploads[p]; if (up && up.file) { try { fs.unlinkSync(up.file); } catch (e) { /* gone */ } } }
     _add(fileName, buf) {
+        if (Unzip.isZip(buf)) {
+            // a zipped game: the biggest game file inside (the zip itself is not kept)
+            const z = Unzip.pick(buf, GAME_EXTS, MAX_ROM);
+            if (z.why) return { why: z.why };
+            if (this._libBytes() + z.data.length > MAX_LIB) return { why: 'The car\'s game space is full: delete a game first' };
+            fileName = z.name; buf = z.data;
+        }
         const sys = RetroCore.sysOf(fileName, buf);
-        if (!sys) return { why: 'Not a NES, Game Boy, Game Boy Advance or SNES (.sfc, .smc) game file' };
+        if (!sys) return { why: 'Not a game file the Arcade can play (NES, Game Boy, GBA, SNES, Master System, Game Gear)' };
         const id = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12);
         const old = this.lib.find((g) => g.id === id);
         if (old && fs.existsSync(path.join(this.dir, 'roms', id))) return { name: old.name, sys: old.sys, colour: old.colour };
@@ -350,7 +359,7 @@ class Retro {
         if (!list.length) {
             cv.roundRect(area.x, area.y, area.w, area.h, 20, A.C.card);
             cv.text('No games yet', area.x + 40, area.y + 70, 32, A.C.txt, A.T({ font: 'bold' }));
-            const lines = ['On your phone, scan the code and tap "Add a game".', 'Send your own NES, Game Boy, Game Boy Advance or SNES game files.', 'No games come with the Arcade, and it downloads none.', 'Games play only while the car is parked; there\'s no sound yet.'];
+            const lines = ['On your phone, scan the code and tap "Add a game".', 'Send your own NES, Game Boy, GBA, SNES, Master System or Game Gear games (zipped is fine).', 'No games come with the Arcade, and it downloads none.', 'Games play only while the car is parked; there\'s no sound yet.'];
             lines.forEach((l, i) => cv.text(l, area.x + 40, area.y + 120 + i * 34, 21, A.C.dim, A.T()));
             return;
         }

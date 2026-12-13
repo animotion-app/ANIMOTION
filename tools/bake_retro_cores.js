@@ -2,16 +2,17 @@
 'use strict';
 /**
  * The ANIMOTION Arcade's Retro section's emulator cores, made into app files (apps/animotion_arcade/nes_core.js,
- * gb_core.js, gba_core.js + gba_bios.js and snes_core.js) from their upstream checkouts. All are plain JavaScript (no
+ * gb_core.js, gba_core.js + gba_bios.js, snes_core.js and sms_core.js) from their upstream checkouts. All are plain JavaScript (no
  * native code, no WebAssembly) and run on the car's Node 8. Licences: jsnes Apache-2.0; GameBoy-Online, IodineGBA,
- * the Cult-of-GBA BIOS and SnesJs MIT; all allow use in a paid app (NOTICE lists them).
+ * the Cult-of-GBA BIOS, SnesJs and JSMoo MIT; all allow use in a paid app (NOTICE lists them).
  *
  *   git clone https://github.com/bfirsh/jsnes          (pinned: 76366868000770add5354dc419c9b9bdab19c30f)
  *   git clone https://github.com/taisel/GameBoy-Online (pinned: 47f9f638a8a9445aaa75050f634e437baa34aae0)
  *   git clone https://github.com/taisel/IodineGBA      (pinned: a6aa38941739701f85b5a4e589c9fdd4b5008ad0)
  *   git clone https://github.com/Cult-of-GBA/BIOS      (pinned: 61158c3ca38e5742425c65ae3d7080c02f59df57)
  *   git clone https://github.com/angelo-wf/SnesJs      (pinned: b904fdb63be15dc0470b69091622ba5b1bde7275)
- *   node tools/bake_retro_cores.js <jsnes dir> <GameBoy-Online dir> [<IodineGBA dir> <Cult-of-GBA BIOS dir> <SnesJs dir>]
+ *   git clone https://github.com/raddad772/jsmoo       (pinned: 359d18e6ea8a8c1e275954d097071b83e6fdbd24)
+ *   node tools/bake_retro_cores.js <jsnes dir> <GameBoy-Online dir> [<IodineGBA dir> <Cult-of-GBA BIOS dir> <SnesJs dir> [<jsmoo dir>]]
  *
  * jsnes is ES modules and newer syntax: bundled to one CommonJS file for ES2017 with esbuild (npx esbuild, or
  * $ESBUILD). GameBoy-Online is a browser script: wrapped with stand-ins for the few browser things it touches (its
@@ -21,7 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const [nesDir, gbDir, gbaDir, biosDir, snesDir] = process.argv.slice(2);
+const [nesDir, gbDir, gbaDir, biosDir, snesDir, mooDir] = process.argv.slice(2);
 if (!nesDir || !gbDir) { console.error('usage: node tools/bake_retro_cores.js <jsnes dir> <GameBoy-Online dir>'); process.exit(1); }
 const OUT = path.join(__dirname, '..', 'apps', 'animotion_arcade');
 const rev = (d) => { try { return execFileSync('git', ['-C', d, 'rev-parse', 'HEAD']).toString().trim(); } catch (e) { return 'unknown'; } };
@@ -93,3 +94,27 @@ function clearArray(arr) { for (let i = 0; i < arr.length; i++) arr[i] = 0; }
 `;
 fs.writeFileSync(path.join(OUT, 'snes_core.js'), snesHead + snesFiles.map((f) => '// ---- snes/' + f + '\n' + fs.readFileSync(path.join(snesDir, 'snes', f), 'utf8')).join('\n') + '\nmodule.exports = Snes;\n');
 console.log('wrote gba_core.js, gba_bios.js and snes_core.js to ' + OUT);
+if (!mooDir) process.exit(0);
+
+/* ---- Master System / Game Gear: JSMoo's sms_gg machine and the parts it uses (its Z80, SN76489, pad, helpers) ---- */
+const mooFiles = ['helpers.js', 'helpers/machine_description.js', 'debugging.js',
+    'component/cpu/z80/z80_opcodes.js', 'component/cpu/z80/z80_generated_opcodes.js', 'component/cpu/z80/z80.js',
+    'component/audio/sn76489/sn76489.js', 'component/controller/sms_joypad.js',
+    'system/sms_gg/sms_gg.js', 'system/sms_gg/sms_gg_io.js', 'system/sms_gg/sms_gg_mapper_sega.js', 'system/sms_gg/sms_gg_vdp.js'];
+// (its helpers/serialization_service.js is left out: only JSMoo's own save code uses it, and the Arcade saves with snap.js)
+const mooRaw = `var window = {};                 // stand-ins for the web page JSMoo was written for
+var document = undefined;
+function alert() {}
+var console = { log: function () {}, warn: function () {}, error: function () {} };   // it logs as it loads a game
+var SharedArrayBuffer = global.SharedArrayBuffer || ArrayBuffer;                   // the picture's buffers (no threads here)
+` + mooFiles.map((f) => '// ---- ' + f + '\n' + fs.readFileSync(path.join(mooDir, f), 'utf8').replace(/^\uFEFF?"use strict";/, '')).join('\n')
+    + '\nmodule.exports = { SMSGG: SMSGG, SMSGG_variants: SMSGG_variants, Z80_fetch_decoded: Z80_fetch_decoded, Z80_S_DECODE: Z80_S_DECODE };\n';
+const mooTmp = path.join(require('os').tmpdir(), 'sms_core_raw.js');
+fs.writeFileSync(mooTmp, mooRaw);
+// JSMoo uses class fields (newer than Node 8): esbuild turns them into constructor assignments, nothing else changes
+execFileSync(esbuild, [mooTmp, '--target=node8', '--outfile=' + mooTmp + '.out.js', '--log-level=warning'], { stdio: 'inherit' });
+fs.writeFileSync(path.join(OUT, 'sms_core.js'), `/* sms_core.js: the Master System / Game Gear machine of JSMoo (https://github.com/raddad772/jsmoo, ${rev(mooDir)}) by
+ * raddad772, MIT licence (text in NOTICE), with the parts it uses. Joined into one file by tools/bake_retro_cores.js with
+ * stand-ins for the web page (above the first file) and lowered to Node 8 by esbuild; the emulator is not modified. */
+` + fs.readFileSync(mooTmp + '.out.js', 'utf8'));
+console.log('wrote sms_core.js to ' + OUT);
