@@ -33,7 +33,11 @@ as gamepads, like G's Games. Nothing is included and nothing is downloaded: on t
 **Add a game** and send a `.nes`, `.gb` or `.gbc` file (4 MB at most, 120 MB in all). The car checks it really is a
 game (its header) and keeps it. Tap a game on the car to play; the first phone is player 1, the second player 2
 (NES). **Save & quit**, **Save**, **Restart**; it also saves every minute and as soon as the car moves, and the
-library shows "Carry on where you left off". No sound yet (step 2: finding the car's sound path).
+library shows "Carry on where you left off". Each game gets a **cover**: right after it arrives the car plays it
+for about 12 s in the background (in the lobby only, a few milliseconds a frame) and keeps its busiest title-screen
+picture; **Use as cover** while playing picks the picture on screen instead. **Screen** cycles the picture's shape:
+Original (4:3 for the NES as a TV showed it, 10:9 for the Game Boy), Wide (16:9) and Full (the whole screen, buttons
+hidden; Menu brings them back for 5 s); the choice is remembered. No sound yet (step 2: finding the car's sound path).
 
 Emulators, plain JavaScript on the car's Node 8 (no native code): `nes_core.js` (jsnes, Apache-2.0) and `gb_core.js`
 (GameBoy-Online, MIT), made by `tools/bake_retro_cores.js` from pinned upstream versions; `retro_core.js` gives

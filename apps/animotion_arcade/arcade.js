@@ -175,6 +175,8 @@ class Arcade {
             Object.keys(this.players).forEach((p) => this._phoneMode(Number(p)));
         }
         if (this.view === 'results' && now - this.resultAt > RESULTS_HOLD * 1000) { this.view = 'lobby'; this._lobbyAll(); }
+        // covers are made only while the lobby shows (never during a game), a few milliseconds a frame
+        if (this.view === 'lobby') { try { this.retro.idle(); } catch (e) { this.log.warn('retro covers: ' + (e && e.message || e)); } }
         if (this.view === 'retro') {
             this.retro.tick(dt, moving);
             if (!moving && this.retro.frames && this.retro.frames % 3600 === 0) this.retro.save('every minute');
