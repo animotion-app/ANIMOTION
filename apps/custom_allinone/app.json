@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "The next generation of custom clusters, HUDs and screens, all at your fingertips. ANIMOTION brings your BMW to life with animated themes that move with the car: speed, revs, gear, drive mode and your music, all live. Pick a world for your cluster: Mario's haunted night sky, Beerus in deep space, Batman's city with a billowing cape, SpiderMan swinging over a sunset skyline, the Joker's neon city under helicopter searchlights, or the Game Boi consoles. Your head-up display matches it in one tap, and the centre screen gets a full-screen design to go with it. Switch to Sport and the themes change with you, with night falling, lights blazing and rev bars appearing. Send your own picture or video from your phone, follow the lyrics of the song playing on your HUD, and open Waze right inside your theme with the BC button. One app. Every screen. Your style.",
-  "version": "1.9.54",
+  "version": "1.9.58",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -26,6 +26,7 @@
     "visible.js",
     "page.js",
     "waze.js",
+    "waze_hud.js",
     "previews.js",
     "sensors.js",
     "badges.js",
@@ -1202,6 +1203,32 @@
       "default": true
     },
     {
+      "key": "hud_wazeShow",
+      "label": "HUD: Waze's map on the HUD",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "hud_wazeOnHud",
+      "label": "HUD: With Waze's map on the HUD",
+      "type": "choice",
+      "default": "big",
+      "options": [
+        [
+          "big",
+          "Waze in a big window, our HUD beside it"
+        ],
+        [
+          "small",
+          "Waze in a small window, our HUD beside it"
+        ],
+        [
+          "hide",
+          "Hide our HUD (Waze at its own size)"
+        ]
+      ]
+    },
+    {
       "key": "hud_hudLayout",
       "label": "HUD: Layout (when not by drive mode)",
       "type": "choice",
@@ -1726,6 +1753,11 @@
     },
     "merged": true,
     "hud": {
+      "wazeHud": {
+        "comment": "Waze's map on the HUD in a window of ours (shared/waze_hud.js): waze-on-cluster's status file (read every second) and its control socket (one short 'hud' command with the size and place, then closed). The driver's own size and place are given back when our window lets go.",
+        "status": "/run/waze-on-cluster/status.json",
+        "control": "/dev/shm/waze-on-cluster/ctl.sock"
+      },
       "yieldToMerged": true,
       "target": "hud",
       "statusName": "HUD",

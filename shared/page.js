@@ -582,23 +582,43 @@ class Page {
     /** The whole HUD on black, the part seen through the windshield dashed, the layout where it sits now; move pad and size. */
     positionTab(cv, bottom) {
         const shown = this.shownName(), p = this.hud.placeInfo();
-        label(cv, CX, 70, (shown === 'off' ? 'HUD' : this.layoutName(shown)) + ' · where it sits on the glass');
+        // a Sport twin ("city_sport") by its layout's name and Sport
+        const sp = /_sport$/.test(shown || '') ? shown.replace(/_sport$/, '') : null;
+        label(cv, CX, 70, (shown === 'off' ? 'HUD' : sp ? this.layoutName(sp) + ' Sport' : this.layoutName(shown)) + ' · where it sits on the glass');
         const k = Math.min(0.9, (bottom - 96) / 480), bw = 800 * k, bh = 480 * k, bx = CX, by = 84;
         cv.card(bx - 10, by - 10, bw + 20, bh + 20, 18, [[0, '#ffffff0b'], [1, '#ffffff03']]);
         cv.roundRect(bx, by, bw, bh, 10, '#000000');
         const pic = shown !== 'off' && previews.get(shown, 'full');
         if (pic) {
             // the picture is the whole 800x480 HUD with the layout unmoved: move it, and scale it about the layout's centre
-            const b = p.box, cx = b.w ? b.x + b.w / 2 : 400, cy = b.h ? b.y + b.h / 2 : 240, s = p.scale;
-            cv.clip(bx, by, bw, bh);
-            cv.image(pic.id, bx + (cx * (1 - s) + p.x) * k, by + (cy * (1 - s) + p.y) * k, 800 * k * s, 480 * k * s);
-            cv.noclip();
+            const b = p.box, cx = b.w ? b.x + b.w / 2 : 400, cy = b.h ? b.y + b.h / 2 : 240;
+            // a part of the layout (its box in the unmoved layout, or the whole HUD) where its move and size put it
+            const draw = (xf, part) => {
+                const im = part ? previews.crop(shown, part) : pic, r = part ? (im && im.rect) : { x: 0, y: 0, w: 800, h: 480 };
+                if (!im || !r) return;
+                cv.clip(bx, by, bw, bh);
+                cv.image(im.id, bx + (cx + xf.scale * (r.x - cx) + xf.x) * k, by + (cy + xf.scale * (r.y - cy) + xf.y) * k, r.w * k * xf.scale, r.h * k * xf.scale);
+                cv.noclip();
+            };
+            // with Waze's window in Sport the rev bar sits above it on its own (hud.js placeInfo: band), the rest beside it:
+            // each cut out of the picture and drawn apart (no clip needed: the bench's software drawing ignores clips)
+            draw(p, p.band ? p.part : null);
+            if (p.band) draw(p.band, p.band.part);
         } else cv.text(shown === 'off' ? "BMW's own HUD" : 'no picture', bx + bw / 2, by + bh / 2 + 7, 18, C.dim, { align: 'center', literal: true });
+        if (p.wz) {
+            // Waze's map on the HUD now: its window where the HUD puts it, moved and sized with the rest (hud.js _wzGeom)
+            const r = p.wz;
+            cv.roundRect(bx + r.x * k, by + r.y * k, r.w * k, r.h * k, 6, '#0d1a26');
+            cv.strokeRoundRect(bx + (r.x - 4) * k, by + (r.y - 4) * k, (r.w + 8) * k, (r.h + 8) * k, 8, 2, r.line);
+            cv.text('Waze · ' + r.pct + ' %', bx + (r.x + r.w / 2) * k, by + (r.y + r.h / 2) * k + 7, 18, A(r.line, 0.9), { align: 'center', font: 'bold', literal: true });
+        }
         const v = visible.HUD_WINDOW;
         dashed(cv, bx + v.x * k, by + v.y * k, v.w * k, v.h * k, A(C.blueHi, 0.9));
         cv.strokeRoundRect(bx, by, bw, bh, 10, 1, '#ffffff14');
         // the pad
-        const rx = bx + bw + 60, pad = 84, gap = 10, mx = rx + pad + gap, my = by + 40;
+        // with Waze's row too (hud.js wzHud) the pad is a little smaller, so the column still ends where it did
+        const wz = !!(this.hud.wzHud && this.item('wazeOnHud'));
+        const rx = bx + bw + 60, pad = wz ? 66 : 84, gap = 10, mx = rx + pad + gap, my = by + 40;
         label(cv, rx, my - 14, 'Move');
         const step = (dx, dy) => () => {
             if (dx) this.set('hudX', clampStep(this.item('hudX'), (this.get('hudX') || 0) + dx));
@@ -610,9 +630,20 @@ class Page {
         padBtn(cv, mx + pad + gap, my + pad + gap, pad, 'right', step(10, 0), 'move:right');
         padBtn(cv, mx, my + 2 * (pad + gap), pad, 'down', step(0, 10), 'move:down');
         const sy = my + 3 * (pad + gap) + 16, w = CR - rx;
-        this.stepRow(cv, rx, sy, w, 'Size', 'hudScale', (val) => val + ' %');
-        cv.text('x ' + p.x + '  y ' + p.y, rx, sy + 92, 16, C.dim, { literal: true });
-        note(cv, rx, sy + 122, ['The dashed frame is the part of the HUD you can see.', 'Every tap moves the real HUD right away.']);
+        const xy = 'x ' + (p.mx !== undefined ? p.mx : p.x) + '  y ' + (p.my !== undefined ? p.my : p.y);
+        if (!wz) {
+            this.stepRow(cv, rx, sy, w, 'Size', 'hudScale', (val) => val + ' %');
+            cv.text(xy, rx, sy + 92, 16, C.dim, { literal: true });
+            note(cv, rx, sy + 122, ['The dashed frame is the part of the HUD you can see.', 'Every tap moves the real HUD right away.']);
+            return;
+        }
+        // Waze's map on the HUD (hud.js, waze_hud.js): its window's size, or our HUD hidden while it shows; the move and
+        // the size move and size Waze's window with the rest (the owner, Dec 13 2026)
+        let ny = this.stepRow(cv, rx, sy, w, 'Size', 'hudScale', (val) => val + ' %', 50);
+        // Waze's own switch for its map on the HUD (hud.js _wzShowFollow), then how ours goes with it
+        if (this.item('wazeShow')) ny = this.toggleRow(cv, rx, ny, w, 'Waze\'s map on the HUD', 'wazeShow', 50);
+        ny = this.pickRow(cv, rx, ny, w, 'With Waze', 'wazeOnHud', (val) => ({ big: 'Big window', small: 'Small window', hide: 'Hide our HUD' })[val] || val, 50);
+        cv.text(xy + (p.wz ? '  ·  Waze ' + p.wz.pct + ' %' : '') + '  ·  dashed: the part you can see', rx, ny + 20, 16, C.dim, { literal: true });
     }
 
     /* ---------- Map (cluster) ---------- */
