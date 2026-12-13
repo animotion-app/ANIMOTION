@@ -504,7 +504,11 @@ const MERGED_FRESH_MS = 5000;
 const PHEV_KEY = { hybrid: 'inHybrid', electric: 'inElectric' };
 const TYRE_CORNERS = ['FL', 'FR', 'RL', 'RR'];
 // the HUD's place (the page's Position tab): settings that move / scale the layers already there, no rebuild
-const PLACE_KEYS = ['hudX', 'hudY', 'hudScale'];
+const PLACE_KEYS = ['hudX', 'hudY', 'hudScale', 'wzX', 'wzY', 'wzScale'];
+// two places for the HUD (the owner, Dec 13 2026: "two views, waze and no waze", kept across starts): hudX / hudY /
+// hudScale with no Waze window, wzX / wzY / wzScale while Waze's map has its window on the HUD; the Position tab moves the
+// one showing now
+const POS_KEYS = { plain: { x: 'hudX', y: 'hudY', s: 'hudScale' }, wz: { x: 'wzX', y: 'wzY', s: 'wzScale' } };
 // Waze's map in a window of our HUD (waze_hud.js; the owner, Dec 13 2026): while Maps on cluster shows its map on the HUD,
 // the map goes top left of the part of the HUD the driver sees (visible.HUD_WINDOW 120..680 x 100..380), sized in % of
 // the HUD's width (the 1088x480 picture's shape), framed in the theme's line colour; our layout moves into the room
@@ -940,6 +944,7 @@ class HudApp {
         this.slotBumps = {};             // { slot id: sensor id }: a hot temperature shown there for now (smart_temps.js)
         this._setupVehicleData();
         this.layouts.onChange(() => this._rebuild());
+        this._posViews();
         ctx.settings.onChange((key) => {
             // a theme or layout picked anywhere (the page asks first, the kit's All settings list doesn't): no longer stepping aside
             if (['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric', 'byMode'].indexOf(key) >= 0 && this.screen.yielded) this.screen.release();
@@ -1104,12 +1109,12 @@ class HudApp {
      * { pct, map: { x, y, w, h }, rooms: [...], move: { x, y }, scale }
      */
     _wzGeom() {
-        const z = this._wzSize(), f = WZ_HUD.frame, s = this._scale();
+        const z = this._wzSize(), f = WZ_HUD.frame, s = this._scale(true), pk = this._posKeys(true);
         const bw = Math.floor(800 * z.pct / 100), bh = Math.floor((bw * 480 + 544) / 1088);
         let x0 = z.x - f, y0 = z.y - f, x1 = z.x + bw + f, y1 = z.y + bh + f;
         z.rooms.concat(z.band ? [z.band] : []).forEach((c) => { x0 = Math.min(x0, c.x); y0 = Math.min(y0, c.y); x1 = Math.max(x1, c.x + c.w); y1 = Math.max(y1, c.y + c.h); });
         const px = (x0 + x1) / 2, py = (y0 + y1) / 2;
-        const want = this.ctx.settings.item('hudX') ? { x: this.setting('hudX') || 0, y: this.setting('hudY') || 0 } : { x: 0, y: 0 };
+        const want = this.ctx.settings.item(pk.x) ? { x: this.setting(pk.x) || 0, y: this.setting(pk.y) || 0 } : { x: 0, y: 0 };
         const lo = (v0, p) => p + s * (v0 - p);
         const mv = {
             x: Math.round(Math.max(-lo(x0, px), Math.min(this.size[0] - lo(x1, px), want.x))),
@@ -1366,35 +1371,77 @@ class HudApp {
         this._statusSoon();
     }
 
-    _scale() {
-        if (!this.ctx.settings.item('hudScale')) return 1;
-        const v = this.setting('hudScale');
+    /**
+     * Once, the first start with two views (Dec 13 2026): the place set so far was set with Waze's window (it is where the
+     * owner moved it), so it becomes the Waze view's, and the view with no window starts centred at the same size.
+     */
+    _posViews() {
+        const st = this.ctx.settings;
+        if (this.target !== 'hud' || !st.item('wzX') || !st.item('hudX')) return;
+        const mark = path.join(this.ctx.dataDir, 'pos_views.json');
+        if (fs.existsSync(mark)) return;
+        try {
+            const P = POS_KEYS.plain, W = POS_KEYS.wz;
+            const had = { x: this.setting(P.x) || 0, y: this.setting(P.y) || 0, s: st.item(P.s) ? this.setting(P.s) : 100 };
+            const wzSet = (this.setting(W.x) || 0) !== 0 || (this.setting(W.y) || 0) !== 0 || (st.item(W.s) && this.setting(W.s) !== 100);
+            if (!wzSet && (had.x || had.y || had.s !== 100)) {
+                st.set(W.x, had.x); st.set(W.y, had.y); if (st.item(W.s)) st.set(W.s, had.s);
+                st.set(P.x, 0); st.set(P.y, 0);
+                this.log.info('HUD position: two views now; with Waze x ' + had.x + ' y ' + had.y + ' at ' + had.s + ' %, without it centred at ' + had.s + ' %');
+            }
+            fs.writeFileSync(mark, JSON.stringify({ at: Date.now() }));
+        } catch (e) { this.log.warn('HUD position: two views: ' + e.message); }
+    }
+    /** The Position settings of a view: Waze's (wz true) or the plain one; Waze's falls back to the plain one where it isn't. */
+    _posKeys(wz) {
+        return wz && this.ctx.settings.item('wzX') ? POS_KEYS.wz : POS_KEYS.plain;
+    }
+    /** The view the Position tab moves now: 'wz' while Waze's map has its window here, else 'plain'. */
+    posView() { return this.wzActive && this.ctx.settings.item('wzX') ? 'wz' : 'plain'; }
+    _scale(wz) {
+        const k = this._posKeys(wz === undefined ? this.wzActive : wz).s;
+        if (!this.ctx.settings.item(k)) return 1;
+        const v = this.setting(k);
         return isNum(v) && v >= 50 && v <= 150 ? v / 100 : 1;
     }
-    /** The move asked for, cut so the layout (at its scale) stays on the target. */
+    /**
+     * The move asked for (the view with no Waze window), cut so the layout (at its scale) stays on the target, and on the
+     * HUD inside the part the driver sees (visible.HUD_WINDOW) as far as the layout as built already was: a place set
+     * with Waze's window, or for another layout, no longer puts it off the glass (the owner's car, Dec 13 2026: Mario at
+     * x 100 with Waze's map turned off, its rev arc past the right of what he can see).
+     */
     _offset() {
-        if (!this.ctx.settings.item('hudX')) return { x: 0, y: 0 };
-        const want = { x: this.setting('hudX') || 0, y: this.setting('hudY') || 0 };
+        const k = this._posKeys(false);
+        if (!this.ctx.settings.item(k.x)) return { x: 0, y: 0 };
+        const want = { x: this.setting(k.x) || 0, y: this.setting(k.y) || 0 };
         if (!this.placed.length) return want;
-        const b = this._placedBox(), sc = this._scale();
+        const b = this._placedBox(), sc = this._scale(false);
         const cx = b.x + b.w / 2, cy = b.y + b.h / 2, hw = b.w * sc / 2, hh = b.h * sc / 2;
         const clamp = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
+        let x0 = 0, y0 = 0, x1 = this.size[0], y1 = this.size[1];
+        if (this.target === 'hud' && this.size[0] === 800 && this.size[1] === 480) {
+            const v = visible.HUD_WINDOW;
+            x0 = v.x; y0 = v.y; x1 = v.x + v.w; y1 = v.y + v.h;
+        }
+        // the room: that part, and the layout's own box where it was built (a layout drawn past the window isn't pushed in);
+        // a layout bigger than the room (a Sport rev bar at 120 %) is centred in it
+        x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
         return {
-            x: Math.round(clamp(want.x, hw - cx, this.size[0] - hw - cx)),
-            y: Math.round(clamp(want.y, hh - cy, this.size[1] - hh - cy)),
+            x: Math.round(clamp(want.x, x0 + hw - cx, x1 - hw - cx)),
+            y: Math.round(clamp(want.y, y0 + hh - cy, y1 - hh - cy)),
         };
     }
     /** Where the HUD sits now, for the page: { x, y, scale, box } (box: the layout's own, unmoved). */
     placeInfo() {
         const o = this._offset();
-        if (!this.wzActive) return { x: o.x, y: o.y, scale: this._scale(), box: this._placedBox(), mx: o.x, my: o.y };
+        if (!this.wzActive) return { x: o.x, y: o.y, scale: this._scale(false), box: this._placedBox(), mx: o.x, my: o.y, view: this.posView() };
         // Waze's map in its window: the layout as _place puts it beside the window, and the window (the Position tab draws both)
         const b = this._placedBox(), f = this._wzFit(b), g = this._wzGeom();
         // the parts placed apart, as boxes of the unmoved layout (a little room round them for glows): page.js cuts them
         // out of the picture (previews.crop) and draws each where its own move and size put it
         const pad = (cb) => cb ? { x: cb.x - 8, y: cb.y - 8, w: cb.w + 16, h: cb.h + 16 } : null;
         const band = f.band ? { x: f.band.off.x, y: f.band.off.y, scale: f.band.sc, part: pad(this._contentBox(true)) } : null;
-        return { x: f.off.x, y: f.off.y, scale: f.sc, box: b, mx: g.move.x, my: g.move.y, wz: Object.assign({ line: this.wzLine || '#ffffff', pct: g.pct }, g.map),
+        return { x: f.off.x, y: f.off.y, scale: f.sc, box: b, mx: g.move.x, my: g.move.y, view: this.posView(), wz: Object.assign({ line: this.wzLine || '#ffffff', pct: g.pct }, g.map),
             part: band ? pad(this._contentBox(false)) : null, band };
     }
 
@@ -3739,7 +3786,7 @@ class HudApp {
         this.wzHidden = false;
         if (this.wzActive) this._guard('waze HUD window', () => this._wzFrame());
         this._wzWant();
-        if (this.wzActive || this._offset().x || this._offset().y || this._scale() !== 1) this._place();
+        if (this.wzActive || this._offset().x || this._offset().y || this._scale(false) !== 1) this._place();
         const atlasBytes = this._atlasBytes();
         px += atlasBytes;
         this.pixelBytes = px;
