@@ -488,6 +488,7 @@ const GLIDE_MIN = 40, GLIDE_MAX = 160;
 const TARGET_SIZES = { hud: [800, 480], panel: [1920, 720] };
 const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
 const BC_HOLD_MS = 800;          // BC held this long: the next theme instead (a short press opens the theme's Waze window)
+const BC_CLICK_MS = 450;         // after a short press, this long for another: one press the Waze window, three Waze's map on the HUD
 // HUD layouts that swap with their Sport version by themselves (picking either one for any mode: the rev bar in Sport only)
 const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbb: 'gbb_sport', gbc: 'gbc_sport', bs: 'bs_sport', city: 'city_sport', spider: 'spider_sport', dark: 'dark_sport' };
 // Custom Clusters' own HUD (config.mergedHud, Dec 5 2026): with "HUD matches the cluster" on, the HUD layout that goes
@@ -2712,13 +2713,15 @@ class HudApp {
      * "Theme" (Off, BMW's own cluster, included), in the setting that picks the theme now (the drive mode's own when
      * "Change with SPORT / COMFORT" is on and that mode has one); the window stays open or shut. Setting "bcThemes".
      * On BMW's own cluster BC is left to BMW: neither a press nor a hold does anything here.
+     * Three quick presses (each within BC_CLICK_MS of the last) turn Waze's map on the HUD on or off (the owner, Dec 13 2026),
+     * so one press waits BC_CLICK_MS before it opens or closes the window; two quick presses do nothing.
      */
     _bc(sig, v) {
         let n = v;
         if (v && typeof v === 'object') n = Object.keys(v).map((k) => v[k]).filter((x) => typeof x === 'number')[0];
         if (typeof n !== 'number' || this.target !== 'panel') return;
         // BMW's own cluster (with or without its colour or picture): BC does what BMW's does, nothing of ours (the owner, Dec 9 2026)
-        if (this.activeName === 'off') { this.bcSig = {}; clearTimeout(this.bcTimer); this.bcDownAt = 0; return; }
+        if (this.activeName === 'off') { this.bcSig = {}; clearTimeout(this.bcTimer); clearTimeout(this.bcClickTimer); this.bcDownAt = 0; this.bcCount = 0; return; }
         if (!this.bcSig) this.bcSig = {};
         const was = Object.keys(this.bcSig).some((k) => this.bcSig[k]);
         this.bcSig[sig] = (n & 0x40) !== 0;
@@ -2729,13 +2732,39 @@ class HudApp {
             if (this.bcUpAt && now - this.bcUpAt < 150) { this.bcDownAt = this.bcDownAt || now; return; }   // a bounce
             this.bcDownAt = now; this.bcHeld = false;
             clearTimeout(this.bcTimer);
-            this.bcTimer = setTimeout(() => this._guard('BC hold', () => { this.bcHeld = true; this._bcTheme(); }), BC_HOLD_MS);
+            this.bcTimer = setTimeout(() => this._guard('BC hold', () => { this.bcHeld = true; this.bcCount = 0; clearTimeout(this.bcClickTimer); this._bcTheme(); }), BC_HOLD_MS);
             return;
         }
         this.bcUpAt = now;
         clearTimeout(this.bcTimer);
-        if (!this.bcHeld && this.bcDownAt && now - this.bcDownAt < BC_HOLD_MS) this._guard('BC press', () => this._bcWaze());
+        if (!this.bcHeld && this.bcDownAt && now - this.bcDownAt < BC_HOLD_MS) this._bcClick();
         this.bcDownAt = 0;
+    }
+    /** A short press counted: three in a row Waze's map on the HUD, else (once no more come) one the Waze window. */
+    _bcClick() {
+        this.bcCount = (this.bcCount || 0) + 1;
+        clearTimeout(this.bcClickTimer);
+        if (this.bcCount >= 3) { this.bcCount = 0; this._guard('BC x3', () => this._bcHud()); return; }
+        this.bcClickTimer = setTimeout(() => {
+            const n = this.bcCount; this.bcCount = 0;
+            if (n === 1) this._guard('BC press', () => this._bcWaze());
+            else this.log.info('BC button: pressed ' + n + ' times (one: the Waze window, three: Waze\'s map on the HUD)');
+        }, BC_CLICK_MS);
+    }
+    /** Three BC presses: Waze's map on the HUD on or off (the HUD's own switch, onBcHud; the setting follows). */
+    _bcHud() {
+        if (this.ctx.settings.item('bcThemes') && this.setting('bcThemes') === false) return;
+        if (!this.onBcHud) { this.log.info('BC button x3: no HUD here'); return; }
+        this.onBcHud();
+    }
+    /** Waze's map on the HUD turned on or off from outside (three BC presses on the cluster). */
+    toggleWazeHud() {
+        if (!this.wzHud || !this.wzHud.known()) { this.log.info('BC button x3: Maps on cluster is not running, nothing to turn'); return; }
+        const on = !(this.wzHud.pendingOn() ? this.wzHud.wantOn : this.wzHud.enabled());
+        this.log.info('BC button x3: Waze\'s map on the HUD ' + (on ? 'on' : 'off'));
+        this.wzHud.setOn(on);
+        // the setting shows it too (without asking the tool a second time)
+        if (this.ctx.settings.item('wazeShow')) { this.wzShowSync = true; try { this.ctx.settings.set('wazeShow', on); } finally { this.wzShowSync = false; } }
     }
     /** A short BC press: the theme's Waze window opens or closes (Mario: its own window; every theme of ours has one). */
     _bcWaze() {
