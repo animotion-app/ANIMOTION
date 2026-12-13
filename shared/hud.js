@@ -303,6 +303,7 @@ const shaders = require('./shaders');
 const calibration = require('./calibration');
 const Car = require('./kit/car');
 const Waze = require('./waze');
+const WazeHud = require('./waze_hud');
 const Screen = require('./screen');
 const badges = require('./badges');
 const Runs = require('./runs');
@@ -503,6 +504,12 @@ const PHEV_KEY = { hybrid: 'inHybrid', electric: 'inElectric' };
 const TYRE_CORNERS = ['FL', 'FR', 'RL', 'RR'];
 // the HUD's place (the page's Position tab): settings that move / scale the layers already there, no rebuild
 const PLACE_KEYS = ['hudX', 'hudY', 'hudScale'];
+// Waze's map in a window of our HUD (waze_hud.js; the owner, Dec 13 2026): while Maps on cluster shows its map on the HUD,
+// the map goes top left of the part of the HUD the driver sees (visible.HUD_WINDOW 120..680 x 100..380), above BMW's own
+// speed and limit sign (visible.HUD_BMW, from y 235), at 34 % of the HUD's width (272 x 120, the 1088x480 picture's
+// shape), framed in the theme's line colour; our layout moves into the column right of it, made smaller only if it
+// doesn't fit. The driver's own move (hudX / hudY) moves the window and the column together.
+const WZ_HUD = { pct: 34, x: 128, y: 112, frame: 4, radius: 12, col: { x: 420, y: 104, w: 256, h: 272 } };
 // settings that only change what a text shows (the next tick paints it), no rebuild
 const LIVE_KEYS = ['warnOil', 'warnCoolant', 'warnBoost', 'badge', 'badgeBMW', 'gFlipLat', 'gFlipLong', 'gRange', 'gTrail'];
 // the settings a theme pick writes (_settingName reads them): a write that leaves the shown theme as it is builds nothing
@@ -896,6 +903,10 @@ class HudApp {
         // cluster-render 0.5.1+ gives the panel its own scene id, so the cluster and the HUD can show at once; null until
         // its status says (sceneIdsOf), false while they share one (older versions, or a panel fallen back after the guard)
         this.scenesApart = null;
+        // Waze's map on the HUD in a window of ours (waze_hud.js): the HUD of the all-in-one app only
+        this.wzHud = this.target === 'hud' && this.config.wazeHud ? new WazeHud(Object.assign({ dataDir: ctx.dataDir }, this.config.wazeHud), this.log,
+            () => this._guard('waze HUD', () => { if (!this.started) return; if (this._wzOn() !== this.wzActive) this._rebuild(); else this._wzWant(); })) : null;
+        this.wzActive = false;           // the layout was built with Waze's map in its window
         this.claimBy = null;             // the id of another kit app holding the HUD now (hud_claim), we step aside
         this.testAt = null;              // the shift-light test's start (Date.now()), while it runs
         this.nightOn = false;            // the layout was built with the night colours (nightDim)
@@ -911,7 +922,7 @@ class HudApp {
             if (['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric'].indexOf(key) >= 0 && this.guardBlocked[this.setting(key)]) this._guardClear(this.setting(key));
             if (['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric'].indexOf(key) >= 0 && this.guardRest) { this.log.info('theme guard: a theme picked, drawing again'); this.guardRest = null; }
             if (['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric'].indexOf(key) >= 0 && this.waitPick) this.startThemes();
-            if (PLACE_KEYS.indexOf(key) >= 0) this._guard('place', () => this._place());
+            if (PLACE_KEYS.indexOf(key) >= 0) this._guard('place', () => { if (this.wzActive) this._rebuild(); else this._place(); });
             else if (LIVE_KEYS.indexOf(key) >= 0) this.widgets.forEach((x) => { x.last = null; });
             else if (key === 'autoStart') { /* read by main.js at the next start only */ }
             else if (key === 'memCheck') { if (this.target === 'panel' && this.setting('memCheck') === true) this._memCheck(); }
@@ -997,14 +1008,80 @@ class HudApp {
      * so the layout's box stays inside it. The scale is cluster-render's layer sx / sy about the layout's centre.
      */
     _place() {
-        const off = this._offset(), sc = this._scale();
         if (!this.placed.length) return;
         const b = this._placedBox(), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+        const wz = this.wzActive ? this._wzFit(b) : null;
+        const off = wz ? wz.off : this._offset(), sc = wz ? wz.sc : this._scale();
         this.placed.forEach((l) => {
             const o = { x: l.x + off.x, y: l.y + off.y };
             if (sc !== 1 || l.scaled) { o.sx = sc; o.sy = sc; o.px = cx - l.x; o.py = cy - l.y; l.scaled = sc !== 1; }
             l.c.set(l.ref, o);
         });
+    }
+    /** Waze's map shows on the HUD now and gets a window here: the 800x480 HUD, a layout on it. */
+    _wzOn() {
+        if (!this.wzHud || !this.wzHud.showing()) return false;
+        if (this.size[0] !== 800 || this.size[1] !== 480) return false;
+        const n = this._layoutName();
+        return !!n && n !== 'off';
+    }
+    /**
+     * Where we want Waze's HUD map: in our window while its map on the HUD is turned on and a layout of ours shows, also
+     * while the phone's map is away (so it comes back in the window, and the driver's settings aren't changed back and
+     * forth with every reconnect); the driver's own back once it is turned off or our HUD is.
+     */
+    _wzWant() {
+        if (!this.wzHud) return;
+        const n = this._layoutName();
+        const keep = this.wzHud.enabled() && this.size[0] === 800 && this.size[1] === 480 && !!n && n !== 'off';
+        this.wzHud.place(keep ? this._wzPlace() : null);
+    }
+    /** The driver's own move (hudX / hudY), held so the window stays on the HUD. */
+    _wzMove() {
+        const want = this.ctx.settings.item('hudX') ? { x: this.setting('hudX') || 0, y: this.setting('hudY') || 0 } : { x: 0, y: 0 };
+        const w = Math.floor(800 * WZ_HUD.pct / 100), h = Math.floor((w * 480 + 544) / 1088), f = WZ_HUD.frame;
+        const c = WZ_HUD.col, x0 = WZ_HUD.x - f, y0 = Math.min(WZ_HUD.y, c.y) - f, x1 = c.x + c.w, y1 = Math.max(WZ_HUD.y + h, c.y + c.h) + f;
+        return { x: Math.round(Math.max(-x0, Math.min(this.size[0] - x1, want.x))), y: Math.round(Math.max(-y0, Math.min(this.size[1] - y1, want.y))) };
+    }
+    /** The map's rect on the HUD: { x, y, w, h } (as the tool works it out from the % and the move, map_feed.cpp quad()). */
+    _wzRect() {
+        const m = this._wzMove(), w = Math.floor(800 * WZ_HUD.pct / 100), h = Math.floor((w * 480 + 544) / 1088);
+        return { x: WZ_HUD.x + m.x, y: WZ_HUD.y + m.y, w, h };
+    }
+    /** What to ask Maps on cluster for: its width in % and its move from the HUD's centre. */
+    _wzPlace() {
+        const r = this._wzRect();
+        return { pct: WZ_HUD.pct, x: r.x - Math.floor((800 - r.w) / 2), y: r.y - Math.floor((480 - r.h) / 2) };
+    }
+    /** The window's frame: a box in the theme's line colour round the map, see-through inside, on top of the map. */
+    _wzFrame() {
+        const r = this._wzRect(), f = WZ_HUD.frame;
+        const w = { id: '_wzframe', type: 'box', x: r.x - f, y: r.y - f, w: r.w + 2 * f, h: r.h + 2 * f, fill: [0, 0, 0, 0], line: 'line',
+            headColor: [0, 0, 0, 0], border: 2, radius: WZ_HUD.radius, z: 2 };
+        this._create(w, null);
+        const x = this.widgets.get('_wzframe');
+        if (x) this.placed = this.placed.filter((p) => !(p.ref === x.ref && p.c === x.c));
+        this.log.info('waze HUD: the map in a window at ' + r.x + ',' + r.y + ' ' + r.w + 'x' + r.h + ', the layout in the column right of it');
+    }
+    /** The layout's drawn part: its widgets' boxes, less blank texts (frames of nothing) and the window's frame. */
+    _contentBox() {
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        this.widgets.forEach((x) => {
+            const w = x.w;
+            if (!w || w.id === '_wzframe' || !isNum(w.x) || !isNum(w.w)) return;
+            if (w.type === 'text' && typeof w.text === 'string' && !w.text.trim()) return;
+            x0 = Math.min(x0, w.x); y0 = Math.min(y0, w.y); x1 = Math.max(x1, w.x + w.w); y1 = Math.max(y1, w.y + w.h);
+        });
+        return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
+    /** The layout into the column right of the window: { sc, off } for _place (scaled about the placed box's centre). */
+    _wzFit(b) {
+        const cb = this._contentBox() || b, m = this._wzMove(), col = WZ_HUD.col;
+        const sc = Math.min(1, col.w / cb.w, col.h / cb.h);
+        const cx = b.x + b.w / 2, cy = b.y + b.h / 2, ccx = cb.x + cb.w / 2, ccy = cb.y + cb.h / 2;
+        const tx = col.x + col.w / 2, half = sc * cb.h / 2;
+        const ty = Math.max(col.y + half, Math.min(col.y + col.h - half, ccy));      // where it is, if it fits there
+        return { sc, off: { x: Math.round(tx - (cx + sc * (ccx - cx)) + m.x), y: Math.round(ty - (cy + sc * (ccy - cy)) + m.y) } };
     }
     _placedBox() {
         const ls = this.placed;
@@ -1452,7 +1529,7 @@ class HudApp {
             const w = this._widgetOf(ci, ref);
             this.log.warn('refused ' + op + ' on ' + ref + tag + (w ? ' (' + w + ')' : '') + ': ' + reason + (line ? ' [' + line + ']' : ''));
             if (op === 'drop' && /no such layer/.test(String(reason))) return;      // a layer the service had refused anyway
-            if (this._memRetry(op, reason)) return;
+            if (this._memRetry(op, reason)) { if (op === 'asset') this._forgetAsset(ci, ref); return; }
             if (!this.gtextOff && this._gtextRefused(ci, op, ref, w)) {
                 this.gtextOff = true;
                 this.log.warn('speed readouts: the car refused a GPU readout\'s ' + (op === 'asset' ? 'atlas' : op) + ' (' + reason + '); the plain readouts until the app restarts');
@@ -1532,6 +1609,7 @@ class HudApp {
         this._status();
         this._startDme();
         if (this.waze) { this.waze.start(); this._wazeWant(); }
+        if (this.wzHud) this.wzHud.start();
         this.screen.start();
     }
 
@@ -1786,6 +1864,7 @@ class HudApp {
         if (this.popupWatch) this._guard('pop-up watch stop', () => this.popupWatch.stop());
         if (this.relay) this._guard('relay stop', () => this.relay.stop());
         if (this.waze) this._guard('waze stop', () => this.waze.stop());
+        if (this.wzHud) this._guard('waze HUD stop', () => this.wzHud.stop());
         if (this.directions) this._guard('directions stop', () => this.directions.stop());
         this._guard('screen stop', () => this.screen.stop());
         this.clients.forEach((c) => c.close());
@@ -1893,7 +1972,23 @@ class HudApp {
      * more 600 ms later, under the welcome, instead of showing without those layers (or the speed readouts falling back to
      * the plain ones for good). Once per switch: a refusal within 10 s of the retry is handled as before.
      */
+    /**
+     * An asset the service refused (pixel memory full) is not there: out of the caches, so the next build sends it again
+     * instead of binding the readouts to it ("no such asset", the bench's X3 with Waze's map on the HUD, Dec 13 2026).
+     */
+    _forgetAsset(ci, ref) {
+        this.atlases.forEach((a, key) => { if (a.ci === ci && a.ref === ref) this.atlases.delete(key); });
+        [this.bsTex, this.gbTex, this.marioTex, this.gEnvTex].forEach((m) => {
+            if (!m) return;
+            Array.from(m.keys()).forEach((key) => { if ((Number(String(key).split(':')[0]) || 0) === ci && m.get(key) === ref) m.delete(key); });
+        });
+    }
     _memRetry(op, reason) {
+        // the same burst's other refusals while the build is about to be made again (the readout atlas refused with the
+        // layers, then its bind "no such asset"): the next build makes them all again. Until Dec 13 2026 they fell
+        // through, and the atlas's turned the GPU readouts off until the app restarted (the bench's X3, Waze's map on
+        // the HUD taking a little more of the pixel memory).
+        if (this.memRetryT) return true;
         if (!/pixel memory is full/.test(String(reason)) || (op !== 'layer' && op !== 'asset')) return false;
         if (!this.switchAt || Date.now() - this.switchAt > 5000) return false;
         if (this.memRetryAt && Date.now() - this.memRetryAt < 10000) return false;
@@ -3356,6 +3451,7 @@ class HudApp {
         this.mapShown = this.setting('mapUp');
         if (name === 'off') {
             this._wazeWant();
+            this.wzActive = false; this._wzWant();
             this.problem = null; this.layoutTheme = null; this.needsBoost = false; this.needsIntake = false; this.needsHv = false; this.needsFuel = false;
             this.log.info('off: nothing drawn, BMW\'s own ' + (this.target === 'panel' ? 'cluster' : 'HUD') + ' shows');
             return;
@@ -3365,6 +3461,7 @@ class HudApp {
             this.problem = e.message;
             this.log.warn('layout "' + name + '" unusable (' + e.message + '); showing nothing');
             this._wazeWant();
+            this.wzActive = false; this._wzWant();
             return;
         }
         // the car refused a GPU readout (_gtextRefused): the same readouts drawn as plain text, as before 1.9.29
@@ -3496,7 +3593,10 @@ class HudApp {
                 this._guard('widget ' + e.w.id, () => this._create(e.w, null));
             }
         });
-        if (this._offset().x || this._offset().y || this._scale() !== 1) this._place();
+        this.wzActive = this._wzOn();
+        if (this.wzActive) this._guard('waze HUD window', () => this._wzFrame());
+        this._wzWant();
+        if (this.wzActive || this._offset().x || this._offset().y || this._scale() !== 1) this._place();
         const atlasBytes = this._atlasBytes();
         px += atlasBytes;
         this.pixelBytes = px;
