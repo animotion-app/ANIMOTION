@@ -2,7 +2,7 @@
 
 The phones and the car meet in a **game room** on the internet, so a phone can be on any network (mobile data, the
 car's hotspot, anything). One Cloudflare Worker, one Durable Object per room. Development only for now: the worker is
-**`animotion-arcade-dev`**, separate from the activation server, built from the **`arcade`** branch.
+**`animotion-arcade-dev`**, separate from the activation server, built from the **`testing`** branch (it was `arcade` until Dec 13 2026, when the Arcade moved into `testing`).
 
 ```
 phone (controller page, WebSocket) ──▶ room (Durable Object) ──▶ car (kept-open stream)
@@ -23,13 +23,14 @@ car ──POST /send──▶ room ──▶ phones (what each phone shows: the 
 Like the activation worker, it builds straight from this repo:
 
 1. Cloudflare dashboard, **Workers & Pages → Create → Import a repository**: `animotion-app/ANIMOTION`.
-2. Project name **`animotion-arcade-dev`**; production branch **`arcade`**; root directory **`server/arcade`**;
+2. Project name **`animotion-arcade-dev`**; production branch **`testing`**; root directory **`server/arcade`**; build watch path
+   `server/arcade/*` (so ANIMOTION's pushes to `testing` don't redeploy it, which would drop phones mid-game);
    deploy command `npx wrangler deploy`. Deploy.
 3. That's all: `wrangler.toml` makes the Durable Object (SQLite-backed, on the free plan), no keys or secrets needed.
 4. Check: `https://animotion-arcade-dev.abbas-03-aa.workers.dev/` says "ANIMOTION Arcade rooms (development)".
 
-The app looks for it at the address in `apps/animotion_arcade/app.json` (`config.arcade.host`). A push to the
-`arcade` branch redeploys it.
+The app looks for it at the address in `apps/animotion_arcade/app.json` (`config.arcade.host`). A push to
+`testing` that changes `server/arcade/` redeploys it.
 
 ## Test on a computer
 
