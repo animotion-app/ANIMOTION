@@ -21,6 +21,7 @@ const Draw = require('./draw');
 const Golf = require('./golf');
 const Four = require('./four');
 const Tank = require('./tank');
+const Retro = require('./retro');
 
 const GAMES = [Kart, Sumo, Draw, Golf, Four, Tank];
 const PLAYERS = { kart: '1-4 players', sumo: '1-4 players', draw: '2-4 players', golf: '1-4 players', four: '2 players', tank: '2 players' };
@@ -31,12 +32,13 @@ class Arcade {
     constructor(ctx, cfg) {
         this.ctx = ctx; this.log = ctx.log;
         this.players = {};                   // slot -> { p, name, color, on }
-        this.pick = 'kart'; this.game = null; this.Game = null; this.view = 'lobby'; this.result = null; this.resultAt = 0;
+        this.pick = 'kart'; this.section = 'party'; this.game = null; this.Game = null; this.view = 'lobby'; this.result = null; this.resultAt = 0;
         this.acc = 0; this.last = Date.now(); this.frames = 0;
         this.car = new Car(ctx, ['speed', 'gear']);
         this.wasMoving = false;
         const host = process.env.MGU_ARCADE_HOST || cfg.host;
         this.link = new Link({ dataDir: ctx.dataDir, log: ctx.log, host, insecure: !!process.env.MGU_ARCADE_HOST, on: (m) => this._event(m) });
+        this.retro = new Retro(this);
         this.link.start();
         this.api = {
             send: (p, m) => this.link.send(Object.assign({ to: p || 0 }, m)),
@@ -57,7 +59,9 @@ class Arcade {
         };
     }
 
-    stop() { this.link.stop(); }
+    stop() { try { this.retro.stop(); } catch (e) { /* closing */ } this.link.stop(); }
+    /** Frames a second the screen is drawn at: the Retro games want every frame of theirs. */
+    drawFps() { return this.view === 'retro' ? 60 : 30; }
 
     /* ---------- the car ---------- */
     /** Parked: in P and standing (under 3 km/h); on a car that doesn't report the gear, under 3 km/h; no car at all
@@ -100,7 +104,13 @@ class Arcade {
         }
         if (m.t === 'name') { if (this.players[p]) this.players[p].name = m.name; this._lobbyAll(); return; }
         if (!this.players[p]) return;
-        if (m.t === 'in') { if (this.game && this.view === 'game' && this.parked()) this.game.input(p, m.d); return; }
+        if (m.t === 'in') {
+            if (this.view === 'retro') { if (this.parked()) this.retro.input(p, m.d); return; }
+            if (this.game && this.view === 'game' && this.parked()) this.game.input(p, m.d);
+            return;
+        }
+        // games sent from a phone for the Retro section (any time)
+        if (m.t === 'romstart' || m.t === 'rom' || m.t === 'romend') { this.retro.message(p, m); return; }
         if (m.t === 'start') { if (p === this._leader()) this.start(); return; }
         if (this.game && this.game.message && this.view === 'game' && this.parked()) this.game.message(p, m);
     }
@@ -115,18 +125,19 @@ class Arcade {
     _phoneMode(p) {
         if (!this.players[p]) return;
         let m;
-        if (!this.parked() && (this.view === 'game')) m = { mode: 'wait', text: 'Paused', sub: 'The game carries on when the car is parked.' };
+        if (!this.parked() && (this.view === 'game' || this.view === 'retro')) m = { mode: 'wait', text: 'Paused', sub: 'The game carries on when the car is parked.' };
+        else if (this.view === 'retro') m = this.retro.phoneMode(p) || { mode: 'wait', text: 'Retro', sub: '' };
         else if (this.view === 'game' && this.game) m = this.game.phoneMode(p);
         else if (this.view === 'results' && this.result) m = { mode: 'results', title: this.result.title, rows: this.result.rows.map((r) => ({ name: r.name, color: r.color, score: String(r.score) })), sub: this.result.sub };
         else {
             const G0 = GAMES.find((g) => g.ID === this.pick);
             m = { mode: 'lobby', game: this.pick, gameName: G0.NAME, players: this._on().map((pl) => ({ p: pl.p, name: pl.name, color: pl.color, on: pl.on })),
-                canStart: this.canStart(), leader: this._leader(),
-                hint: this.canStart() ? 'Start it here or on the car\'s screen.' : this._on().length < G0.MIN ? G0.NAME + ' needs ' + G0.MIN + ' phones.' : !this.parked() ? 'Park the car to play.' : 'Pick a game on the car\'s screen.' };
+                canStart: this.section === 'party' && this.canStart(), leader: this._leader(), retro: this.section === 'retro',
+                hint: this.section === 'retro' ? 'Retro: pick a game on the car\'s screen, or add one of yours below.' : this.canStart() ? 'Start it here or on the car\'s screen.' : this._on().length < G0.MIN ? G0.NAME + ' needs ' + G0.MIN + ' phones.' : !this.parked() ? 'Park the car to play.' : 'Pick a game on the car\'s screen.' };
         }
         this.link.send(Object.assign({ to: p, t: 'mode', keep: true }, m));
     }
-    _lobbyAll() { if (this.view !== 'game') Object.keys(this.players).forEach((p) => this._phoneMode(Number(p))); }
+    _lobbyAll() { if (this.view !== 'game' && this.view !== 'retro') Object.keys(this.players).forEach((p) => this._phoneMode(Number(p))); }
 
     /* ---------- games ---------- */
     choose(id) { if (this.pick !== id) { this.pick = id; this._lobbyAll(); } }
@@ -142,6 +153,13 @@ class Arcade {
     _end() { if (this.game && this.game.dispose) { try { this.game.dispose(); } catch (e) { /* gone */ } } this.game = null; }
     quit() { this._end(); this.view = 'lobby'; this._lobbyAll(); }
     again() { this.view = 'lobby'; this.result = null; this.start(); if (this.view !== 'game') this._lobbyAll(); }
+    /** The lobby's two sections: the party games, and Retro (the console games). */
+    section_(id) { if (this.section !== id) { this.section = id; this._lobbyAll(); } }
+    retroPlay(id) {
+        if (!this.parked() || this.view === 'game') return;
+        if (this.retro.play(id)) { this.view = 'retro'; this.last = Date.now(); Object.keys(this.players).forEach((p) => this._phoneMode(Number(p))); }
+    }
+    retroQuit() { this.retro.save('quit'); this.retro.core = null; this.retro.game = null; this.view = 'lobby'; this.section = 'retro'; this._lobbyAll(); }
     newRoom() { this.link.newRoom(); this.players = {}; }
 
     /** Called every frame before drawing: the game's clock, paused while the car moves. */
@@ -157,6 +175,11 @@ class Arcade {
             Object.keys(this.players).forEach((p) => this._phoneMode(Number(p)));
         }
         if (this.view === 'results' && now - this.resultAt > RESULTS_HOLD * 1000) { this.view = 'lobby'; this._lobbyAll(); }
+        if (this.view === 'retro') {
+            this.retro.tick(dt, moving);
+            if (!moving && this.retro.frames && this.retro.frames % 3600 === 0) this.retro.save('every minute');
+            return;
+        }
         if (this.view !== 'game' || !this.game || moving) return;
         this.acc += dt;
         let n = 0;
@@ -182,9 +205,10 @@ class Arcade {
             cv.roundRect(qx, qy, 100, 40, 20, '#2a2050');
             cv.text('Quit', qx + 50, qy + 27, 18, A.C.txt, A.T({ align: 'center' }));
             cv.target(qx, qy, 100, 40, () => this.quit(), 'arc:quit', 20);
-        } else if (this.view === 'results' && this.result) this._results(cv, box);
+        } else if (this.view === 'retro') this.retro.render(cv, box);
+        else if (this.view === 'results' && this.result) this._results(cv, box);
         else this._lobby(cv, box);
-        if (!this.parked() && this.view === 'game') A.parkedOverlay(cv, box);
+        if (!this.parked() && (this.view === 'game' || this.view === 'retro')) A.parkedOverlay(cv, box);
         // the header: no tabs, no badge (the activation screen's NOT ACTIVATED goes once the Arcade opens)
         if (cv.chrome) G.frame(cv, this.ctx.theme(), [], -1, []);
     }
@@ -203,11 +227,28 @@ class Arcade {
         const lx = box.x + 16, lw = 1000;
         cv.text('ANIMOTION', lx, box.y + 46, 44, A.C.pink, A.T({ font: 'bold' }));
         cv.text('ARCADE', lx + cv.textWidth('ANIMOTION ', 44, A.T({ font: 'bold' })), box.y + 46, 44, A.C.cyan, A.T({ font: 'bold' }));
-        cv.text('Scan the code with your phone. Your phone is the controller.', lx, box.y + 80, 20, A.C.dim, A.T());
-        // the games
-        const cw = 316, chh = 150, gy = box.y + 98, gap = 14;
+        // the two sections: a pill each, beside the title
+        const tabs = [['party', 'PARTY GAMES'], ['retro', 'RETRO']];
+        let tx = lx + cv.textWidth('ANIMOTION ARCADE', 44, A.T({ font: 'bold' })) + 34;
+        tabs.forEach(([id, label]) => {
+            const on = this.section === id, w = cv.textWidth(label, 19, A.T({ font: 'bold' })) + 44;
+            cv.roundRect(tx, box.y + 14, w, 42, 21, on ? (id === 'retro' ? A.C.yellow : A.C.pink) : '#24184a');
+            cv.text(label, tx + w / 2, box.y + 42, 19, on ? '#0d0820' : A.C.dim, A.T({ font: 'bold', align: 'center' }));
+            cv.target(tx, box.y + 14, w, 42, () => this.section_(id), 'arc:tab:' + id, 21);
+            tx += w + 12;
+        });
+        const gy = box.y + 76;
+        if (this.section === 'retro') {
+            cv.text('Your own NES and Game Boy games. Send them from your phone; phones are the gamepads.', lx, gy + 8, 19, A.C.dim, A.T());
+            this.retro.library(cv, { x: lx, y: gy + 26, w: 3 * 316 + 36, h: box.y + box.h - gy - 30 });
+            if (!this.parked()) cv.text('Park the car to play.', lx, box.y + box.h - 8, 20, A.C.yellow, A.T());
+            this._joinPanel(cv, box);
+            return;
+        }
+        // the party games
+        const cw = 316, chh = 146, gap = 14, cy0 = gy + 8;
         GAMES.forEach((Gm, i) => {
-            const x = lx + (i % 3) * (cw + 18), y = gy + Math.floor(i / 3) * (chh + gap), sel = this.pick === Gm.ID;
+            const x = lx + (i % 3) * (cw + 18), y = cy0 + Math.floor(i / 3) * (chh + gap), sel = this.pick === Gm.ID;
             if (sel) cv.roundRect(x - 5, y - 5, cw + 10, chh + 10, 24, A.C.pink + '66');
             cv.roundRect(x, y, cw, chh, 20, sel ? '#2a1a58' : A.C.card);
             cv.strokeRoundRect(x, y, cw, chh, 20, 2, sel ? A.C.pink : A.C.line);
@@ -216,14 +257,13 @@ class Arcade {
             cv.text(PLAYERS[Gm.ID], x + 140, y + chh / 2 + 26, 17, sel ? A.C.pink : A.C.dim, A.T());
             cv.target(x, y, cw, chh, () => this.choose(Gm.ID), 'arc:game:' + Gm.ID, 20);
         });
-        const chh2 = chh * 2 + gap;
         // start
-        const ok = this.canStart(), by = gy + chh2 + 18, bw = 300;
-        A.button(cv, lx, by, bw, 64, 'START', { on: ok, glow: ok });
-        if (ok) cv.target(lx, by, bw, 64, () => this.start(), 'arc:start', 32);
+        const ok = this.canStart(), by = cy0 + chh * 2 + gap + 16, bw = 300;
+        A.button(cv, lx, by, bw, 60, 'START', { on: ok, glow: ok });
+        if (ok) cv.target(lx, by, bw, 60, () => this.start(), 'arc:start', 30);
         const G0 = GAMES.find((g) => g.ID === this.pick), n = this._on().length;
-        const why = this.link.state !== 'on' ? 'Connecting to the game room…' : !this.parked() ? 'Park the car to play.' : n < G0.MIN ? (G0.MIN - n) + ' more phone' + (G0.MIN - n > 1 ? 's' : '') + ' to play ' + G0.NAME : n === 1 && G0.ID !== 'draw' ? 'Ready! The car drives the other ' + (G0.ID === 'kart' ? 'karts.' : 'bumpers.') : 'Ready to play!';
-        cv.text(why, lx + bw + 24, by + 40, 22, ok ? A.C.green : A.C.dim, A.T());
+        const why = this.link.state !== 'on' ? 'Connecting to the game room…' : !this.parked() ? 'Park the car to play.' : n < G0.MIN ? (G0.MIN - n) + ' more phone' + (G0.MIN - n > 1 ? 's' : '') + ' to play ' + G0.NAME : n === 1 && (G0.ID === 'kart' || G0.ID === 'sumo') ? 'Ready! The car drives the other ' + (G0.ID === 'kart' ? 'karts.' : 'bumpers.') : 'Ready to play!';
+        cv.text(why, lx + bw + 24, by + 38, 22, ok ? A.C.green : A.C.dim, A.T());
         this._joinPanel(cv, box);
     }
 

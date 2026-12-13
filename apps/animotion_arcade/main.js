@@ -50,7 +50,8 @@ mgu.run({
             arcade.tick();
             const now = Date.now();
             // on the GPU renderer the loop runs at the screen's rate: draw every other frame
-            if (now - lastDraw < 1000 / FPS - 4) return;
+            const fps = arcade.drawFps ? arcade.drawFps() : FPS;
+            if (now - lastDraw < 1000 / fps - 4) return;
             lastDraw = now;
             const cv = ctx.canvas(1600, 520);
             arcade.render(cv);

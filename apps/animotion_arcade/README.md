@@ -26,6 +26,19 @@ becomes a controller; up to four players.
 - **Four in a Row:** a 7 x 6 board, counters drop on the car's screen, four in a line wins the game, first to two games wins. 45 s a turn, then a random column.
 - **Tank Duel:** rolling hills, wind that changes every turn (shown as an arrow and on the phone), angle and power on the phone. Every shell digs a crater; three hits destroy a tank. A shell above the screen shows as a marker on the top edge. 40 s a turn, then it fires as set.
 
+## Retro (step 1)
+
+The lobby's **Retro** tab: your own **NES** and **Game Boy / Game Boy Color** games on the centre screen, with phones
+as gamepads, like G's Games. Nothing is included and nothing is downloaded: on the phone page (Retro tab open) tap
+**Add a game** and send a `.nes`, `.gb` or `.gbc` file (4 MB at most, 120 MB in all). The car checks it really is a
+game (its header) and keeps it. Tap a game on the car to play; the first phone is player 1, the second player 2
+(NES). **Save & quit**, **Save**, **Restart**; it also saves every minute and as soon as the car moves, and the
+library shows "Carry on where you left off". No sound yet (step 2: finding the car's sound path).
+
+Emulators, plain JavaScript on the car's Node 8 (no native code): `nes_core.js` (jsnes, Apache-2.0) and `gb_core.js`
+(GameBoy-Online, MIT), made by `tools/bake_retro_cores.js` from pinned upstream versions; `retro_core.js` gives
+both one face; `retro.js` is the section. Next steps: sound, then SNES / GBA / Genesis, then PlayStation.
+
 **Parked only:** games run only in P and standing still (on a car that doesn't report the gear: under 3 km/h). When
 the car moves, the game freezes, the screen says PAUSED and the phones wait; it carries on when parked again.
 
