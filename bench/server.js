@@ -221,6 +221,62 @@ function hostBroadcast(m) {
     if (HOSTED_FILE) { try { fs.writeFileSync(HOSTED_FILE, m ? '1' : '0'); } catch (e) { /* no folder */ } }
     log('info', 'renderer: map ' + (m ? 'hosted on ' + m.into + ' at ' + m.x + ',' + m.y + ' ' + m.w + 'x' + m.h + (m.src_w ? ', the map\'s ' + m.src_w + 'x' + m.src_h + ' at ' + m.src_x + ',' + m.src_y : '') : 'on its own slot'));
 }
+/*
+ * Waze's map on the HUD (its app's "Show on: HUD", waze-on-cluster 0.16): another client's video layer on "hud", class
+ * content, z 0, where the tool puts it (map_feed.cpp quad(): its width in % of the HUD's, the 1088x480 picture's shape kept,
+ * centred, then moved by hud_x / hud_y, held inside the HUD; 0 %: the kit's box, 453x200 centred). Read from the fake's
+ * status file every second; drawn as a still picture of a night map, so screenshots show where it lands.
+ */
+const WAZE_HUD_KEY = 'waze:hud';
+function wazeHudRect(s) {
+    const tw = TARGETS.hud[0], th = TARGETS.hud[1], vw = 1088, vh = 480;
+    let w, h;
+    if (!s.hud_width_pct) { w = 453; h = 200; } else {
+        w = Math.floor(tw * Math.min(s.hud_width_pct, 85) / 100); h = Math.floor((w * vh + vw / 2) / vw);
+        if (h > th) { h = th; w = Math.floor((h * vw + vh / 2) / vh); }
+    }
+    const x0 = Math.floor((tw - w) / 2), y0 = Math.floor((th - h) / 2);
+    const x = Math.max(0, Math.min(tw - w, x0 + (Number(s.hud_x) || 0))), y = Math.max(0, Math.min(th - h, y0 + (Number(s.hud_y) || 0)));
+    return { x, y, w, h };
+}
+function wazeHudPicture(w, h) {
+    const px = Buffer.alloc(w * h * 4);
+    const put = (x, y, r, g, b) => { if (x < 0 || y < 0 || x >= w || y >= h) return; const o = (y * w + x) * 4; px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = 255; };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) put(x, y, 0, 0, 0);                        // the night map's black
+    const road = (x0, y0, x1, y1, t, r, g, b) => {
+        const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1;
+        for (let i = 0; i <= n; i++) { const x = Math.round(x0 + (x1 - x0) * i / n), y = Math.round(y0 + (y1 - y0) * i / n); for (let a = -t; a <= t; a++) for (let c = -t; c <= t; c++) put(x + a, y + c, r, g, b); }
+    };
+    road(0, h * 0.3, w, h * 0.45, 2, 70, 80, 95); road(w * 0.2, 0, w * 0.35, h, 2, 70, 80, 95); road(w * 0.7, 0, w * 0.6, h, 2, 70, 80, 95);
+    road(w * 0.5, h, w * 0.5, h * 0.55, 4, 60, 170, 255); road(w * 0.5, h * 0.55, w * 0.66, h * 0.38, 4, 60, 170, 255);   // the route
+    for (let i = 0; i < 9; i++) road(w * 0.5 - i, h * 0.78 + i, w * 0.5 + i, h * 0.78 + i, 0, 255, 255, 255);              // the car
+    const r = Math.round(Math.min(w, h) * 0.08);                                                                         // round corners
+    for (let y = 0; y < r; y++) for (let x = 0; x < r; x++) {
+        if ((r - x) * (r - x) + (r - y) * (r - y) <= r * r) continue;
+        [[x, y], [w - 1 - x, y], [x, h - 1 - y], [w - 1 - x, h - 1 - y]].forEach((p) => { px[(p[1] * w + p[0]) * 4 + 3] = 0; });
+    }
+    return px;
+}
+let wazeHudLast = '';
+function wazeHudPoll() {
+    let s = null;
+    try { s = JSON.parse(fs.readFileSync(process.env.WAZE_STATUS, 'utf8')); } catch (e) { s = null; }
+    const on = !!(s && s.hud === 1 && s.hud_state === 'showing');
+    const r = on ? wazeHudRect(s) : null, key = r ? [r.x, r.y, r.w, r.h].join(',') : '';
+    if (key === wazeHudLast) return;
+    wazeHudLast = key;
+    layers.delete(WAZE_HUD_KEY);
+    if (r) {
+        const l = { key: WAZE_HUD_KEY, conn: 'waze', ref: 1, app: 'waze-on-cluster', kind: 'image', target: 'hud', class: 'content', z: 0,
+            x: r.x, y: r.y, w: r.w, h: r.h, visible: true, opacity: 1, sx: 1, sy: 1, px: 0, py: 0, rotate: 0, iw: r.w, ih: r.h, bpp: 4,
+            image: wazeHudPicture(r.w, r.h), state: 'shown', reason: '' };
+        layers.set(WAZE_HUD_KEY, l);
+        sendPixels(l);
+    }
+    log('info', 'renderer: Waze\'s map on the HUD ' + (r ? 'at ' + r.x + ',' + r.y + ' ' + r.w + 'x' + r.h + ' (' + (s.hud_width_pct || 'its own') + ' %, moved ' + (s.hud_x || 0) + ',' + (s.hud_y || 0) + ')' : 'off'));
+    sceneChanged();
+}
+if (process.env.WAZE_STATUS) setInterval(wazeHudPoll, 1000);
 function hostEnd(why) {
     if (!mapHost) return;
     const live = mapHost.state === 'live';
