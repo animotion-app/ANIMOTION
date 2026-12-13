@@ -37,4 +37,42 @@ function get(name, size) {
     return out;
 }
 
-module.exports = { get };
+/**
+ * A part of layout `name`'s whole-HUD picture ('full'): rect { x, y, w, h } in the HUD's 800x480 px, cut out as an image
+ * of its own, { id, w, h, rect } (rect: what it covers, held on the HUD), or null. The Position tab draws the parts of a
+ * layout it places apart this way (the Sport rev bar above Waze's window and the rest beside it, page.js), with no clip
+ * (the bench's software drawing ignores clips).
+ */
+let fullPx = null;                       // { name, w, h, px }: the last whole picture inflated, for its parts
+function crop(name, rect) {
+    const r = { x: Math.max(0, Math.floor(rect.x)), y: Math.max(0, Math.floor(rect.y)) };
+    r.w = Math.min(800, Math.ceil(rect.x + rect.w)) - r.x; r.h = Math.min(480, Math.ceil(rect.y + rect.h)) - r.y;
+    if (r.w <= 0 || r.h <= 0) return null;
+    const key = name + ':crop:' + [r.x, r.y, r.w, r.h].join(',');
+    if (cache[key] !== undefined) return cache[key];
+    let out = null;
+    try {
+        if (!fullPx || fullPx.name !== name) {
+            fullPx = null;
+            const p = (data.json('previews/' + name + '.json') || {}).full;
+            if (p && p.z) {
+                const px = zlib.inflateSync(Buffer.from(p.z, 'base64'));
+                if (px.length === p.w * p.h * 4) fullPx = { name, w: p.w, h: p.h, px };
+            }
+        }
+        if (fullPx) {
+            const kx = fullPx.w / 800, ky = fullPx.h / 480;
+            const x0 = Math.floor(r.x * kx), y0 = Math.floor(r.y * ky);
+            const w = Math.max(1, Math.min(fullPx.w - x0, Math.round(r.w * kx))), h = Math.max(1, Math.min(fullPx.h - y0, Math.round(r.h * ky)));
+            const buf = Buffer.alloc(w * h * 4);
+            for (let y = 0; y < h; y++) fullPx.px.copy(buf, y * w * 4, ((y0 + y) * fullPx.w + x0) * 4, ((y0 + y) * fullPx.w + x0 + w) * 4);
+            const id = BASE + next++;
+            rec.setImage(id, w, h, buf);
+            out = { id, w, h, rect: r };
+        }
+    } catch (e) { out = null; }
+    cache[key] = out;
+    return out;
+}
+
+module.exports = { get, crop };
