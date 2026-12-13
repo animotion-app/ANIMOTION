@@ -17,6 +17,8 @@
  *   POST /admin/revoke          Bearer ADMIN_KEY; { code }
  *   POST /admin/reset           Bearer ADMIN_KEY; { code }: frees it from its car (the customer changed car)
  *   GET  /admin/list            Bearer ADMIN_KEY; every code
+ *   POST /admin/fulfil          Bearer ADMIN_KEY; { code }: fulfil that code's Shopify order now (it must be on a car)
+ *   POST /admin/fulfil-activated  Bearer ADMIN_KEY: fulfil every order whose code is on a car and isn't fulfilled yet
  *   POST /v1/lyrics             { licence, sig, track, artist, duration } -> { lrc, copyright, pixel, script, length, source }
  *                               | { error: 'off' | 'none' | ... }: timed lyrics from Musixmatch for an activated car (the
  *                               licence is checked here: signature, app, code not switched off). The API key stays here.
@@ -25,6 +27,14 @@
  * with a line whose title or SKU contains it get a code). Secrets: ADMIN_KEY, SHOPIFY_WEBHOOK_SECRET, and optionally
  * RESEND_API_KEY + MAIL_FROM to email the code, and MUSIXMATCH_API_KEY (a Musixmatch plan with subtitles, i.e. timed
  * lyrics) for /v1/lyrics; without it /v1/lyrics answers { error: 'off' } and the cars use LRCLIB alone.
+ *
+ * Fulfilling orders: when a code from a Shopify order is first tied to a car, that order is marked fulfilled in Shopify
+ * (the code knows its own order, so no matching on emails). Needs SHOP_DOMAIN (the store's xxx.myshopify.com) and
+ * SHOPIFY_CLIENT_ID + SHOPIFY_CLIENT_SECRET (secret) of a Dev Dashboard app installed on the store with the
+ * read_orders, write_merchant_managed_fulfillment_orders scopes. FULFIL_NOTIFY = "1" makes Shopify email the customer
+ * its "fulfilled" email (off by default: they already have the code). Without the settings nothing is fulfilled.
+ * Activation never waits for Shopify: the order is fulfilled after the answer, and one that fails is tried again by
+ * the hourly cron (wrangler.toml [triggers]) and shown as "to fulfil" in the admin list.
  */
 
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -180,8 +190,111 @@ async function limited(env, req, what, n) {
     return false;
 }
 
+/* ---------- fulfilling the Shopify order ---------- */
+const SHOP_API = '2026-10';
+const MAX_FULFIL_TRIES = 72;   // hourly: three days, then it waits for the admin page
+
+function shopOn(env) { return !!(env.SHOP_DOMAIN && env.SHOPIFY_CLIENT_ID && env.SHOPIFY_CLIENT_SECRET); }
+/** An Admin API token from the client credentials grant: lives about 24 h, kept in KV and renewed an hour before it ends. */
+async function shopToken(env, fresh) {
+    if (!fresh) {
+        const kept = await env.LICENCES.get('shop:token', 'json');
+        if (kept && kept.token && kept.until > Date.now() + 3600e3) return kept.token;
+    }
+    const r = await fetch('https://' + env.SHOP_DOMAIN + '/admin/oauth/access_token', {
+        method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'client_credentials', client_id: env.SHOPIFY_CLIENT_ID, client_secret: env.SHOPIFY_CLIENT_SECRET }).toString(),
+    });
+    let j = null;
+    try { j = await r.json(); } catch (e) { /* below */ }
+    if (!r.ok || !j || !j.access_token) throw new Error('Shopify token: ' + r.status + ' ' + ((j && (j.error_description || j.error)) || ''));
+    const life = (Number(j.expires_in) || 86399) * 1000;
+    await env.LICENCES.put('shop:token', JSON.stringify({ token: j.access_token, until: Date.now() + life }), { expirationTtl: Math.max(60, Math.floor(life / 1000)) });
+    return j.access_token;
+}
+async function shopGql(env, query, variables) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const token = await shopToken(env, attempt > 0);
+        const r = await fetch('https://' + env.SHOP_DOMAIN + '/admin/api/' + (env.SHOPIFY_API_VERSION || SHOP_API) + '/graphql.json', {
+            method: 'POST', headers: { 'content-type': 'application/json', 'x-shopify-access-token': token },
+            body: JSON.stringify({ query, variables }),
+        });
+        if (r.status === 401 && attempt === 0) continue;               // the kept token was withdrawn: get a new one once
+        let j = null;
+        try { j = await r.json(); } catch (e) { /* below */ }
+        if (!r.ok || !j) throw new Error('Shopify ' + r.status);
+        if (j.errors && j.errors.length) throw new Error('Shopify: ' + j.errors.map((e) => e.message).join('; '));
+        return j.data;
+    }
+    throw new Error('Shopify 401');
+}
+const ORDER_Q = 'query($id:ID!){order(id:$id){id name cancelledAt displayFulfillmentStatus '
+    + 'fulfillmentOrders(first:20){nodes{id status supportedActions{action}}}}}';
+const FULFIL_M = 'mutation($f:FulfillmentInput!){fulfillmentCreate(fulfillment:$f){fulfillment{id status}userErrors{field message}}}';
+/** Fulfils every open part of one order. -> 'done' (fulfilled now) | 'already' | 'cancelled' | 'gone' (no such order) */
+export async function fulfilOrder(env, orderId) {
+    const id = /^gid:/.test(String(orderId)) ? String(orderId) : 'gid://shopify/Order/' + orderId;
+    const d = await shopGql(env, ORDER_Q, { id });
+    const o = d && d.order;
+    if (!o) return 'gone';
+    if (o.cancelledAt) return 'cancelled';
+    const open = o.fulfillmentOrders.nodes.filter((f) => f.supportedActions.some((a) => a.action === 'CREATE_FULFILLMENT'));
+    if (!open.length) {
+        if (o.displayFulfillmentStatus === 'FULFILLED') return 'already';
+        throw new Error('nothing to fulfil (' + o.displayFulfillmentStatus + ': ' + o.fulfillmentOrders.nodes.map((f) => f.status).join(',') + ')');
+    }
+    for (const f of open) {        // one fulfillment per fulfillment order: they can sit at different locations
+        const r = await shopGql(env, FULFIL_M, { f: { notifyCustomer: env.FULFIL_NOTIFY === '1', lineItemsByFulfillmentOrder: [{ fulfillmentOrderId: f.id }] } });
+        const e = r.fulfillmentCreate.userErrors;
+        if (e && e.length) throw new Error(e.map((x) => x.message).join('; '));
+    }
+    return 'done';
+}
+/**
+ * Fulfils one code's order if it is due (from Shopify, on a car, not fulfilled, not switched off) and keeps the outcome
+ * on the code: fulfilled (time), fulfil ('done' | 'already' | 'cancelled' | 'gone' | 'pending' | 'failed'), fulfilError.
+ * A pending one also has a fulfil:<code> key for the cron. -> the outcome, or null when nothing was due.
+ */
+async function fulfilCode(env, code, force) {
+    const rec = await getCode(env, code);
+    if (!rec || !rec.order || !rec.vin || rec.revoked || rec.fulfilled) { await env.LICENCES.delete('fulfil:' + code); return null; }
+    if (!shopOn(env)) return null;
+    if (rec.fulfil === 'failed' && !force) return null;
+    let out;
+    try { out = await fulfilOrder(env, rec.order); }
+    catch (e) {
+        rec.fulfilTries = (rec.fulfilTries || 0) + 1;
+        rec.fulfil = rec.fulfilTries >= MAX_FULFIL_TRIES ? 'failed' : 'pending';
+        rec.fulfilError = String(e && e.message || e).slice(0, 300);
+        await putCode(env, rec);
+        if (rec.fulfil === 'pending') await env.LICENCES.put('fulfil:' + code, rec.order); else await env.LICENCES.delete('fulfil:' + code);
+        return rec.fulfil;
+    }
+    rec.fulfil = out;
+    rec.fulfilled = new Date().toISOString();
+    delete rec.fulfilError;
+    await putCode(env, rec);
+    await env.LICENCES.delete('fulfil:' + code);
+    return out;
+}
+/** The cron: every pending order once more. */
+async function fulfilPending(env) {
+    if (!shopOn(env)) return { tried: 0 };
+    let cursor, tried = 0;
+    const done = {};
+    do {
+        const page = await env.LICENCES.list({ prefix: 'fulfil:', cursor });
+        for (const k of page.keys) {
+            const out = await fulfilCode(env, k.name.slice(7));
+            if (out) { tried++; done[out] = (done[out] || 0) + 1; }
+        }
+        cursor = page.list_complete ? null : page.cursor;
+    } while (cursor);
+    return Object.assign({ tried }, done);
+}
+
 /* ---------- activation ---------- */
-async function activate(req, env) {
+async function activate(req, env, ctx) {
     if (await limited(env, req, 'act', 20)) return json({ error: 'Too many tries. Wait 10 minutes.' }, 429);
     let body;
     try { body = await req.json(); } catch (e) { return json({ error: 'Bad request' }, 400); }
@@ -194,9 +307,17 @@ async function activate(req, env) {
     if (!rec) return json({ error: 'Code not found. Check it and try again.' }, 404);
     if (rec.revoked) return json({ error: 'This code has been switched off. Contact the shop.' }, 403);
     if (rec.vin && rec.vin !== vin) return json({ error: 'This code is already used on another car.' }, 409);
-    if (!rec.vin) { rec.vin = vin; rec.activated = new Date().toISOString(); }
+    let first = false;
+    if (!rec.vin) { rec.vin = vin; rec.activated = new Date().toISOString(); first = true; }
     rec.lastSeen = new Date().toISOString();
+    const due = rec.order && !rec.fulfilled && shopOn(env);
+    if (first && due) rec.fulfil = 'pending';
     await putCode(env, rec);
+    if (first && due) {         // the order is fulfilled after this answer; the cron tries again if Shopify fails
+        await env.LICENCES.put('fulfil:' + code, rec.order);
+        const job = fulfilCode(env, code).catch(() => {});
+        if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+    }
     const out = await signLicence(env, { v: 1, app, code, vin, issued: rec.activated });
     return json(out);
 }
@@ -298,18 +419,23 @@ function adminPage(env) {
         + '<button id="mk">Make a code</button>'
         + '<label for="c">Code (to reset or switch off)</label><input id="c" placeholder="ANIM-XXXX-XXXX">'
         + '<button id="rs" style="background:#2a1f4d">Free from its car</button><button id="rv" style="background:#2a1f4d">Switch off</button><button id="ur" style="background:#2a1f4d">Switch back on</button>'
+        + '<button id="ff" style="background:#2a1f4d">Fulfil this code\'s order</button><button id="fa" style="background:#2a1f4d">Fulfil every activated order</button>'
         + '<button id="ls" style="background:#2a1f4d">List every code</button><div id="out" class="code" style="font-size:15px;text-align:left;white-space:pre-wrap;display:none"></div>'
         + '<script>(function(){var $=function(i){return document.getElementById(i)};var out=$("out");'
         + 'function show(t){out.style.display="block";out.textContent=t}'
         + 'function call(path,body){fetch("/admin/"+path,{method:body?"POST":"GET",headers:{authorization:"Bearer "+$("k").value,"content-type":"application/json"},body:body?JSON.stringify(body):undefined})'
         + '.then(function(r){return r.json()}).then(function(j){if(j.error)return show("Error: "+j.error);'
         + 'if(path==="issue")return show("New code: "+j.code);'
-        + 'if(path==="list")return show(j.codes.map(function(c){return c.code+"  "+(c.revoked?"OFF ":"")+(c.vin?"car "+c.vin.slice(-6):"not used")+"  "+(c.orderName?"#"+c.orderName+" ":"")+(c.email||c.note||"")}).join("\\n")||"No codes yet");'
+        + 'if(path==="fulfil-activated")return show("Fulfilled "+j.fulfilled+", already done "+j.already+", still to fulfil "+j.pending+(j.other?", other "+j.other:"")+(j.errors.length?"\\n"+j.errors.join("\\n"):""));'
+        + 'if(path==="fulfil")return show(j.code.code+": "+(j.code.fulfil||"nothing to do")+(j.code.fulfilError?" ("+j.code.fulfilError+")":""));'
+        + 'if(path==="list")return show(j.codes.map(function(c){return c.code+"  "+(c.revoked?"OFF ":"")+(c.vin?"car "+c.vin.slice(-6):"not used")+"  "+(c.order?(c.fulfilled?(c.fulfil==="cancelled"?"order cancelled ":c.fulfil==="gone"?"order gone ":"fulfilled "):c.fulfil==="failed"?"FULFIL FAILED ":c.vin?"to fulfil ":"open "):"")+(c.orderName?"#"+c.orderName+" ":"")+(c.email||c.note||"")}).join("\\n")||"No codes yet");'
         + 'show("Done: "+j.code.code+(j.code.revoked?" is off":" is on")+(j.code.vin?", on car "+j.code.vin.slice(-6):", free"))}).catch(function(e){show("Error: "+e)})}'
         + '$("mk").onclick=function(){call("issue",{note:$("n").value})};'
         + '$("rs").onclick=function(){call("reset",{code:$("c").value})};'
         + '$("rv").onclick=function(){call("revoke",{code:$("c").value})};'
         + '$("ur").onclick=function(){call("unrevoke",{code:$("c").value})};'
+        + '$("ff").onclick=function(){call("fulfil",{code:$("c").value})};'
+        + '$("fa").onclick=function(){call("fulfil-activated",{})};'
         + '$("ls").onclick=function(){call("list")};})();</script>');
 }
 function isAdmin(req, env) {
@@ -331,11 +457,40 @@ async function admin(req, env, what) {
     let body = {};
     try { body = await req.json(); } catch (e) { /* empty */ }
     if (what === 'issue') {
-        const rec = await makeCode(env, { email: String(body.email || '').toLowerCase(), note: String(body.note || ''), source: 'admin' });
+        const fields = { email: String(body.email || '').toLowerCase(), note: String(body.note || ''), source: 'admin' };
+        // the test copy only (TEST_SERVER = "1", no webhook points at it): a code tied to a Shopify order by hand
+        if (env.TEST_SERVER === '1' && /^\d+$/.test(String(body.order || ''))) Object.assign(fields, { order: String(body.order), orderName: String(body.orderName || ''), source: 'test' });
+        const rec = await makeCode(env, fields);
         return json({ code: rec.code });
+    }
+    if (what === 'fulfil-activated') {
+        if (!shopOn(env)) return json({ error: 'Shopify is not set up here (SHOP_DOMAIN, SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET)' }, 400);
+        const res = { fulfilled: 0, already: 0, pending: 0, other: 0, errors: [] };
+        let cursor;
+        do {
+            const page = await env.LICENCES.list({ prefix: 'code:', cursor });
+            for (const k of page.keys) {
+                const c = await env.LICENCES.get(k.name, 'json');
+                if (!c || !c.order || !c.vin || c.revoked || c.fulfilled) continue;
+                const out = await fulfilCode(env, c.code, true);
+                if (out === 'done') res.fulfilled++;
+                else if (out === 'already') res.already++;
+                else if (out === 'pending' || out === 'failed') { res.pending++; const x = await getCode(env, c.code); res.errors.push('#' + (c.orderName || c.order) + ': ' + (x && x.fulfilError)); }
+                else if (out) res.other++;
+            }
+            cursor = page.list_complete ? null : page.cursor;
+        } while (cursor);
+        return json(res);
     }
     const code = cleanCode(body.code), rec = code && await getCode(env, code);
     if (!rec) return json({ error: 'code not found' }, 404);
+    if (what === 'fulfil') {
+        if (!shopOn(env)) return json({ error: 'Shopify is not set up here' }, 400);
+        if (!rec.order) return json({ error: 'this code is not from a Shopify order' }, 400);
+        if (!rec.vin) return json({ error: 'this code is not on a car yet' }, 400);
+        await fulfilCode(env, code, true);
+        return json({ ok: true, code: await getCode(env, code) });
+    }
     if (what === 'revoke') rec.revoked = true;
     if (what === 'unrevoke') rec.revoked = false;
     if (what === 'reset') { rec.vin = null; rec.activated = null; }
@@ -344,12 +499,12 @@ async function admin(req, env, what) {
 }
 
 export default {
-    async fetch(req, env) {
+    async fetch(req, env, ctx) {
         const url = new URL(req.url), p = url.pathname, m = req.method;
         try {
             if (m === 'GET' && p === '/') return form(env);
             if (m === 'POST' && p === '/lookup') return lookup(req, env);
-            if (m === 'POST' && p === '/v1/activate') return activate(req, env);
+            if (m === 'POST' && p === '/v1/activate') return activate(req, env, ctx);
             if (m === 'POST' && p === '/v1/lyrics') return lyrics(req, env);
             if (m === 'GET' && p === '/v1/public-key') return new Response(await publicPem(env), { headers: { 'content-type': 'text/plain' } });
             if (m === 'POST' && p === '/shopify/orders-paid') return ordersPaid(req, env);
@@ -359,5 +514,8 @@ export default {
         } catch (e) {
             return json({ error: 'Server error, try again shortly' }, 500);
         }
+    },
+    async scheduled(event, env, ctx) {
+        ctx.waitUntil(fulfilPending(env).catch(() => {}));
     },
 };

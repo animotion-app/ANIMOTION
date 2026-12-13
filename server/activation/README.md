@@ -71,6 +71,32 @@ song). Check your plan's own terms too.
 
 The Worker builds from the repo's **main** branch: merge this change into main as well as own-pack.
 
+## 5. Fulfilling orders when the car activates
+
+When a code from a Shopify order is first tied to a car, the server marks **that order** fulfilled in Shopify. The code
+already knows its own order (saved when the order was paid), so a customer with two orders, or a different email, can't
+fulfil the wrong one. Codes made on the admin page have no order and are left alone. A reinstall, or a move to a new car
+after "Free from its car", doesn't fulfil anything again.
+
+The car never waits for Shopify: the order is fulfilled just after the car gets its licence. If Shopify fails, the code
+shows **to fulfil** on the admin list and the hourly cron tries again (for three days; after that **FULFIL FAILED**, and
+the admin page's **Fulfil this code's order** button tries once more). **Fulfil every activated order** catches up on
+orders activated before this existed.
+
+Setup (Shopify no longer gives a store a fixed token: the server swaps the app's ID and secret for a token each day):
+
+1. Shopify admin → **Settings → Apps → Develop apps → Build apps in Dev Dashboard → Create app**, name it
+   `ANIMOTION fulfilment`.
+2. Its version: scopes `read_orders,write_merchant_managed_fulfillment_orders`, no app URL needed. Release it, then
+   **Install** it on the store.
+3. From the app's **Settings**: the Worker's **Settings → Variables and Secrets**, add `SHOPIFY_CLIENT_ID` (text) = the
+   Client ID and `SHOPIFY_CLIENT_SECRET` (secret) = the Client secret. `SHOP_DOMAIN` is in `wrangler.toml`.
+4. Optional: `FULFIL_NOTIFY` = `1` (text) to have Shopify email the customer its "fulfilled" email.
+
+**The test copy:** Worker `animotion-activate-test`, built from the **testing** branch, root `server/activation`,
+deploy command `npx wrangler deploy --env test`. Its own code store (`LICENCES_TEST`), no webhook, and `TEST_SERVER`
+lets its admin make a code for a given order (`POST /admin/issue {"order": "<order id>"}`) to try fulfilling end to end.
+
 ## Managing codes
 
 Easiest: open `https://animotion-activate.abbas-03-aa.workers.dev/admin` (works on a phone), type the admin key, and make, list, free or switch off codes.

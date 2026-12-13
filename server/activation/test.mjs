@@ -9,6 +9,7 @@ const kv = new Map();
 const KV = {
     async get(k, type) { const v = kv.has(k) ? kv.get(k) : null; return v !== null && type === 'json' ? JSON.parse(v) : v; },
     async put(k, v) { kv.set(k, String(v)); },
+    async delete(k) { kv.delete(k); },
     async list({ prefix }) { return { keys: [...kv.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })), list_complete: true }; },
 };
 const env = { LICENCES: KV, ADMIN_KEY: 'adm', SHOPIFY_WEBHOOK_SECRET: 'whsec', APP_ID: 'animotion', SHOP_URL: 'https://shop.example/animotion' };
@@ -113,4 +114,152 @@ r = await call('POST', '/v1/activate', JSON.stringify({ code: c3, vin: 'WBA5R1C5
 const l3 = await r.json();
 r = await ask({ licence: l3.licence, sig: l3.sig, track: 'Nothing', artist: 'Nobody' });
 assert.equal(r.status, 404); assert.equal((await r.json()).error, 'none');
-console.log('activation server: all checks passed');
+
+// ---------- fulfilling Shopify orders on first activation (Shopify stood in for by a stub fetch) ----------
+const shop = { orders: {}, tokens: 0, fulfils: [], down: false, revokeToken: false, calls: 0 };
+const fo = (n, status = 'OPEN') => ({ id: 'gid://shopify/FulfillmentOrder/' + n, status, supportedActions: status === 'OPEN' ? [{ action: 'CREATE_FULFILLMENT' }] : [] });
+const addOrder = (n, extra = {}) => { shop.orders['gid://shopify/Order/' + n] = Object.assign({ id: 'gid://shopify/Order/' + n, name: '#' + n, cancelledAt: null, displayFulfillmentStatus: 'UNFULFILLED', fulfillmentOrders: { nodes: [fo(n)] } }, extra); };
+globalThis.fetch = async (u, opt = {}) => {
+    u = String(u); shop.calls++;
+    if (shop.down) return new Response('busy', { status: 503 });
+    if (u === 'https://test-shop.myshopify.com/admin/oauth/access_token') {
+        const b = new URLSearchParams(opt.body);
+        assert.equal(b.get('grant_type'), 'client_credentials'); assert.equal(b.get('client_id'), 'cid'); assert.equal(b.get('client_secret'), 'csec');
+        shop.tokens++; return new Response(JSON.stringify({ access_token: 'tok' + shop.tokens, scope: 'read_orders,write_merchant_managed_fulfillment_orders', expires_in: 86399 }));
+    }
+    assert.ok(u.startsWith('https://test-shop.myshopify.com/admin/api/2026-10/graphql.json'), u);
+    if (shop.revokeToken) { shop.revokeToken = false; return new Response('{"errors":"bad token"}', { status: 401 }); }
+    assert.equal(opt.headers['x-shopify-access-token'], 'tok' + shop.tokens);
+    const { query, variables } = JSON.parse(opt.body);
+    if (query.includes('fulfillmentCreate')) {
+        const f = variables.f, foId = f.lineItemsByFulfillmentOrder[0].fulfillmentOrderId;
+        shop.fulfils.push({ foId, notify: f.notifyCustomer });
+        const o = Object.values(shop.orders).find((x) => x.fulfillmentOrders.nodes.some((n) => n.id === foId));
+        const node = o.fulfillmentOrders.nodes.find((n) => n.id === foId);
+        node.status = 'CLOSED'; node.supportedActions = [];
+        if (o.fulfillmentOrders.nodes.every((n) => n.status === 'CLOSED')) o.displayFulfillmentStatus = 'FULFILLED';
+        return new Response(JSON.stringify({ data: { fulfillmentCreate: { fulfillment: { id: 'f', status: 'SUCCESS' }, userErrors: [] } } }));
+    }
+    return new Response(JSON.stringify({ data: { order: shop.orders[variables.id] || null } }));
+};
+const waits = [];
+const ctx = { waitUntil: (p) => waits.push(p) };
+const settle = async () => { while (waits.length) await waits.shift(); };
+const callC = (method, path, body, headers = {}) => worker.fetch(new Request('https://w.example' + path, { method, body, headers: Object.assign({ 'cf-connecting-ip': '9.9.9.' + (shop.calls % 200) }, headers) }), env, ctx);
+const ADM = { authorization: 'Bearer adm' };
+const paid = async (id, name, email = 'buyer2@example.com') => {
+    const o = JSON.stringify({ id, name: '#' + name, email, line_items: [{ title: 'ANIMOTION Complete MGU App Pack' }] });
+    const r = await callC('POST', '/shopify/orders-paid', o, { 'x-shopify-hmac-sha256': crypto.createHmac('sha256', 'whsec').update(o).digest('base64') });
+    assert.equal(r.status, 200);
+    return kv.get('order:' + id);
+};
+const recOf = (c) => JSON.parse(kv.get('code:' + c));
+const act = (c, vin) => callC('POST', '/v1/activate', JSON.stringify({ code: c, vin, app: 'animotion' }));
+
+// not set up: activation works, nothing is asked of Shopify
+addOrder(7001);
+const k1 = await paid(7001, 1101);
+let n0 = shop.calls;
+assert.equal((await act(k1, 'WBA5R1C50LFH70011')).status, 200); await settle();
+assert.equal(shop.calls, n0); assert.equal(recOf(k1).fulfil, undefined);
+
+Object.assign(env, { SHOP_DOMAIN: 'test-shop.myshopify.com', SHOPIFY_CLIENT_ID: 'cid', SHOPIFY_CLIENT_SECRET: 'csec' });
+
+// first activation fulfils its own order, once, without emailing the customer
+addOrder(7002);
+const k2 = await paid(7002, 1102);
+r = await act(k2, 'WBA5R1C50LFH70022');
+assert.equal(r.status, 200); assert.ok((await r.json()).licence);
+await settle();
+assert.deepEqual(shop.fulfils, [{ foId: 'gid://shopify/FulfillmentOrder/7002', notify: false }]);
+assert.equal(recOf(k2).fulfil, 'done'); assert.ok(recOf(k2).fulfilled); assert.equal(kv.has('fulfil:' + k2), false);
+assert.equal(shop.tokens, 1);
+// a reinstall on the same car, and a move to a new car after a reset: no second fulfilment
+assert.equal((await act(k2, 'WBA5R1C50LFH70022')).status, 200); await settle();
+await callC('POST', '/admin/reset', JSON.stringify({ code: k2 }), ADM);
+assert.equal((await act(k2, 'WBA5R1C50LFH70023')).status, 200); await settle();
+assert.equal(shop.fulfils.length, 1);
+
+// the same customer's second order: its own code fulfils its own order only
+addOrder(7003);
+const k3 = await paid(7003, 1103);
+assert.equal((await act(k3, 'WBA5R1C50LFH70033')).status, 200); await settle();
+assert.deepEqual(shop.fulfils.map((f) => f.foId), ['gid://shopify/FulfillmentOrder/7002', 'gid://shopify/FulfillmentOrder/7003']);
+assert.equal(shop.tokens, 1);                                          // the kept token was used again
+
+// an admin code has no order: nothing asked of Shopify
+r = await callC('POST', '/admin/issue', JSON.stringify({ note: 'test car', email: 'buyer2@example.com' }), ADM);
+const ka = (await r.json()).code;
+n0 = shop.calls;
+assert.equal((await act(ka, 'WBA5R1C50LFH70044')).status, 200); await settle();
+assert.equal(shop.calls, n0);
+
+// Shopify down: the car still activates, the order waits, the cron fulfils it later
+addOrder(7005);
+const k5 = await paid(7005, 1105);
+shop.down = true;
+r = await act(k5, 'WBA5R1C50LFH70055');
+assert.equal(r.status, 200); assert.ok((await r.json()).licence);
+await settle();
+assert.equal(recOf(k5).fulfil, 'pending'); assert.equal(recOf(k5).fulfilTries, 1); assert.ok(recOf(k5).fulfilError);
+assert.equal(kv.get('fulfil:' + k5), '7005');
+r = await callC('GET', '/admin/list', undefined, ADM);
+assert.equal((await r.json()).codes.find((c) => c.code === k5).fulfil, 'pending');
+await worker.scheduled({}, env, ctx); await settle();                // still down
+assert.equal(recOf(k5).fulfilTries, 2);
+shop.down = false;
+shop.revokeToken = true;                                               // and the kept token was withdrawn meanwhile
+await worker.scheduled({}, env, ctx); await settle();
+assert.equal(recOf(k5).fulfil, 'done'); assert.equal(kv.has('fulfil:' + k5), false);
+assert.equal(shop.fulfils.at(-1).foId, 'gid://shopify/FulfillmentOrder/7005');
+assert.equal(shop.tokens, 2);
+
+// an order fulfilled by hand already, and a cancelled one: noted, nothing fulfilled
+addOrder(7006, { displayFulfillmentStatus: 'FULFILLED', fulfillmentOrders: { nodes: [fo(7006, 'CLOSED')] } });
+addOrder(7007, { cancelledAt: '2026-12-13T10:00:00Z' });
+const k6 = await paid(7006, 1106), k7 = await paid(7007, 1107);
+const nf = shop.fulfils.length;
+await act(k6, 'WBA5R1C50LFH70066'); await act(k7, 'WBA5R1C50LFH70077'); await settle();
+assert.equal(recOf(k6).fulfil, 'already'); assert.equal(recOf(k7).fulfil, 'cancelled'); assert.equal(shop.fulfils.length, nf);
+
+// an order with two parts (two fulfillment orders): both fulfilled
+addOrder(7008, { fulfillmentOrders: { nodes: [fo(70081), fo(70082)] } });
+const k8 = await paid(7008, 1108);
+await act(k8, 'WBA5R1C50LFH70088'); await settle();
+assert.equal(shop.orders['gid://shopify/Order/7008'].displayFulfillmentStatus, 'FULFILLED'); assert.equal(recOf(k8).fulfil, 'done');
+
+// catch-up: codes activated before this existed (k1 above), one switched off, one not on a car
+addOrder(7009); addOrder(7010);
+const k9 = await paid(7009, 1109), k10 = await paid(7010, 1110);
+await act(k9, 'WBA5R1C50LFH70099'); await settle();                   // (fulfilled here already; make it look old)
+await callC('POST', '/admin/revoke', JSON.stringify({ code: k10 }), ADM);
+const before7001 = shop.fulfils.length;
+r = await callC('POST', '/admin/fulfil-activated', '{}', ADM);
+const cu = await r.json();
+assert.equal(cu.fulfilled, 1); assert.equal(cu.pending, 0);
+assert.equal(shop.fulfils.length, before7001 + 1); assert.equal(shop.fulfils.at(-1).foId, 'gid://shopify/FulfillmentOrder/7001');
+assert.equal(shop.orders['gid://shopify/Order/7010'].displayFulfillmentStatus, 'UNFULFILLED');
+r = await callC('POST', '/admin/fulfil-activated', '{}', ADM);
+assert.equal((await r.json()).fulfilled, 0);                           // a second run does nothing
+// the one-code button
+r = await callC('POST', '/admin/fulfil', JSON.stringify({ code: k10 }), ADM);
+assert.equal(r.status, 400);                                           // not on a car
+assert.equal((await callC('POST', '/admin/fulfil-activated', '{}', {})).status, 401);
+// FULFIL_NOTIFY = "1" lets Shopify email the customer
+env.FULFIL_NOTIFY = '1'; addOrder(7011);
+const k11 = await paid(7011, 1111);
+await act(k11, 'WBA5R1C50LFH70111'); await settle();
+assert.equal(shop.fulfils.at(-1).notify, true);
+// an order given by hand is ignored on the live server, kept on the test copy
+r = await callC('POST', '/admin/issue', JSON.stringify({ order: '7012' }), ADM);
+assert.equal(recOf((await r.json()).code).order, undefined);
+env.TEST_SERVER = '1'; addOrder(7012);
+r = await callC('POST', '/admin/issue', JSON.stringify({ order: '7012', orderName: '1112' }), ADM);
+const k12 = (await r.json()).code;
+await act(k12, 'WBA5R1C50LFH70122'); await settle();
+assert.equal(recOf(k12).fulfil, 'done');
+delete env.TEST_SERVER;
+// the admin page's script still parses
+const adminHtml = await (await callC('GET', '/admin')).text();
+new Function(adminHtml.split('<script>')[1].split('</script>')[0]);
+console.log('activation server: all checks passed (fulfilment included)');
