@@ -1,15 +1,18 @@
 {
   "id": "animotion_arcade",
   "title": "ANIMOTION Arcade",
-  "description": "Party games on your BMW's centre screen while you're parked, with everyone's phone as the controller. Scan the code to join, up to four players: Kart Racer (race round a neon circuit), Sumo Bumpers (push everyone off a shrinking ring) and Draw & Guess (draw on your phone, the others guess). Games pause as soon as the car moves. Development build: test branch only.",
-  "version": "0.1.0",
+  "description": "Party games on your BMW's centre screen while you're parked, with everyone's phone as the controller. Scan the code to join, up to four players: Kart Racer (race round a neon circuit), Sumo Bumpers (push everyone off a shrinking ring) and Draw & Guess (draw on your phone, the others guess). Games pause as soon as the car moves. Uses your ANIMOTION activation code: the same code works in both apps on the same car. Development build: test branch only.",
+  "version": "0.2.0",
   "internet": true,
   "maxDiskUsage": 10485760,
   "vendor": "custom",
   "loggingId": "CAAR",
   "iconGlyph": "ARC",
   "shared": [
-    "qr.js"
+    "qr.js",
+    "licence.js",
+    "licence_config.js",
+    "activate_page.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.Vehicle2": {
@@ -19,6 +22,16 @@
       "statusGearboxDrive": "s",
       "DataPowerTrain2": "s",
       "_optional": "the gear selector: games play only in P"
+    },
+    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
+      "_instances": "SystemFunctionsInternalTasuInst1",
+      "_methods": [
+        "sendTasuRequest"
+      ],
+      "_broadcasts": [
+        "sendTasuResponse"
+      ],
+      "_optional": "the car's VIN, once, for the activation code (licence.js)"
     }
   },
   "screens": [
@@ -40,7 +53,13 @@
       "label": "Kart Racer: laps",
       "type": "number",
       "default": 3,
-      "steps": [1, 2, 3, 4, 5]
+      "steps": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
     },
     {
       "key": "drawSecs",
@@ -48,7 +67,13 @@
       "type": "number",
       "unit": "s",
       "default": 80,
-      "steps": [45, 60, 80, 100, 120]
+      "steps": [
+        45,
+        60,
+        80,
+        100,
+        120
+      ]
     },
     {
       "key": "demo",
@@ -56,7 +81,12 @@
       "type": "choice",
       "default": "off",
       "hidden": true,
-      "options": [["off", "Off"]]
+      "options": [
+        [
+          "off",
+          "Off"
+        ]
+      ]
     }
   ],
   "config": {

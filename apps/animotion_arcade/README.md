@@ -28,4 +28,6 @@ renderer; it never connects to cluster-render, so it can't affect the cluster or
 **The phones:** they reach the car through a game room on the internet (`server/arcade`), so they work on any network;
 the car needs the internet (the Store's uplink). The controller page is served by that worker.
 
-Development build on the `arcade` branch: no activation code yet (to add before release, from ANIMOTION's licence).
+**Activation:** the same code as ANIMOTION. The Arcade uses ANIMOTION's activation (`shared/licence.js`, the same server and key): on first open it shows ANIMOTION's activation screen, the customer types the code they bought ANIMOTION with, and the server, which already has that code tied to this car's VIN, signs the licence again. One purchase covers both apps, still on one car only; a code from another car is refused as in ANIMOTION. Until activated, no game room opens.
+
+Development build on the `arcade` branch.

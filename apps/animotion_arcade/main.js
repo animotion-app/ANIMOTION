@@ -5,21 +5,40 @@
  * Draw & Guess. A separate app from ANIMOTION, so nothing here can touch the cluster or the HUD: it draws only on
  * the centre screen, through the kit's renderer, and never talks to cluster-render.
  *
+ * Activation (0.2.0): ANIMOTION's own (shared/licence.js, activate_page.js, the same server and key). A customer types
+ * the code they bought ANIMOTION with; the server knows that code and this car's VIN and signs the same licence again
+ * (a code re-activates on its own car), so one purchase covers both apps and still only one car. Until then the
+ * activation screen shows and the Arcade opens no game room.
+ *
  * The phones reach the car through a game room on the internet (server/arcade: a Cloudflare Worker), so they can be on
  * any network. Games play only while parked (arcade.js parked()).
  */
 const mgu = require('./kit/mgu');
 const { Arcade } = require('./arcade');
+const { Licence } = require('./licence');
+const ActivatePage = require('./activate_page');
 
 const FPS = 30;              // the games are drawn 30 times a second (light on every iDrive 7)
 
 mgu.run({
     start(ctx) {
         const cfg = (ctx.spec.config && ctx.spec.config.arcade) || {};
-        const arcade = new Arcade(ctx, cfg);
-        process.on('exit', () => { try { arcade.stop(); } catch (e) { /* exiting */ } });
+        let arcade = null, loop = null;
+        const open = () => { if (!arcade) { arcade = new Arcade(ctx, cfg); ctx.log.info('arcade: activated, opening the game room'); } };
+        const licence = new Licence({ dataDir: ctx.dataDir, log: ctx.log, signals: ctx.signals });
+        const gate = new ActivatePage(ctx, licence, open);
+        if (licence.state !== 'need') open();
+        else ctx.log.info('arcade: not activated: the activation screen shows (the ANIMOTION code works here)');
+        licence.onChange((st) => {
+            if (st === 'ok') open();
+            // a kept licence that turns out to be another car's (a copied file): close the room
+            if (st === 'need' && arcade) { ctx.log.info('arcade: licence not for this car'); try { arcade.stop(); } catch (e) { /* stopping */ } arcade = null; }
+            if (loop) loop.kick();
+        });
+        process.on('exit', () => { try { if (arcade) arcade.stop(); } catch (e) { /* exiting */ } });
         let lastDraw = 0;
-        ctx.loop('MAIN', FPS, () => {
+        loop = ctx.loop('MAIN', FPS, () => {
+            if (!arcade) return gate.render();
             arcade.tick();
             const now = Date.now();
             // on the GPU renderer the loop runs at the screen's rate: draw every other frame
@@ -29,5 +48,6 @@ mgu.run({
             arcade.render(cv);
             return ctx.ui.image('MAIN_GFX', cv);
         });
+        ctx.onLayout(() => loop.kick());
     },
 });
