@@ -52,8 +52,8 @@ renderer; it never connects to cluster-render, so it can't affect the cluster or
 **The phones:** they reach the car through a game room on the internet (`server/arcade`), so they work on any network;
 the car needs the internet (the Store's uplink). The controller page is served by that worker.
 
-**Activation:** the same code as ANIMOTION. The Arcade uses ANIMOTION's activation (`shared/licence.js`, the same server and key): on first open it shows ANIMOTION's activation screen, the customer types the code they bought ANIMOTION with, and the server, which already has that code tied to this car's VIN, signs the licence again. One purchase covers both apps, still on one car only; a code from another car is refused as in ANIMOTION. Until activated, no game room opens.
-
-**Admin unlock (testing only):** an Admin pill on the activation screen takes a six-digit admin code (`admin.js`, kept as a hash) and opens the Arcade without an activation code on that car. Remove it before release.
+**Locked (testing build, 0.6.0):** the Arcade opens on a number pad and only the admin code (`admin.js`, kept as a
+hash) opens it; it is then remembered on that car. Customers' ANIMOTION codes don't open it for now (0.2.0 added that
+through `shared/licence.js`; bring it back, and take the admin code out, before release). No game room opens while locked.
 
 Development build on the `arcade` branch.

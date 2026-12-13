@@ -1,7 +1,8 @@
 'use strict';
 /**
  * admin.js - ANIMOTION Arcade's admin unlock, for testing on the arcade branch (the owner, Dec 13 2026): a six-digit
- * admin code opens the Arcade without an activation code. An "Admin" pill on the activation screen opens a number pad.
+ * admin code opens the Arcade. Since 0.6.0 it is the only way in: the app opens on this number pad (render with
+ * { gate: true }) until the code is entered.
  * The code is kept only as a SHA-256 hash here (the repo is public), the unlock is kept in data/admin.json until the
  * app's data is cleared, and five wrong tries lock the pad for a minute.
  * NOT FOR RELEASE: take this file and its use in main.js out before the Arcade goes to own-pack.
@@ -56,18 +57,21 @@ class Admin {
     }
 
     /** The number pad, in place of the activation screen while open. */
-    render(onUnlock) {
+    render(onUnlock, o) {
+        const gate = !!(o && o.gate);
         const ctx = this.ctx, cv = ctx.canvas(1600, 520);
         const G = require('./kit/gauges');
         const bottom = G.pageBottom(cv);
         cv.fillRect(0, 0, 1600, bottom + (cv.extra || 0), A.C.bg0);
-        cv.text('ADMIN', 120, 110, 22, A.C.yellow, A.T({ font: 'bold', spacing: 2 }));
-        cv.text('Admin code (testing)', 120, 150, 30, A.C.txt, A.T({ font: 'bold' }));
+        cv.text(gate ? 'ANIMOTION ARCADE · TESTING BUILD' : 'ADMIN', 120, 110, 22, A.C.yellow, A.T({ font: 'bold', spacing: 2 }));
+        cv.text(gate ? 'Enter the admin code' : 'Admin code (testing)', 120, 150, 30, A.C.txt, A.T({ font: 'bold' }));
         for (let i = 0; i < LEN; i++) cv.circle(140 + i * 52, 220, 16, i < this.typed.length ? A.C.pink : '#2a2050');
         if (this.msg) cv.text(this.msg, 120, 290, 22, A.C.red, A.T());
-        const back = [120, 340, 220, 60];
-        A.button(cv, back[0], back[1], back[2], back[3], 'BACK', { color: A.C.cyan, size: 22 });
-        cv.target(back[0], back[1], back[2], back[3], () => { this.open = false; }, 'admin:back', 30);
+        if (!gate) {
+            const back = [120, 340, 220, 60];
+            A.button(cv, back[0], back[1], back[2], back[3], 'BACK', { color: A.C.cyan, size: 22 });
+            cv.target(back[0], back[1], back[2], back[3], () => { this.open = false; }, 'admin:back', 30);
+        } else cv.text('Not for customers yet: the Arcade is being tested.', 120, 360, 19, A.C.dim, A.T());
         const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'DEL', '0', 'OK'];
         const kw = 150, kh = 76, gap = 14, x0 = 760, y0 = 64;
         keys.forEach((k, i) => {

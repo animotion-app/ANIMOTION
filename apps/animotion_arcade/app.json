@@ -1,18 +1,15 @@
 {
   "id": "animotion_arcade",
   "title": "ANIMOTION Arcade",
-  "description": "Party games on your BMW's centre screen while you're parked, with everyone's phone as the controller. Scan the code to join, up to four players: Kart Racer, Sumo Bumpers, Draw & Guess, Mini Golf, Four in a Row and Tank Duel, and a Retro section for your own NES and Game Boy games (none included). Games pause as soon as the car moves. Uses your ANIMOTION activation code: the same code works in both apps on the same car. Development build: test branch only.",
-  "version": "0.5.0",
+  "description": "Party games on your BMW's centre screen while you're parked, with everyone's phone as the controller. Scan the code to join, up to four players: Kart Racer, Sumo Bumpers, Draw & Guess, Mini Golf, Four in a Row and Tank Duel, and a Retro section for your own NES and Game Boy games (none included). Games pause as soon as the car moves. Development build: test branch only.",
+  "version": "0.6.0",
   "internet": true,
   "maxDiskUsage": 167772160,
   "vendor": "custom",
   "loggingId": "CAAR",
   "iconGlyph": "ARC",
   "shared": [
-    "qr.js",
-    "licence.js",
-    "licence_config.js",
-    "activate_page.js"
+    "qr.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.Vehicle2": {
@@ -22,16 +19,6 @@
       "statusGearboxDrive": "s",
       "DataPowerTrain2": "s",
       "_optional": "the gear selector: games play only in P"
-    },
-    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
-      "_instances": "SystemFunctionsInternalTasuInst1",
-      "_methods": [
-        "sendTasuRequest"
-      ],
-      "_broadcasts": [
-        "sendTasuResponse"
-      ],
-      "_optional": "the car's VIN, once, for the activation code (licence.js)"
     }
   },
   "screens": [
