@@ -33,6 +33,7 @@ Object.keys(SYS).forEach((k) => { SYS_NAME[k] = SYS[k].name; SYS_COL[k] = SYS[k]
 const KIND = RetroCore.kindOf;
 const SLOW_MS = 11;                      // a console frame costing more than this (on average): draw every other frame
 const PER_PAGE = 8;
+const FORMATS = 'Add from your phone: NES .nes · Game Boy .gb .gbc · GBA .gba · SNES .sfc .smc · Master System .sms · Game Gear .gg · or a .zip of one · up to 32 MB';
 
 /** 1.2 GB / 48.3 MB / 6.4 MB / 640 KB */
 function fmtSize(n) {
@@ -404,7 +405,9 @@ class Retro {
     library(cv, area) {
         const use = this.usage();
         this._storageBar(cv, { x: area.x, y: area.y, w: area.w, h: 36 }, use);
-        const body = { x: area.x, y: area.y + 46, w: area.w, h: area.h - 46 };
+        // what a phone can send (the phone page lists it too)
+        cv.text(A.fit(cv, FORMATS, area.w, 14), area.x, area.y + 58, 14, '#8a7fb0', A.T());
+        const body = { x: area.x, y: area.y + 70, w: area.w, h: area.h - 70 };
         if (this.manage && this.lib.length) return this._manage(cv, body, use);
         this.manage = false;
         const list = this.sorted(), pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
@@ -481,7 +484,7 @@ class Retro {
 
     /** Manage: every game as a row, biggest first, with what it takes up and buttons to delete its save or the game. */
     _manage(cv, b, use) {
-        const ROWS = 5, rh = 62, gap = 8;
+        const ROWS = 5, rh = 56, gap = 6;
         const list = this.lib.slice().sort((p, q) => ((use.per[q.id] || {}).all || 0) - ((use.per[p.id] || {}).all || 0));
         const pages = Math.max(1, Math.ceil(list.length / ROWS));
         if (this.mpage >= pages) this.mpage = pages - 1;
@@ -494,20 +497,20 @@ class Retro {
             cv.roundRect(b.x + 6, y + 6, tw, th, 8, '#05030d');
             if (c) { const k = Math.min(tw / c.w, th / c.h); cv.image(c.img, b.x + 6 + (tw - c.w * k) / 2, y + 6 + (th - c.h * k) / 2, c.w * k, c.h * k); }
             const tx = b.x + 96;
-            cv.roundRect(tx, y + 10, 54, 20, 10, SYS_COL[sysK]);
-            cv.text(SYS[sysK].label, tx + 27, y + 25, 13, '#0d0820', A.T({ font: 'bold', align: 'center' }));
-            cv.text(A.fit(cv, g.name, 330, 20), tx + 64, y + 27, 20, A.C.txt, A.T({ font: 'bold' }));
+            cv.roundRect(tx, y + 7, 54, 20, 10, SYS_COL[sysK]);
+            cv.text(SYS[sysK].label, tx + 27, y + 22, 13, '#0d0820', A.T({ font: 'bold', align: 'center' }));
+            cv.text(A.fit(cv, g.name, 330, 20), tx + 64, y + 24, 20, A.C.txt, A.T({ font: 'bold' }));
             const detail = 'Game ' + fmtSize(u.game) + (u.save ? ' · save ' + fmtSize(u.save) : ' · no save') + (u.cover ? ' · cover ' + fmtSize(u.cover) : '') + ' · ' + ago(g.played);
-            cv.text(A.fit(cv, detail, 470, 15), tx, y + 50, 15, A.C.dim, A.T());
-            cv.text(fmtSize(u.all), b.x + 640, y + 38, 22, A.C.txt, A.T({ font: 'bold', align: 'right' }));
+            cv.text(A.fit(cv, detail, 470, 15), tx, y + 46, 15, A.C.dim, A.T());
+            cv.text(fmtSize(u.all), b.x + 640, y + 35, 22, A.C.txt, A.T({ font: 'bold', align: 'right' }));
             // buttons: delete the save, delete the game (a tap asks, a second tap does it)
             const btn = (x, w, label, key, fn, col) => {
                 const asking = this.confirm === key;
-                cv.roundRect(x, y + 13, w, 36, 18, asking ? A.C.red : '#24184a');
-                cv.text(asking ? 'Tap to confirm' : label, x + w / 2, y + 37, 15, asking ? '#0d0820' : col, A.T({ font: 'bold', align: 'center' }));
-                cv.target(x, y + 13, w, 36, () => this._ask(key, fn), 'retro:' + key, 18);
+                cv.roundRect(x, y + 10, w, 36, 18, asking ? A.C.red : '#24184a');
+                cv.text(asking ? 'Tap to confirm' : label, x + w / 2, y + 34, 15, asking ? '#0d0820' : col, A.T({ font: 'bold', align: 'center' }));
+                cv.target(x, y + 10, w, 36, () => this._ask(key, fn), 'retro:' + key, 18);
             };
-            if (playing) cv.text('Playing now', b.x + b.w - 20, y + 38, 16, A.C.yellow, A.T({ align: 'right' }));
+            if (playing) cv.text('Playing now', b.x + b.w - 20, y + 35, 16, A.C.yellow, A.T({ align: 'right' }));
             else {
                 if (u.save) btn(b.x + b.w - 330, 150, 'Delete save', 'dsave:' + g.id, () => this.removeSave(g.id), A.C.txt);
                 btn(b.x + b.w - 168, 152, 'Delete game', 'del:' + g.id, () => this.remove(g.id), A.C.red);

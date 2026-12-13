@@ -95,7 +95,7 @@ export class RoomCore {
         list.forEach((s) => {
             const p = this.players[s];
             if (!p) return;
-            if (p.sock) { try { p.sock.send(JSON.stringify({ t: 'bye' })); p.sock.close(1000, 'removed'); } catch (e) { /* gone */ } }
+            if (p.sock) { try { p.sock.send(JSON.stringify({ t: 'bye', removed: true })); p.sock.close(1000, 'removed'); } catch (e) { /* gone */ } }
             delete this.players[s]; delete this.keepFor[s];
             this._toCar({ t: 'leave', p: s, gone: true });
         });

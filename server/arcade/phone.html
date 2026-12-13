@@ -139,7 +139,13 @@
     <div id="roster"></div>
     <button id="start" class="go" style="display:none">START</button>
     <div id="lhint" class="dim">Pick a game on the car's screen.</div>
-    <div id="addgame"><button id="addbtn">Add a game</button><input id="addfile" type="file" accept=".nes,.gb,.gbc,.gba,.sfc,.smc,.sms,.gg,.zip" style="display:none"><div id="addbar"><i></i></div><div id="addmsg">Your own game file (or a .zip of one), up to 32 MB</div><div id="storeline" style="font-size:13px;opacity:.8"></div>
+    <div id="addgame"><button id="addbtn">Add a game</button><input id="addfile" type="file" accept=".nes,.gb,.gbc,.gba,.sfc,.smc,.sms,.gg,.zip" style="display:none"><div id="addbar"><i></i></div><div id="addmsg">Your own game file (or a .zip of one), up to 32 MB</div>
+      <div id="formats" style="font-size:13px;opacity:.85;text-align:left;margin:8px auto 0;max-width:330px;line-height:1.5">
+        <b>Games you can add</b><br>
+        NES: .nes<br>Game Boy / Game Boy Color: .gb, .gbc<br>Game Boy Advance: .gba<br>SNES: .sfc, .smc<br>Master System: .sms<br>Game Gear: .gg<br>
+        Or a .zip with one of those inside. Up to 32 MB each.<br>
+        <span style="opacity:.75">Not yet: Nintendo DS, Genesis / Mega Drive, PlayStation, N64. No sound yet.</span>
+      </div><div id="storeline" style="font-size:13px;opacity:.8"></div>
       <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button><pre id="probeout" style="display:none;white-space:pre-wrap;font-size:11px;max-width:92vw;text-align:left;user-select:text;-webkit-user-select:text"></pre></div>
   </div></div>
 
@@ -217,7 +223,7 @@
   function retry() { tries++; stat(); setTimeout(connect, Math.min(5000, 400 * tries)); }
   function send(o) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } return false; }
   function stat() {
-    var s = !ws || ws.readyState !== 1 ? (tries ? 'reconnecting…' : 'connecting…') : !host ? 'car offline' : (rtt ? rtt + ' ms' : 'connected');
+    var s = gone ? 'not in the game' : !ws || ws.readyState !== 1 ? (tries ? 'reconnecting…' : 'connecting…') : !host ? 'car offline' : (rtt ? rtt + ' ms' : 'connected');
     $('stat').textContent = s;
   }
   setInterval(function () { pingAt = performance.now(); send({ t: 'ping', c: Math.round(pingAt) }); }, 2000);
@@ -226,7 +232,7 @@
     if (m.t === 'pong') { rtt = Math.round(performance.now() - m.c); stat(); return; }
     if (m.t === 'you') { me.p = m.p; me.color = m.color; me.name = m.name; host = m.host; paint(); stat(); return; }
     if (m.t === 'host') { host = m.on; stat(); if (!host && mode !== 'lobby') { show('wait'); $('wmsg').textContent = 'The car went offline'; $('wsub').textContent = 'It comes back by itself.'; } return; }
-    if (m.t === 'bye') { gone = true; show('wait'); $('wmsg').textContent = 'You left the game'; $('wsub').textContent = 'Scan the car\'s code again to play.'; return; }
+    if (m.t === 'bye') { gone = true; show('wait'); $('wmsg').textContent = m.removed ? 'You were taken out of the game' : 'You left the game'; $('wsub').textContent = m.removed ? 'Your place was freed on the car. Scan the car\'s code again to join.' : 'Scan the car\'s code again to play.'; return; }
     if (m.t === 'mode') { setMode(m); return; }
     if (m.t === 'status') { if (mode === 'kart') $('kinfo').textContent = m.text || ''; if (mode === 'sumo') $('sinfo').textContent = m.text || ''; return; }
     if (m.t === 'buzz') { try { navigator.vibrate && navigator.vibrate(m.ms || 40); } catch (e) {} return; }

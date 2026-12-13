@@ -26,6 +26,7 @@ const Retro = require('./retro');
 const GAMES = [Kart, Sumo, Draw, Golf, Four, Tank];
 const PLAYERS = { kart: '1-4 players', sumo: '1-4 players', draw: '2-4 players', golf: '1-4 players', four: '2 players', tank: '2 players' };
 const STEP = 1 / 60;
+const AWAY_DROP_MS = 120000;    // a phone away this long, in the lobby, gives its place back
 const RESULTS_HOLD = 30;            // seconds the results stay before the lobby comes back by itself
 
 class Arcade {
@@ -88,7 +89,7 @@ class Arcade {
         const p = Number(m.p);
         if (!(p >= 1 && p <= 4)) return;
         if (m.t === 'join') {
-            this.players[p] = { p, name: m.name, color: m.color, on: true };
+            this.players[p] = { p, name: m.name, color: m.color, on: true, awayAt: 0 };
             this.log.info('arcade: P' + p + ' ' + m.name + (m.back ? ' back' : ' joined'));
             if (this.game && this.game.join) this.game.join(this.players[p]);
             this._lobbyAll(); this._phoneMode(p);
@@ -96,7 +97,7 @@ class Arcade {
         }
         if (m.t === 'leave') {
             if (!this.players[p]) return;
-            if (m.gone) delete this.players[p]; else this.players[p].on = false;
+            if (m.gone) delete this.players[p]; else { this.players[p].on = false; this.players[p].awayAt = Date.now(); }
             this.log.info('arcade: P' + p + (m.gone ? ' removed' : ' left'));
             if (this.game && this.game.leave) this.game.leave(p);
             this._lobbyAll();
@@ -184,6 +185,11 @@ class Arcade {
             Object.keys(this.players).forEach((p) => this._phoneMode(Number(p)));
         }
         if (this.view === 'results' && now - this.resultAt > RESULTS_HOLD * 1000) { this.view = 'lobby'; this._lobbyAll(); }
+        // a phone away for 2 minutes while the lobby shows gives its place back (it scans again to come back)
+        if (this.view === 'lobby' && now - (this.awayCheck || 0) > 5000) {
+            this.awayCheck = now;
+            Object.keys(this.players).forEach((k) => { const pl = this.players[k]; if (pl && !pl.on && pl.awayAt && now - pl.awayAt > AWAY_DROP_MS) this.removePlayer(pl.p, 'away for 2 minutes'); });
+        }
         // covers are made only while the lobby shows (never during a game), a few milliseconds a frame
         if (this.view === 'lobby') { try { this.retro.idle(); } catch (e) { this.log.warn('retro covers: ' + (e && e.message || e)); } }
         if (this.view === 'retro') {
@@ -277,6 +283,17 @@ class Arcade {
         this._joinPanel(cv, box);
     }
 
+    /** Take a player out of the room: its place is free again; its phone says the car removed it. */
+    removePlayer(p, why) {
+        if (!this.players[p]) return;
+        this.log.info('arcade: P' + p + ' ' + this.players[p].name + ' removed (' + why + ')');
+        this.link.drop(p);
+        if (this.game && this.game.leave) { try { this.game.leave(p); } catch (e) { /* the game copes */ } }
+        delete this.players[p];
+        this.removeAsk = 0;
+        this._lobbyAll();
+    }
+
     _joinPanel(cv, box) {
         const pw = 520, x = box.x + box.w - pw, y = box.y, h = box.h;
         A.panel(cv, x, y, pw, h);
@@ -308,7 +325,20 @@ class Arcade {
             cv.roundRect(xx, yy, ww, 38, 19, pl ? '#24184a' : '#140c2e');
             cv.circle(xx + 22, yy + 19, 10, pl ? (pl.on ? pl.color : pl.color + '55') : '#2a2050');
             cv.text(pl ? A.fit(cv, pl.name, 300, 19) + (pl.on ? '' : '  (away)') : 'Player ' + s + ': free', xx + 44, yy + 26, 19, pl ? A.C.txt : '#6a5f90', A.T());
-            if (pl && s === this._leader()) cv.text('leader', xx + ww - 16, yy + 25, 15, A.C.dim, A.T({ align: 'right' }));
+            // remove: a tap on the × asks, a second tap removes (frees the place of a phone that left or shouldn't be there)
+            if (pl) {
+                const asking = this.removeAsk === s, bx = xx + ww - 34;
+                if (asking) {
+                    cv.roundRect(xx + ww - 150, yy + 4, 146, 30, 15, A.C.red);
+                    cv.text('Tap to remove', xx + ww - 77, yy + 25, 15, '#0d0820', A.T({ font: 'bold', align: 'center' }));
+                    cv.target(xx + ww - 150, yy, 150, 38, () => this.removePlayer(s, 'removed on the car'), 'arc:rm2:' + s, 15);
+                } else {
+                    if (s === this._leader()) cv.text('leader', bx - 12, yy + 25, 15, A.C.dim, A.T({ align: 'right' }));
+                    cv.circle(bx + 14, yy + 19, 14, '#0d0820');
+                    cv.text('×', bx + 14, yy + 26, 21, A.C.txt, A.T({ font: 'bold', align: 'center' }));
+                    cv.target(bx - 6, yy, 40, 38, () => { const me = s; this.removeAsk = me; setTimeout(() => { if (this.removeAsk === me) this.removeAsk = 0; }, 4000); }, 'arc:rm:' + s, 15);
+                }
+            }
         }
         // a new room: every phone scans again (when the code has been shared too widely)
         const ny = y + h - 46;
