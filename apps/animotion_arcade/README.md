@@ -30,4 +30,6 @@ the car needs the internet (the Store's uplink). The controller page is served b
 
 **Activation:** the same code as ANIMOTION. The Arcade uses ANIMOTION's activation (`shared/licence.js`, the same server and key): on first open it shows ANIMOTION's activation screen, the customer types the code they bought ANIMOTION with, and the server, which already has that code tied to this car's VIN, signs the licence again. One purchase covers both apps, still on one car only; a code from another car is refused as in ANIMOTION. Until activated, no game room opens.
 
+**Admin unlock (testing only):** an Admin pill on the activation screen takes a six-digit admin code (`admin.js`, kept as a hash) and opens the Arcade without an activation code on that car. Remove it before release.
+
 Development build on the `arcade` branch.

@@ -183,6 +183,8 @@ class Arcade {
         } else if (this.view === 'results' && this.result) this._results(cv, box);
         else this._lobby(cv, box);
         if (!this.parked() && this.view === 'game') A.parkedOverlay(cv, box);
+        // the header: no tabs, no badge (the activation screen's NOT ACTIVATED goes once the Arcade opens)
+        if (cv.chrome) G.frame(cv, this.ctx.theme(), [], -1, []);
     }
 
     _bg(cv) {

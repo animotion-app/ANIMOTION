@@ -2,7 +2,7 @@
   "id": "animotion_arcade",
   "title": "ANIMOTION Arcade",
   "description": "Party games on your BMW's centre screen while you're parked, with everyone's phone as the controller. Scan the code to join, up to four players: Kart Racer (race round a neon circuit), Sumo Bumpers (push everyone off a shrinking ring) and Draw & Guess (draw on your phone, the others guess). Games pause as soon as the car moves. Uses your ANIMOTION activation code: the same code works in both apps on the same car. Development build: test branch only.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "internet": true,
   "maxDiskUsage": 10485760,
   "vendor": "custom",
