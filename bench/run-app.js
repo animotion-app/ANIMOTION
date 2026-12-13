@@ -180,6 +180,7 @@ function pageShot(m) {
         }
         return img.apply(this, arguments);
     };
+    if (m.hud && page.guest && page.guest.hud && page.guest.hud.placeInfo) log.info('bench: page shot: placeInfo ' + JSON.stringify(page.guest.hud.placeInfo()));
     page.guestOn = !!m.hud;
     if (m.hud && page.guest) page.guest.tab = m.tab; else page.tab = m.tab;
     page.picker = null;

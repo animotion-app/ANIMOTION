@@ -23,6 +23,9 @@
  *   wh.showing()        the map is on the HUD now (on, and the phone's map live), with a few seconds' grace
  *   wh.enabled()        the map on the HUD is turned on (the phone's map there or not): our window keeps its place
  *   wh.place(p)         p { pct, x, y }: where our window wants it; null: give the driver's own back
+ *   wh.setOn(on)        turn the tool's map on the HUD on or off ({"cmd":"hud","on":"1"|"0"}, as its app's "Show on: HUD";
+ *                       the tool keeps it); wh.pendingOn(): asked, not done yet. onChange is called on the first status
+ *                       too, so the HUD's setting can follow what the tool says.
  * Plain Node 8 (the car's 8.16.2).
  */
 const fs = require('fs');
@@ -58,6 +61,7 @@ class WazeHud {
         this.sending = false;
         this.nextTry = 0;
         this.problem = null;
+        this.wantOn = null;          // true / false: the map on the HUD asked on / off, until the status says so
         try { const m = JSON.parse(fs.readFileSync(this.memo, 'utf8')); if (m && m.own) this.own = WazeHud._p(m.own); } catch (e) { /* none */ }
     }
 
@@ -76,6 +80,17 @@ class WazeHud {
     showing() { return this.on; }
     /** The map on the HUD is turned on in Maps on cluster (shown or not: the phone's map may come and go). */
     enabled() { return !!(this.st && this.st.hud); }
+    /** Whether the tool reports at all (running, its status read). */
+    known() { return !!this.st; }
+    /** Turn the tool's map on the HUD on or off. */
+    setOn(on) {
+        on = !!on;
+        if (this.st && this.st.hud === on) { this.wantOn = null; return; }
+        this.wantOn = on;
+        this.nextTry = 0;
+        this._sync();
+    }
+    pendingOn() { return this.wantOn !== null; }
 
     /** Where our window wants the map ({ pct, x, y }), or null (the driver's own back). */
     place(p) {
@@ -118,7 +133,8 @@ class WazeHud {
             if (!this.offSince) this.offSince = now;
             if (now - this.offSince >= OFF_GRACE_MS || !s || !s.hud) on = false;
         }
-        const turned = !!(was && was.hud) !== !!(s && s.hud);
+        const turned = !!(was && was.hud) !== !!(s && s.hud) || (!was && !!s);
+        if (s && this.wantOn !== null && s.hud === this.wantOn) { this.log.info('waze HUD: the map on the HUD is ' + (s.hud ? 'on' : 'off')); this.wantOn = null; }
         if (turned && on === this.on) setImmediate(() => this.onChange());     // turned on or off, not shown yet: our wish
         if (on !== this.on) {
             this.on = on;
@@ -131,6 +147,7 @@ class WazeHud {
     _sync() {
         const s = this.st;
         if (this.sending || !s || Date.now() < this.nextTry) return;
+        if (this.wantOn !== null && s.hud !== this.wantOn) { this._send({ on: this.wantOn }, 'turned ' + (this.wantOn ? 'on' : 'off')); return; }
         if (this.want) {
             if (WazeHud._same(s, this.want) || WazeHud._same(s, this.ours)) {
                 if (!this.ours) this.ours = WazeHud._p(s);
@@ -171,6 +188,12 @@ class WazeHud {
             try { sock.destroy(); } catch (e) { /* closed */ }
             this.sending = false;
             if (/"reason"\s*:\s*"busy"/.test(answer)) problem = 'busy';
+            if (p.on !== undefined) {
+                if (problem && problem !== this.problem) this.log.info('waze HUD: map on the HUD ' + why + ' not sent (' + problem + '), trying again every ' + RETRY_MS / 1000 + ' s');
+                if (!problem) { this.nextTry = Date.now() + 1500; this.log.info('waze HUD: map on the HUD asked ' + why); }
+                this.problem = problem || null;
+                return;
+            }
             if (problem) {
                 if (problem !== this.problem) this.log.info('waze HUD: map ' + why + ' not sent (' + problem + '), trying again every ' + RETRY_MS / 1000 + ' s');
             } else {
@@ -187,7 +210,7 @@ class WazeHud {
         sock.on('error', (e) => finish(e.code || e.message));
         sock.on('close', () => finish(null));
         sock.on('connect', () => {
-            sock.write(JSON.stringify({ cmd: 'hud', hud_width_pct: String(p.pct), hud_x: String(p.x), hud_y: String(p.y) }) + '\n');
+            sock.write(JSON.stringify(p.on !== undefined ? { cmd: 'hud', on: p.on ? '1' : '0' } : { cmd: 'hud', hud_width_pct: String(p.pct), hud_x: String(p.x), hud_y: String(p.y) }) + '\n');
             setTimeout(() => { try { sock.end(); } catch (e) { /* closed */ } }, LINGER_MS);
         });
     }
