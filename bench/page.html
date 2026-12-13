@@ -416,7 +416,10 @@
       geo = m.geometry || geo;
       pixelCap = m.pixelCap === undefined ? pixelCap : m.pixelCap;
       if (document.activeElement !== capEl) capEl.value = m.cap || 0;
-      setView(m.view || 'hud', m.targets); document.getElementById('title').textContent = 'Bench: ' + m.app;
+      // ?view=hud: another target than the app's own (the all-in-one app draws the cluster and the HUD; its HUD pictures,
+      // tools/previews.py, are shot this way)
+      const vq = (location.search.match(/[?&]view=(\w+)/) || [])[1];
+      setView(vq && m.targets[vq] ? vq : (m.view || 'hud'), m.targets); document.getElementById('title').textContent = 'Bench: ' + m.app;
     }
     else if (m.t === 'scene') {
       scene = m.layers;

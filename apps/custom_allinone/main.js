@@ -121,6 +121,7 @@ function startEngines(ctx) {
         if (cluster) {
             e.follow = () => cluster._pickedName();
             cluster.onShown = () => { if (e.started && e._layoutName() !== e.activeName) e._rebuild(); };
+            cluster.onBcHud = () => e.toggleWazeHud();      // three BC presses: Waze's map on the HUD on or off
         }
         return e;
     }, 'HUD');
