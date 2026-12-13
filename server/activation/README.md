@@ -94,7 +94,7 @@ Setup (Shopify no longer gives a store a fixed token: the server swaps the app's
 4. Optional: `FULFIL_NOTIFY` = `1` (text) to have Shopify email the customer its "fulfilled" email.
 
 **The test copy:** Worker `animotion-activate-test`, built from the **testing** branch, root `server/activation`,
-deploy command `npx wrangler deploy --env test`. Its own code store (`LICENCES_TEST`), no webhook, and `TEST_SERVER`
+deploy command `npx wrangler deploy --env test` (https://animotion-activate-test.abbas-03-aa.workers.dev). Its own code store (`LICENCES_TEST`), no webhook, and `TEST_SERVER`
 lets its admin make a code for a given order (`POST /admin/issue {"order": "<order id>"}`) to try fulfilling end to end.
 
 ## Managing codes
