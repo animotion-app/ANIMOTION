@@ -20,7 +20,19 @@ LICENSE in the repository). The parts listed below keep their own licences.
    https://github.com/taisel/GameBoy-Online, Copyright (C) 2010-2016 Grant Galitz, MIT licence (reproduced below).
    Wrapped with stand-ins for the web page it was written for (tools/bake_retro_cores.js); the core is not modified.
 
-No games, BIOS or boot ROMs come with the app: players send their own.
+6. gba_core.js (the Retro section's Game Boy Advance emulator): IodineGBA, https://github.com/taisel/IodineGBA,
+   Copyright (C) 2012-2019 Grant Galitz, MIT licence (reproduced below). Its files joined into one
+   (tools/bake_retro_cores.js), each file's "use strict" line taken off; not otherwise modified.
+
+7. gba_bios.js: the Cult-of-GBA BIOS, https://github.com/Cult-of-GBA/BIOS, Copyright 2020-2021 DenSinH and fleroviux,
+   MIT licence (reproduced below): an open replacement for the Game Boy Advance's BIOS, written from scratch, so no
+   Nintendo BIOS is needed or included. Its bios.bin, unchanged, kept as base64.
+
+8. snes_core.js (the Retro section's SNES emulator): SnesJs, https://github.com/angelo-wf/SnesJs, Copyright (c) 2019
+   angelo_wf, MIT licence (reproduced below). Its emulator files joined into one with the few page helpers they use
+   (tools/bake_retro_cores.js); not otherwise modified.
+
+No games, BIOS or boot ROMs from the consoles' makers come with the app: players send their own games.
 
 MIT License
 
@@ -47,6 +59,30 @@ SOFTWARE.
 
 
 ----- GameBoy-Online (gb_core.js): MIT licence, Copyright (C) 2010 - 2016 Grant Galitz -----
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+----- IodineGBA (gba_core.js): MIT licence, Copyright (C) 2012-2019 Grant Galitz -----
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+----- Cult-of-GBA BIOS (gba_bios.js): MIT licence, Copyright 2020 - 2021 DenSinH and fleroviux -----
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+----- SnesJs (snes_core.js): MIT licence, Copyright (c) 2019 angelo_wf -----
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 

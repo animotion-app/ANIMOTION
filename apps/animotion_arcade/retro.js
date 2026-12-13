@@ -1,19 +1,20 @@
 'use strict';
 /**
- * retro.js - the Arcade's Retro section (step 1, Dec 13 2026): NES and Game Boy / Game Boy Color games, played on the
- * centre screen with phones as gamepads. Like G's Games, no games come with it: players send their own from their
+ * retro.js - the Arcade's Retro section (Dec 13 2026): NES, Game Boy / Game Boy Color (step 1), Game Boy Advance and
+ * SNES (step 2) games, played on the centre screen with phones as gamepads. Like G's Games, no games come with it: players send their own from their
  * phone (the Arcade's phone page, "Add a game"), and they are kept on the car.
  *
- *   data/retro/library.json   [{ id, name, sys ('nes' | 'gb'), colour, size, added, played }]
+ *   data/retro/library.json   [{ id, name, sys ('nes' | 'gb' | 'gba' | 'snes'), colour, size, added, played }]
  *   data/retro/roms/<id>      the game files (id: the first 12 hex of the file's SHA-1, so one game is kept once)
  *   data/retro/saves/<id>.json "where you left off": the whole machine, written on quitting, on leaving the screen and
- *                              when the car moves; <id>.sram.json a Game Boy cartridge's own saved games
+ *                              when the car moves; <id>.sram.json a cartridge's own saved games (its battery memory)
  *
  * Uploads come through the game room as pieces: romstart { u, name, size }, rom { u, i, d (base64, 32 KB) }, romend { u }.
- * The car answers that phone with romprog { pct } and romdone { ok, msg }. A file must be a real NES (iNES) or Game Boy
- * cartridge (header checks in retro_core.js), at most 4 MB; the library at most 120 MB.
- * Players: the first phone in the room is controller 1, the second controller 2 (NES only); others watch.
- * Sound is off (step 1). Plain Node 8.
+ * The car answers that phone with romprog { pct } and romdone { ok, msg }. The pieces go straight to a file as they
+ * come (a big GBA game isn't held in memory twice). A file must be a real NES (iNES), Game Boy, Game Boy Advance or
+ * SNES game (header checks in retro_core.js), at most 32 MB; the library at most 256 MB.
+ * Players: the first phone in the room is controller 1, the second controller 2 (NES and SNES); others watch.
+ * Sound is off. Plain Node 8.
  */
 const fs = require('fs');
 const path = require('path');
@@ -22,10 +23,13 @@ const R = require('./kit/record');
 const A = require('./art');
 const RetroCore = require('./retro_core');
 
-const MAX_ROM = 4 * 1024 * 1024, MAX_LIB = 120 * 1024 * 1024;
+const MAX_ROM = 32 * 1024 * 1024, MAX_LIB = 256 * 1024 * 1024;
 const IMG = 0x52545230;                  // the pixel image id of the game's picture ('RTR0')
-const SYS_NAME = { nes: 'NES', gb: 'Game Boy', gbc: 'Game Boy Color' };
-const SYS_COL = { nes: '#ff4d5e', gb: '#9bbc0f', gbc: '#39d2ff' };
+const SYS = RetroCore.SYS;
+const SYS_NAME = {}, SYS_COL = {};
+Object.keys(SYS).forEach((k) => { SYS_NAME[k] = SYS[k].name; SYS_COL[k] = SYS[k].col; });
+const KIND = RetroCore.kindOf;
+const SLOW_MS = 11;                      // a console frame costing more than this (on average): draw every other frame
 const PER_PAGE = 8;
 const COVER_AT = [3, 5, 7, 9, 12];      // seconds into a new game where a cover is tried; the busiest picture wins
 const VIEWS = ['fit', 'wide', 'full'];
@@ -44,7 +48,9 @@ class Retro {
         this.uploads = {};                   // phone slot -> { u, name, size, parts: [], have }
         this.game = null; this.core = null; this.acc = 0; this.frames = 0; this.restartAsk = false;
         this.saveMsg = ''; this.saveMsgAt = 0;
-        mkdirs(path.join(this.dir, 'covers'));
+        mkdirs(path.join(this.dir, 'covers')); mkdirs(path.join(this.dir, 'incoming'));
+        try { fs.readdirSync(path.join(this.dir, 'incoming')).forEach((f) => fs.unlinkSync(path.join(this.dir, 'incoming', f))); } catch (e) { /* none */ }
+        this.cost = 0; this.skip = false; this.skipOdd = false;
         this.covers = {};                    // id -> { img, w, h } once loaded
         this.coverJob = null;                // a game being played in the background for its cover
         this.coverImgSeq = 0;
@@ -64,9 +70,12 @@ class Retro {
         const reply = (o) => this.arcade.link.send(Object.assign({ to: p }, o));
         if (m.t === 'romstart') {
             const size = Number(m.size);
-            if (!(size > 0x150 && size <= MAX_ROM)) { reply({ t: 'romdone', ok: false, msg: size > MAX_ROM ? 'Too big: 4 MB at most' : 'That isn\'t a game file' }); return; }
+            if (!(size > 0x150 && size <= MAX_ROM)) { reply({ t: 'romdone', ok: false, msg: size > MAX_ROM ? 'Too big: 32 MB at most' : 'That isn\'t a game file' }); return; }
             if (this._libBytes() + size > MAX_LIB) { reply({ t: 'romdone', ok: false, msg: 'The car\'s game space is full: delete a game first' }); return; }
-            this.uploads[p] = { u: String(m.u), name: String(m.name || '').slice(0, 80), size, parts: [], have: 0 };
+            this._dropUpload(p);
+            const file = path.join(this.dir, 'incoming', 'p' + p);
+            try { fs.writeFileSync(file, Buffer.alloc(0)); } catch (e) { reply({ t: 'romdone', ok: false, msg: 'The car couldn\'t take it: ' + e.message }); return; }
+            this.uploads[p] = { u: String(m.u), name: String(m.name || '').slice(0, 80), size, file, n: 0, have: 0 };
             reply({ t: 'romprog', pct: 0 });
             return;
         }
@@ -75,30 +84,35 @@ class Retro {
         if (m.t === 'rom') {
             let b;
             try { b = Buffer.from(String(m.d || ''), 'base64'); } catch (e) { return; }
-            if (Number(m.i) !== up.parts.length || up.have + b.length > up.size) { delete this.uploads[p]; reply({ t: 'romdone', ok: false, msg: 'A piece went missing: send it again' }); return; }
-            up.parts.push(b); up.have += b.length;
+            if (Number(m.i) !== up.n || up.have + b.length > up.size) { this._dropUpload(p); reply({ t: 'romdone', ok: false, msg: 'A piece went missing: send it again' }); return; }
+            try { fs.appendFileSync(up.file, b); } catch (e) { this._dropUpload(p); reply({ t: 'romdone', ok: false, msg: 'The car couldn\'t take it: ' + e.message }); return; }
+            up.n++; up.have += b.length;
+            if (up.n % 8 === 0) reply({ t: 'romack', u: up.u, i: up.n });     // the phone keeps at most 16 pieces in flight
             const pct = Math.floor(up.have / up.size * 100);
             if (pct >= (up.lastPct || 0) + 10) { up.lastPct = pct; reply({ t: 'romprog', pct }); }
             return;
         }
         if (m.t === 'romend') {
-            delete this.uploads[p];
-            if (up.have !== up.size) { reply({ t: 'romdone', ok: false, msg: 'Not all of it arrived: send it again' }); return; }
-            const r = this._add(up.name, Buffer.concat(up.parts));
-            reply({ t: 'romdone', ok: !r.why, msg: r.why || ('Added ' + r.name + ' (' + SYS_NAME[r.colour ? 'gbc' : r.sys] + ')') });
+            let buf = null;
+            if (up.have === up.size) { try { buf = fs.readFileSync(up.file); } catch (e) { /* below */ } }
+            this._dropUpload(p);
+            if (!buf || buf.length !== up.size) { reply({ t: 'romdone', ok: false, msg: 'Not all of it arrived: send it again' }); return; }
+            const r = this._add(up.name, buf);
+            reply({ t: 'romdone', ok: !r.why, msg: r.why || ('Added ' + r.name + ' (' + SYS_NAME[KIND(r)] + ')') });
             this.arcade._lobbyAll();
         }
     }
+    _dropUpload(p) { const up = this.uploads[p]; delete this.uploads[p]; if (up && up.file) { try { fs.unlinkSync(up.file); } catch (e) { /* gone */ } } }
     _add(fileName, buf) {
         const sys = RetroCore.sysOf(fileName, buf);
-        if (!sys) return { why: 'Not a NES or Game Boy game file' };
+        if (!sys) return { why: 'Not a NES, Game Boy, Game Boy Advance or SNES (.sfc, .smc) game file' };
         const id = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12);
         const old = this.lib.find((g) => g.id === id);
         if (old && fs.existsSync(path.join(this.dir, 'roms', id))) return { name: old.name, sys: old.sys, colour: old.colour };
         if (old) this.lib = this.lib.filter((g) => g.id !== id);       // its file had gone: kept again below
         mkdirs(path.join(this.dir, 'roms')); mkdirs(path.join(this.dir, 'saves'));
         let name = String(fileName || '').replace(/\.[^.]*$/, '').replace(/[_]+/g, ' ').replace(/\s*[([].*?[)\]]/g, '').trim();
-        if (!name && sys === 'gb') name = RetroCore.gbTitle(buf);
+        if (!name) name = RetroCore.title(sys, buf);
         name = (name || 'Game').slice(0, 40);
         try { fs.writeFileSync(path.join(this.dir, 'roms', id), buf); } catch (e) { return { why: 'The car couldn\'t keep it: ' + e.message }; }
         const g = { id, name, sys, colour: sys === 'gb' && RetroCore.isColour(buf), size: buf.length, added: Date.now(), played: 0 };
@@ -148,12 +162,13 @@ class Retro {
                 this.coverJob = { g, core, f: 0, best: -1, pic: null };
             } catch (e) { (this.coverFailed = this.coverFailed || {})[g.id] = true; return; }
         }
-        const j = this.coverJob, fps = j.g.sys === 'gb' ? 59.73 : 60.1, last = Math.round(COVER_AT[COVER_AT.length - 1] * fps);
+        const j = this.coverJob, fps = SYS[j.g.sys].fps, last = Math.round(COVER_AT[COVER_AT.length - 1] * fps);
         try {
             const t0 = Date.now();
-            for (let k = 0; k < 40 && j.f <= last && (k < 2 || Date.now() - t0 < 4); k++, j.f++) {
-                j.core.frame();
-                if (COVER_AT.some((s) => Math.round(s * fps) === j.f)) {
+            for (let k = 0; k < 40 && j.f <= last && (k < 1 || Date.now() - t0 < 4); k++, j.f++) {
+                const at = COVER_AT.some((s) => Math.round(s * fps) === j.f);
+                j.core.frame(at);
+                if (at) {
                     const b = this._busy(j.core.rgba);
                     if (b > j.best) { j.best = b; j.pic = Uint8Array.from(j.core.rgba); }
                 }
@@ -196,10 +211,11 @@ class Retro {
         try {
             const rom = fs.readFileSync(path.join(this.dir, 'roms', id));
             let sram = null;
-            if (g.sys === 'gb') { try { sram = JSON.parse(fs.readFileSync(this._sramPath(id), 'utf8')); } catch (e) { /* none */ } }
+            try { sram = JSON.parse(fs.readFileSync(this._sramPath(id), 'utf8')); } catch (e) { /* none */ }
             const core = RetroCore.open(g.sys, rom, sram && sram.length ? sram : null);
             if (!fresh) { try { core.load(JSON.parse(fs.readFileSync(this._savePath(id), 'utf8'))); } catch (e) { /* no save: from the start */ } }
             this.core = core; this.game = g; this.acc = 0; this.frames = 0; this.restartAsk = false;
+            this.cost = 0; this.skip = false;
             g.played = Date.now(); this._saveLib();
             this.log.info('retro: playing ' + g.name + (fresh ? ' from the start' : ''));
             return true;
@@ -224,33 +240,45 @@ class Retro {
     restart() { if (this.game) { const id = this.game.id; this.core = null; this.play(id, true); } }
 
     /** Controller 1 and 2: the first two phones in the room. */
-    controllerOf(p) { const on = this.arcade._on(); const i = on.findIndex((x) => x.p === p); return i >= 0 && i < (this.game && this.game.sys === 'nes' ? 2 : 1) ? i + 1 : 0; }
+    controllerOf(p) { const on = this.arcade._on(); const i = on.findIndex((x) => x.p === p); return i >= 0 && this.game && i < SYS[this.game.sys].players ? i + 1 : 0; }
     input(p, d) {
         if (!this.core || !d) return;
-        const c = this.controllerOf(p), bits = Number(d.b) & 255;
+        const c = this.controllerOf(p), bits = Number(d.b) & 4095;
         if (c) this.core.buttons(c, bits);
     }
     phoneMode(p) {
         if (!this.game) return null;
         const c = this.controllerOf(p);
-        if (!c) return { mode: 'wait', text: 'Watching ' + this.game.name, sub: this.game.sys === 'nes' ? 'Two players can play at once.' : 'The Game Boy has one player.' };
-        return { mode: 'pad', sys: this.game.sys, text: this.game.name, sub: 'Player ' + c };
+        const sy = SYS[KIND(this.game)];
+        if (!c) return { mode: 'wait', text: 'Watching ' + this.game.name, sub: sy.players > 1 ? 'Two players can play at once.' : 'The ' + sy.name + ' has one player.' };
+        return { mode: 'pad', sys: this.game.sys, pad: sy.pad, text: this.game.name, sub: 'Player ' + c };
     }
 
-    /** The console's clock: about 60 frames a second, frozen while the car moves. */
+    /** The console's clock: about 60 frames a second, frozen while the car moves. Only the last frame of a tick is
+     *  drawn; when the console costs too much to draw every frame (the SNES on a slow day), every other one is. */
     tick(dt, moving) {
         if (!this.core) return;
         if (moving) { if (!this.pausedSaved) { this.pausedSaved = true; this.save('the car moved'); } this.acc = 0; return; }
         this.pausedSaved = false;
-        const per = this.game.sys === 'gb' ? 1 / 59.7275 : 1 / 60.0988;
+        const per = 1 / SYS[this.game.sys].fps;
         this.acc += dt;
-        let n = 0;
-        while (this.acc >= per && n < 3) {
-            try { this.core.frame(); } catch (e) { this.log.error('retro: the game stopped: ' + (e && e.message || e)); this.core = null; this.saveMsg = 'The game stopped'; this.saveMsgAt = Date.now(); return; }
+        let n = 0, drew = false;
+        const want = Math.min(3, Math.floor(this.acc / per));
+        while (n < want) {
+            const draw = n === want - 1 && !(this.skip && (this.skipOdd = !this.skipOdd));
+            const t0 = Date.now();
+            try { this.core.frame(draw); } catch (e) { this.log.error('retro: the game stopped: ' + (e && e.message || e)); this.core = null; this.saveMsg = 'The game stopped'; this.saveMsgAt = Date.now(); return; }
+            if (draw) { drew = true; this.cost = this.cost * 0.95 + (Date.now() - t0) * 0.05; }
             this.acc -= per; n++; this.frames++;
         }
         if (this.acc > per * 3) this.acc = 0;          // a slow moment: carry on from now, not race to catch up
-        if (n) R.setImage(IMG, this.core.w, this.core.h, this.core.rgba);
+        if (this.frames > 120) {
+            const was = this.skip;
+            if (!this.skip && this.cost > SLOW_MS) this.skip = true;
+            else if (this.skip && this.cost < SLOW_MS * 0.6) this.skip = false;
+            if (was !== this.skip) this.log.info('retro: ' + (this.skip ? 'drawing every other frame' : 'drawing every frame') + ' (' + this.cost.toFixed(1) + ' ms a drawn frame)');
+        }
+        if (drew) R.setImage(IMG, this.core.w, this.core.h, this.core.rgba);
     }
 
     /* ---------- drawing ---------- */
@@ -262,7 +290,7 @@ class Retro {
         // the picture: Original (the console's own shape: the NES as a TV showed it, 4:3; the Game Boy 10:9), Wide (16:9)
         // or Full (the whole screen, the buttons hidden until Menu is tapped)
         const full = this.view === 'full', panels = !full || Date.now() < this.menuUntil;
-        const aspect = this.view === 'wide' ? 16 / 9 : full ? box.w / box.h : (g.sys === 'nes' ? 4 / 3 : 10 / 9);
+        const aspect = this.view === 'wide' ? 16 / 9 : full ? box.w / box.h : SYS[g.sys].aspect;
         let h = box.h, w = h * aspect;
         const maxW = full ? box.w : box.w - 520;
         if (w > maxW) { w = maxW; h = Math.min(box.h, w / aspect); }
@@ -279,12 +307,12 @@ class Retro {
         }
         if (full) cv.fillRect(box.x - 14, box.y - 44, 270, box.h + 100, '#05030dcc'), cv.fillRect(box.x + box.w - 240, box.y - 44, 260, box.h + 100, '#05030dcc');
         // left: the game and who plays
-        const lx = box.x + 10, sysK = g.sys === 'gb' && g.colour ? 'gbc' : g.sys;
+        const lx = box.x + 10, sysK = KIND(g);
         cv.roundRect(lx, box.y + 10, 90, 28, 14, SYS_COL[sysK]);
-        cv.text(sysK === 'gbc' ? 'GBC' : sysK === 'gb' ? 'GB' : 'NES', lx + 45, box.y + 30, 17, '#0d0820', A.T({ font: 'bold', align: 'center' }));
+        cv.text(SYS[sysK].label, lx + 45, box.y + 30, 17, '#0d0820', A.T({ font: 'bold', align: 'center' }));
         const nameLines = this._wrap(cv, g.name, 230, 26);
         nameLines.forEach((ln, i) => cv.text(ln, lx, box.y + 78 + i * 32, 26, A.C.txt, A.T({ font: 'bold' })));
-        const on = this.arcade._on(), slots = g.sys === 'nes' ? 2 : 1;
+        const on = this.arcade._on(), slots = SYS[g.sys].players;
         for (let i = 0; i < slots; i++) {
             const pl = on[i], yy = box.y + 150 + nameLines.length * 32 + i * 46;
             cv.roundRect(lx, yy, 230, 38, 19, pl ? '#24184a' : '#140c2e');
@@ -322,14 +350,14 @@ class Retro {
         if (!list.length) {
             cv.roundRect(area.x, area.y, area.w, area.h, 20, A.C.card);
             cv.text('No games yet', area.x + 40, area.y + 70, 32, A.C.txt, A.T({ font: 'bold' }));
-            const lines = ['On your phone, scan the code and tap "Add a game".', 'Send your own NES (.nes) or Game Boy (.gb, .gbc) game files.', 'No games come with the Arcade, and it downloads none.', 'Games play only while the car is parked; there\'s no sound yet.'];
+            const lines = ['On your phone, scan the code and tap "Add a game".', 'Send your own NES, Game Boy, Game Boy Advance or SNES game files.', 'No games come with the Arcade, and it downloads none.', 'Games play only while the car is parked; there\'s no sound yet.'];
             lines.forEach((l, i) => cv.text(l, area.x + 40, area.y + 120 + i * 34, 21, A.C.dim, A.T()));
             return;
         }
         const cols = 4, gap = 14, cw = (area.w - gap * (cols - 1)) / cols, ch = Math.min(200, (area.h - 44 - gap) / 2);
         list.slice(this.page * PER_PAGE, this.page * PER_PAGE + PER_PAGE).forEach((g, i) => {
             const x = area.x + (i % cols) * (cw + gap), y = area.y + Math.floor(i / cols) * (ch + gap);
-            const sysK = g.sys === 'gb' && g.colour ? 'gbc' : g.sys, saved = fs.existsSync(this._savePath(g.id));
+            const sysK = KIND(g), saved = fs.existsSync(this._savePath(g.id));
             cv.roundRect(x, y, cw, ch, 16, A.C.card);
             // the cover: the game's own picture, filling the top of the card
             const ph = ch - 52, c = this.cover(g.id);
@@ -338,12 +366,12 @@ class Retro {
                 const k = Math.min((cw - 12) / c.w, ph / c.h), iw = c.w * k, ih = c.h * k;
                 cv.image(c.img, x + 6 + (cw - 12 - iw) / 2, y + 6 + (ph - ih) / 2, iw, ih);
             } else {
-                cv.text(sysK === 'gbc' ? 'GBC' : sysK === 'gb' ? 'GB' : 'NES', x + cw / 2, y + 6 + ph / 2 + 4, 34, SYS_COL[sysK] + '88', A.T({ font: 'bold', align: 'center' }));
+                cv.text(SYS[sysK].label, x + cw / 2, y + 6 + ph / 2 + 4, 34, SYS_COL[sysK] + '88', A.T({ font: 'bold', align: 'center' }));
                 cv.text(this.coverJob && this.coverJob.g.id === g.id ? 'making its cover…' : '', x + cw / 2, y + 6 + ph / 2 + 30, 14, A.C.dim, A.T({ align: 'center' }));
             }
             cv.strokeRoundRect(x, y, cw, ch, 16, 2, A.C.line);
-            cv.roundRect(x + 12, y + 12, 46, 20, 10, SYS_COL[sysK]);
-            cv.text(sysK === 'gbc' ? 'GBC' : sysK === 'gb' ? 'GB' : 'NES', x + 35, y + 27, 13, '#0d0820', A.T({ font: 'bold', align: 'center' }));
+            cv.roundRect(x + 12, y + 12, 54, 20, 10, SYS_COL[sysK]);
+            cv.text(SYS[sysK].label, x + 39, y + 27, 13, '#0d0820', A.T({ font: 'bold', align: 'center' }));
             cv.text(A.fit(cv, g.name, cw - 20, 19), x + 10, y + ch - 26, 19, A.C.txt, A.T({ font: 'bold' }));
             cv.text(saved ? 'Carry on where you left off' : 'New', x + 10, y + ch - 8, 13, saved ? A.C.green : A.C.dim, A.T());
             cv.target(x, y + 40, cw, ch - 40, () => this.arcade.retroPlay(g.id), 'retro:play:' + g.id, 16);

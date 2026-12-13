@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * The ANIMOTION Arcade's Retro section's emulator cores, made into app files (apps/animotion_arcade/nes_core.js and
- * gb_core.js) from their upstream checkouts. Both are plain JavaScript (no native code, no WebAssembly) and run on the
- * car's Node 8. Licences: jsnes Apache-2.0, GameBoy-Online MIT; both allow use in a paid app (NOTICE lists them).
+ * The ANIMOTION Arcade's Retro section's emulator cores, made into app files (apps/animotion_arcade/nes_core.js,
+ * gb_core.js, gba_core.js + gba_bios.js and snes_core.js) from their upstream checkouts. All are plain JavaScript (no
+ * native code, no WebAssembly) and run on the car's Node 8. Licences: jsnes Apache-2.0; GameBoy-Online, IodineGBA,
+ * the Cult-of-GBA BIOS and SnesJs MIT; all allow use in a paid app (NOTICE lists them).
  *
  *   git clone https://github.com/bfirsh/jsnes          (pinned: 76366868000770add5354dc419c9b9bdab19c30f)
  *   git clone https://github.com/taisel/GameBoy-Online (pinned: 47f9f638a8a9445aaa75050f634e437baa34aae0)
- *   node tools/bake_retro_cores.js <jsnes dir> <GameBoy-Online dir>
+ *   git clone https://github.com/taisel/IodineGBA      (pinned: a6aa38941739701f85b5a4e589c9fdd4b5008ad0)
+ *   git clone https://github.com/Cult-of-GBA/BIOS      (pinned: 61158c3ca38e5742425c65ae3d7080c02f59df57)
+ *   git clone https://github.com/angelo-wf/SnesJs      (pinned: b904fdb63be15dc0470b69091622ba5b1bde7275)
+ *   node tools/bake_retro_cores.js <jsnes dir> <GameBoy-Online dir> [<IodineGBA dir> <Cult-of-GBA BIOS dir> <SnesJs dir>]
  *
  * jsnes is ES modules and newer syntax: bundled to one CommonJS file for ES2017 with esbuild (npx esbuild, or
  * $ESBUILD). GameBoy-Online is a browser script: wrapped with stand-ins for the few browser things it touches (its
@@ -17,7 +21,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const [nesDir, gbDir] = process.argv.slice(2);
+const [nesDir, gbDir, gbaDir, biosDir, snesDir] = process.argv.slice(2);
 if (!nesDir || !gbDir) { console.error('usage: node tools/bake_retro_cores.js <jsnes dir> <GameBoy-Online dir>'); process.exit(1); }
 const OUT = path.join(__dirname, '..', 'apps', 'animotion_arcade');
 const rev = (d) => { try { return execFileSync('git', ['-C', d, 'rev-parse', 'HEAD']).toString().trim(); } catch (e) { return 'unknown'; } };
@@ -54,3 +58,38 @@ var XAudioServer = function () { throw new Error('no sound'); };
 `;
 fs.writeFileSync(path.join(OUT, 'gb_core.js'), gbHead + core + '\nGameBoyCore.fakeCanvas = fakeCanvas;\nmodule.exports = GameBoyCore;\n');
 console.log('wrote nes_core.js and gb_core.js to ' + OUT);
+if (!gbaDir) process.exit(0);
+
+/* ---- Game Boy Advance: IodineGBA, with the Cult-of-GBA BIOS (an open replacement for the console's own) ---- */
+// the core's files in the order its page loads them, less the page's worker files (no threads here: drawn in line)
+const page = fs.readFileSync(path.join(gbaDir, 'index.html'), 'utf8');
+const gbaFiles = (page.match(/src="IodineGBA\/[^"]+\.js"/g) || []).map((m) => m.slice(5, -1)).filter((f) => !/graphics\/Worker\.js$|core\/Worker\.js$/.test(f));
+if (gbaFiles.length < 40) { console.error('IodineGBA: its page lists ' + gbaFiles.length + ' files; expected 44'); process.exit(1); }
+const gbaHead = `/* gba_core.js: IodineGBA (https://github.com/taisel/IodineGBA, ${rev(gbaDir)}) by Grant Galitz (taisel), MIT licence (text in
+ * NOTICE). Joined into one file by tools/bake_retro_cores.js; each file's "use strict" line is taken off (they were
+ * separate scripts on a page), nothing else in them is changed. */
+var self = {};        // the page's worker test: no workers here
+var window = {};
+`;
+fs.writeFileSync(path.join(OUT, 'gba_core.js'), gbaHead + gbaFiles.map((f) => '// ---- ' + f + '\n' + fs.readFileSync(path.join(gbaDir, f), 'utf8').replace(/^\uFEFF?"use strict";/, '')).join('\n') + '\nmodule.exports = GameBoyAdvanceEmulator;\n');
+const bios = fs.readFileSync(path.join(biosDir, 'bios.bin'));
+if (bios.length !== 16384) { console.error('Cult-of-GBA BIOS: bios.bin is ' + bios.length + ' bytes; expected 16384'); process.exit(1); }
+// as a .js file (the app's build packs .js files): the 16 KB BIOS as base64
+fs.writeFileSync(path.join(OUT, 'gba_bios.js'), '/* gba_bios.js: the Cult-of-GBA BIOS (https://github.com/Cult-of-GBA/BIOS, ' + rev(biosDir) + '), an open\n'
+    + ' * replacement for the Game Boy Advance\'s own BIOS by DenSinH and fleroviux, MIT licence (text in NOTICE); bios.bin as base64. */\n'
+    + "'use strict';\nmodule.exports = Buffer.from('" + bios.toString('base64') + "', 'base64');\n");
+
+/* ---- SNES: SnesJs ---- */
+const snesFiles = ['cart.js', 'dsp.js', 'spc.js', 'apu.js', 'pipu.js', 'cpu.js', 'snes.js'];
+const snesHead = `/* snes_core.js: SnesJs (https://github.com/angelo-wf/SnesJs, ${rev(snesDir)}) by angelo_wf, MIT licence (text in NOTICE).
+ * Joined into one file by tools/bake_retro_cores.js with the few page helpers it uses (from its js/main.js); the
+ * emulator's own files are unchanged. */
+var header;                                   // its loadRom keeps the header here
+function log() {}
+function getByteRep(val) { return ("0" + val.toString(16)).slice(-2).toUpperCase(); }
+function getWordRep(val) { return ("000" + val.toString(16)).slice(-4).toUpperCase(); }
+function getLongRep(val) { return ("00000" + val.toString(16)).slice(-6).toUpperCase(); }
+function clearArray(arr) { for (let i = 0; i < arr.length; i++) arr[i] = 0; }
+`;
+fs.writeFileSync(path.join(OUT, 'snes_core.js'), snesHead + snesFiles.map((f) => '// ---- snes/' + f + '\n' + fs.readFileSync(path.join(snesDir, 'snes', f), 'utf8')).join('\n') + '\nmodule.exports = Snes;\n');
+console.log('wrote gba_core.js, gba_bios.js and snes_core.js to ' + OUT);

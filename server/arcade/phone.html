@@ -115,6 +115,15 @@
   #joy .ba { right: 5%; top: 26%; } #joy .bb { right: calc(5% + 22vmin); top: 46%; }
   #joy .ss { position: absolute; bottom: 9%; width: 16vmin; height: 7vmin; border-radius: 4vmin; background: var(--card); border: 2px solid var(--line); display: flex; align-items: center; justify-content: center; font-size: 3vmin; font-weight: 800; color: var(--dim); }
   #joy .sel { left: 38%; } #joy .sta { left: calc(38% + 19vmin); }
+  /* the extra buttons some consoles need: shoulders L and R (GBA, SNES), X and Y (SNES: the four face buttons as a diamond) */
+  #joy .sh { position: absolute; top: 40px; width: 22vmin; height: 9vmin; border-radius: 3vmin 3vmin 2vmin 2vmin; background: var(--card); border: 3px solid var(--line); display: none; align-items: center; justify-content: center; font-size: 4.5vmin; font-weight: 900; color: var(--txt); }
+  #joy .bl { left: 4%; } #joy .br { right: 4%; }
+  #joy.lr .sh { display: flex; }
+  #joy .bx, #joy .by { display: none; }
+  #joy.xy .bx, #joy.xy .by { display: flex; }
+  #joy.xy .bx { right: calc(5% + 20vmin); top: 19%; } #joy.xy .by { right: calc(5% + 40vmin); top: 39%; }
+  #joy.xy .ba { right: 5%; top: 39%; } #joy.xy .bb { right: calc(5% + 20vmin); top: 59%; }
+  #joy .sh.down { background: var(--me); color: #0d0820; border-color: var(--me); }
   #padinfo { position: absolute; left: 0; right: 0; top: 8px; text-align: center; font-weight: 800; pointer-events: none; }
   #rotate { display: none; position: fixed; inset: 0; background: rgba(13,8,32,.92); z-index: 9; align-items: center; justify-content: center; text-align: center; font-weight: 800; font-size: 20px; padding: 30px; }
   @media (orientation: portrait) { body.wide #rotate { display: flex; } }
@@ -130,7 +139,7 @@
     <div id="roster"></div>
     <button id="start" class="go" style="display:none">START</button>
     <div id="lhint" class="dim">Pick a game on the car's screen.</div>
-    <div id="addgame"><button id="addbtn">Add a game</button><input id="addfile" type="file" accept=".nes,.gb,.gbc" style="display:none"><div id="addbar"><i></i></div><div id="addmsg">Your own .nes, .gb or .gbc file, up to 4 MB</div></div>
+    <div id="addgame"><button id="addbtn">Add a game</button><input id="addfile" type="file" accept=".nes,.gb,.gbc,.gba,.sfc,.smc" style="display:none"><div id="addbar"><i></i></div><div id="addmsg">Your own NES, Game Boy, GBA or SNES game file, up to 32 MB</div></div>
   </div></div>
 
   <div class="view" id="wait"><div class="center"><div id="wmsg" class="big"></div><div id="wsub" class="dim"></div></div></div>
@@ -176,6 +185,8 @@
   <div class="view" id="joy"><div id="padinfo"></div>
     <div class="dpad"><div class="d du" data-b="1">▲</div><div class="d dl" data-b="4">◀</div><div class="d dc"></div><div class="d dr" data-b="8">▶</div><div class="d dd" data-b="2">▼</div></div>
     <div class="ab bb" data-b="32">B</div><div class="ab ba" data-b="16">A</div>
+    <div class="ab bx" data-b="256">X</div><div class="ab by" data-b="512">Y</div>
+    <div class="sh bl" data-b="1024">L</div><div class="sh br" data-b="2048">R</div>
     <div class="ss sel" data-b="128">SELECT</div><div class="ss sta" data-b="64">START</div></div>
 
   <div class="view" id="results"><div class="center"><h1 id="rtitle">Results</h1><div id="rows"></div><div id="rsub" class="dim"></div></div></div>
@@ -221,6 +232,7 @@
     if (m.t === 'cool') { coolUntil = performance.now() + (m.ms || 0); return; }
     if (m.t === 'guessed') { addGuess(m.text, m.ok ? 'ok' : m.close ? 'close' : ''); return; }
     if (m.t === 'romprog') { $('addbar').style.display = 'block'; $('addbar').firstChild.style.width = (m.pct || 0) + '%'; return; }
+    if (m.t === 'romack') { if (m.u === romU) romAcked = Math.max(romAcked, +m.i || 0); return; }
     if (m.t === 'romdone') { uploading = false; $('addbtn').disabled = false; $('addbar').style.display = 'none'; $('addmsg').textContent = m.msg || (m.ok ? 'Added' : 'Not added'); $('addmsg').style.color = m.ok ? 'var(--green)' : 'var(--pink)'; return; }
     if (m.t === 'timer') { var s = m.s > 0 ? m.s + ' s left' : ''; $('timer').textContent = s; $('gtimer').textContent = s; return; }
   }
@@ -261,7 +273,11 @@
       if (m.done) addGuess(m.done, 'ok');
       return;
     }
-    if (m.mode === 'pad') { show('joy'); $('padinfo').textContent = (m.text || '') + (m.sub ? '  ·  ' + m.sub : ''); padBits = 0; padPaint(); return; }
+    if (m.mode === 'pad') {
+      show('joy'); $('padinfo').textContent = (m.text || '') + (m.sub ? '  ·  ' + m.sub : '');
+      var extra = String(m.pad || ''); $('joy').classList.toggle('lr', extra.indexOf('lr') >= 0); $('joy').classList.toggle('xy', extra.indexOf('xy') >= 0);
+      padBits = 0; padPaint(); return;
+    }
     if (m.mode === 'golf') { show('golf'); $('gtext').textContent = m.text || ''; $('gsub').textContent = m.sub || ''; golfTurn = !!m.turn; $('gpad').classList.toggle('off', !golfTurn); $('ghint').textContent = golfTurn ? 'Touch, pull back, let go' : ''; setTimeout(sizeGolf, 0); return; }
     if (m.mode === 'four') { show('four'); $('ftext').textContent = m.text || ''; $('fsub').textContent = m.sub || ''; fourTurn = !!m.turn; buildFour(m); return; }
     if (m.mode === 'tank') {
@@ -481,22 +497,24 @@
 
 
   /* ---------- retro: add a game from this phone ---------- */
-  var uploading = false;
+  var uploading = false, romAcked = 0, romU = '';
   $('addbtn').addEventListener('click', function () { if (!uploading) $('addfile').click(); });
   $('addfile').addEventListener('change', function () {
     var f = this.files && this.files[0]; this.value = '';
     if (!f) return;
-    if (!/\.(nes|gb|gbc)$/i.test(f.name)) { $('addmsg').textContent = 'Only .nes, .gb or .gbc files'; return; }
-    if (f.size > 4 * 1024 * 1024) { $('addmsg').textContent = 'Too big: 4 MB at most'; return; }
+    if (!/\.(nes|gb|gbc|gba|sfc|smc)$/i.test(f.name)) { $('addmsg').textContent = 'Only .nes, .gb, .gbc, .gba, .sfc or .smc files'; return; }
+    if (f.size > 32 * 1024 * 1024) { $('addmsg').textContent = 'Too big: 32 MB at most'; return; }
     var rd = new FileReader();
     rd.onload = function () {
       var bytes = new Uint8Array(rd.result), u = Math.random().toString(36).slice(2), CH = 32768, n = Math.ceil(bytes.length / CH), i = 0;
+      romAcked = 0; romU = u;
       uploading = true; $('addbtn').disabled = true; $('addmsg').style.color = ''; $('addmsg').textContent = 'Sending ' + f.name + '…';
       send({ t: 'romstart', u: u, name: f.name, size: bytes.length });
       (function next() {
         if (!uploading) return;
         if (!ws || ws.readyState !== 1) { uploading = false; $('addbtn').disabled = false; $('addmsg').textContent = 'Lost the connection: try again'; return; }
-        if (ws.bufferedAmount > 262144) { setTimeout(next, 30); return; }
+        // no more than 16 pieces (512 KB) on their way before the car says it has them: a big game can't pile up between
+        if (ws.bufferedAmount > 262144 || i - romAcked >= 16) { setTimeout(next, 30); return; }
         if (i >= n) { send({ t: 'romend', u: u }); return; }
         var part = bytes.subarray(i * CH, Math.min(bytes.length, (i + 1) * CH)), bin = '';
         for (var k = 0; k < part.length; k += 8192) bin += String.fromCharCode.apply(null, part.subarray(k, k + 8192));
@@ -512,10 +530,10 @@
   var padEls = Array.prototype.slice.call(document.querySelectorAll('#joy [data-b]'));
   function padPaint() { padEls.forEach(function (el) { el.classList.toggle('down', !!(padBits & +el.dataset.b)); }); }
   function padFrom(touches) {
-    var bits = 0;
+    var bits = 0, shown = padEls.filter(function (el) { return el.offsetParent !== null; });
     for (var i = 0; i < touches.length; i++) {
       var t = touches[i];
-      padEls.forEach(function (el) { var r = el.getBoundingClientRect(), pad = 6; if (t.clientX >= r.left - pad && t.clientX <= r.right + pad && t.clientY >= r.top - pad && t.clientY <= r.bottom + pad) bits |= +el.dataset.b; });
+      shown.forEach(function (el) { var r = el.getBoundingClientRect(), pad = 6; if (t.clientX >= r.left - pad && t.clientX <= r.right + pad && t.clientY >= r.top - pad && t.clientY <= r.bottom + pad) bits |= +el.dataset.b; });
       // the d-pad's middle and its corners: the nearest directions, so a thumb rolling round it works
       var dp = document.querySelector('#joy .dpad').getBoundingClientRect();
       if (t.clientX >= dp.left && t.clientX <= dp.right && t.clientY >= dp.top && t.clientY <= dp.bottom) {

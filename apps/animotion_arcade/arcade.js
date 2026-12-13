@@ -241,7 +241,7 @@ class Arcade {
         });
         const gy = box.y + 76;
         if (this.section === 'retro') {
-            cv.text('Your own NES and Game Boy games. Send them from your phone; phones are the gamepads.', lx, gy + 8, 19, A.C.dim, A.T());
+            cv.text('Your own NES, Game Boy, GBA and SNES games. Send them from your phone; phones are the gamepads.', lx, gy + 8, 19, A.C.dim, A.T());
             this.retro.library(cv, { x: lx, y: gy + 26, w: 3 * 316 + 36, h: box.y + box.h - gy - 30 });
             if (!this.parked()) cv.text('Park the car to play.', lx, box.y + box.h - 8, 20, A.C.yellow, A.T());
             this._joinPanel(cv, box);

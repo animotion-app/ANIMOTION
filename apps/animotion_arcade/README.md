@@ -26,22 +26,31 @@ becomes a controller; up to four players.
 - **Four in a Row:** a 7 x 6 board, counters drop on the car's screen, four in a line wins the game, first to two games wins. 45 s a turn, then a random column.
 - **Tank Duel:** rolling hills, wind that changes every turn (shown as an arrow and on the phone), angle and power on the phone. Every shell digs a crater; three hits destroy a tank. A shell above the screen shows as a marker on the top edge. 40 s a turn, then it fires as set.
 
-## Retro (step 1)
+## Retro (steps 1 and 2)
 
-The lobby's **Retro** tab: your own **NES** and **Game Boy / Game Boy Color** games on the centre screen, with phones
-as gamepads, like G's Games. Nothing is included and nothing is downloaded: on the phone page (Retro tab open) tap
-**Add a game** and send a `.nes`, `.gb` or `.gbc` file (4 MB at most, 120 MB in all). The car checks it really is a
-game (its header) and keeps it. Tap a game on the car to play; the first phone is player 1, the second player 2
-(NES). **Save & quit**, **Save**, **Restart**; it also saves every minute and as soon as the car moves, and the
-library shows "Carry on where you left off". Each game gets a **cover**: right after it arrives the car plays it
-for about 12 s in the background (in the lobby only, a few milliseconds a frame) and keeps its busiest title-screen
-picture; **Use as cover** while playing picks the picture on screen instead. **Screen** cycles the picture's shape:
-Original (4:3 for the NES as a TV showed it, 10:9 for the Game Boy), Wide (16:9) and Full (the whole screen, buttons
-hidden; Menu brings them back for 5 s); the choice is remembered. No sound yet (step 2: finding the car's sound path).
+The lobby's **Retro** tab: your own **NES**, **Game Boy / Game Boy Color**, **Game Boy Advance** and **SNES** games on
+the centre screen, with phones as gamepads, like G's Games. Nothing is included and nothing is downloaded: on the
+phone page (Retro tab open) tap **Add a game** and send a `.nes`, `.gb`, `.gbc`, `.gba`, `.sfc` or `.smc` file (32 MB
+at most, 256 MB in all; it goes to a file on the car piece by piece as it arrives). The car checks it really is a game
+(its header) and keeps it. Tap a game on the car to play; the first phone is player 1, the second player 2 (NES and
+SNES). The phone's gamepad grows the buttons the console needs: L and R for the GBA, X, Y, L and R for the SNES.
+**Save & quit**, **Save**, **Restart**; it also saves every minute and as soon as the car moves, and the library shows
+"Carry on where you left off"; a game's own saves (its battery memory) are kept too. Each game gets a **cover**: right
+after it arrives the car plays it for about 12 s in the background (in the lobby only, a few milliseconds a frame) and
+keeps its busiest title-screen picture; **Use as cover** while playing picks the picture on screen instead. **Screen**
+cycles the picture's shape: Original (4:3 for the NES and SNES as a TV showed them, 10:9 for the Game Boy, 3:2 for the
+GBA), Wide (16:9) and Full (the whole screen, buttons hidden; Menu brings them back for 5 s); the choice is remembered.
+No sound yet (finding the car's sound path).
 
-Emulators, plain JavaScript on the car's Node 8 (no native code): `nes_core.js` (jsnes, Apache-2.0) and `gb_core.js`
-(GameBoy-Online, MIT), made by `tools/bake_retro_cores.js` from pinned upstream versions; `retro_core.js` gives
-both one face; `retro.js` is the section. Next steps: sound, then SNES / GBA / Genesis, then PlayStation.
+Emulators, plain JavaScript on the car's Node 8 (no native code), made by `tools/bake_retro_cores.js` from pinned
+upstream versions: `nes_core.js` (jsnes, Apache-2.0), `gb_core.js` (GameBoy-Online, MIT), `gba_core.js` (IodineGBA,
+MIT) with `gba_bios.js` (the Cult-of-GBA BIOS, MIT: an open replacement, so nobody needs Nintendo's), `snes_core.js`
+(SnesJs, MIT). `retro_core.js` gives them one face; `snap.js` saves the whole machine for the GBA and SNES (their cores
+have no save of their own); `retro.js` is the section. The SNES is the heavy one (about 8 ms a frame on the bench PC,
+3 ms without drawing): if it costs over 11 ms a drawn frame on the car, the picture is drawn every other frame while
+the game runs at full speed. SNES games with add-on chips (Super FX, DSP-1 and the like: Star Fox, Super Mario Kart,
+Yoshi's Island, Pilotwings) don't run. No Genesis: every Genesis emulator found is GPL or non-commercial, so it would
+have to come with the native helper planned for PlayStation. Next steps: sound, then that helper (PlayStation).
 
 **Parked only:** games run only in P and standing still (on a car that doesn't report the gear: under 3 km/h). When
 the car moves, the game freezes, the screen says PAUSED and the phones wait; it carries on when parked again.
