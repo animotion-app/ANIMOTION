@@ -53,6 +53,12 @@ at hand). `retro_core.js` gives them one face; `snap.js` saves the whole machine
 the game runs at full speed. SNES games with add-on chips (Super FX, DSP-1 and the like: Star Fox, Super Mario Kart,
 Yoshi's Island, Pilotwings) don't run. No Genesis yet: every Genesis emulator found is GPL or non-commercial.
 
+**Storage and Manage**: above the games, a bar shows how much of the Arcade's 256 MB game space is used (coloured by
+console) and what's free; each card shows what its game takes up (the game, its saves and its cover). **Manage** turns
+the cards into a list, biggest first: each game's file, save and cover sizes and when it was last played, with
+**Delete save** (starts it afresh) and **Delete game**, each asking for a second tap. The phone page's Retro tab shows
+the same storage line under Add a game.
+
 **Car check** (phone page, Retro tab; testing build): the car reports, read only, its processor, memory, whether it runs
 WebAssembly and other programs, and what sound devices and players it has (`probe.js`); the answer shows on the phone
 and goes to the log. It decides the next steps: sound, and the bigger consoles. The kit's Doom already runs a C game

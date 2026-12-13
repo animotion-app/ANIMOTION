@@ -139,7 +139,7 @@
     <div id="roster"></div>
     <button id="start" class="go" style="display:none">START</button>
     <div id="lhint" class="dim">Pick a game on the car's screen.</div>
-    <div id="addgame"><button id="addbtn">Add a game</button><input id="addfile" type="file" accept=".nes,.gb,.gbc,.gba,.sfc,.smc,.sms,.gg,.zip" style="display:none"><div id="addbar"><i></i></div><div id="addmsg">Your own game file (or a .zip of one), up to 32 MB</div>
+    <div id="addgame"><button id="addbtn">Add a game</button><input id="addfile" type="file" accept=".nes,.gb,.gbc,.gba,.sfc,.smc,.sms,.gg,.zip" style="display:none"><div id="addbar"><i></i></div><div id="addmsg">Your own game file (or a .zip of one), up to 32 MB</div><div id="storeline" style="font-size:13px;opacity:.8"></div>
       <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button><pre id="probeout" style="display:none;white-space:pre-wrap;font-size:11px;max-width:92vw;text-align:left;user-select:text;-webkit-user-select:text"></pre></div>
   </div></div>
 
@@ -262,6 +262,7 @@
       $('start').style.display = m.canStart && me.p === m.leader ? '' : 'none';
       $('lhint').textContent = m.hint || 'Pick a game on the car\'s screen.';
       $('addgame').classList.toggle('on', !!m.retro);
+      if (m.store) $('storeline').textContent = 'Car storage: ' + m.store;
       return;
     }
     if (m.mode === 'wait') { show('wait'); $('wmsg').textContent = m.text || ''; $('wsub').textContent = m.sub || ''; return; }

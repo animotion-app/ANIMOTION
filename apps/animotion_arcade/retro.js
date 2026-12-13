@@ -33,6 +33,23 @@ Object.keys(SYS).forEach((k) => { SYS_NAME[k] = SYS[k].name; SYS_COL[k] = SYS[k]
 const KIND = RetroCore.kindOf;
 const SLOW_MS = 11;                      // a console frame costing more than this (on average): draw every other frame
 const PER_PAGE = 8;
+
+/** 1.2 GB / 48.3 MB / 6.4 MB / 640 KB */
+function fmtSize(n) {
+    if (n >= 1073741824) return (n / 1073741824).toFixed(1) + ' GB';
+    if (n >= 10485760) return Math.round(n / 1048576) + ' MB';
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    return Math.max(n > 0 ? 1 : 0, Math.round(n / 1024)) + ' KB';
+}
+/** never played / played today / yesterday / 3 days ago / 5 weeks ago */
+function ago(t) {
+    if (!t) return 'never played';
+    const d = Math.floor((Date.now() - t) / 86400000);
+    if (d <= 0) return 'played today';
+    if (d === 1) return 'played yesterday';
+    if (d < 14) return 'played ' + d + ' days ago';
+    return 'played ' + Math.floor(d / 7) + ' weeks ago';
+}
 const COVER_AT = [3, 5, 7, 9, 12];      // seconds into a new game where a cover is tried; the busiest picture wins
 const VIEWS = ['fit', 'wide', 'full'];
 const VIEW_NAME = { fit: 'ORIGINAL', wide: 'WIDE', full: 'FULL' };
@@ -47,6 +64,7 @@ class Retro {
         this.lib = [];
         try { this.lib = JSON.parse(fs.readFileSync(path.join(this.dir, 'library.json'), 'utf8')).filter((g) => g && g.id && fs.existsSync(path.join(this.dir, 'roms', g.id))); } catch (e) { /* none yet */ }
         this.page = 0; this.confirm = null;
+        this.manage = false; this.mpage = 0; this.useDirty = true; this.use = null;
         this.uploads = {};                   // phone slot -> { u, name, size, parts: [], have }
         this.game = null; this.core = null; this.acc = 0; this.frames = 0; this.restartAsk = false;
         this.saveMsg = ''; this.saveMsgAt = 0;
@@ -61,7 +79,23 @@ class Retro {
     }
 
     _saveLib() { try { fs.writeFileSync(path.join(this.dir, 'library.json'), JSON.stringify(this.lib)); } catch (e) { this.log.warn('retro: library not saved: ' + e.message); } }
-    _libBytes() { return this.lib.reduce((a, g) => a + (g.size || 0), 0); }
+    /** Space used, per game: its file, its saves (where you left off + its own battery saves) and its cover. Read from the
+     *  disk when something changed (added, deleted, saved), not every frame. */
+    usage() {
+        if (this.use && !this.useDirty) return this.use;
+        const size = (f) => { try { return fs.statSync(f).size; } catch (e) { return 0; } };
+        const per = {};
+        let total = 0;
+        this.lib.forEach((g) => {
+            const u = { game: g.size || size(path.join(this.dir, 'roms', g.id)), save: size(this._savePath(g.id)) + size(this._sramPath(g.id)), cover: size(this._coverPath(g.id)) };
+            u.all = u.game + u.save + u.cover; per[g.id] = u; total += u.all;
+        });
+        this.use = { per, total, max: MAX_LIB, free: Math.max(0, MAX_LIB - total) };
+        this.useDirty = false;
+        return this.use;
+    }
+    _changed() { this.useDirty = true; }
+    _libBytes() { return this.usage().total; }
     sorted() { return this.lib.slice().sort((a, b) => (b.played || b.added || 0) - (a.played || a.added || 0)); }
     last() { const s = this.sorted().filter((g) => g.played && fs.existsSync(this._savePath(g.id))); return s[0] || null; }
     _savePath(id) { return path.join(this.dir, 'saves', id + '.json'); }
@@ -125,7 +159,7 @@ class Retro {
         name = (name || 'Game').slice(0, 40);
         try { fs.writeFileSync(path.join(this.dir, 'roms', id), buf); } catch (e) { return { why: 'The car couldn\'t keep it: ' + e.message }; }
         const g = { id, name, sys, colour: sys === 'gb' && RetroCore.isColour(buf), size: buf.length, added: Date.now(), played: 0 };
-        this.lib.push(g); this._saveLib();
+        this.lib.push(g); this._saveLib(); this._changed();
         try { fs.unlinkSync(this._coverPath(id)); } catch (e) { /* none */ } delete this.covers[id];
         this.log.info('retro: added ' + name + ' (' + sys + ', ' + Math.round(buf.length / 1024) + ' KB)');
         return g;
@@ -147,7 +181,7 @@ class Retro {
         const b = Buffer.alloc(4 + w * h * 4);
         b.writeUInt16LE(w, 0); b.writeUInt16LE(h, 2); Buffer.from(rgba.buffer, rgba.byteOffset, w * h * 4).copy(b, 4);
         try { fs.writeFileSync(this._coverPath(id), b); } catch (e) { this.log.warn('retro: cover not kept: ' + e.message); return; }
-        delete this.covers[id];
+        delete this.covers[id]; this._changed();
     }
     /** How much is going on in a picture: distinct colours and how far they spread (a blank or black screen scores 0). */
     _busy(rgba) {
@@ -209,8 +243,21 @@ class Retro {
         if (this.game && this.game.id === id) return;
         this.lib = this.lib.filter((g) => g.id !== id); this._saveLib();
         [path.join(this.dir, 'roms', id), this._savePath(id), this._sramPath(id), this._coverPath(id)].forEach((f) => { try { fs.unlinkSync(f); } catch (e) { /* gone */ } });
-        this.confirm = null;
+        this.confirm = null; this._changed();
         this.arcade._lobbyAll();
+    }
+
+    /** Forget where a game was left off (and its own battery saves): it starts afresh next time. */
+    removeSave(id) {
+        if (this.game && this.game.id === id) return;
+        [this._savePath(id), this._sramPath(id)].forEach((f) => { try { fs.unlinkSync(f); } catch (e) { /* gone */ } });
+        this.confirm = null; this._changed();
+        this.arcade._lobbyAll();
+    }
+    /** A tap asks, a second tap (within 4 s) does it. */
+    _ask(key, fn) {
+        if (this.confirm === key) { this.confirm = null; fn(); return; }
+        this.confirm = key; setTimeout(() => { if (this.confirm === key) this.confirm = null; }, 4000);
     }
 
     /* ---------- playing ---------- */
@@ -241,7 +288,7 @@ class Retro {
         try {
             fs.writeFileSync(this._savePath(this.game.id), JSON.stringify(this.core.save()));
             if (this.core.sram) { const s = this.core.sram(); if (s && s.length) fs.writeFileSync(this._sramPath(this.game.id), JSON.stringify(s)); }
-            this.saveMsg = 'Saved'; this.saveMsgAt = Date.now();
+            this.saveMsg = 'Saved'; this.saveMsgAt = Date.now(); this._changed();
             this.log.info('retro: saved ' + this.game.name + (why ? ' (' + why + ')' : ''));
         } catch (e) { this.log.warn('retro: save failed: ' + e.message); }
     }
@@ -353,20 +400,26 @@ class Retro {
     }
 
     /** The library, in the lobby's left part (area: x, y, w, h). */
+    /** The library: the storage bar on top, then the games as cards (or, with Manage, as a list to tidy up). */
     library(cv, area) {
+        const use = this.usage();
+        this._storageBar(cv, { x: area.x, y: area.y, w: area.w, h: 36 }, use);
+        const body = { x: area.x, y: area.y + 46, w: area.w, h: area.h - 46 };
+        if (this.manage && this.lib.length) return this._manage(cv, body, use);
+        this.manage = false;
         const list = this.sorted(), pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
         if (this.page >= pages) this.page = pages - 1;
         if (!list.length) {
-            cv.roundRect(area.x, area.y, area.w, area.h, 20, A.C.card);
-            cv.text('No games yet', area.x + 40, area.y + 70, 32, A.C.txt, A.T({ font: 'bold' }));
+            cv.roundRect(body.x, body.y, body.w, body.h, 20, A.C.card);
+            cv.text('No games yet', body.x + 40, body.y + 64, 32, A.C.txt, A.T({ font: 'bold' }));
             const lines = ['On your phone, scan the code and tap "Add a game".', 'Send your own NES, Game Boy, GBA, SNES, Master System or Game Gear games (zipped is fine).', 'No games come with the Arcade, and it downloads none.', 'Games play only while the car is parked; there\'s no sound yet.'];
-            lines.forEach((l, i) => cv.text(l, area.x + 40, area.y + 120 + i * 34, 21, A.C.dim, A.T()));
+            lines.forEach((l, i) => cv.text(l, body.x + 40, body.y + 110 + i * 34, 21, A.C.dim, A.T()));
             return;
         }
-        const cols = 4, gap = 14, cw = (area.w - gap * (cols - 1)) / cols, ch = Math.min(200, (area.h - 44 - gap) / 2);
+        const cols = 4, gap = 14, cw = (body.w - gap * (cols - 1)) / cols, ch = Math.min(200, (body.h - 44 - gap) / 2);
         list.slice(this.page * PER_PAGE, this.page * PER_PAGE + PER_PAGE).forEach((g, i) => {
-            const x = area.x + (i % cols) * (cw + gap), y = area.y + Math.floor(i / cols) * (ch + gap);
-            const sysK = KIND(g), saved = fs.existsSync(this._savePath(g.id));
+            const x = body.x + (i % cols) * (cw + gap), y = body.y + Math.floor(i / cols) * (ch + gap);
+            const sysK = KIND(g), saved = fs.existsSync(this._savePath(g.id)), u = use.per[g.id] || { all: g.size || 0 };
             cv.roundRect(x, y, cw, ch, 16, A.C.card);
             // the cover: the game's own picture, filling the top of the card
             const ph = ch - 52, c = this.cover(g.id);
@@ -383,23 +436,87 @@ class Retro {
             cv.text(SYS[sysK].label, x + 39, y + 27, 13, '#0d0820', A.T({ font: 'bold', align: 'center' }));
             cv.text(A.fit(cv, g.name, cw - 20, 19), x + 10, y + ch - 26, 19, A.C.txt, A.T({ font: 'bold' }));
             cv.text(saved ? 'Carry on where you left off' : 'New', x + 10, y + ch - 8, 13, saved ? A.C.green : A.C.dim, A.T());
+            cv.text(fmtSize(u.all), x + cw - 10, y + ch - 8, 13, A.C.dim, A.T({ align: 'right' }));
             cv.target(x, y + 40, cw, ch - 40, () => this.arcade.retroPlay(g.id), 'retro:play:' + g.id, 16);
             // delete: a tap asks, a second tap deletes
             const dx = x + cw - 42, dy = y + 10;
-            const asking = this.confirm === g.id;
+            const asking = this.confirm === 'del:' + g.id;
             cv.roundRect(dx, dy, 32, 28, 10, asking ? A.C.red : '#0d0820cc');
             cv.text(asking ? '✓' : '×', dx + 16, dy + 21, 19, asking ? '#0d0820' : A.C.txt, A.T({ font: 'bold', align: 'center' }));
-            cv.target(dx - 6, dy - 6, 44, 40, () => { if (asking) this.remove(g.id); else { this.confirm = g.id; setTimeout(() => { if (this.confirm === g.id) this.confirm = null; }, 4000); } }, 'retro:del:' + g.id, 10);
+            cv.target(dx - 6, dy - 6, 44, 40, () => this._ask('del:' + g.id, () => this.remove(g.id)), 'retro:del:' + g.id, 10);
             if (asking) { cv.roundRect(dx - 84, dy, 78, 28, 10, '#0d0820dd'); cv.text('Delete?', dx - 45, dy + 20, 15, A.C.red, A.T({ align: 'center' })); }
         });
-        if (pages > 1) {
-            const py = area.y + area.h - 34;
-            cv.text('Page ' + (this.page + 1) + ' of ' + pages, area.x + area.w / 2, py + 24, 17, A.C.dim, A.T({ align: 'center' }));
-            const arrow = (x, dir) => { cv.roundRect(x, py, 80, 34, 17, '#2a2050'); cv.text(dir < 0 ? '←' : '→', x + 40, py + 25, 22, A.C.txt, A.T({ align: 'center' })); cv.target(x, py, 80, 34, () => { this.page = (this.page + dir + pages) % pages; }, 'retro:page' + dir, 17); };
-            arrow(area.x + area.w / 2 - 170, -1); arrow(area.x + area.w / 2 + 90, 1);
+        this._pager(cv, body, pages, this.page, (n) => { this.page = n; }, 'retro:page');
+    }
+
+    _pager(cv, area, pages, page, go, key) {
+        if (pages <= 1) return;
+        const py = area.y + area.h - 34;
+        cv.text('Page ' + (page + 1) + ' of ' + pages, area.x + area.w / 2, py + 24, 17, A.C.dim, A.T({ align: 'center' }));
+        const arrow = (x, dir) => { cv.roundRect(x, py, 80, 34, 17, '#2a2050'); cv.text(dir < 0 ? '<' : '>', x + 40, py + 25, 22, A.C.txt, A.T({ align: 'center' })); cv.target(x, py, 80, 34, () => go((page + dir + pages) % pages), key + dir, 17); };
+        arrow(area.x + area.w / 2 - 170, -1); arrow(area.x + area.w / 2 + 90, 1);
+    }
+
+    /** How much of the Arcade's game space is used: a bar coloured by console, the numbers, and Manage. */
+    _storageBar(cv, b, use) {
+        const bw = b.w - 150;
+        const head = 'Storage  ' + fmtSize(use.total) + ' of ' + fmtSize(use.max) + ' used · ' + fmtSize(use.free) + ' free · ' + this.lib.length + (this.lib.length === 1 ? ' game' : ' games');
+        cv.text(head, b.x, b.y + 16, 17, use.free < use.max * 0.1 ? A.C.yellow : A.C.dim, A.T());
+        cv.roundRect(b.x, b.y + 24, bw, 12, 6, '#24184a');
+        // one stretch per console, biggest first
+        const by = {};
+        this.lib.forEach((g) => { const k = KIND(g); by[k] = (by[k] || 0) + ((use.per[g.id] || {}).all || 0); });
+        let x = b.x;
+        Object.keys(by).sort((p, q) => by[q] - by[p]).forEach((k) => {
+            const w = Math.max(by[k] > 0 ? 3 : 0, bw * by[k] / use.max);
+            if (w > 0) { cv.fillRect(x, b.y + 24, Math.min(w, b.x + bw - x), 12, SYS_COL[k]); x += w; }
+        });
+        if (this.lib.length) {
+            const mx = b.x + b.w - 136, on = this.manage;
+            cv.roundRect(mx, b.y, 136, 36, 18, on ? A.C.cyan : '#24184a');
+            cv.text(on ? 'DONE' : 'MANAGE', mx + 68, b.y + 25, 17, on ? '#0d0820' : A.C.txt, A.T({ font: 'bold', align: 'center' }));
+            cv.target(mx, b.y, 136, 36, () => { this.manage = !this.manage; this.confirm = null; this.mpage = 0; }, 'retro:manage', 18);
         }
+    }
+
+    /** Manage: every game as a row, biggest first, with what it takes up and buttons to delete its save or the game. */
+    _manage(cv, b, use) {
+        const ROWS = 5, rh = 62, gap = 8;
+        const list = this.lib.slice().sort((p, q) => ((use.per[q.id] || {}).all || 0) - ((use.per[p.id] || {}).all || 0));
+        const pages = Math.max(1, Math.ceil(list.length / ROWS));
+        if (this.mpage >= pages) this.mpage = pages - 1;
+        list.slice(this.mpage * ROWS, this.mpage * ROWS + ROWS).forEach((g, i) => {
+            const y = b.y + i * (rh + gap), u = use.per[g.id] || { game: g.size || 0, save: 0, cover: 0, all: g.size || 0 };
+            const sysK = KIND(g), playing = this.game && this.game.id === g.id;
+            cv.roundRect(b.x, y, b.w, rh, 14, A.C.card);
+            // a small cover
+            const c = this.cover(g.id), tw = 76, th = rh - 12;
+            cv.roundRect(b.x + 6, y + 6, tw, th, 8, '#05030d');
+            if (c) { const k = Math.min(tw / c.w, th / c.h); cv.image(c.img, b.x + 6 + (tw - c.w * k) / 2, y + 6 + (th - c.h * k) / 2, c.w * k, c.h * k); }
+            const tx = b.x + 96;
+            cv.roundRect(tx, y + 10, 54, 20, 10, SYS_COL[sysK]);
+            cv.text(SYS[sysK].label, tx + 27, y + 25, 13, '#0d0820', A.T({ font: 'bold', align: 'center' }));
+            cv.text(A.fit(cv, g.name, 330, 20), tx + 64, y + 27, 20, A.C.txt, A.T({ font: 'bold' }));
+            const detail = 'Game ' + fmtSize(u.game) + (u.save ? ' · save ' + fmtSize(u.save) : ' · no save') + (u.cover ? ' · cover ' + fmtSize(u.cover) : '') + ' · ' + ago(g.played);
+            cv.text(A.fit(cv, detail, 470, 15), tx, y + 50, 15, A.C.dim, A.T());
+            cv.text(fmtSize(u.all), b.x + 640, y + 38, 22, A.C.txt, A.T({ font: 'bold', align: 'right' }));
+            // buttons: delete the save, delete the game (a tap asks, a second tap does it)
+            const btn = (x, w, label, key, fn, col) => {
+                const asking = this.confirm === key;
+                cv.roundRect(x, y + 13, w, 36, 18, asking ? A.C.red : '#24184a');
+                cv.text(asking ? 'Tap to confirm' : label, x + w / 2, y + 37, 15, asking ? '#0d0820' : col, A.T({ font: 'bold', align: 'center' }));
+                cv.target(x, y + 13, w, 36, () => this._ask(key, fn), 'retro:' + key, 18);
+            };
+            if (playing) cv.text('Playing now', b.x + b.w - 20, y + 38, 16, A.C.yellow, A.T({ align: 'right' }));
+            else {
+                if (u.save) btn(b.x + b.w - 330, 150, 'Delete save', 'dsave:' + g.id, () => this.removeSave(g.id), A.C.txt);
+                btn(b.x + b.w - 168, 152, 'Delete game', 'del:' + g.id, () => this.remove(g.id), A.C.red);
+            }
+        });
+        this._pager(cv, b, pages, this.mpage, (n) => { this.mpage = n; this.confirm = null; }, 'retro:mpage');
     }
 }
 
 Retro.SYS_NAME = SYS_NAME;
+Retro.fmtSize = fmtSize;
 module.exports = Retro;

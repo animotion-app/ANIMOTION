@@ -139,11 +139,13 @@ class Arcade {
         else {
             const G0 = GAMES.find((g) => g.ID === this.pick);
             m = { mode: 'lobby', game: this.pick, gameName: G0.NAME, players: this._on().map((pl) => ({ p: pl.p, name: pl.name, color: pl.color, on: pl.on })),
-                canStart: this.section === 'party' && this.canStart(), leader: this._leader(), retro: this.section === 'retro',
+                canStart: this.section === 'party' && this.canStart(), leader: this._leader(), retro: this.section === 'retro', store: this.section === 'retro' ? this._store() : null,
                 hint: this.section === 'retro' ? 'Retro: pick a game on the car\'s screen, or add one of yours below.' : this.canStart() ? 'Start it here or on the car\'s screen.' : this._on().length < G0.MIN ? G0.NAME + ' needs ' + G0.MIN + ' phones.' : !this.parked() ? 'Park the car to play.' : 'Pick a game on the car\'s screen.' };
         }
         this.link.send(Object.assign({ to: p, t: 'mode', keep: true }, m));
     }
+    /** The Retro section's storage, for the phone page: "48 MB of 256 MB used · 7 games" */
+    _store() { const u = this.retro.usage(), F = this.retro.constructor.fmtSize; return F(u.total) + ' of ' + F(u.max) + ' used · ' + F(u.free) + ' free · ' + this.retro.lib.length + (this.retro.lib.length === 1 ? ' game' : ' games'); }
     _lobbyAll() { if (this.view !== 'game' && this.view !== 'retro') Object.keys(this.players).forEach((p) => this._phoneMode(Number(p))); }
 
     /* ---------- games ---------- */
@@ -248,8 +250,7 @@ class Arcade {
         });
         const gy = box.y + 76;
         if (this.section === 'retro') {
-            cv.text('Your own NES, Game Boy, GBA, SNES, Master System and Game Gear games. Send them from your phone; phones are the gamepads.', lx, gy + 8, 19, A.C.dim, A.T());
-            this.retro.library(cv, { x: lx, y: gy + 26, w: 3 * 316 + 36, h: box.y + box.h - gy - 30 });
+            this.retro.library(cv, { x: lx, y: gy - 6, w: 3 * 316 + 36, h: box.y + box.h - gy - 2 });
             if (!this.parked()) cv.text('Park the car to play.', lx, box.y + box.h - 8, 20, A.C.yellow, A.T());
             this._joinPanel(cv, box);
             return;
