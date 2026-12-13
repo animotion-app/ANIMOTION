@@ -13,7 +13,7 @@ ANIMOTION replaces your BMW's instrument cluster with living, animated themes: g
 | Theme | Category | In short |
 |---|---|---|
 | Mario | Games | Night sky, moon and drifting ghosts that panic at the redline; Super Mario font; now playing under the big ghost |
-| Game Boi | Game Boi | A retro handheld console: the LCD shows the speed, revs, gear, oil and fuel; a sleepy picture in Comfort, a charged one in Sport |
+| Game Boi Pikachu | Game Boi Pikachu | A retro handheld console: the LCD shows the speed, revs, gear, oil and fuel; a sleepy picture in Comfort, a charged one in Sport |
 | Game Boi Charizard | Game Boi | Amber LCD and two pixel dragons with live tail fire; in Sport the heat melts the screen |
 | Game Boi Goku | Game Boi | Grey LCD in Comfort, blue in Sport; hair that sways, and flame hair and an aura in Sport |
 | Beerus Space | Anime | Beerus in a living galaxy; the speed and revs in two planets with orbiting moons; purple fire in Sport |
@@ -52,7 +52,7 @@ ANIMOTION replaces Custom Clusters, Custom HUDs and Custom Screens (and the olde
 ## The themes in detail
 
   - **Mario**: night sky, moon, tree lines, ghosts that drift (and go wild and flash red in the redline panic), Super Mario font speed, angled mph and rev bars, shift lights, now playing under the big ghost (ARTIST - SONG scrolling, a progress line, time left, rainbow pulsing ghosts while music plays), and a Waze map window where the left ghost puffs into the speed.
-  - **Game Boi**: a retro handheld console whose LCD shows rpm, speed, gear, oil and fuel and a car driving along the road with the speed. A picture window on the right: a sleepy picture with floating Zs in Comfort, a charged one that shakes with lightning in Sport (the LCD turns amber). Change the pictures with `tools/bake_gb_pictures.py`.
+  - **Game Boi Pikachu**: a retro handheld console whose LCD shows rpm, speed, gear, oil and fuel and a car driving along the road with the speed. A picture window on the right: a sleepy picture with floating Zs in Comfort, a charged one that shakes with lightning in Sport (the LCD turns amber). Change the pictures with `tools/bake_gb_pictures.py`.
   - **Game Boi Charizard**: the Game Boi console with an amber LCD in every mode and the owner's two pixel dragons in the window, each with a live tail fire that burns faster with the revs. **Comfort / Eco Pro: Small D**, heat lines rising from his tail and the window's edge rippling and dripping a little. **Sport / Sport Plus: Big D**, whose heat melts the window and the screen under it into drips, makes the frame glow red-hot and the air shimmer, and melts the A and B buttons. The car sits on the road where the speed puts it (120 mph and up: right next to Big D, and it melts). The gear reads P, R, N, D, or the gear number in manual (M), with the drive mode under it. Pictures: `tools/bake_gbc_pictures.py` (from `art-src/gbc/`), layout: `tools/gen_gbc_cluster.js`.
     <p><img src="docs/images/cluster-gbc.png" width="440" alt="Game Boi Charizard, Comfort"> <img src="docs/images/cluster-gbc-sport.png" width="440" alt="Game Boi Charizard, Sport"></p>
   - **Game Boi Goku**: the Game Boi console with the owner's pixel pictures in the window (black hair in Comfort and Eco Pro, blue hair in Sport), the LCD grey in Comfort and blue in Sport. The picture breathes and its hair sways; in Sport the hair flickers up like flames, a flame aura rises round him and pixel particles drift up, all faster with the revs.
