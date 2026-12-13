@@ -2712,8 +2712,7 @@ class HudApp {
      * opens or closes the theme's Waze window (wazeView, not saved); held BC_HOLD_MS the cluster steps to the next theme in
      * "Theme" (Off, BMW's own cluster, included), in the setting that picks the theme now (the drive mode's own when
      * "Change with SPORT / COMFORT" is on and that mode has one); the window stays open or shut. Setting "bcThemes".
-     * On BMW's own cluster a press and a hold are left to BMW (they do nothing here); three quick presses still turn Waze's
-     * map on the HUD on or off (BMW's own BC pages step three times too, as BMW sees the presses).
+     * On BMW's own cluster BC is left to BMW: neither a press nor a hold does anything here.
      * Three quick presses (each within BC_CLICK_MS of the last) turn Waze's map on the HUD on or off (the owner, Dec 13 2026),
      * so one press waits BC_CLICK_MS before it opens or closes the window; two quick presses do nothing.
      */
@@ -2721,9 +2720,8 @@ class HudApp {
         let n = v;
         if (v && typeof v === 'object') n = Object.keys(v).map((k) => v[k]).filter((x) => typeof x === 'number')[0];
         if (typeof n !== 'number' || this.target !== 'panel') return;
-        // BMW's own cluster (with or without its colour or picture): a press and a hold do what BMW's do, nothing of ours (the
-        // owner, Dec 9 2026); only three quick presses are ours there too: Waze's map on the HUD (the owner, Dec 13 2026)
-        const own = this.activeName === 'off';
+        // BMW's own cluster (with or without its colour or picture): BC does what BMW's does, nothing of ours (the owner, Dec 9 2026)
+        if (this.activeName === 'off') { this.bcSig = {}; clearTimeout(this.bcTimer); clearTimeout(this.bcClickTimer); this.bcDownAt = 0; this.bcCount = 0; return; }
         if (!this.bcSig) this.bcSig = {};
         const was = Object.keys(this.bcSig).some((k) => this.bcSig[k]);
         this.bcSig[sig] = (n & 0x40) !== 0;
@@ -2734,24 +2732,21 @@ class HudApp {
             if (this.bcUpAt && now - this.bcUpAt < 150) { this.bcDownAt = this.bcDownAt || now; return; }   // a bounce
             this.bcDownAt = now; this.bcHeld = false;
             clearTimeout(this.bcTimer);
-            if (own) return;                       // a hold is BMW's there
             this.bcTimer = setTimeout(() => this._guard('BC hold', () => { this.bcHeld = true; this.bcCount = 0; clearTimeout(this.bcClickTimer); this._bcTheme(); }), BC_HOLD_MS);
             return;
         }
         this.bcUpAt = now;
         clearTimeout(this.bcTimer);
-        if (!this.bcHeld && this.bcDownAt && now - this.bcDownAt < BC_HOLD_MS) this._bcClick(own);
+        if (!this.bcHeld && this.bcDownAt && now - this.bcDownAt < BC_HOLD_MS) this._bcClick();
         this.bcDownAt = 0;
     }
-    /** A short press counted: three in a row Waze's map on the HUD, else (once no more come) one the Waze window; on BMW's own
-     *  cluster (own) one or two presses are BMW's alone. */
-    _bcClick(own) {
+    /** A short press counted: three in a row Waze's map on the HUD, else (once no more come) one the Waze window. */
+    _bcClick() {
         this.bcCount = (this.bcCount || 0) + 1;
         clearTimeout(this.bcClickTimer);
         if (this.bcCount >= 3) { this.bcCount = 0; this._guard('BC x3', () => this._bcHud()); return; }
         this.bcClickTimer = setTimeout(() => {
             const n = this.bcCount; this.bcCount = 0;
-            if (own) return;
             if (n === 1) this._guard('BC press', () => this._bcWaze());
             else this.log.info('BC button: pressed ' + n + ' times (one: the Waze window, three: Waze\'s map on the HUD)');
         }, BC_CLICK_MS);
