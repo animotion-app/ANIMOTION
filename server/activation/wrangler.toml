@@ -15,6 +15,8 @@ GUIDE_URL = "https://cdn.shopify.com/s/files/1/1120/4087/0220/files/Animotion_In
 PRODUCT_MATCH = "ANIMOTION"   # optional: only orders with a line whose title or SKU contains this get a code
 SHOP_DOMAIN = "erdafx-ef.myshopify.com"   # for fulfilling orders, with the app's Client ID here and its secret as a secret
 SHOPIFY_CLIENT_ID = "d459ed4ccc84990eedfa2e58a30dbc3c"   # Dev Dashboard app "ANIMOTION fulfilment" (an id, not a secret)
+MAIL_FROM = "ANIMOTION <codes@animotionapp.co.uk>"   # sender for code emails and alerts; the domain must be verified in Resend (RESEND_API_KEY is a secret)
+ALERT_EMAIL = "abbas-ahmed@outlook.com"   # the daily orders-vs-codes report emails here when something doesn't match
 # FULFIL_NOTIFY = "1"   # Shopify emails the customer its "fulfilled" email when the car activates (off: they have the code)
 
 # hourly: orders that could not be fulfilled at activation are tried again
