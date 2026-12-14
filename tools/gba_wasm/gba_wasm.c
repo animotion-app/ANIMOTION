@@ -1,0 +1,86 @@
+/* ANIMOTION Arcade: the small front end that runs mGBA's Game Boy Advance core inside WebAssembly.
+ * mGBA (c) 2013-2023 Jeffrey Pfau and contributors, Mozilla Public License 2.0 (https://mgba.io, its source is unchanged;
+ * this file is ours). The car's JavaScript (gba_wasm.js) calls these:
+ *   gba_alloc(n) / gba_free(p)        memory for a game or a save, inside the module
+ *   gba_load(rom, n, save, saveN) -> 1 | 0   start a game (the module keeps the rom) with its battery save (or none);
+ *                                     mGBA's own BIOS replacement, no BIOS file
+ *   gba_frame(draw)                   one console frame (1/59.73 s); draw: the picture into gba_video() (0: skipped)
+ *   gba_keys(k)                       the buttons held: bit 0 A, 1 B, 2 Select, 3 Start, 4 Right, 5 Left, 6 Up, 7 Down, 8 R, 9 L
+ *   gba_video()         -> RGBA       240 x 160, 4 bytes a pixel (alpha 255)
+ *   gba_state_size(), gba_state_save(buf), gba_state_load(buf)    the whole machine, for "carry on where you left off"
+ *   gba_sram(&p) -> n                                              the game's own battery save, as it is now */
+#include <mgba/core/core.h>
+#include <mgba/gba/core.h>
+#include <mgba/core/blip_buf.h>
+#include <mgba-util/vfs.h>
+#include <mgba/internal/gba/gba.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define EXPORT(name) __attribute__((export_name(#name)))
+
+static struct mCore* core = NULL;
+static color_t* video = NULL;
+static unsigned vw = 240, vh = 160;
+
+EXPORT(gba_alloc) void* gba_alloc(size_t n) { return malloc(n); }
+EXPORT(gba_free) void gba_free(void* p) { free(p); }
+
+EXPORT(gba_load) int gba_load(void* rom, size_t n, const void* save, size_t saveN) {
+	if (core) { core->deinit(core); core = NULL; }
+	core = GBACoreCreate();
+	if (!core || !core->init(core)) return 0;
+	mCoreInitConfig(core, NULL);
+	core->desiredVideoDimensions(core, &vw, &vh);
+	if (!video) video = malloc(256 * 256 * sizeof(color_t));
+	core->setVideoBuffer(core, video, vw);
+	core->setAudioBufferSize(core, 2048);
+	struct VFile* vf = VFileFromMemory(rom, n);
+	if (!vf || !core->loadROM(core, vf)) return 0;
+	/* the game's battery save lives in memory here (a copy of the one given, or empty): the type is found as it plays */
+	core->loadSave(core, VFileMemChunk(saveN ? save : NULL, saveN));
+	core->reset(core);
+	return 1;
+}
+
+EXPORT(gba_frame) void gba_frame(int draw) {
+	if (!core) return;
+	((struct GBA*) core->board)->video.frameskipCounter = draw ? 0 : 1;
+	core->runFrame(core);
+	/* no sound on the car yet: let the samples go, so the buffers never fill */
+	blip_clear(core->getAudioChannel(core, 0));
+	blip_clear(core->getAudioChannel(core, 1));
+}
+
+EXPORT(gba_keys) void gba_keys(uint32_t k) { if (core) core->setKeys(core, k); }
+
+/* the picture as RGBA bytes (mGBA's 32-bit colour is R, G, B, X in memory): the fourth byte made 255 */
+EXPORT(gba_video) uint8_t* gba_video(void) {
+	uint8_t* p = (uint8_t*) video;
+	for (unsigned i = 3; i < vw * vh * 4; i += 4) p[i] = 255;
+	return p;
+}
+EXPORT(gba_width) unsigned gba_width(void) { return vw; }
+EXPORT(gba_height) unsigned gba_height(void) { return vh; }
+
+EXPORT(gba_state_size) size_t gba_state_size(void) { return core ? core->stateSize(core) : 0; }
+EXPORT(gba_state_save) int gba_state_save(void* buf) { return core && core->saveState(core, buf); }
+EXPORT(gba_state_load) int gba_state_load(const void* buf) { return core && core->loadState(core, buf); }
+
+static void* sram = NULL;
+EXPORT(gba_sram) size_t gba_sram(void** out) {
+	if (sram) { free(sram); sram = NULL; }
+	size_t n = core ? core->savedataClone(core, &sram) : 0;
+	*out = sram;
+	return n;
+}
+
+/* The clock, from the car's JavaScript (a plain number of milliseconds): WASI's own clock call passes a 64-bit number,
+ * which the car's Node 8 can't hand across. Used by cartridges with a clock (the real-time clock chip). */
+#include <time.h>
+#include <sys/time.h>
+#include <math.h>
+__attribute__((import_module("env"), import_name("now_ms"))) double now_ms(void);
+time_t time(time_t* t) { time_t v = (time_t) (now_ms() / 1000.0); if (t) *t = v; return v; }
+int clock_gettime(clockid_t c, struct timespec* ts) { double ms = now_ms(); ts->tv_sec = (time_t) (ms / 1000.0); ts->tv_nsec = (long) (fmod(ms, 1000.0) * 1e6); (void) c; return 0; }
+int gettimeofday(struct timeval* restrict tv, void* restrict tz) { double ms = now_ms(); tv->tv_sec = (time_t) (ms / 1000.0); tv->tv_usec = (suseconds_t) (fmod(ms, 1000.0) * 1e3); (void) tz; return 0; }

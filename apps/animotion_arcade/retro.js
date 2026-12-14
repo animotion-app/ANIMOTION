@@ -62,6 +62,7 @@ function mkdirs(d) { d.split(path.sep).reduce((a, part) => { const p = a ? path.
 class Retro {
     constructor(arcade) {
         this.arcade = arcade; this.ctx = arcade.ctx; this.log = arcade.log;
+        RetroCore.log = (m) => this.log.info(m);          // (mGBA's own few words)
         this.dir = path.join(this.ctx.dataDir, 'retro');
         mkdirs(path.join(this.dir, 'roms')); mkdirs(path.join(this.dir, 'saves'));
         this.lib = [];
@@ -277,7 +278,7 @@ class Retro {
             this.core = core; this.game = g; this.acc = 0; this.frames = 0; this.restartAsk = false; this.backOk = false; this.backAt = 0; this.perf = null; this.dtAvg = 0;
             this.cost = 0; this.skip = false;
             g.played = Date.now(); this._saveLib();
-            this.log.info('retro: playing ' + g.name + (fresh ? ' from the start' : ''));
+            this.log.info('retro: playing ' + g.name + (fresh ? ' from the start' : '') + (g.sys === 'gba' ? (core.engine === 'mgba' ? ' (mGBA)' : ' (the JavaScript GBA core: ' + (RetroCore.gbaWhy || '?') + ')') : ''));
             return true;
         } catch (e) {
             this.log.error('retro: ' + g.name + ' would not start: ' + (e && e.stack || e));

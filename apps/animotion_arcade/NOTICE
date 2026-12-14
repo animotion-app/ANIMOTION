@@ -38,6 +38,17 @@ LICENSE in the repository). The parts listed below keep their own licences.
    page, and lowered to Node 8 syntax by esbuild; not otherwise modified. It starts games straight from the cartridge:
    no Sega BIOS is used or included.
 
+10. gba.wasm (the Retro section's Game Boy Advance emulator since 0.9.6; gba_core.js stays as the fallback): the Game Boy
+   Advance core of mGBA 0.10.5, https://github.com/mgba-emu/mgba (tag 0.10.5), Copyright (c) 2013-2023 Jeffrey Pfau and
+   contributors, under the Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/; its full text is in the repository
+   at tools/gba_wasm/mgba/LICENSE). mGBA's source files are not modified; the exact files built, with the build script
+   (tools/gba_wasm/build.sh) and our small front end (tools/gba_wasm/gba_wasm.c), are in the repository under
+   tools/gba_wasm, which is where the source of the MPL-covered parts of gba.wasm can be had. Built for WebAssembly
+   with wasi-libc (https://github.com/WebAssembly/wasi-libc: Apache License 2.0 with LLVM Exceptions / MIT; its parts
+   from musl libc, MIT, Copyright (c) 2005-2020 Rich Felker et al.) and LLVM compiler-rt's builtins
+   (https://github.com/llvm/llvm-project, release 18.1.3: Apache License 2.0 with LLVM Exceptions). It uses mGBA's own
+   replacement for the console's BIOS: no Nintendo BIOS is needed or included.
+
 No games, BIOS or boot ROMs from the consoles' makers come with the app: players send their own games.
 
 MIT License

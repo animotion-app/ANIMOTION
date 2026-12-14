@@ -90,6 +90,11 @@ Development build on the `arcade` branch.
 `_blurBack`, a 40-row picture redone about 8 times a second). The phone's controller takes each game's look and is laid
 out from the phone's own screen (`server/arcade/phone.html` `layoutPad`), with the ANIMOTION logo in the middle.
 
+**Game Boy Advance (0.9.6):** played on mGBA 0.10.5's GBA core (MPL-2.0) in WebAssembly, `gba.wasm` with
+`gba_wasm.js`, built by `tools/gba_wasm/build.sh` (mGBA's files unchanged, our front end `gba_wasm.c`) for the car's
+original WebAssembly feature set. It can skip drawing frames that aren't shown. `gba_core.js` (IodineGBA) is the
+fallback when WebAssembly can't start (or with `ARCADE_GBA_JS=1`); the log says which one plays.
+
 **For the developer (0.9.5):** the phone's lobby has "Download the Arcade's log" (player 1 only): the car sends the last
 ~240 KB of `<data>/animotion_arcade.log` through the game room and the phone saves `animotion-arcade-log.txt`. While a
 controller shows, the phone's corner shows the round trip to the car ("Delay N ms"), and every 10 s of a Retro game the

@@ -3,7 +3,9 @@
  * retro_core.js - one face for the Retro section's emulators:
  *   NES                         nes_core.js  (jsnes, Apache-2.0)
  *   Game Boy / Game Boy Color   gb_core.js   (GameBoy-Online, MIT; a .gbc is 'gb': the core picks colour itself)
- *   Game Boy Advance            gba_core.js  (IodineGBA, MIT) with gba_bios.js (the Cult-of-GBA open BIOS, MIT)
+ *   Game Boy Advance            gba_wasm.js + gba.wasm (mGBA 0.10.5's GBA core in WebAssembly, MPL-2.0; its own BIOS
+ *                               replacement); if WebAssembly can't run, gba_core.js (IodineGBA, MIT) with gba_bios.js
+ *                               (the Cult-of-GBA open BIOS, MIT)
  *   SNES                        snes_core.js (SnesJs, MIT; no add-on chips: Super FX, DSP-1 and the like don't run)
  *   Master System / Game Gear   sms_core.js  (JSMoo's sms_gg, MIT; started straight from the cartridge: no Sega BIOS)
  * Sound is off in all of them (the car's sound path is still to be found).
@@ -305,7 +307,14 @@ const RetroCore = {
     BTN, SYS,
     open(sys, rom, sram) {
         if (sys === 'nes') return new NesCore(rom);
-        if (sys === 'gba') return new GbaCore(rom, sram);
+        if (sys === 'gba') {
+            // mGBA in WebAssembly (several times lighter on the car); the JavaScript core if it can't run here
+            const G = require('./gba_wasm');
+            if (G.available() && !process.env.ARCADE_GBA_JS) {
+                try { return new G.Core(rom, sram, RetroCore.log); } catch (e) { RetroCore.gbaWhy = String(e && e.message || e); }
+            } else RetroCore.gbaWhy = 'WebAssembly is not available';
+            return new GbaCore(rom, sram);
+        }
         if (sys === 'snes') return new SnesCore(rom, sram);
         if (sys === 'sms' || sys === 'gg') return new SmsCore(rom, sys);
         return new GbCore(rom, sram);
