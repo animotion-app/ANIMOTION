@@ -97,6 +97,24 @@ Setup (Shopify no longer gives a store a fixed token: the server swaps the app's
 deploy command `npx wrangler deploy --env test` (https://animotion-activate-test.abbas-03-aa.workers.dev). Its own code store (`LICENCES_TEST`), no webhook, and `TEST_SERVER`
 lets its admin page make a code for a given order number to try fulfilling end to end.
 
+## 6. Orders against codes: the report (growth playbook, Prompt 04)
+
+Shopify's paid orders and refunds are the money's truth; this server's codes are the activation's truth. The report sets
+one against the other. It only reads: it never changes an order or a code, and it shows codes and order numbers, never
+emails or VINs.
+
+- **On the admin page:** "Orders vs codes (last 30 days)". Or `GET /admin/report?days=30` with the admin key (1 to 60 days:
+  Shopify's `read_orders` scope covers the last 60).
+- **What it counts:** orders (paid, free, cancelled), money taken, refunded and net (in pence; set `VAT_RATE` = `20` to
+  add a net-of-VAT figure), codes (from orders, made by hand, on a car, switched off), the activation rate and fulfilled orders.
+- **What it flags:**
+  - `no-code`: a paid order with no code. The "Order payment" webhook may be down: check Shopify, then make the code by hand.
+  - `refunded-active`: refunded or cancelled, but its code still works. Switch it off on the admin page.
+  - `not-fulfilled`: on a car, but Shopify was never told. Use "Fulfil this code's order".
+  - `unknown-order`: a code whose order isn't among the shop's orders (deleted, a test order, or another product).
+- **Daily:** the hourly cron makes one report a day after `REPORT_HOUR` (UTC, default 7), keeps it as `report:latest`, and
+  emails `ALERT_EMAIL` when something doesn't match (needs `RESEND_API_KEY` and `MAIL_FROM`). Nothing to fix, no email.
+
 ## Managing codes
 
 Easiest: open `https://animotion-activate.abbas-03-aa.workers.dev/admin` (works on a phone), type the admin key, and make, list, free or switch off codes.
