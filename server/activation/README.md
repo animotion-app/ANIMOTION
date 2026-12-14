@@ -107,6 +107,10 @@ emails or VINs.
   Shopify's `read_orders` scope covers the last 60).
 - **What it counts:** orders (paid, free, cancelled), money taken, refunded and net (in pence; set `VAT_RATE` = `20` to
   add a net-of-VAT figure), codes (from orders, made by hand, on a car, switched off), the activation rate and fulfilled orders.
+- **Which cars:** each activation keeps the car's BMW model code (VIN letters 4 to 7, which say the model, not who owns it)
+  and, when the app sends `ver`, the app's version. The report counts the cars still switched on by model code and by
+  version; the admin list shows the model code next to each car. Codes activated before Dec 14 2026 get their model
+  code from the VIN they already have. The whole VIN stays out of the report.
 - **What it flags:**
   - `no-code`: a paid order with no code. The "Order payment" webhook may be down: check Shopify, then make the code by hand.
   - `refunded-active`: refunded or cancelled, but its code still works. Switch it off on the admin page.
