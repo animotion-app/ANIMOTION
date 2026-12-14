@@ -33,7 +33,7 @@ const SYS = RetroCore.SYS;
 const SYS_NAME = {}, SYS_COL = {};
 Object.keys(SYS).forEach((k) => { SYS_NAME[k] = SYS[k].name; SYS_COL[k] = SYS[k].col; });
 const KIND = RetroCore.kindOf;
-const SLOW_MS = 11;                      // a console frame costing more than this (on average): draw every other frame
+const SLOW_MS = 11;                      // while skipping, a drawn frame under 60% of this: draw every frame again
 const PER_PAGE = 8;
 const FORMATS = 'Add from your phone: NES .nes · Game Boy .gb .gbc · GBA .gba · SNES .sfc .smc · Master System .sms · Game Gear .gg · or a .zip of one · up to 32 MB';
 
@@ -74,7 +74,7 @@ class Retro {
         this.saveMsg = ''; this.saveMsgAt = 0;
         mkdirs(path.join(this.dir, 'covers')); mkdirs(path.join(this.dir, 'incoming'));
         try { fs.readdirSync(path.join(this.dir, 'incoming')).forEach((f) => fs.unlinkSync(path.join(this.dir, 'incoming', f))); } catch (e) { /* none */ }
-        this.cost = 0; this.skip = false; this.skipOdd = false;
+        this.cost = 0; this.skip = false; this.win = null; this.skipAt = 0; this.skipOdd = false;
         this.backAt = 0; this.backOk = false; this.backAspect = 1600 / 690; this.back = null; this.backTmp = null;
         this.covers = {};                    // id -> { img, w, h } once loaded
         this.coverJob = null;                // a game being played in the background for its cover
@@ -340,11 +340,18 @@ class Retro {
             this.acc -= per; n++; this.frames++;
         }
         if (this.acc > per * 3) this.acc = 0;          // a slow moment: carry on from now, not race to catch up
-        if (this.frames > 120) {
-            const was = this.skip;
-            if (!this.skip && this.cost > SLOW_MS) this.skip = true;
-            else if (this.skip && this.cost < SLOW_MS * 0.6) this.skip = false;
-            if (was !== this.skip) this.log.info('retro: ' + (this.skip ? 'drawing every other frame' : 'drawing every frame') + ' (' + this.cost.toFixed(1) + ' ms a drawn frame)');
+        // every other frame is drawn only when the game falls behind (under 93% of its frames a second over 2 s), not
+        // because a frame looks dear: mGBA's ~10 ms a frame on the car is nearly all the game itself and it kept up
+        // (59.7 a second), so halving the drawing only halved what was shown (37 -> 20 a second; 0.9.7's log).
+        // While skipping and keeping up, drawing every frame is tried again after 20 s (or at once when drawing is cheap).
+        const nowW = Date.now(), w = this.win || (this.win = { at: nowW, ran: 0 });
+        w.ran += n;
+        if (nowW - w.at >= 2000) {
+            const rate = w.ran * 1000 / (nowW - w.at), fps = SYS[this.game.sys].fps, behind = rate < fps * 0.93, was = this.skip;
+            if (!this.skip && behind && this.frames > 120) { this.skip = true; this.skipAt = nowW; }
+            else if (this.skip && !behind && (this.cost < SLOW_MS * 0.6 || nowW - this.skipAt > 20000)) this.skip = false;
+            if (was !== this.skip) this.log.info('retro: ' + (this.skip ? 'drawing every other frame' : 'drawing every frame') + ' (' + rate.toFixed(1) + ' frames a second, ' + this.cost.toFixed(1) + ' ms a drawn frame)');
+            this.win = { at: nowW, ran: 0 };
         }
         if (drew) {
             this.perf.shown++;
