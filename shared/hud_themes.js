@@ -271,6 +271,12 @@ const THEMES = {
     THEMES.gbk = Object.assign({}, THEMES.gb, { name: 'Game Boi Batman', fg: y, dim: [120, 98, 26, 255], accent: y, arc: y, line: y, head: y, gear: y,
         track: [44, 38, 14, 255], light: [235, 235, 240, 255], soft: [150, 150, 160, 255], label: [176, 176, 186, 255], ink: [16, 16, 18, 255] });
 })();
+// Game Boi Doctor Strange (layout gbs.json): gold ink on the dark LCD (fg); violet once the portal opens in Sport (fgS)
+(function () {
+    const g = [255, 180, 58, 255];
+    THEMES.gbs = Object.assign({}, THEMES.gb, { name: 'Game Boi Doctor Strange', fg: g, fgS: [214, 150, 255, 255], dim: [120, 84, 26, 255], accent: g, arc: g,
+        line: g, head: g, gear: g, track: [52, 36, 14, 255], light: [235, 232, 245, 255], soft: [150, 146, 168, 255], label: [176, 172, 196, 255], ink: [16, 14, 22, 255] });
+})();
 // Game Boi HUD (layouts gb / gb_sport in Custom HUDs): the cluster's LCD colours lit on the black HUD, lime for Comfort, amber for Sport
 (function () {
     const mk = (name, fg, dim) => Object.assign({}, THEMES.mario, { name, fg, dim, gold: fg, arc: fg, line: fg, head: fg, gear: fg, accent: fg, track: dim.slice(0, 3).concat(96) });
@@ -280,6 +286,8 @@ const THEMES = {
     THEMES.gbb_hud_sport = mk('Game Boi Goku', [102, 186, 255, 255], [70, 140, 210, 255]);      // and blue in Sport
     THEMES.gbc_hud = mk('Game Boi Charizard', [255, 190, 70, 255], [205, 145, 45, 255]);      // Game Boi Charizard: amber in every mode
     THEMES.gbk_hud = mk('Game Boi Batman', [255, 212, 51, 255], [190, 150, 30, 255]);          // Game Boi Batman: yellow in every mode
+    THEMES.gbs_hud = mk('Game Boi Doctor Strange', [255, 180, 58, 255], [200, 136, 40, 255]);  // Game Boi Doctor Strange: gold in Comfort
+    THEMES.gbs_hud_sport = mk('Game Boi Doctor Strange', [214, 150, 255, 255], [160, 100, 210, 255]);   // and violet in Sport
 })();
 // Beerus Space (layout bs.json): the cartoon font's two tones, white fading to ice blue inside a blue outline in Comfort,
 // to pink inside a purple outline in Sport (text "sportColor2" / "sportOutline"); the glow in the outline colour

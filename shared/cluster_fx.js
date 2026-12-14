@@ -38,6 +38,7 @@ const LOOKS = {
     gb: { style: 'boot', color: [0.61, 0.74, 0.06], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.06, 0.22, 0.06], mapSide: 1 } },
     gbc: { style: 'boot', color: [1.0, 0.69, 0.13], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.32, 0.12, 0.03], mapSide: 1 } },
     gbb: { style: 'boot', color: [0.4, 0.73, 1.0], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.06, 0.14, 0.32], mapSide: 1 } },
+    gbs: { style: 'boot', color: [0.84, 0.59, 1.0], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.5, 0.3, 0.7], mapSide: 1 } },
     gbk: { style: 'boot', color: [1.0, 0.83, 0.2], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.55, 0.45, 0.12], mapSide: 1 } },
 };
 const DEFAULT_LOOK = { style: 'iris', color: [0.55, 0.75, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1 } };
