@@ -21,7 +21,7 @@
  * Uniforms (all layers): u_size (w, h, the layer's x, y on the panel), u_clock (s, the theme clock).
  *   gbkpic   u_tex, u_art (the art's w, h: the texture is twice as high), u_pic (x, y, w, h in the layer), u_k (sport 0/1,
  *            energy 0..1 (speed in Comfort, revs in Sport), eye glow 0..1, lightning 0..1)
- *   gbbats   u_size.z the bat's number (its sway and blink), u_f (flying 0/1, wings down 0/1, facing left 0/1, 0)
+ *   gbbats   u_size.z the bat's number (its sway and blink), u_f (flying 0/1, wings down 0/1, facing left 0/1, on the HUD 0/1)
  *   gbstorm  u_k (sport 0..1, glitch 0..1, lightning 0..1, rain 0..1), u_sig (the bat-signal's start on the clock (or -100),
  *            its strength 0..1, the strike's seed 0..1, 0)
  */
@@ -126,7 +126,9 @@ const BATS_FS = HEAD.concat(rowFn('hangK', bits(HANG_ROWS, 'ke')), rowFn('hangE'
     '            e = mix(bitAt(flyAE(c.y), cx, 15.0), bitAt(flyBE(c.y), cx, 15.0), u_f.y);',
     '        }',
     '    }',
-    '    gl_FragColor = vec4(mix(BODY, EYE, e), 1.0) * k;',
+    // on the HUD (u_f.w 1) a yellow bat with see-through eyes: dark shows faint on the glass
+    '    vec4 c = u_f.w > 0.5 ? vec4(1.0, 0.83, 0.20, 1.0) * (1.0 - e) : vec4(mix(BODY, EYE, e), 1.0);',
+    '    gl_FragColor = c * k;',
     '}',
 ]).join('\n');
 

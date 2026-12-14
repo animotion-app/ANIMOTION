@@ -5331,6 +5331,18 @@ class HudApp {
             x.last = key;
             x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
         } else if (w.type === 'gbbats') {
+            if (w.ride) {
+                // the Game Boi Batman HUD's bat: flies under the rev bar at the tip of the lit segments ("bar": its x, w), flapping
+                const rpm = this._raw('rpm'), r = isNum(this.rpmF) ? this.rpmF : rpm, bar = w.bar || [140, 520];
+                const fr = Math.min(1, Math.max(0, (isNum(r) ? r : 0) / 8000));
+                const bx = Math.max(w.x, Math.round(bar[0] + fr * bar[1] - w.w / 2)), ts = isNum(this.marioTs) ? this.marioTs : 0;
+                if (force || !x.at || x.at[0] !== bx) { x.at = [bx, w.y]; x.c.set(x.ref, { x: bx, y: w.y }); }
+                const f = [1, Math.floor(ts * 9) % 2, 0, 1], key = f.join('|');
+                if (!force && key === x.last) return;
+                x.last = key;
+                x.c.uniform(x.ref, 'u_f', f, { type: 'vec4' });
+                return;
+            }
             // one bat: on its perch, or (a flight) its layer moved along its path this frame (shared/gbkdash.js flight)
             const fx = this._gbkFx();
             const fl = fx.flying ? GBK.flight(w.bat || 0, (isNum(this.marioTs) ? this.marioTs : 0) - fx.flyAt) : null;

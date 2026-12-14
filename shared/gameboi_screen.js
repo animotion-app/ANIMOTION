@@ -14,6 +14,11 @@
  *
  * Game Boi Goku (screens_tab.js): the same console, silver in Comfort and Eco Pro, blue in Sport (palettes silver / blue).
  *
+ * Game Boi Batman (o.batman): the cluster's black console (body, bezel, yellow A / B) with the black LCD and yellow ink
+ * (palette batman), eight pixel bats hanging along the top that sway and blink, light rain on the LCD; in Sport heavier
+ * rain, lightning flashing the LCD now and then, and every 25 to 45 s the bats fly round the whole screen and back
+ * (batScene below; the same original pixel bats as the cluster's, shared/gbkdash.js).
+ *
  * draw(cv, d, o): d = car.data(); o = { palette, us, tempF, redline, media, fuel, now, charizard, sport }. Returns the tap areas.
  */
 const Pocket = require('./pocket');
@@ -21,13 +26,16 @@ const GLYPH = Pocket.GLYPH;
 
 const SW = 1600;
 // the Game Boi cluster's colours
-const BODY = { body: '#d8d8d4', shadow: '#9c9c98', pad: '#2f2f35', bezel: '#4b4b57', edge: '#2a2a30', led: '#e8332b', ledOff: '#7a2a26', pill: '#b4b4b8', btn: '#a8325e', btnEdge: '#6e1f3d', label: '#1e1e22', soft: '#cdcdd2', white: '#f5f5f5' };
+const BODY_BAT = { body: '#141418', shadow: '#040406', pad: '#36363e', bezel: '#28282e', edge: '#0a0a0c', led: '#e8332b', ledOff: '#7a2a26', pill: '#3a3a42', btn: '#ffcc28', btnEdge: '#a87c0a', label: '#b0b0ba', soft: '#9696a0', white: '#ebebf0' };
+const BODY_GREY = { body: '#d8d8d4', shadow: '#9c9c98', pad: '#2f2f35', bezel: '#4b4b57', edge: '#2a2a30', led: '#e8332b', ledOff: '#7a2a26', pill: '#b4b4b8', btn: '#a8325e', btnEdge: '#6e1f3d', label: '#1e1e22', soft: '#cdcdd2', white: '#f5f5f5' };
+const BODY = BODY_GREY;                 // Charizard's melt (grey console)
 // LCD shades, lightest to darkest: the LCD, unlit segments, mid (artist, scale), ink. lime and amber are the cluster's own.
 const PALETTES = {
     lime:  ['#bada4c', '#a3c23d', '#5d7a1c', '#10180a'],
     amber: ['#f2b23a', '#d39628', '#8b5a1d', '#10180a'],
     silver: ['#b2bab6', '#98a09d', '#56606a', '#10161c'],       // Game Boi Goku in Comfort (the cluster's grey LCD)
     blue: ['#66baff', '#4e9ce2', '#1f4f86', '#081426'],         // Game Boi Goku in Sport (the cluster's blue LCD)
+    batman: ['#090908', '#2c260e', '#7a6214', '#ffd433'],       // Game Boi Batman: a black LCD, yellow ink (the cluster's)
     green: Pocket.PALETTES.green, ice: Pocket.PALETTES.ice, mono: Pocket.PALETTES.mono,
 };
 const G = {
@@ -134,8 +142,61 @@ function melt(cv, pal, sport, now) {
     }
 }
 
+// Game Boi Batman's bats (the cluster's art, shared/gbkdash.js): hanging (7 x 9) and flying (15 x 7, two wing frames)
+const BAT_HANG = ['..X.X..', '..XXX..', '.XXXXX.', 'XXXXXXX', 'XXXXXXX', 'XXeXeXX', '.XXXXX.', '.XX.XX.', '.X...X.'];
+const BAT_FLY = [['X.............X', 'XX...........XX', '.XX...X.X...XX.', '.XXX.XXXXX.XXX.', '..XXXXeXeXXXX..', '....XXXXXXX....', '......XXX......'],
+    ['......X.X......', '....XXXXXXX....', '..XXXXeXeXXXX..', '.XXXX.XXX.XXXX.', 'XXX...XXX...XXX', 'XX.....X.....XX', 'X.............X']];
+const PERCH = [330, 410, 500, 590, 1010, 1100, 1190, 1270];
+const bat = { nextFly: 0, flyAt: -1, nextStrike: 0, strikeAt: -1 };
+function sprite(cv, rows, x, y, k, flip, body, eye) {
+    const w = rows[0].length;
+    rows.forEach((row, r) => row.split('').forEach((ch, q) => {
+        if (ch === '.') return;
+        cv.fillRect(Math.round(x + (flip ? w - 1 - q : q) * k), Math.round(y + r * k), k, k, ch === 'e' ? eye : body);
+    }));
+}
+/** The bats, the rain and the lightning over a drawn Game Boi Batman console (screen px). */
+function batScene(cv, sport, now) {
+    const t = now / 1000, [lx, ly, lw, lh] = G.LCD;
+    if (!bat.nextFly) { bat.nextFly = now + 8000; bat.nextStrike = now + 3000; }
+    // rain on the LCD: short slanted streaks, lighter in Comfort
+    const n = sport ? 46 : 28, a = sport ? '66' : '44';
+    for (let i = 0; i < n; i++) {
+        const h1 = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1, h2 = Math.abs(Math.sin(i * 78.233) * 12345.678) % 1;
+        const sp = 90 + 80 * h2 + (sport ? 60 : 0), y = ly + ((h1 * lh + t * sp) % lh), x = lx + 8 + ((h2 * (lw - 20) + (y - ly) * 0.25) % (lw - 16));
+        const len = Math.min(sport ? 14 : 10, ly + lh - 6 - y);
+        if (len > 2) cv.fillRect(Math.round(x), Math.round(y), 3, Math.round(len), '#d9b84a' + a);
+    }
+    // lightning (Sport): two flashes over the LCD, every 6 to 14 s
+    if (sport && now >= bat.nextStrike) { bat.strikeAt = now; bat.nextStrike = now + 6000 + Math.random() * 8000; }
+    const se = now - bat.strikeAt;
+    if (sport && bat.strikeAt > 0 && se < 450) {
+        const f = se < 90 ? 1 : se < 170 ? 0.2 : se < 260 ? 0.85 : Math.max(0, 0.85 - (se - 260) / 190);
+        cv.roundRect(lx, ly, lw, lh, G.LCD[4], '#fff2c0' + Math.round(f * 70).toString(16).padStart(2, '0'));
+    }
+    // the bats: hanging along the top; in Sport now and then a flight round the whole screen (5 s)
+    if (sport && bat.flyAt < 0 && now >= bat.nextFly) { bat.flyAt = now; bat.nextFly = now + 25000 + Math.random() * 20000; }
+    if (!sport && now >= bat.nextFly) bat.nextFly = now + 8000;
+    const ft = bat.flyAt >= 0 ? (now - bat.flyAt) / 1000 : -1;
+    if (ft > 5) bat.flyAt = -1;
+    const k = 4, sm = (a0, b0, x) => { const q = Math.min(1, Math.max(0, (x - a0) / (b0 - a0))); return q * q * (3 - 2 * q); };
+    PERCH.forEach((px, i) => {
+        if (ft >= 0 && ft <= 5) {
+            const e = sm(0, 1.1, ft) * (1 - sm(3.8, 5, ft)), dir = i % 2 ? -1 : 1;
+            const pos = (tt) => { const aa = (i * 0.79) + dir * tt * (1.3 + 0.1 * i); return [px + (800 + 620 * Math.cos(aa) - px) * e, 8 + (260 + 190 * Math.sin(aa * 1.4 + i) - 8) * e]; };
+            const [x, y] = pos(ft), [x2] = pos(ft + 0.05);
+            sprite(cv, BAT_FLY[Math.floor(ft * 9 + i) % 2], x - 30, y - 14, k, x2 < x, '#55555f', '#ffd433');
+        } else {
+            const sway = Math.round(Math.sin(t * 0.9 + i * 1.7) * 1.4) * k;
+            const eye = (t * 0.23 + i * 0.37) % 1 < 0.08 ? '#55555f' : '#ffd433';
+            sprite(cv, BAT_HANG, px + sway, 6, k, false, '#55555f', eye);
+        }
+    });
+}
+
 let carX = 0, lastT = 0;
 function draw(cv, d, o) {
+    const BODY = o.batman ? BODY_BAT : BODY_GREY;
     const pal = PALETTES[o.palette] || PALETTES.lime, now = o.now || Date.now();
     const us = o.us !== false, tF = !!o.tempF, red = o.redline || 7000;
     const rpm = isNum(d.rpm) ? d.rpm : 0, kmh = isNum(d.speed) ? d.speed : 0;
@@ -238,6 +299,7 @@ function draw(cv, d, o) {
         windowText(p, 'NO MUSIC', inX, inW, 44, now, ink);
     }
     if (o.charizard) melt(cv, pal, !!o.sport, now);
+    if (o.batman) batScene(cv, !!o.sport, now);
     return { styleBtn: G.A, unitsBtn: G.B, designBtn: G.PILLS[0], startBtn: G.PILLS[1] };
 }
 

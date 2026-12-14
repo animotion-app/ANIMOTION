@@ -116,7 +116,13 @@ class Page {
         return o ? o[1] : String(v);
     }
     /** a layout's short name: "Off (BMW's own cluster)" -> "BMW's own" */
-    layoutName(v) { return v === 'off' ? "BMW's own" : v === 'same' ? 'Same' : this.optLabel('hudLayout', v); }
+    layoutName(v) {
+        if (v === 'off') return "BMW's own";
+        if (v === 'same') return 'Same';
+        // a Sport twin (gb_sport ...): not in the list itself, so its theme's name and Sport (it showed "gbk_sport", Dec 14 2026)
+        const m = /^(.+)_sport$/.exec(v || ''), l = this.optLabel('hudLayout', v);
+        return m && l === v && this.optLabel('hudLayout', m[1]) !== m[1] ? this.optLabel('hudLayout', m[1]) + ' Sport' : l;
+    }
     /** The drive mode cells: Comfort, Sport, Eco Pro, and Hybrid / Electric on a plug-in hybrid (Cluster Themes). */
     modes() {
         const phev = this.item('inHybrid') && (this.hud.phevSeen || this.get('inHybrid') !== 'same' || this.get('inElectric') !== 'same');
