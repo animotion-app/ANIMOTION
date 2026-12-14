@@ -1,0 +1,97 @@
+'use strict';
+/**
+ * retro_worker.js - a Retro game in its own process (on another of the car's four cores), started by
+ * retro_remote.js. The app's own loop then only puts pictures on the screen: on the car the SNES costs ~15 ms a frame
+ * and a heavy GBA scene ~14 ms, a whole core at 60 a second, which in one process left time to show only 6-12 frames
+ * a second (0.9.7's log).
+ *
+ * It runs the console by its own clock (about 60 frames a second), draws a frame only when the app has taken the last
+ * one ('ack'), and writes the picture's RGBA bytes on fd 4. It keeps the game's saves itself, so they are written even
+ * when the app goes away without warning ('disconnect').
+ *
+ * Messages from the app (IPC):
+ *   { t:'open', sys, rom, sram, state, fresh }   rom: the game file; sram / state: where its saves live
+ *   { t:'keys', c, b }   { t:'ack' }   { t:'pause', on, why }   { t:'save', why }   { t:'quit', why }
+ * To the app:
+ *   { t:'started', w, h, engine, why }   { t:'failed', err }   { t:'saved', why, ok, err }   { t:'log', l }
+ *   { t:'perf', ran, drawn, cost, span }   (every 10 s: frames run and drawn, ms a frame)
+ */
+const fs = require('fs');
+const net = require('net');
+const RetroCore = require('./retro_core');
+
+let core = null, opt = null, per = 1000 / 60, paused = false, ready = true, out = null;
+let t0 = 0, n = 0, timer = null, sinceSave = 0;
+const pf = { at: Date.now(), ran: 0, drawn: 0, cost: 0 };
+
+function send(m) { try { process.send(m); } catch (e) { /* the app is gone */ } }
+RetroCore.log = (l) => send({ t: 'log', l });
+
+function save(why) {
+    if (!core || !opt) return;
+    try {
+        fs.writeFileSync(opt.state, JSON.stringify(core.save()));
+        if (core.sram) { const s = core.sram(); if (s && s.length) fs.writeFileSync(opt.sram, JSON.stringify(s)); }
+        send({ t: 'saved', why, ok: true });
+    } catch (e) { send({ t: 'saved', why, ok: false, err: String(e && e.message || e) }); }
+}
+
+function open(m) {
+    opt = m;
+    try {
+        out = new net.Socket({ fd: 4, readable: false, writable: true });
+        out.on('error', () => { out = null; });
+        const rom = fs.readFileSync(m.rom);
+        let sram = null;
+        try { sram = JSON.parse(fs.readFileSync(m.sram, 'utf8')); } catch (e) { /* none */ }
+        core = RetroCore.open(m.sys, rom, sram && sram.length ? sram : null);
+        if (!m.fresh) { try { core.load(JSON.parse(fs.readFileSync(m.state, 'utf8'))); } catch (e) { /* no save: from the start */ } }
+        per = 1000 / RetroCore.SYS[m.sys].fps;
+        send({ t: 'started', w: core.w, h: core.h, engine: core.engine || '', why: RetroCore.gbaWhy || '' });
+        t0 = Date.now(); n = 0;
+        step();
+    } catch (e) {
+        send({ t: 'failed', err: String(e && e.stack || e) });
+        setTimeout(() => process.exit(1), 50);
+    }
+}
+
+/** One turn of the clock: the frames due (at most 3; further behind, it carries on from now), the last one drawn
+ *  when the app is ready for it. */
+function step() {
+    timer = null;
+    if (!core) return;
+    const now = Date.now();
+    if (paused) { t0 = now; n = 0; timer = setTimeout(step, 50); return; }
+    let due = Math.floor((now - t0) / per) - n;
+    if (due > 3) { n = Math.floor((now - t0) / per) - 1; due = 1; }
+    for (let i = 0; i < due; i++) {
+        const draw = i === due - 1 && ready && !!out;
+        const a = Date.now();
+        try { core.frame(draw); } catch (e) { send({ t: 'failed', err: 'the game stopped: ' + String(e && e.message || e) }); core = null; return; }
+        pf.cost += Date.now() - a; pf.ran++; n++;
+        if (draw) {
+            ready = false; pf.drawn++;
+            out.write(Buffer.from(core.rgba));         // a copy: the core draws into its own buffer again
+        }
+        if (++sinceSave >= 3600) { sinceSave = 0; save('every minute'); }
+    }
+    const t = Date.now();
+    if (t - pf.at >= 10000) {
+        send({ t: 'perf', ran: pf.ran, drawn: pf.drawn, cost: pf.ran ? pf.cost / pf.ran : 0, span: (t - pf.at) / 1000 });
+        pf.at = t; pf.ran = 0; pf.drawn = 0; pf.cost = 0;
+    }
+    timer = setTimeout(step, Math.max(1, t0 + (n + 1) * per - Date.now()));
+}
+
+process.on('message', (m) => {
+    if (!m || !m.t) return;
+    if (m.t === 'open') open(m);
+    else if (m.t === 'keys') { if (core) core.buttons(m.c, m.b); }
+    else if (m.t === 'ack') ready = true;
+    else if (m.t === 'pause') { const was = paused; paused = !!m.on; if (paused && !was && m.why) save(m.why); }
+    else if (m.t === 'save') save(m.why);
+    else if (m.t === 'quit') { if (m.why) save(m.why); core = null; process.exit(0); }
+});
+// the app went (closed, or stopped without a word): keep where the game was, then go too
+process.on('disconnect', () => { if (core) save('closing'); process.exit(0); });

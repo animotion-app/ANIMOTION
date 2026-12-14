@@ -207,7 +207,7 @@ class Arcade {
         if (!this.parked() || this.view === 'game') return;
         if (this.retro.play(id)) { this.view = 'retro'; this.last = Date.now(); Object.keys(this.players).forEach((p) => this._phoneMode(Number(p))); }
     }
-    retroQuit() { this.retro.save('quit'); this.retro.core = null; this.retro.game = null; this.view = 'lobby'; this.section = 'retro'; this._lobbyAll(); }
+    retroQuit() { this.retro.quit(); this.view = 'lobby'; this.section = 'retro'; this._lobbyAll(); }
     newRoom() { this.link.newRoom(); this.players = {}; }
 
     /** Called every frame before drawing: the game's clock, paused while the car moves. */
@@ -232,7 +232,7 @@ class Arcade {
         if (this.view === 'lobby') { try { this.retro.idle(); } catch (e) { this.log.warn('retro covers: ' + (e && e.message || e)); } }
         if (this.view === 'retro') {
             this.retro.tick(dt, moving);
-            if (!moving && this.retro.frames && this.retro.frames % 3600 === 0) this.retro.save('every minute');
+            if (!moving && this.retro.core && !this.retro.core.remote && this.retro.frames && this.retro.frames % 3600 === 0) this.retro.save('every minute');
             return;
         }
         if (this.view !== 'game' || !this.game || moving) return;

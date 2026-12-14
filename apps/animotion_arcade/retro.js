@@ -22,6 +22,7 @@ const crypto = require('crypto');
 const R = require('./kit/record');
 const A = require('./art');
 const RetroCore = require('./retro_core');
+const RemoteCore = require('./retro_remote');
 const Unzip = require('./unzip');
 const GAME_EXTS = ['nes', 'gb', 'gbc', 'gba', 'agb', 'sfc', 'smc', 'sms', 'gg'];
 
@@ -269,6 +270,44 @@ class Retro {
     play(id, fresh) {
         const g = this.lib.find((x) => x.id === id);
         if (!g) return false;
+        if (this.core && this.core.remote) this.core.close('');
+        if (!this.inProc && !process.env.ARCADE_INPROC) return this._playRemote(g, fresh);
+        return this._playHere(g, fresh);
+    }
+    /** The game in its own process (retro_worker.js) on another core: this app only shows its pictures. If that
+     *  process can't run on this car, the game plays here instead (and so do the next ones). */
+    _playRemote(g, fresh) {
+        const id = g.id;
+        const core = new RemoteCore({ sys: g.sys, rom: path.join(this.dir, 'roms', id), sram: this._sramPath(id), state: this._savePath(id), fresh: !!fresh },
+            this.log, (ev, m) => {
+                if (ev === 'saved') {                           // (also after quitting: its process saves, then goes)
+                    if (m.ok) { if (this.core === core) { this.saveMsg = 'Saved'; this.saveMsgAt = Date.now(); this._changed(); } this.log.info('retro: saved ' + g.name + (m.why ? ' (' + m.why + ')' : '')); }
+                    else this.log.warn('retro: save failed: ' + m.err);
+                    return;
+                }
+                if (this.core !== core) return;
+                if (ev === 'started') {
+                    this.log.info('retro: playing ' + g.name + (fresh ? ' from the start' : '') + ' (own process'
+                        + (g.sys === 'gba' ? (core.engine === 'mgba' ? ', mGBA' : ', the JavaScript GBA core: ' + (core.why || '?')) : '') + ')');
+                } else if (ev === 'failed') {
+                    if (core.spawnFailed) {
+                        this.log.warn('retro: the game\'s own process ' + core.err + '; playing it in the app');
+                        this.inProc = true; core.close('');
+                        this.core = null; this._playHere(g, fresh); this._changed();
+                    } else {
+                        this.log.error('retro: ' + g.name + (core.started ? ' stopped: ' : ' would not start: ') + core.err);
+                        core.close('');
+                        this.core = null; this.saveMsg = core.started ? 'The game stopped' : g.name + ' would not start'; this.saveMsgAt = Date.now(); this._changed();
+                    }
+                } else if (ev === 'perf') { this.rperf = m; this._perfLine(); }
+            });
+        this.core = core; this.game = g; this.acc = 0; this.frames = 0; this.restartAsk = false; this.backOk = false; this.backAt = 0; this.perf = null; this.dtAvg = 0;
+        this.cost = 0; this.skip = false; this.win = null; this.skipAt = 0; this.rperf = null; this.wasMoving = false;
+        g.played = Date.now(); this._saveLib();
+        return true;
+    }
+    _playHere(g, fresh) {
+        const id = g.id;
         try {
             const rom = fs.readFileSync(path.join(this.dir, 'roms', id));
             let sram = null;
@@ -278,7 +317,7 @@ class Retro {
             this.core = core; this.game = g; this.acc = 0; this.frames = 0; this.restartAsk = false; this.backOk = false; this.backAt = 0; this.perf = null; this.dtAvg = 0;
             this.cost = 0; this.skip = false;
             g.played = Date.now(); this._saveLib();
-            this.log.info('retro: playing ' + g.name + (fresh ? ' from the start' : '') + (g.sys === 'gba' ? (core.engine === 'mgba' ? ' (mGBA)' : ' (the JavaScript GBA core: ' + (RetroCore.gbaWhy || '?') + ')') : ''));
+            this.log.info('retro: playing ' + g.name + (fresh ? ' from the start' : '') + (this.inProc ? ' (in the app)' : '') + (g.sys === 'gba' ? (core.engine === 'mgba' ? ' (mGBA)' : ' (the JavaScript GBA core: ' + (RetroCore.gbaWhy || '?') + ')') : ''));
             return true;
         } catch (e) {
             this.log.error('retro: ' + g.name + ' would not start: ' + (e && e.stack || e));
@@ -290,6 +329,7 @@ class Retro {
     /** Where you left off, kept now (quitting, the car moving, the app going). */
     save(why) {
         if (!this.core || !this.game) return;
+        if (this.core.remote) { this.core.saveNow(why); return; }       // its process writes them ('saved')
         try {
             fs.writeFileSync(this._savePath(this.game.id), JSON.stringify(this.core.save()));
             if (this.core.sram) { const s = this.core.sram(); if (s && s.length) fs.writeFileSync(this._sramPath(this.game.id), JSON.stringify(s)); }
@@ -297,8 +337,10 @@ class Retro {
             this.log.info('retro: saved ' + this.game.name + (why ? ' (' + why + ')' : ''));
         } catch (e) { this.log.warn('retro: save failed: ' + e.message); }
     }
-    stop() { this.save('closing'); this.core = null; this.game = null; }
-    restart() { if (this.game) { const id = this.game.id; this.core = null; this.play(id, true); } }
+    stop() { if (this.core && this.core.remote) this.core.close('closing'); else this.save('closing'); this.core = null; this.game = null; }
+    /** Back to the lobby: where the game was kept first. */
+    quit() { if (this.core && this.core.remote) this.core.close('quit'); else this.save('quit'); this.core = null; this.game = null; }
+    restart() { if (this.game) { const id = this.game.id; if (this.core && this.core.remote) this.core.close(''); this.core = null; this.play(id, true); } }
 
     /** Controller 1 and 2: the first two phones in the room. */
     controllerOf(p) { const on = this.arcade._on(); const i = on.findIndex((x) => x.p === p); return i >= 0 && this.game && i < SYS[this.game.sys].players ? i + 1 : 0; }
@@ -319,6 +361,19 @@ class Retro {
      *  drawn; when the console costs too much to draw every frame (the SNES on a slow day), every other one is. */
     tick(dt, moving) {
         if (!this.core) return;
+        if (this.core.remote) {
+            const c = this.core;
+            if (moving !== this.wasMoving) { this.wasMoving = moving; c.pause(moving, moving ? 'the car moved' : ''); }
+            this._perfTick(dt, 0);
+            if (c.frame && c.rgba) {
+                this.perf.shown++; this.frames++;              // (pictures shown: its process keeps its own count and saves)
+                R.setImage(IMG, c.w, c.h, c.rgba);
+                c.ack();
+                const now = Date.now();
+                if (now - this.backAt >= BACK_MS) { this.backAt = now; this._blurBack(); }
+            }
+            return;
+        }
         if (moving) { if (!this.pausedSaved) { this.pausedSaved = true; this.save('the car moved'); } this.acc = 0; return; }
         this.pausedSaved = false;
         const per = 1 / SYS[this.game.sys].fps;
@@ -366,11 +421,23 @@ class Retro {
     _perfTick(dt, want) {
         const pf = this.perf || (this.perf = { at: Date.now(), ran: 0, shown: 0, gaps: 0, gapSum: 0, gapMax: 0, costMax: 0 });
         pf.ran += want; pf.gaps++; pf.gapSum += dt; if (dt > pf.gapMax) pf.gapMax = dt;
+        if (this.core && this.core.remote) return;           // its line is written when its process reports (_perfLine)
         const now = Date.now(), span = (now - pf.at) / 1000;
         if (span < 10) return;
         const lat = this.arcade.latReport ? this.arcade.latReport() : '';
         this.log.info('retro perf: ' + SYS[KIND(this.game)].label + ' ' + (pf.ran / span).toFixed(1) + ' frames a second run, ' + (pf.shown / span).toFixed(1) + ' shown'
             + ' (a shown frame ' + this.cost.toFixed(1) + ' ms' + (this.skip ? ', every other frame' : '') + '), loop every ' + (pf.gapSum / Math.max(1, pf.gaps) * 1000).toFixed(1) + ' ms (longest ' + Math.round(pf.gapMax * 1000) + ')'
+            + (lat ? ', phone round trip ' + lat : ''));
+        this.perf = { at: now, ran: 0, shown: 0, gaps: 0, gapSum: 0, gapMax: 0, costMax: 0 };
+    }
+    /** A game in its own process: every 10 s it says what it ran and what a frame cost; with what this app showed and
+     *  how its loop ticked, that is the line. */
+    _perfLine() {
+        const r = this.rperf, pf = this.perf;
+        if (!r || !pf || !this.game) return;
+        const now = Date.now(), span = Math.max(0.5, (now - pf.at) / 1000), lat = this.arcade.latReport ? this.arcade.latReport() : '';
+        this.log.info('retro perf: ' + SYS[KIND(this.game)].label + ' (own process) ' + (r.ran / r.span).toFixed(1) + ' frames a second run (a frame ' + r.cost.toFixed(1) + ' ms), '
+            + (pf.shown / span).toFixed(1) + ' shown, loop every ' + (pf.gapSum / Math.max(1, pf.gaps) * 1000).toFixed(1) + ' ms (longest ' + Math.round(pf.gapMax * 1000) + ')'
             + (lat ? ', phone round trip ' + lat : ''));
         this.perf = { at: now, ran: 0, shown: 0, gaps: 0, gapSum: 0, gapMax: 0, costMax: 0 };
     }

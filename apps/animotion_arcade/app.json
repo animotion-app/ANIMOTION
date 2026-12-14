@@ -2,7 +2,7 @@
   "id": "animotion_arcade",
   "title": "ANIMOTION Arcade",
   "description": "Party games on your BMW's centre screen while you're parked, with everyone's phone as the controller. Scan the code to join, up to four players: Kart Racer, Sumo Bumpers, Draw & Guess, Mini Golf, Four in a Row and Tank Duel, and a Retro section for your own NES, Game Boy, Game Boy Advance, SNES, Master System and Game Gear games (none included). Games pause as soon as the car moves. Development build: test branch only.",
-  "version": "0.9.8",
+  "version": "0.9.9",
   "internet": true,
   "maxDiskUsage": 335544320,
   "vendor": "custom",

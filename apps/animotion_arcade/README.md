@@ -90,6 +90,11 @@ Development build on the `arcade` branch.
 `_blurBack`, a 40-row picture redone about 8 times a second). The phone's controller takes each game's look and is laid
 out from the phone's own screen (`server/arcade/phone.html` `layoutPad`), with the ANIMOTION logo in the middle.
 
+**Its own process (0.9.9):** a Retro game plays in a child process on another of the car's cores
+(`retro_worker.js`, started by `retro_remote.js`): it keeps the console's clock and the game's saves, and sends a
+picture whenever the app has shown the last one; the app's loop only shows it. If the car won't run the process, the
+game plays in the app (or set `ARCADE_INPROC=1`).
+
 **Game Boy Advance (0.9.6):** played on mGBA 0.10.5's GBA core (MPL-2.0) in WebAssembly, `gba.wasm` with
 `gba_wasm.js`, built by `tools/gba_wasm/build.sh` (mGBA's files unchanged, our front end `gba_wasm.c`) for the car's
 original WebAssembly feature set. It can skip drawing frames that aren't shown. `gba_core.js` (IodineGBA) is the
