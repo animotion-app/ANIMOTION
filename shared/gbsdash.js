@@ -150,6 +150,49 @@ const FX_FS = HEAD.concat([
     '}',
 ]).join('\n');
 
+// --- the HUD's portal (a gbsfx with "hud": true in hudw/layouts gbs and gbs_sport) ----------------------------------------
+// The same portal on the HUD, round the gear box: in Sport a ring of gold and violet sparks sweeps out over the HUD (as its
+// theme turns violet), then orbs circle the readout, stars twinkle and a circle of runes turns round the gear; back in as it
+// closes. Its layer stays inside the HUD layout's own box, so it moves with it and never covers the Waze window.
+const HUD_PORTAL = { x: 430, y: 298, r: 460 };
+const HUD_FX_FS = HEAD.concat([
+    'uniform vec4 u_portal;',
+    'void main() {',
+    '    vec2 p = v_uv * u_size.xy + u_size.zw;',
+    '    float t = u_clock, open = u_portal.w, r = u_portal.z;',
+    '    vec2 pq = floor(p / 4.0) * 4.0 + 2.0;',
+    '    vec4 o = vec4(0.0);',
+    '    vec2 d = pq - u_portal.xy; float L = length(d), a = atan(d.y, d.x);',
+    '    if (r > 4.0 && r < ' + f(HUD_PORTAL.r - 10) + ') {',
+    '        float band = exp(-pow((L - r) / 8.0, 2.0));',
+    '        float sp = step(0.5, h2(vec2(floor(a * 40.0 + t * 9.0), floor((L - r) / 6.0))));',
+    '        float glow = band * (0.55 + 0.45 * sin(a * 18.0 - t * 18.0));',
+    '        vec3 c = mix(vec3(1.0, 0.72, 0.20), vec3(0.78, 0.40, 1.0), smoothstep(-12.0, 12.0, L - r));',
+    '        o = vec4(c, 1.0) * clamp(glow + band * sp * 0.8, 0.0, 1.0);',
+    '    }',
+    '    if (open > 0.01) {',
+    '        open *= 1.0 - smoothstep(r - 24.0, r, L);',
+    '        vec2 sc = floor(p / 16.0);',
+    '        float tw = step(0.95, h2(sc)) * (0.5 + 0.5 * sin(t * (2.0 + 4.0 * h2(sc + 7.0)) + h2(sc + 3.0) * 6.28));',
+    '        vec2 sd = abs(p - (sc + 0.5) * 16.0);',
+    '        float star = step(max(sd.x, sd.y), 1.5) + (step(sd.x, 1.0) * step(sd.y, 5.0) + step(sd.y, 1.0) * step(sd.x, 5.0)) * step(0.5, tw);',
+    '        o = mix(o, vec4(0.95, 0.85, 1.0, 1.0), clamp(star, 0.0, 1.0) * tw * 0.8 * open);',
+    '        float rn = runes(d, 92.0, 24.0, t * 0.6);',
+    '        o = mix(o, vec4(0.85, 0.55, 1.0, 1.0), rn * 0.6 * open);',
+    '        for (int i = 0; i < 4; i++) {',
+    '            float fi = float(i);',
+    '            float b = hsh(fi * 4.1) * 6.2832 + t * (0.35 + 0.15 * hsh(fi * 2.3)) * (mod(fi, 2.0) < 0.5 ? 1.0 : -1.0);',
+    '            vec2 c = vec2(400.0 + 250.0 * cos(b), 250.0 + 110.0 * sin(b + fi));',
+    '            float l = length(pq - c), pr = 1.0 + 0.15 * sin(t * 3.0 + fi * 1.7);',
+    '            vec3 oc = fi < 1.0 ? vec3(1.0, 0.45, 0.90) : fi < 2.0 ? vec3(0.55, 0.85, 1.0) : vec3(0.80, 0.55, 1.0);',
+    '            float heart = step(l, 4.0 * pr), orb = step(l, 10.0 * pr), halo = exp(-l * l / (700.0 * pr)) * 0.7;',
+    '            o = mix(o, vec4(mix(oc, vec3(1.0), heart), 1.0), clamp(orb + halo, 0.0, 1.0) * open);',
+    '        }',
+    '    }',
+    '    gl_FragColor = o;',
+    '}',
+]).join('\n');
+
 /**
  * The portal (hud.js _gbsFx): opens in Sport (from his shield out across the cluster, PORTAL.openS s; its radius grows as
  * the square of the time so it starts as a small ring and sweeps), closes in Comfort and Eco Pro (PORTAL.closeS s).
@@ -157,4 +200,4 @@ const FX_FS = HEAD.concat([
  */
 function radius(prog) { return PORTAL.r * prog * prog; }
 
-module.exports = { gbspic: PIC_FS, gbsfx: FX_FS, radius, layout: { PORTAL, WIN_C } };
+module.exports = { gbspic: PIC_FS, gbsfx: FX_FS, gbsfxHud: HUD_FX_FS, radius, layout: { PORTAL, WIN_C, HUD_PORTAL } };

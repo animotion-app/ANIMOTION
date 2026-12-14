@@ -5,6 +5,26 @@
   "_about": "Game Boi Doctor Strange HUD (a copy of Game Boi Pikachu's, tools/gen_gb_hud.js): gold in Comfort, violet in Sport with the rpm bar.",
   "widgets": [
     {
+      "id": "portal",
+      "type": "gbsfx",
+      "hud": true,
+      "x": 120,
+      "y": 122,
+      "w": 560,
+      "h": 112,
+      "z": 5
+    },
+    {
+      "id": "portal2",
+      "type": "gbsfx",
+      "hud": true,
+      "x": 350,
+      "y": 234,
+      "w": 330,
+      "h": 144,
+      "z": 5
+    },
+    {
       "id": "bar",
       "type": "gbhud",
       "part": "bar",

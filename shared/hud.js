@@ -3982,7 +3982,7 @@ class HudApp {
             else {
                 // Beerus Space: the shader at the level the car compiles (_bsRefused steps a refused one down); none: no layer
                 let fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : w.type === 'gbpic' && w.fx === 'saiyan' ? GB.gbgoku : w.type === 'gbpic' && w.fx === 'bat' ? GBK.gbkpic : w.type === 'gbpic' && w.fx === 'strange' ? GBS.gbspic
-                    : w.type === 'gbdash' && w.skin === 'bat' ? GB.gbdashBat : w.type === 'gbdash' && w.skin === 'mystic' ? GB.gbdashMystic : w.type === 'gbsfx' ? GBS.gbsfx : (w.type === 'gbbats' || w.type === 'gbstorm') ? GBK[w.type] : shaders[w.type];
+                    : w.type === 'gbdash' && w.skin === 'bat' ? GB.gbdashBat : w.type === 'gbdash' && w.skin === 'mystic' ? GB.gbdashMystic : w.type === 'gbsfx' ? (w.hud ? GBS.gbsfxHud : GBS.gbsfx) : (w.type === 'gbbats' || w.type === 'gbstorm') ? GBK[w.type] : shaders[w.type];
                 if (!fs) { this.log.info('widget "' + w.id + '": left out at Beerus level ' + this._bsLevel(w.type)); return; }
                 let wz = false;
                 if (w.mapWin && this.mapWinCfg) {
@@ -4253,7 +4253,7 @@ class HudApp {
             // Game Boi Batman's bats and storm (shared/gbkdash.js), Game Boi Doctor Strange's portal (shared/gbsdash.js): the
             // layer's place on the panel, the theme clock
             c.uniform(ref, 'u_size', w.type === 'gbsfx' ? [w.w, w.h, w.x, w.y] : [w.w, w.h, w.bat || 0, 0], { type: 'vec4' });
-            if (w.type === 'gbsfx') { const P = GBS.layout.PORTAL; c.uniform(ref, 'u_portal', [P.x, P.y, 0, 0], { type: 'vec4' }); c.set(ref, { visible: 0 }); }
+            if (w.type === 'gbsfx') { const P = w.hud ? GBS.layout.HUD_PORTAL : GBS.layout.PORTAL; c.uniform(ref, 'u_portal', [P.x, P.y, 0, 0], { type: 'vec4' }); c.set(ref, { visible: 0 }); }
             if (w.type === 'gbbats') c.uniform(ref, 'u_f', [0, 0, 0, 0], { type: 'vec4' });
             else { c.uniform(ref, 'u_k', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_sig', [-100, 0, 0, 0], { type: 'vec4' }); }
             x.shown = w.type !== 'gbsfx'; x.last = null; x.at = null;
@@ -5362,9 +5362,11 @@ class HudApp {
             x.last = key;
             x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
         } else if (w.type === 'gbsfx') {
-            const fx = this._gbsFx(), P = GBS.layout.PORTAL, on = fx.prog > 0.001 && !((this.mapShift || 0) > 0);
+            // (w.hud: the HUD's portal round its gear box, shared/gbsdash.js HUD_PORTAL; the HUD has no map shift)
+            const fx = this._gbsFx(), P = w.hud ? GBS.layout.HUD_PORTAL : GBS.layout.PORTAL, on = fx.prog > 0.001 && (!!w.hud || !((this.mapShift || 0) > 0));
             if (x.shown !== on || force) { x.shown = on; x.c.set(x.ref, { visible: on ? 1 : 0 }); }
-            const u = [P.x, P.y, Math.round(GBS.radius(fx.prog)), Math.round(fx.prog * 100) / 100], key = u.join('|');
+            const rad = w.hud ? P.r * fx.prog * fx.prog : GBS.radius(fx.prog);
+            const u = [P.x, P.y, Math.round(rad), Math.round(fx.prog * 100) / 100], key = u.join('|');
             if (!force && key === x.last) return;
             x.last = key;
             x.c.uniform(x.ref, 'u_portal', u, { type: 'vec4' });
