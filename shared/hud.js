@@ -316,6 +316,7 @@ const hudHoliday = require('./hud_holiday');
 const DemoShow = require('./demo_script');
 const hudData = require('./hud_data');
 const GB = require('./gbdash');                     // the Game Boi theme's console (gbdash) and picture windows (gbpic)
+const GBK = require('./gbkdash');                   // Game Boi Batman: his picture (gbpic fx "bat"), the bats (gbbats), the storm (gbstorm)
 const GBC = require('./gbcdash');                   // Game Boi Charizard: the console with the heat (gbcdash), the dragons (gbcpic)
 const BS = require('./bsdash');                     // the Beerus Space theme's sky (bssky) and dial planets (bsplanet)
 const SC = require('./showcase');                    // the Showcase theme: the driver's picture or clip in the cluster
@@ -448,7 +449,7 @@ const CB_BS = { bssky: true, bsaura: true };
 // theme levels (the owner, Dec 9 2026: every ID7 car): 0 full; 1 light: these decorative layers left out and the theme
 // clock at most 20 a second; 2 still: no theme clock at all (the picture holds, the readouts still update). A crash steps
 // the theme down a level (theme guard); one at still turns it off.
-const DECOR_TYPES = { marioghost: true, bsaura: true, gbcheat: true };
+const DECOR_TYPES = { marioghost: true, bsaura: true, gbcheat: true, gbstorm: true };
 const LEVEL_NAME = ['full', 'light', 'still'];
 const PROVE_MS = Number(process.env.ANIMOTION_PROVE_MS) || 10 * 60000;   // cautious start: how long a theme runs without trouble before it goes full
 // slow-moving backgrounds (1.9.21, the owner Dec 10 2026: lighter on weaker cars). With "Slower background motion" on,
@@ -459,7 +460,7 @@ const PROVE_MS = Number(process.env.ANIMOTION_PROVE_MS) || 10 * 60000;   // caut
 // choppy at 30), fire, heat shimmer, the pictures' sparks, the ghosts (cheap), the HUDs, the needles or the readouts.
 const SLOW_TYPES = { gbcdash: true, bssky: true, bsplanet: true };
 const SLOW_LOW = { gbcdash: true, bsplanet: true };
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbstorm: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
@@ -490,10 +491,10 @@ const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
 const BC_HOLD_MS = 800;          // BC held this long: the next theme instead (a short press opens the theme's Waze window)
 const BC_CLICK_MS = 450;         // after a short press, this long for another: one press the Waze window, three Waze's map on the HUD
 // HUD layouts that swap with their Sport version by themselves (picking either one for any mode: the rev bar in Sport only)
-const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbb: 'gbb_sport', gbc: 'gbc_sport', bs: 'bs_sport', city: 'city_sport', spider: 'spider_sport', dark: 'dark_sport' };
+const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbb: 'gbb_sport', gbk: 'gbk_sport', gbc: 'gbc_sport', bs: 'bs_sport', city: 'city_sport', spider: 'spider_sport', dark: 'dark_sport' };
 // Custom Clusters' own HUD (config.mergedHud, Dec 5 2026): with "HUD matches the cluster" on, the HUD layout that goes
 // with the cluster theme picked now (its Sport twin swaps in by itself)
-const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbb: 'gbb', gbc: 'gbc', bs: 'bs', city: 'city', spider: 'spider', dark: 'dark' };
+const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbb: 'gbb', gbk: 'gbk', gbc: 'gbc', bs: 'bs', city: 'city', spider: 'spider', dark: 'dark' };
 // the all-in-one app (config.merged: the cluster and the HUD in one app) says what it draws here about every second,
 // one file per target; Custom Clusters and Custom HUDs (config.yieldToMerged) step aside on that target while it is
 // fresh and on, so two apps never draw on the cluster or the HUD at once
@@ -1324,6 +1325,45 @@ class HudApp {
      * alpha smeared upward six times, 6 layer px apart and fainter each time, what GOKU_FS used to work out with six texture
      * reads in a loop every frame. Made once per art (kept with the texture).
      */
+    /**
+     * Game Boi Batman's timing (shared/gbkdash.js), once a tick for its layers: the bats' flights (Sport: every 30 to 60 s,
+     * and when the revs pass 5000, at most every 12 s; none at the light level or while Waze's window is open), lightning
+     * (Sport, every 6 to 14 s: two flashes), the bat-signal (every 25 to 40 s in Comfort, dim; 15 to 25 s in Sport, bright;
+     * the first a few seconds in), the LCD glitch (Sport, 5000 to 6500 rpm, and as lightning strikes), the rain.
+     */
+    _gbkFx() {
+        const now = Date.now();
+        if (this.gbkFxAt === now && this.gbkFxV) return this.gbkFxV;
+        const g = this.gbk || (this.gbk = { flyAt: -100, nextFly: now + 30000 + Math.random() * 30000, flyEnd: 0, rpmHi: false,
+            nextStrike: now + 4000, strikeAt: 0, seed: 0.3, nextSig: now + 5000, sigAt: -100, sigStr: 0 });
+        const clock = isNum(this.marioTs) ? this.marioTs : 0, sport = this.driveMode === 'sport' ? 1 : 0;
+        const map = (this.mapShift || 0) > 0, light = this._level(this.activeName) >= 1;
+        const rpm = this._raw('rpm'), hi = isNum(rpm) && rpm > 5000;
+        let flying = clock - g.flyAt >= 0 && clock - g.flyAt <= GBK.layout.FLY_S;
+        if (!flying && sport && !map && !light) {
+            const kick = hi && !g.rpmHi && now - g.flyEnd > 12000;
+            if (now >= g.nextFly || kick) {
+                g.flyAt = clock; flying = true; g.nextFly = now + 30000 + Math.random() * 30000;
+                g.flyEnd = now + GBK.layout.FLY_S * 1000;
+                this.log.info('Game Boi Batman: the bats fly' + (kick ? ' (revs past 5000)' : ''));
+            }
+        }
+        if (!sport && now >= g.nextFly) g.nextFly = now + 30000 + Math.random() * 30000;
+        g.rpmHi = hi;
+        // lightning: two flashes over about 0.45 s
+        let flash = 0;
+        if (sport && !light && now >= g.nextStrike) { g.strikeAt = now; g.seed = Math.round(Math.random() * 20) / 20; g.nextStrike = now + 6000 + Math.random() * 8000; }
+        if (!sport) g.nextStrike = Math.max(g.nextStrike, now + 3000);
+        const se = now - g.strikeAt;
+        if (sport && se >= 0 && se < 450) flash = se < 90 ? 1 : se < 170 ? 0.2 : se < 260 ? 0.85 : Math.max(0, 0.85 - (se - 260) / 190);
+        flash = Math.round(flash * 20) / 20;
+        // the bat-signal
+        if (now >= g.nextSig) { g.sigAt = clock; g.sigStr = sport ? 1 : 0.5; g.nextSig = now + (sport ? 15000 + Math.random() * 10000 : 25000 + Math.random() * 15000); }
+        const glitch = sport ? Math.round(Math.max(Math.min(1, Math.max(0, ((isNum(rpm) ? rpm : 0) - 5000) / 1500)), flash > 0.5 ? 0.6 : 0) * 10) / 10 : 0;
+        this.gbkFxAt = now;
+        this.gbkFxV = { flying, flyAt: flying ? g.flyAt : -100, map, sport, flash, glitch, rain: sport ? 1 : 0.85, sigAt: g.sigAt, sigStr: g.sigStr, seed: g.seed };
+        return this.gbkFxV;
+    }
     _gbAura(art, w) {
         const W = art.w, H = art.h, src = art.rgba, out = Buffer.alloc(W * H * 2 * 4);
         src.copy(out, 0, 0, W * H * 4);
@@ -3920,7 +3960,8 @@ class HudApp {
             else if (w.type === 'scvideo') ref = c.video(Object.assign({ vw: this.shows.vw, vh: this.shows.vh, fps: SC.CLIP_FPS, stall_ms: 0, visible: 0 }, base));
             else {
                 // Beerus Space: the shader at the level the car compiles (_bsRefused steps a refused one down); none: no layer
-                let fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : w.type === 'gbpic' && w.fx === 'saiyan' ? GB.gbgoku : shaders[w.type];
+                let fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : w.type === 'gbpic' && w.fx === 'saiyan' ? GB.gbgoku : w.type === 'gbpic' && w.fx === 'bat' ? GBK.gbkpic
+                    : w.type === 'gbdash' && w.skin === 'bat' ? GB.gbdashBat : (w.type === 'gbbats' || w.type === 'gbstorm') ? GBK[w.type] : shaders[w.type];
                 if (!fs) { this.log.info('widget "' + w.id + '": left out at Beerus level ' + this._bsLevel(w.type)); return; }
                 let wz = false;
                 if (w.mapWin && this.mapWinCfg) {
@@ -4186,6 +4227,15 @@ class HudApp {
                 this._clkLink(c, ref, x);
             }
             if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
+        } else if (w.type === 'gbbats' || w.type === 'gbstorm') {
+            // Game Boi Batman's bats and storm (shared/gbkdash.js): the layer's place on the panel, the theme clock
+            c.uniform(ref, 'u_size', [w.w, w.h, w.bat || 0, 0], { type: 'vec4' });
+            if (w.type === 'gbbats') c.uniform(ref, 'u_f', [0, 0, 0, 0], { type: 'vec4' });
+            else { c.uniform(ref, 'u_k', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_sig', [-100, 0, 0, 0], { type: 'vec4' }); }
+            x.shown = true; x.last = null; x.at = null;
+            c.uniform(ref, 'u_clock', [0]);
+            if (c.values) this._clkLink(c, ref, x);
+            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
         } else if (w.type === 'gbhud') {
             const bar = w.part === 'bar', fg = color(t, 'fg'), dim = color(t, 'dim');
             c.uniform(ref, 'u_size', [w.w, w.h]);
@@ -4196,18 +4246,20 @@ class HudApp {
         } else if (w.type === 'gbpic') {
             // the picture is an RGBA asset, kept across rebuilds (one per connection and art)
             if (!this.gbTex) this.gbTex = new Map();
-            const goku = w.fx === 'saiyan', tk = x.ci + ':' + w.art + (goku ? ':aura' : '');
+            const goku = w.fx === 'saiyan', bat = w.fx === 'bat', tk = x.ci + ':' + w.art + (goku ? ':aura' : '');
             let tex = this.gbTex.get(tk), art = Mario.artRgba(hudData, w.art);
             if (art && goku) art = this._gbAura(art, w);       // the art over its baked flame mask (gbdash.js GOKU_FS)
+            // Game Boi Batman's art comes with its mask under it (tools/bake_gbk_picture.py), drawn 1:1 (crisp cells)
             if (!tex && art) {
                 tex = c.asset({ target: this.target, w: art.w, h: art.h, sampling: 'bilinear' });
                 if (tex) { c.pixels(tex, null, art.rgba); this.gbTex.set(tk, tex); }
             }
             if (!tex || !art) this.log.warn('widget "' + w.id + '": art "' + w.art + '" missing; no picture');
-            else { c.bind(ref, 'u_tex', tex); c.uniform(ref, 'u_art', [art.w, goku ? art.h / 2 : art.h]); }
+            else { c.bind(ref, 'u_tex', tex); c.uniform(ref, 'u_art', [art.w, goku || bat ? art.h / 2 : art.h]); }
             c.uniform(ref, 'u_size', [w.w, w.h, 0, 0], { type: 'vec4' });
             c.uniform(ref, 'u_pic', w.pic || [0, 0, w.w, w.h], { type: 'vec4' });
             if (goku) c.uniform(ref, 'u_hair', w.hair || [0.22, 0.38]);
+            if (bat) { c.uniform(ref, 'u_k', [w.mode === 'sport' ? 1 : 0, 0, 0, 0], { type: 'vec4' }); x.k = null; }
             c.uniform(ref, 'u_s', [w.mode === 'sport' ? 1 : 0, 0]);
             x.shown = null;
             x.hard = 0;
@@ -5278,6 +5330,26 @@ class HudApp {
             if (!force && key === x.last) return;
             x.last = key;
             x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
+        } else if (w.type === 'gbbats') {
+            // one bat: on its perch, or (a flight) its layer moved along its path this frame (shared/gbkdash.js flight)
+            const fx = this._gbkFx();
+            const fl = fx.flying ? GBK.flight(w.bat || 0, (isNum(this.marioTs) ? this.marioTs : 0) - fx.flyAt) : null;
+            const at = fl ? [fl.x, fl.y] : [w.x, w.y];
+            if (force || !x.at || x.at[0] !== at[0] || x.at[1] !== at[1]) { x.at = at; x.c.set(x.ref, { x: at[0], y: at[1] }); }
+            const f = fl ? [1, fl.wing, fl.left, 0] : [0, 0, 0, 0];
+            const key = f.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_f', f, { type: 'vec4' });
+        } else if (w.type === 'gbstorm') {
+            const fx = this._gbkFx(), on = !fx.map;
+            if (x.shown !== on || force) { x.shown = on; x.c.set(x.ref, { visible: on ? 1 : 0 }); }
+            const k = [fx.sport, fx.glitch, fx.flash, fx.rain], sg = [fx.sigAt, fx.sigStr, fx.seed, 0];
+            const key = k.join('|') + '|' + sg.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_k', k, { type: 'vec4' });
+            x.c.uniform(x.ref, 'u_sig', sg, { type: 'vec4' });
         } else if (w.type === 'gbpic') {
             // Comfort's picture in Comfort and Eco Pro (and before the car says), Sport's in Sport
             const on = (w.mode === 'sport') === (this.driveMode === 'sport');
@@ -5288,6 +5360,16 @@ class HudApp {
                 // Game Boi Goku: the energy that drives the hair and flames: the speed in Comfort (0..80 mph), the revs in Sport
                 const kmh = this._raw('speed'), cl = (v) => Math.min(1, Math.max(0, v));
                 hard = Math.round((w.mode === 'sport' ? cl(((isNum(rpm) ? rpm : 0) - 1500) / 5500) : cl((isNum(kmh) ? kmh * 0.621371 : 0) / 80)) * 20) / 20;
+            }
+            if (w.fx === 'bat') {
+                // Game Boi Batman: the cape's energy (the speed in Comfort, 0..80 mph; the revs in Sport), his eyes glow in
+                // Sport, lightning lights him (_gbkFx)
+                const kmh = this._raw('speed'), cl = (v) => Math.min(1, Math.max(0, v)), fx = this._gbkFx(), sport = w.mode === 'sport' ? 1 : 0;
+                const en = Math.round((sport ? cl(((isNum(rpm) ? rpm : 0) - 1500) / 5000) : cl((isNum(kmh) ? kmh * 0.621371 : 0) / 80)) * 20) / 20;
+                const k = [sport, en, sport, fx.flash];
+                const key = k.join('|');
+                if (key !== x.k || force) { x.k = key; x.c.uniform(x.ref, 'u_k', k, { type: 'vec4' }); }
+                return;
             }
             if (hard !== x.hard || force) { x.hard = hard; x.c.uniform(x.ref, 'u_s', [w.mode === 'sport' ? 1 : 0, hard]); }
         } else if (SKY_TYPES[w.type]) {

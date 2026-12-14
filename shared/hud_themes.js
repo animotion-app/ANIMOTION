@@ -264,6 +264,13 @@ const THEMES = {
 (function () {
     THEMES.gbc = Object.assign({}, THEMES.gb, { name: 'Game Boi Charizard', dim: [96, 66, 18, 255], track: [211, 150, 40, 255] });
 })();
+// Game Boi Batman (layout gbk.json): the black console's LCD lit yellow (fg), its unlit segments dim; white on the bezel,
+// light grey on the black body (label), dark on the yellow A / B buttons (ink)
+(function () {
+    const y = [255, 212, 51, 255];
+    THEMES.gbk = Object.assign({}, THEMES.gb, { name: 'Game Boi Batman', fg: y, dim: [120, 98, 26, 255], accent: y, arc: y, line: y, head: y, gear: y,
+        track: [44, 38, 14, 255], light: [235, 235, 240, 255], soft: [150, 150, 160, 255], label: [176, 176, 186, 255], ink: [16, 16, 18, 255] });
+})();
 // Game Boi HUD (layouts gb / gb_sport in Custom HUDs): the cluster's LCD colours lit on the black HUD, lime for Comfort, amber for Sport
 (function () {
     const mk = (name, fg, dim) => Object.assign({}, THEMES.mario, { name, fg, dim, gold: fg, arc: fg, line: fg, head: fg, gear: fg, accent: fg, track: dim.slice(0, 3).concat(96) });
@@ -272,6 +279,7 @@ const THEMES = {
     THEMES.gbb_hud = mk('Game Boi Goku', [206, 216, 226, 255], [150, 160, 172, 255]);            // Game Boi Goku: silver in Comfort
     THEMES.gbb_hud_sport = mk('Game Boi Goku', [102, 186, 255, 255], [70, 140, 210, 255]);      // and blue in Sport
     THEMES.gbc_hud = mk('Game Boi Charizard', [255, 190, 70, 255], [205, 145, 45, 255]);      // Game Boi Charizard: amber in every mode
+    THEMES.gbk_hud = mk('Game Boi Batman', [255, 212, 51, 255], [190, 150, 30, 255]);          // Game Boi Batman: yellow in every mode
 })();
 // Beerus Space (layout bs.json): the cartoon font's two tones, white fading to ice blue inside a blue outline in Comfort,
 // to pink inside a purple outline in Sport (text "sportColor2" / "sportOutline"); the glow in the outline colour

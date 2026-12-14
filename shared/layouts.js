@@ -33,6 +33,8 @@ const TYPES = {
     gbcheat: [],
     gbcpic: ['art', 'fire'],
     gbchud: ['part'],
+    gbbats: [],
+    gbstorm: [],
     bssky: [],
     citysky: [],
     citywin: ['signal', 'min', 'max'],
