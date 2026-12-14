@@ -274,7 +274,7 @@ class Retro {
             try { sram = JSON.parse(fs.readFileSync(this._sramPath(id), 'utf8')); } catch (e) { /* none */ }
             const core = RetroCore.open(g.sys, rom, sram && sram.length ? sram : null);
             if (!fresh) { try { core.load(JSON.parse(fs.readFileSync(this._savePath(id), 'utf8'))); } catch (e) { /* no save: from the start */ } }
-            this.core = core; this.game = g; this.acc = 0; this.frames = 0; this.restartAsk = false; this.backOk = false; this.backAt = 0;
+            this.core = core; this.game = g; this.acc = 0; this.frames = 0; this.restartAsk = false; this.backOk = false; this.backAt = 0; this.perf = null; this.dtAvg = 0;
             this.cost = 0; this.skip = false;
             g.played = Date.now(); this._saveLib();
             this.log.info('retro: playing ' + g.name + (fresh ? ' from the start' : ''));
@@ -322,8 +322,15 @@ class Retro {
         this.pausedSaved = false;
         const per = 1 / SYS[this.game.sys].fps;
         this.acc += dt;
-        let n = 0, drew = false;
-        const want = Math.min(3, Math.floor(this.acc / per));
+        let n = 0, drew = false, want;
+        // in step with the screen: when this tick came about one console frame after the last (the renderer's 60 a
+        // second), run exactly one, so the picture moves the same amount every time instead of 0, 1, 2 frames
+        // (the judder of a loop whose ticks wobble round 16.7 ms); otherwise catch up by the clock, up to 3
+        // (only while the loop's own pace is that of the console: on a slower loop this would slow the game down)
+        this.dtAvg = this.dtAvg ? this.dtAvg * 0.9 + dt * 0.1 : dt;
+        if (Math.abs(this.dtAvg - per) < per * 0.12 && this.acc > per * 0.5 && this.acc < per * 1.5) { want = 1; this.acc = per + Math.max(-per * 0.5, Math.min(per * 0.5, this.acc - per)); }
+        else want = Math.min(3, Math.floor(this.acc / per));
+        this._perfTick(dt, want);
         while (n < want) {
             const draw = n === want - 1 && !(this.skip && (this.skipOdd = !this.skipOdd));
             const t0 = Date.now();
@@ -339,10 +346,25 @@ class Retro {
             if (was !== this.skip) this.log.info('retro: ' + (this.skip ? 'drawing every other frame' : 'drawing every frame') + ' (' + this.cost.toFixed(1) + ' ms a drawn frame)');
         }
         if (drew) {
+            this.perf.shown++;
             R.setImage(IMG, this.core.w, this.core.h, this.core.rgba);
             const now = Date.now();
             if (now - this.backAt >= BACK_MS) { this.backAt = now; this._blurBack(); }
         }
+    }
+    /** Every 10 s while a game plays, one log line: how many console frames ran and were shown a second, what one
+     *  costs, how evenly the loop ticks, and the phones' round trips (the delay meter): what a car log needs to tell
+     *  slow drawing from a slow line. */
+    _perfTick(dt, want) {
+        const pf = this.perf || (this.perf = { at: Date.now(), ran: 0, shown: 0, gaps: 0, gapSum: 0, gapMax: 0, costMax: 0 });
+        pf.ran += want; pf.gaps++; pf.gapSum += dt; if (dt > pf.gapMax) pf.gapMax = dt;
+        const now = Date.now(), span = (now - pf.at) / 1000;
+        if (span < 10) return;
+        const lat = this.arcade.latReport ? this.arcade.latReport() : '';
+        this.log.info('retro perf: ' + SYS[KIND(this.game)].label + ' ' + (pf.ran / span).toFixed(1) + ' frames a second run, ' + (pf.shown / span).toFixed(1) + ' shown'
+            + ' (a shown frame ' + this.cost.toFixed(1) + ' ms' + (this.skip ? ', every other frame' : '') + '), loop every ' + (pf.gapSum / Math.max(1, pf.gaps) * 1000).toFixed(1) + ' ms (longest ' + Math.round(pf.gapMax * 1000) + ')'
+            + (lat ? ', phone round trip ' + lat : ''));
+        this.perf = { at: now, ran: 0, shown: 0, gaps: 0, gapSum: 0, gapMax: 0, costMax: 0 };
     }
     /** The picture behind the game: the middle of the game's picture, shaped like the screen, shrunk to BACK_H rows,
      *  blurred (two box blurs each way) and dimmed. A small picture, scaled up by the screen: under a millisecond. */

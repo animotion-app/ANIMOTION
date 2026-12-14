@@ -34,7 +34,7 @@ class Arcade {
         this.ctx = ctx; this.log = ctx.log;
         this.players = {};                   // slot -> { p, name, color, on }
         this.pick = 'kart'; this.section = 'party'; this.game = null; this.Game = null; this.view = 'lobby'; this.result = null; this.resultAt = 0;
-        this.acc = 0; this.last = Date.now(); this.frames = 0;
+        this.acc = 0; this.last = Date.now(); this.frames = 0; this.lat = {};
         this.car = new Car(ctx, ['speed', 'gear']);
         this.wasMoving = false;
         const host = process.env.MGU_ARCADE_HOST || cfg.host;
@@ -105,6 +105,22 @@ class Arcade {
         }
         if (m.t === 'name') { if (this.players[p]) this.players[p].name = m.name; this._lobbyAll(); return; }
         if (!this.players[p]) return;
+        // the delay meter: a phone pings the car every 2 s while playing and shows the round trip; it tells us its
+        // last one for the log ('cping': the game room answers plain 'ping's itself)
+        if (m.t === 'cping') {
+            this.link.send({ to: p, t: 'cpong', k: m.k }, true);
+            const r = Number(m.rtt);
+            if (r > 0 && r < 10000) { const st = this.lat[p] || (this.lat[p] = { n: 0, sum: 0, max: 0 }); st.n++; st.sum += r; if (r > st.max) st.max = r; }
+            return;
+        }
+        // the Arcade's log, for the developer: player 1's phone asks, the car sends the last ~240 KB in pieces
+        if (m.t === 'log') {
+            if (p !== this._leader()) { this.api.send(p, { t: 'logpart', err: 'Only player 1 can download the log.' }); return; }
+            if (Date.now() - (this.loggedAt || 0) < 8000) return;
+            this.loggedAt = Date.now();
+            this._sendLog(p);
+            return;
+        }
         if (m.t === 'in') {
             if (this.view === 'retro') { if (this.parked()) this.retro.input(p, m.d); return; }
             if (this.game && this.view === 'game' && this.parked()) this.game.input(p, m.d);
@@ -121,6 +137,28 @@ class Arcade {
         }
         if (m.t === 'start') { if (p === this._leader()) this.start(); return; }
         if (this.game && this.game.message && this.view === 'game' && this.parked()) this.game.message(p, m);
+    }
+
+    /** The last ~240 KB of the app's log (with the one before it if this one is short), to one phone, in pieces. */
+    _sendLog(p) {
+        const fs = require('fs'), path = require('path');
+        const spec = this.ctx.spec || {}, file = path.join(this.ctx.dataDir || '.', (spec.id || 'animotion_arcade') + '.log');
+        const KEEP = 240 * 1024, PIECE = 30000;
+        let text = '';
+        try { text = fs.readFileSync(file, 'utf8'); } catch (e) { /* none yet */ }
+        if (text.length < KEEP) { try { text = fs.readFileSync(file + '.1', 'utf8') + text; } catch (e) { /* none */ } }
+        if (text.length > KEEP) { text = text.slice(text.length - KEEP); text = text.slice(text.indexOf('\n') + 1); }
+        const latest = Object.keys(this.lat).map((k) => 'P' + k + ' ' + Math.round(this.lat[k].sum / Math.max(1, this.lat[k].n)) + ' ms (max ' + Math.round(this.lat[k].max) + ')').join(', ');
+        text = 'ANIMOTION Arcade ' + (spec.version || '') + ' log, sent ' + new Date().toISOString() + (latest ? '\nlink round trip since the last report: ' + latest : '') + '\n\n' + text;
+        const n = Math.max(1, Math.ceil(text.length / PIECE));
+        for (let i = 0; i < n; i++) this.api.send(p, { t: 'logpart', i, n, text: text.slice(i * PIECE, (i + 1) * PIECE) });
+        this.log.info('arcade: log sent to P' + p + ' (' + Math.round(text.length / 1024) + ' KB in ' + n + ' pieces)');
+    }
+    /** The phones' round trips since the last call, for Retro's report: 'P1 92 ms (max 180)' (and starts again). */
+    latReport() {
+        const out = Object.keys(this.lat).filter((k) => this.lat[k].n).map((k) => 'P' + k + ' ' + Math.round(this.lat[k].sum / this.lat[k].n) + ' ms (max ' + Math.round(this.lat[k].max) + ')').join(', ');
+        this.lat = {};
+        return out;
     }
 
     _on() { return Object.keys(this.players).map((k) => this.players[k]).filter((pl) => pl.on).sort((a, b) => a.p - b.p); }

@@ -89,3 +89,8 @@ Development build on the `arcade` branch.
 **Look (0.9.4):** while a Retro game plays, the game itself fills the screen behind it, blurred and dimmed (`retro.js`
 `_blurBack`, a 40-row picture redone about 8 times a second). The phone's controller takes each game's look and is laid
 out from the phone's own screen (`server/arcade/phone.html` `layoutPad`), with the ANIMOTION logo in the middle.
+
+**For the developer (0.9.5):** the phone's lobby has "Download the Arcade's log" (player 1 only): the car sends the last
+~240 KB of `<data>/animotion_arcade.log` through the game room and the phone saves `animotion-arcade-log.txt`. While a
+controller shows, the phone's corner shows the round trip to the car ("Delay N ms"), and every 10 s of a Retro game the
+log gets a `retro perf:` line (frames run and shown, frame cost, loop pace, each phone's round trip).

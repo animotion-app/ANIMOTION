@@ -126,6 +126,12 @@
     background: rgba(26, 18, 54, .8); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; text-align: left; flex: none;
     -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent); }
   #formats { font-size: 13px; line-height: 1.5; color: var(--txt); }
+  /* the delay meter: the round trip phone -> car -> phone, shown while playing (green / amber / red) */
+  #lat { position: fixed; right: 10px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 4; font-size: 12px; font-weight: 800; padding: 3px 9px; border-radius: 10px; background: rgba(10, 6, 24, .72); color: #5dff6a; pointer-events: none; display: none; }
+  #lat.mid { color: #ffd23f; } #lat.slow { color: #ff6a6a; }
+  body.playing #lat { display: block; }
+  #dev { margin-top: 4px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); }
+  #logbtn { background: transparent; border: 2px solid var(--line); color: var(--txt); font-size: 13px; padding: 6px 14px; }
   #probeout { margin: 0; white-space: pre-wrap; font-size: 11px; user-select: text; -webkit-user-select: text; max-height: clamp(120px, 34vh, 260px); }
   #joy { touch-action: none; --u: 3px; }
   #joy .dpad, #joy .ab, #joy .sh, #joy .ss, #plogo { position: absolute; }
@@ -184,6 +190,7 @@
         <span style="opacity:.75">Not yet: Nintendo DS, Genesis / Mega Drive, PlayStation, N64. No sound yet.</span>
       </div><div id="storeline" style="font-size:13px;opacity:.8"></div>
       <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button><pre id="probeout" class="scrollbox" style="display:none"></pre></div>
+    <div id="dev"><b>For the developer</b><button id="logbtn">Download the Arcade's log</button><div id="logmsg"></div></div>
   </div></div>
 
   <div class="view" id="wait"><div class="center"><div id="wmsg" class="big"></div><div id="wsub" class="dim"></div></div></div>
@@ -238,6 +245,7 @@
   <div class="view" id="results"><div class="center"><h1 id="rtitle">Results</h1><div id="rows"></div><div id="rsub" class="dim"></div></div></div>
 </div>
 <div id="rotate">Turn your phone sideways to play</div>
+<div id="lat"></div>
 <div id="safe" style="position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)"></div>
 <script>
 (function () {
@@ -262,6 +270,38 @@
   var gone = false;
   function retry() { tries++; stat(); setTimeout(connect, Math.min(5000, 400 * tries)); }
   function send(o) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } return false; }
+
+  /* ---------- the delay meter: while playing, a ping every 2 s; the round trip (phone -> car -> phone) shows in the
+   * corner, and goes back to the car with the next ping, for the car's log ---------- */
+  var pings = {}, pk = 0, carRtt = 0;      // (the top bar's figure is only phone <-> game room; this one goes to the car and back)
+  function showLat() {
+    var e = $('lat'); e.textContent = 'Delay ' + carRtt + ' ms';
+    e.className = carRtt < 90 ? '' : carRtt < 160 ? 'mid' : 'slow';
+  }
+  setInterval(function () {
+    if (!document.body.classList.contains('playing')) return;
+    var now = performance.now();
+    Object.keys(pings).forEach(function (k) { if (now - pings[k] > 10000) delete pings[k]; });
+    pings[++pk] = now; send({ t: 'cping', k: pk, rtt: carRtt });
+  }, 2000);
+
+  /* ---------- the Arcade's log, for the developer: player 1 asks, the car sends it in pieces, saved as a file ---------- */
+  var logBits = null, logT = null;
+  function logMsg(t) { $('logmsg').textContent = t; }
+  function logPart(m) {
+    if (m.err) { logMsg(m.err); return; }
+    if (!logBits || logBits.n !== m.n) logBits = { n: m.n, got: 0, parts: [] };
+    if (logBits.parts[m.i] === undefined) { logBits.parts[m.i] = m.text || ''; logBits.got++; }
+    logMsg('Receiving the log… ' + Math.round(logBits.got / logBits.n * 100) + '%');
+    if (logBits.got < logBits.n) return;
+    clearTimeout(logT);
+    var text = logBits.parts.join(''); logBits = null;
+    try {
+      var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      a.download = 'animotion-arcade-log.txt'; document.body.appendChild(a); a.click(); setTimeout(function () { a.remove(); }, 1000);
+      logMsg('Saved as animotion-arcade-log.txt (' + Math.round(text.length / 1024) + ' KB). Send it to the developer.');
+    } catch (x) { logMsg('Could not save the file on this phone.'); }
+  }
   function stat() {
     var s = gone ? 'not in the game' : !ws || ws.readyState !== 1 ? (tries ? 'reconnecting…' : 'connecting…') : !host ? 'car offline' : (rtt ? rtt + ' ms' : 'connected');
     $('stat').textContent = s;
@@ -280,6 +320,8 @@
     if (m.t === 'guessed') { addGuess(m.text, m.ok ? 'ok' : m.close ? 'close' : ''); return; }
     if (m.t === 'romprog') { $('addbar').style.display = 'block'; $('addbar').firstChild.style.width = (m.pct || 0) + '%'; return; }
     if (m.t === 'probe') { $('probeout').style.display = 'block'; $('probeout').textContent = m.text || ''; return; }
+    if (m.t === 'cpong') { var at = pings[m.k]; if (at) { delete pings[m.k]; carRtt = Math.round(performance.now() - at); showLat(); } return; }
+    if (m.t === 'logpart') { logPart(m); return; }
     if (m.t === 'romack') { if (m.u === romU) romAcked = Math.max(romAcked, +m.i || 0); return; }
     if (m.t === 'romdone') { uploading = false; $('addbtn').disabled = false; $('addbar').style.display = 'none'; $('addmsg').textContent = m.msg || (m.ok ? 'Added' : 'Not added'); $('addmsg').style.color = m.ok ? 'var(--green)' : 'var(--pink)'; return; }
     if (m.t === 'timer') { var s = m.s > 0 ? m.s + ' s left' : ''; $('timer').textContent = s; $('gtimer').textContent = s; return; }
@@ -296,6 +338,7 @@
     ['lobby', 'wait', 'kart', 'sumo', 'draw', 'guess', 'results', 'golf', 'four', 'tank', 'joy'].forEach(function (v) { $(v).classList.toggle('on', v === id); });
     document.body.classList.toggle('wide', id === 'kart' || id === 'sumo' || id === 'joy');
     mode = id;
+    document.body.classList.toggle('playing', /^(joy|kart|sumo)$/.test(id));
     theme(id === 'draw' || id === 'guess' ? 'sketch' : id === 'joy' ? padTheme : /^(kart|sumo|golf|four|tank)$/.test(id) ? id : '');
   }
   // the controller's look follows the game: each party game its own, each console in Retro its own
@@ -554,6 +597,11 @@
   var uploading = false, romAcked = 0, romU = '';
   $('addbtn').addEventListener('click', function () { if (!uploading) $('addfile').click(); });
   // the Car check (testing build): what the car offers for sound and bigger emulators; text to copy and send
+  $('logbtn').addEventListener('click', function () {
+    if (!send({ t: 'log' })) { logMsg('Not connected to the car.'); return; }
+    logBits = null; logMsg('Asking the car…');
+    clearTimeout(logT); logT = setTimeout(function () { if (logBits || $('logmsg').textContent === 'Asking the car…') logMsg('The car did not answer. Try again in a moment.'); }, 15000);
+  });
   $('probebtn').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car…'; send({ t: 'probe' }); });
   $('addfile').addEventListener('change', function () {
     var f = this.files && this.files[0]; this.value = '';

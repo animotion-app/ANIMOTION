@@ -51,9 +51,11 @@ class Link {
     /** A new room (new QR code): every phone has to scan again. */
     newRoom() { this.room = null; this.key = null; this.join = null; try { fs.unlinkSync(this.file); } catch (e) { /* none */ } if (!this.stopped) { this.stop(); this.start(); } }
 
-    send(m) {
+    send(m, now) {
         if (Array.isArray(m)) m.forEach((x) => this.queue.push(x)); else this.queue.push(m);
         if (this.queue.length > 200) this.queue.splice(0, this.queue.length - 200);
+        // now: straight away, without waiting to batch (the delay meter's answer, so it measures the line, not the batch)
+        if (now && !this.sending) { clearTimeout(this.flushT); this.flushT = null; this._flush(); return; }
         if (!this.flushT && !this.sending) this.flushT = setTimeout(() => this._flush(), BATCH_MS);
     }
     drop(p) { if (this.room) this._req('POST', '/v1/rooms/' + this.room + '/drop?key=' + this.key, JSON.stringify({ p: p || 0 }), null, () => {}); }
