@@ -24,7 +24,7 @@ GROUPS = {
     'art-trees': (20, [('trees-left', 0, 496), ('trees-mid', 480, 576), ('trees-right', 1440, 496)]),
     'art-scale-l': (50, [('scale-lu', 115, 118), ('scale-ll', 162, 449)]),
     'art-scale-r': (52, [('scale-ru', 1459, 117), ('scale-rl', 1515, 448)]),
-    'art-centre': (54, [('logo', 879, 152), ('scale-mph', 924, 442)]),
+    'art-centre': (54, [('scale-mph', 924, 442)]),   # the logo was taken out (growth playbook, IP clean-up, Dec 14 2026)
 }
 os.makedirs(OUT, exist_ok=True)
 

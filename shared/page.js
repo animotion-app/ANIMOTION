@@ -665,7 +665,7 @@ class Page {
         // the owner (Dec 11 2026): the text named Custom Clusters' themes; every ANIMOTION theme has the window
         note(cv, CX, y + 26, [
             'Every ANIMOTION theme has a window for Waze\'s map, each opening its own way: Game Boi\'s',
-            'console widens, Beerus steps aside, Batman\'s searchlight and SpiderMan\'s web open it.',
+            'console widens, the space cat steps aside, the night city\'s searchlight and the sunset city\'s web open it.',
             'On: the window stays open whenever Waze has a map to show.',
             'Off: a short press of the BC button opens or closes it; hold BC for the next theme.',
             'Three quick presses of BC turn Waze\'s map on the HUD on or off.',

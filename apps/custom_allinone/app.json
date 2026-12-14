@@ -1,8 +1,8 @@
 {
   "id": "custom_allinone",
   "title": "ANIMOTION",
-  "description": "The next generation of custom clusters, HUDs and screens, all at your fingertips. ANIMOTION brings your BMW to life with animated themes that move with the car: speed, revs, gear, drive mode and your music, all live. Pick a world for your cluster: Mario's haunted night sky, Beerus in deep space, Batman's city with a billowing cape, SpiderMan swinging over a sunset skyline, the Joker's neon city under helicopter searchlights, or the Game Boi consoles. Your head-up display matches it in one tap, and the centre screen gets a full-screen design to go with it. Switch to Sport and the themes change with you, with night falling, lights blazing and rev bars appearing. Send your own picture or video from your phone, follow the lyrics of the song playing on your HUD, and open Waze right inside your theme with the BC button. One app. Every screen. Your style.",
-  "version": "1.9.67",
+  "description": "The next generation of custom clusters, HUDs and screens, all at your fingertips. ANIMOTION brings your BMW to life with animated themes that move with the car: speed, revs, gear, drive mode and your music, all live. Pick a world for your cluster: a haunted night sky, deep space, a night city with a billowing cape, a swinging hero over a sunset skyline, a neon city under helicopter searchlights, or the Game Boi consoles. Your head-up display matches it in one tap, and the centre screen gets a full-screen design to go with it. Switch to Sport and the themes change with you, with night falling, lights blazing and rev bars appearing. Send your own picture or video from your phone, follow the lyrics of the song playing on your HUD, and open Waze right inside your theme with the BC button. One app. Every screen. Your style.",
+  "version": "1.9.68",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -206,35 +206,35 @@
         ],
         [
           "mario",
-          "Mario"
+          "Haunted Night"
         ],
         [
           "gb",
-          "Game Boi Pikachu"
+          "Game Boi Spark"
         ],
         [
           "gbc",
-          "Game Boi Charizard"
+          "Game Boi Dragon"
         ],
         [
           "gbb",
-          "Game Boi Goku"
+          "Game Boi Flame"
         ],
         [
           "bs",
-          "Beerus Space"
+          "Deep Space"
         ],
         [
           "city",
-          "Batman"
+          "Night City"
         ],
         [
           "spider",
-          "SpiderMan"
+          "Sunset City"
         ],
         [
           "dark",
-          "Joker"
+          "Neon Storm"
         ]
       ]
     },
@@ -262,35 +262,35 @@
         ],
         [
           "mario",
-          "Mario"
+          "Haunted Night"
         ],
         [
           "gb",
-          "Game Boi Pikachu"
+          "Game Boi Spark"
         ],
         [
           "gbc",
-          "Game Boi Charizard"
+          "Game Boi Dragon"
         ],
         [
           "gbb",
-          "Game Boi Goku"
+          "Game Boi Flame"
         ],
         [
           "bs",
-          "Beerus Space"
+          "Deep Space"
         ],
         [
           "city",
-          "Batman"
+          "Night City"
         ],
         [
           "spider",
-          "SpiderMan"
+          "Sunset City"
         ],
         [
           "dark",
-          "Joker"
+          "Neon Storm"
         ]
       ]
     },
@@ -306,35 +306,35 @@
         ],
         [
           "mario",
-          "Mario"
+          "Haunted Night"
         ],
         [
           "gb",
-          "Game Boi Pikachu"
+          "Game Boi Spark"
         ],
         [
           "gbc",
-          "Game Boi Charizard"
+          "Game Boi Dragon"
         ],
         [
           "gbb",
-          "Game Boi Goku"
+          "Game Boi Flame"
         ],
         [
           "bs",
-          "Beerus Space"
+          "Deep Space"
         ],
         [
           "city",
-          "Batman"
+          "Night City"
         ],
         [
           "spider",
-          "SpiderMan"
+          "Sunset City"
         ],
         [
           "dark",
-          "Joker"
+          "Neon Storm"
         ]
       ]
     },
@@ -350,35 +350,35 @@
         ],
         [
           "mario",
-          "Mario"
+          "Haunted Night"
         ],
         [
           "gb",
-          "Game Boi Pikachu"
+          "Game Boi Spark"
         ],
         [
           "gbc",
-          "Game Boi Charizard"
+          "Game Boi Dragon"
         ],
         [
           "gbb",
-          "Game Boi Goku"
+          "Game Boi Flame"
         ],
         [
           "bs",
-          "Beerus Space"
+          "Deep Space"
         ],
         [
           "city",
-          "Batman"
+          "Night City"
         ],
         [
           "spider",
-          "SpiderMan"
+          "Sunset City"
         ],
         [
           "dark",
-          "Joker"
+          "Neon Storm"
         ]
       ]
     },
@@ -712,7 +712,7 @@
     },
     {
       "key": "marioBpm",
-      "label": "Mario ghosts' pulse (beats per minute)",
+      "label": "Ghosts' pulse (beats per minute)",
       "type": "number",
       "unit": "bpm",
       "default": 110,
@@ -998,23 +998,23 @@
       "options": [
         [
           "beerus",
-          "Beerus Space (vitals, music player)"
+          "Deep Space (vitals, music player)"
         ],
         [
           "mario",
-          "Mario (night sky, ghosts, vitals, music player)"
+          "Haunted Night (night sky, ghosts, vitals, music player)"
         ],
         [
           "city",
-          "Batman (skyscraper gauges, music player)"
+          "Night City (skyscraper gauges, music player)"
         ],
         [
           "spider",
-          "SpiderMan (skyscraper gauges, night in Sport, music player)"
+          "Sunset City (skyscraper gauges, night in Sport, music player)"
         ],
         [
           "dark",
-          "Joker (searchlight gauges, Sport gel, music player)"
+          "Neon Storm (searchlight gauges, Sport gel, music player)"
         ],
         [
           "gameboi",
@@ -1022,11 +1022,11 @@
         ],
         [
           "gbc",
-          "Game Boi Charizard (amber, melting)"
+          "Game Boi Dragon (amber, melting)"
         ],
         [
           "goku",
-          "Game Boi Goku"
+          "Game Boi Flame"
         ],
         [
           "pocket",
@@ -1240,35 +1240,35 @@
         ],
         [
           "mario",
-          "Mario"
+          "Haunted Night"
         ],
         [
           "gb",
-          "Game Boi Pikachu"
+          "Game Boi Spark"
         ],
         [
           "gbc",
-          "Game Boi Charizard"
+          "Game Boi Dragon"
         ],
         [
           "gbb",
-          "Game Boi Goku"
+          "Game Boi Flame"
         ],
         [
           "bs",
-          "Beerus Space"
+          "Deep Space"
         ],
         [
           "city",
-          "Batman"
+          "Night City"
         ],
         [
           "spider",
-          "SpiderMan"
+          "Sunset City"
         ],
         [
           "dark",
-          "Joker"
+          "Neon Storm"
         ],
         [
           "sc",
@@ -1298,35 +1298,35 @@
         ],
         [
           "mario",
-          "Mario"
+          "Haunted Night"
         ],
         [
           "gb",
-          "Game Boi Pikachu"
+          "Game Boi Spark"
         ],
         [
           "gbc",
-          "Game Boi Charizard"
+          "Game Boi Dragon"
         ],
         [
           "gbb",
-          "Game Boi Goku"
+          "Game Boi Flame"
         ],
         [
           "bs",
-          "Beerus Space"
+          "Deep Space"
         ],
         [
           "city",
-          "Batman"
+          "Night City"
         ],
         [
           "spider",
-          "SpiderMan"
+          "Sunset City"
         ],
         [
           "dark",
-          "Joker"
+          "Neon Storm"
         ],
         [
           "sc",
@@ -1350,35 +1350,35 @@
         ],
         [
           "mario",
-          "Mario"
+          "Haunted Night"
         ],
         [
           "gb",
-          "Game Boi Pikachu"
+          "Game Boi Spark"
         ],
         [
           "gbc",
-          "Game Boi Charizard"
+          "Game Boi Dragon"
         ],
         [
           "gbb",
-          "Game Boi Goku"
+          "Game Boi Flame"
         ],
         [
           "bs",
-          "Beerus Space"
+          "Deep Space"
         ],
         [
           "city",
-          "Batman"
+          "Night City"
         ],
         [
           "spider",
-          "SpiderMan"
+          "Sunset City"
         ],
         [
           "dark",
-          "Joker"
+          "Neon Storm"
         ],
         [
           "sc",
@@ -1402,35 +1402,35 @@
         ],
         [
           "mario",
-          "Mario"
+          "Haunted Night"
         ],
         [
           "gb",
-          "Game Boi Pikachu"
+          "Game Boi Spark"
         ],
         [
           "gbc",
-          "Game Boi Charizard"
+          "Game Boi Dragon"
         ],
         [
           "gbb",
-          "Game Boi Goku"
+          "Game Boi Flame"
         ],
         [
           "bs",
-          "Beerus Space"
+          "Deep Space"
         ],
         [
           "city",
-          "Batman"
+          "Night City"
         ],
         [
           "spider",
-          "SpiderMan"
+          "Sunset City"
         ],
         [
           "dark",
-          "Joker"
+          "Neon Storm"
         ],
         [
           "sc",

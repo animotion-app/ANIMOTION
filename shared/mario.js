@@ -117,7 +117,7 @@ const IMAGES = [
     ['trees-left', 0, 496, 480, 150, 20], ['trees-mid', 480, 576, 960, 70, 21], ['trees-right', 1440, 496, 480, 150, 22],
     ['scale-lu', 115, 118, 269, 269, 50], ['scale-ll', 162, 449, 249, 181, 51],
     ['scale-ru', 1459, 117, 366, 271, 52], ['scale-rl', 1515, 448, 262, 183, 53],
-    ['scale-mph', 924, 442, 70, 20, 54], ['logo', 879, 152, 174, 68, 55],
+    ['scale-mph', 924, 442, 70, 20, 54],   // no logo (IP clean-up, Dec 14 2026)
 ];
 // ghosts: art, x, y, size, drift (dx, dy, one-way ms), z, panic amplitude
 const BIG = { art: 'ghost-glow', x: 400, y: 190, size: 370, z: 30 };

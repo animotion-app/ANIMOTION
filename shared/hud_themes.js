@@ -119,7 +119,7 @@ const THEMES = {
     // Mario (layouts mario.json in Cluster Themes and HUD Widgets): night-sky blue and coin gold, a green -> gold -> red
     // rev bar. Black stays black (see the note above): the sky is a shader, not a theme colour.
     mario: {
-        name: 'Mario',
+        name: 'Haunted Night',
         fg: [255, 255, 255, 255], dim: [191, 214, 255, 255], track: [217, 217, 217, 96], arc: [255, 209, 64, 255],
         glow: 0, stripe: false,
         bar: { low: [61, 219, 133], mid: [255, 150, 20], high: [255, 46, 46], midAt: 'shift' },
@@ -262,46 +262,46 @@ const THEMES = {
 })();
 // Game Boi Charizard (layout gbc.json): as Game Boi, on the amber LCD in every drive mode
 (function () {
-    THEMES.gbc = Object.assign({}, THEMES.gb, { name: 'Game Boi Charizard', dim: [96, 66, 18, 255], track: [211, 150, 40, 255] });
+    THEMES.gbc = Object.assign({}, THEMES.gb, { name: 'Game Boi Dragon', dim: [96, 66, 18, 255], track: [211, 150, 40, 255] });
 })();
 // Game Boi HUD (layouts gb / gb_sport in Custom HUDs): the cluster's LCD colours lit on the black HUD, lime for Comfort, amber for Sport
 (function () {
     const mk = (name, fg, dim) => Object.assign({}, THEMES.mario, { name, fg, dim, gold: fg, arc: fg, line: fg, head: fg, gear: fg, accent: fg, track: dim.slice(0, 3).concat(96) });
     THEMES.gb_hud = mk('Game Boi', [196, 232, 82, 255], [150, 182, 60, 255]);
     THEMES.gb_hud_sport = mk('Game Boi', [255, 190, 70, 255], [205, 145, 45, 255]);
-    THEMES.gbb_hud = mk('Game Boi Goku', [206, 216, 226, 255], [150, 160, 172, 255]);            // Game Boi Goku: silver in Comfort
-    THEMES.gbb_hud_sport = mk('Game Boi Goku', [102, 186, 255, 255], [70, 140, 210, 255]);      // and blue in Sport
-    THEMES.gbc_hud = mk('Game Boi Charizard', [255, 190, 70, 255], [205, 145, 45, 255]);      // Game Boi Charizard: amber in every mode
+    THEMES.gbb_hud = mk('Game Boi Flame', [206, 216, 226, 255], [150, 160, 172, 255]);            // Game Boi Goku: silver in Comfort
+    THEMES.gbb_hud_sport = mk('Game Boi Flame', [102, 186, 255, 255], [70, 140, 210, 255]);      // and blue in Sport
+    THEMES.gbc_hud = mk('Game Boi Dragon', [255, 190, 70, 255], [205, 145, 45, 255]);      // Game Boi Charizard: amber in every mode
 })();
 // Beerus Space (layout bs.json): the cartoon font's two tones, white fading to ice blue inside a blue outline in Comfort,
 // to pink inside a purple outline in Sport (text "sportColor2" / "sportOutline"); the glow in the outline colour
 (function () {
-    THEMES.bs = Object.assign({}, THEMES.rs, { name: 'Beerus Space', fg: [255, 255, 255, 255], dim: [158, 196, 255, 255], accent: [111, 208, 255, 255],
+    THEMES.bs = Object.assign({}, THEMES.rs, { name: 'Deep Space', fg: [255, 255, 255, 255], dim: [158, 196, 255, 255], accent: [111, 208, 255, 255],
         arc: [111, 208, 255, 255], line: [111, 208, 255, 255], head: [111, 208, 255, 255], gear: [255, 255, 255, 255], track: [34, 53, 90, 255],
         bsFill2: [160, 220, 255, 255], bsLine: [30, 110, 230, 255], bsFill2S: [240, 160, 255, 255], bsLineS: [150, 40, 220, 255], glow: 0.45 });
 })();
 // City (layout city): window yellow for the lit windows and numbers, the signs' brass for the labels; cityAmber / hot the
 // rev windows near the limit, cityOff an unlit window
-THEMES.city = Object.assign({}, THEMES.rs, { name: 'Batman', fg: [255, 211, 106, 255], dim: [150, 126, 70, 255], label: [200, 168, 90, 255],
+THEMES.city = Object.assign({}, THEMES.rs, { name: 'Night City', fg: [255, 211, 106, 255], dim: [150, 126, 70, 255], label: [200, 168, 90, 255],
     accent: [255, 211, 106, 255], arc: [255, 211, 106, 255], line: [255, 211, 106, 255], head: [255, 211, 106, 255], gear: [255, 211, 106, 255],
     track: [24, 31, 50, 255], cityAmber: [255, 154, 31, 255], cityOff: [24, 31, 50, 255], cityGlow: [255, 238, 178, 255], glow: 0.35 });
 // City HUD (layouts city / city_sport): the emblem's warm light, the numbers window yellow, the unit in brass
 (function () {
     const mk = (name, fg, glow) => Object.assign({}, THEMES.mario, { name, fg, dim: [150, 126, 70, 255], label: [210, 178, 100, 255], gold: fg, arc: fg,
         line: fg, head: fg, gear: fg, accent: fg, track: [150, 126, 70, 96], glow });
-    THEMES.city_hud = mk('Batman', [255, 211, 106, 255], 0.35);
-    THEMES.city_hud_sport = mk('Batman', [255, 226, 140, 255], 0.55);
+    THEMES.city_hud = mk('Night City', [255, 211, 106, 255], 0.35);
+    THEMES.city_hud_sport = mk('Night City', [255, 226, 140, 255], 0.55);
 })();
 // SpiderMan (layout spider): LED amber for the lit windows and numbers on the dark signs, a deeper amber for the labels;
 // cityAmber / hot the rev windows near the limit; cityOff clear (the unlit windows are painted in the picture, by day and by
 // night); spiderWeb the Waze window's web-line ring
-THEMES.spider = Object.assign({}, THEMES.rs, { name: 'SpiderMan', fg: [255, 204, 100, 255], dim: [160, 120, 60, 255], label: [214, 160, 80, 255],
+THEMES.spider = Object.assign({}, THEMES.rs, { name: 'Sunset City', fg: [255, 204, 100, 255], dim: [160, 120, 60, 255], label: [214, 160, 80, 255],
     accent: [255, 204, 100, 255], arc: [255, 204, 100, 255], line: [255, 204, 100, 255], head: [255, 204, 100, 255], gear: [255, 204, 100, 255],
     track: [40, 34, 48, 255], cityAmber: [255, 154, 31, 255], hot: [255, 59, 47, 255], cityOff: [0, 0, 0, 0], spiderWeb: [236, 242, 255, 255], glow: 0.35 });
 // Joker (layout dark): the numbers and words are the shadows a stencil throws into the searchlights (a dark night blue);
 // dmSpeed / dmRev the light through the speed and rev rings (the searchlights' cool white with a hint of green / pink),
 // dmAmb / dmRed the revs near the limit, low fuel and hot oil; dmSpot the Waze window's searchlight
-THEMES.dark = Object.assign({}, THEMES.rs, { name: 'Joker', fg: [14, 16, 34, 235], dim: [30, 32, 56, 220], label: [14, 16, 34, 235],
+THEMES.dark = Object.assign({}, THEMES.rs, { name: 'Neon Storm', fg: [14, 16, 34, 235], dim: [30, 32, 56, 220], label: [14, 16, 34, 235],
     accent: [205, 220, 255, 255], arc: [145, 240, 203, 255], line: [145, 240, 203, 255], head: [14, 16, 34, 255], gear: [14, 16, 34, 235],
     track: [14, 16, 34, 160], dmSpeed: [145, 240, 203, 255], dmRev: [206, 167, 255, 255], dmAmb: [233, 205, 155, 255], dmRed: [255, 120, 130, 255],
     hot: [255, 120, 130, 255], cityAmber: [233, 205, 155, 255], cityOff: [0, 0, 0, 0], dmSpot: [214, 228, 255, 255], glow: 0 });
@@ -310,23 +310,23 @@ THEMES.dark = Object.assign({}, THEMES.rs, { name: 'Joker', fg: [14, 16, 34, 235
 (function () {
     const mk = (name, fg, purple, glow) => Object.assign({}, THEMES.mario, { name, fg, dim: [40, 110, 70, 255], label: purple, gold: fg, arc: fg,
         line: fg, head: fg, gear: purple, accent: fg, track: [90, 40, 140, 96], glow });
-    THEMES.dark_hud = mk('Joker', [57, 255, 120, 255], [178, 70, 255, 255], 0.45);
-    THEMES.dark_hud_sport = mk('Joker', [90, 255, 140, 255], [205, 95, 255, 255], 0.6);
+    THEMES.dark_hud = mk('Neon Storm', [57, 255, 120, 255], [178, 70, 255, 255], 0.45);
+    THEMES.dark_hud_sport = mk('Neon Storm', [90, 255, 140, 255], [205, 95, 255, 255], 0.6);
 })();
 // SpiderMan HUD (layouts spider / spider_sport): the cluster's LED amber, the unit a deeper amber; Sport a little brighter
 (function () {
     const mk = (name, fg, glow) => Object.assign({}, THEMES.mario, { name, fg, dim: [160, 120, 60, 255], label: [220, 168, 90, 255], gold: fg, arc: fg,
         line: fg, head: fg, gear: fg, accent: fg, track: [160, 120, 60, 96], glow });
-    THEMES.spider_hud = mk('SpiderMan', [255, 204, 100, 255], 0.35);
-    THEMES.spider_hud_sport = mk('SpiderMan', [255, 220, 140, 255], 0.55);
+    THEMES.spider_hud = mk('Sunset City', [255, 204, 100, 255], 0.35);
+    THEMES.spider_hud_sport = mk('Sunset City', [255, 220, 140, 255], 0.55);
 })();
 // Beerus Space HUD (layouts bs / bs_sport in Custom HUDs): the cluster's two-tone font lit on the HUD (white to ice blue in a blue
 // outline; Sport: to pink in purple); fg / dim colour the Sport rpm bar
 (function () {
     const mk = (name, accent, dim, fill2, line) => Object.assign({}, THEMES.mario, { name, fg: accent, dim, gold: accent, arc: accent, line: accent, head: accent, gear: accent,
         accent, track: dim.slice(0, 3).concat(96), bsFill: [255, 255, 255, 255], bsFill2: fill2, bsLine: line, glow: 0.45 });
-    THEMES.bs_hud = mk('Beerus Space', [111, 208, 255, 255], [60, 110, 170, 255], [160, 220, 255, 255], [40, 120, 240, 255]);
-    THEMES.bs_hud_sport = mk('Beerus Space', [215, 123, 255, 255], [120, 60, 160, 255], [240, 160, 255, 255], [160, 50, 230, 255]);
+    THEMES.bs_hud = mk('Deep Space', [111, 208, 255, 255], [60, 110, 170, 255], [160, 220, 255, 255], [40, 120, 240, 255]);
+    THEMES.bs_hud_sport = mk('Deep Space', [215, 123, 255, 255], [120, 60, 160, 255], [240, 160, 255, 255], [160, 50, 230, 255]);
 })();
 Object.keys(THEMES).forEach((k) => { THEMES[k].hot = [255, 42, 42, 255]; });
 
