@@ -19,6 +19,10 @@
  *   GET  /admin/list            Bearer ADMIN_KEY; every code
  *   POST /admin/fulfil          Bearer ADMIN_KEY; { code }: fulfil that code's Shopify order now (it must be on a car)
  *   POST /admin/fulfil-activated  Bearer ADMIN_KEY: fulfil every order whose code is on a car and isn't fulfilled yet
+ *   GET  /admin/report?days=30  Bearer ADMIN_KEY: Shopify orders and refunds against codes and cars, and what doesn't
+ *                               match (read only). The cron keeps one a day in report:latest and emails ALERT_EMAIL
+ *                               (with RESEND_API_KEY + MAIL_FROM) when something doesn't match. VAT_RATE (e.g. "20")
+ *                               adds a net-of-VAT figure; REPORT_HOUR (UTC, default 7) sets when the daily one runs.
  *   POST /v1/lyrics             { licence, sig, track, artist, duration } -> { lrc, copyright, pixel, script, length, source }
  *                               | { error: 'off' | 'none' | ... }: timed lyrics from Musixmatch for an activated car (the
  *                               licence is checked here: signature, app, code not switched off). The API key stays here.
@@ -293,6 +297,113 @@ async function fulfilPending(env) {
     return Object.assign({ tried }, done);
 }
 
+/* ---------- the report: Shopify orders against codes and cars (growth playbook, Prompt 04) ----------
+ * Shopify paid orders and refunds are the money's truth, this store is the activation's truth: the report sets one
+ * against the other and lists what doesn't match. It reads only: it never changes an order or a code. No emails or VINs
+ * in it (codes and order numbers only). Money in pence, GBP as the shop sells it, prices including any VAT.
+ *   issues: no-code (a paid order with no code: the webhook may be down), refunded-active (refunded or cancelled, but
+ *   its code still works), not-fulfilled (on a car, Shopify not told), unknown-order (a code whose order Shopify
+ *   doesn't have in the window's orders). */
+const REPORT_Q = 'query($first:Int!,$after:String,$q:String){orders(first:$first,after:$after,query:$q,sortKey:CREATED_AT,reverse:true){'
+    + 'nodes{id name createdAt test cancelledAt displayFinancialStatus totalPriceSet{shopMoney{amount currencyCode}} '
+    + 'totalRefundedSet{shopMoney{amount}} lineItems(first:10){nodes{title sku}}}pageInfo{hasNextPage endCursor}}}';
+const PAID_STATES = ['PAID', 'PARTIALLY_PAID', 'PARTIALLY_REFUNDED'];
+const pence = (s) => Math.round(parseFloat(s || '0') * 100);
+export const pounds = (p) => '£' + (p / 100).toFixed(2);
+function wantedNode(o, match) {
+    if (!match) return true;
+    const m = match.toLowerCase();
+    return ((o.lineItems && o.lineItems.nodes) || []).some((li) => String(li.title || '').toLowerCase().includes(m) || String(li.sku || '').toLowerCase().includes(m));
+}
+async function allCodes(env) {
+    const out = [];
+    let cursor;
+    do {
+        const page = await env.LICENCES.list({ prefix: 'code:', cursor });
+        for (const k of page.keys) { const c = await env.LICENCES.get(k.name, 'json'); if (c) out.push(c); }
+        cursor = page.list_complete ? null : page.cursor;
+    } while (cursor);
+    return out;
+}
+export async function buildReport(env, days) {
+    days = Math.max(1, Math.min(60, Number(days) || 30));          // Shopify's read_orders scope covers the last 60 days
+    const since = new Date(Date.now() - days * 864e5);
+    const codes = await allCodes(env);
+    const shopCodes = codes.filter((c) => c.order);
+    const r = {
+        generated: new Date().toISOString(), days, since: since.toISOString().slice(0, 10), shopify: shopOn(env),
+        orders: 0, paidOrders: 0, freeOrders: 0, cancelledOrders: 0, gross: 0, refunded: 0, net: 0,
+        codes: codes.length, shopCodes: shopCodes.length, adminCodes: codes.length - shopCodes.length,
+        activated: codes.filter((c) => c.vin).length, revoked: codes.filter((c) => c.revoked).length,
+        fulfilled: shopCodes.filter((c) => c.fulfilled).length, issues: [],
+    };
+    const shopActivated = shopCodes.filter((c) => c.vin).length;
+    r.activationRate = shopCodes.length ? Math.round(100 * shopActivated / shopCodes.length) : null;
+    if (r.shopify) {
+        const byOrder = new Map(shopCodes.map((c) => [String(c.order), c]));
+        const seen = new Set();
+        let after = null, pages = 0;
+        do {
+            const d = await shopGql(env, REPORT_Q, { first: 100, after, q: "created_at:>='" + r.since + "'" });
+            for (const o of d.orders.nodes) {
+                if (o.test || !wantedNode(o, env.PRODUCT_MATCH)) continue;
+                const id = String(o.id).split('/').pop(), c = byOrder.get(id);
+                const total = pence(o.totalPriceSet.shopMoney.amount), back = pence(o.totalRefundedSet.shopMoney.amount);
+                seen.add(id);
+                r.orders++;
+                if (o.cancelledAt) r.cancelledOrders++;
+                else if (total > 0) r.paidOrders++; else r.freeOrders++;
+                if (PAID_STATES.includes(o.displayFinancialStatus) || o.displayFinancialStatus === 'REFUNDED') { r.gross += total; r.refunded += back; }
+                const gone = !!o.cancelledAt || o.displayFinancialStatus === 'REFUNDED' || o.displayFinancialStatus === 'VOIDED';
+                if (!c && !gone && PAID_STATES.includes(o.displayFinancialStatus)) r.issues.push({ kind: 'no-code', order: o.name, why: 'paid, but no activation code: check the Shopify "Order payment" webhook' });
+                if (c && gone && !c.revoked) r.issues.push({ kind: 'refunded-active', order: o.name, code: c.code, why: (o.cancelledAt ? 'cancelled' : 'refunded') + ', but the code still works: switch it off on the admin page' + (c.vin ? ' (it is on a car)' : '') });
+            }
+            after = d.orders.pageInfo.hasNextPage ? d.orders.pageInfo.endCursor : null;
+        } while (after && ++pages < 50);
+        for (const c of shopCodes) {
+            if (c.created && new Date(c.created) >= since && !seen.has(String(c.order))) r.issues.push({ kind: 'unknown-order', order: '#' + (c.orderName || c.order), code: c.code, why: 'its order is not among the shop\'s orders: deleted, a test order, or another product' });
+        }
+    }
+    for (const c of shopCodes) {
+        if (c.vin && !c.revoked && !c.fulfilled) r.issues.push({ kind: 'not-fulfilled', order: '#' + (c.orderName || c.order), code: c.code, why: 'on a car, but the Shopify order is not fulfilled' + (c.fulfilError ? ': ' + c.fulfilError : '') });
+    }
+    r.net = r.gross - r.refunded;
+    if (env.VAT_RATE) r.netExVat = Math.round(r.net / (1 + Number(env.VAT_RATE) / 100));
+    return r;
+}
+/** The report as a few lines of text (the admin page and the alert email). */
+export function reportText(r) {
+    const lines = ['Last ' + r.days + ' days (from ' + r.since + ')'];
+    if (r.shopify) {
+        lines.push('Orders: ' + r.orders + ' (' + r.paidOrders + ' paid, ' + r.freeOrders + ' free, ' + r.cancelledOrders + ' cancelled)');
+        lines.push('Taken: ' + pounds(r.gross) + ', refunded ' + pounds(r.refunded) + ', net ' + pounds(r.net) + (r.netExVat != null ? ' (' + pounds(r.netExVat) + ' ex VAT)' : ''));
+    } else lines.push('Shopify is not set up here: codes only');
+    lines.push('Codes: ' + r.codes + ' (' + r.shopCodes + ' from orders, ' + r.adminCodes + ' made by hand), ' + r.activated + ' on a car, ' + r.revoked + ' switched off');
+    lines.push('Activated: ' + (r.activationRate == null ? 'n/a' : r.activationRate + '% of order codes') + ', orders fulfilled: ' + r.fulfilled);
+    lines.push(r.issues.length ? r.issues.length + ' to look at:' : 'Everything matches.');
+    for (const i of r.issues) lines.push('- ' + i.order + (i.code ? ' ' + i.code : '') + ': ' + i.why);
+    return lines.join('\n');
+}
+/** The cron, once a day after REPORT_HOUR (UTC, default 7): keeps the latest report, and emails ALERT_EMAIL when something
+ * doesn't match (needs RESEND_API_KEY and MAIL_FROM). */
+async function dailyReport(env) {
+    const now = new Date(), day = now.toISOString().slice(0, 10);
+    if (now.getUTCHours() < Number(env.REPORT_HOUR || 7)) return null;
+    if ((await env.LICENCES.get('report:day')) === day) return null;
+    await env.LICENCES.put('report:day', day);
+    const r = await buildReport(env, 30);
+    await env.LICENCES.put('report:latest', JSON.stringify(r));
+    if (r.issues.length && env.ALERT_EMAIL && env.RESEND_API_KEY && env.MAIL_FROM) {
+        await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: { authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json' },
+            body: JSON.stringify({ from: env.MAIL_FROM, to: [env.ALERT_EMAIL], subject: (env.SHOP_NAME || 'ANIMOTION') + ': ' + r.issues.length + ' order(s) to look at',
+                html: '<pre style="font:14px/1.5 ui-monospace,monospace">' + esc(reportText(r)) + '</pre>' }),
+        });
+    }
+    return r;
+}
+
 /* ---------- activation ---------- */
 async function activate(req, env, ctx) {
     if (await limited(env, req, 'act', 20)) return json({ error: 'Too many tries. Wait 10 minutes.' }, 429);
@@ -422,12 +533,13 @@ function adminPage(env) {
         + '<label for="c">Code (to reset or switch off)</label><input id="c" placeholder="ANIM-XXXX-XXXX">'
         + '<button id="rs" style="background:#2a1f4d">Free from its car</button><button id="rv" style="background:#2a1f4d">Switch off</button><button id="ur" style="background:#2a1f4d">Switch back on</button>'
         + '<button id="ff" style="background:#2a1f4d">Fulfil this code\'s order</button><button id="fa" style="background:#2a1f4d">Fulfil every activated order</button>'
-        + '<button id="ls" style="background:#2a1f4d">List every code</button><div id="out" class="code" style="font-size:15px;text-align:left;white-space:pre-wrap;display:none"></div>'
+        + '<button id="ls" style="background:#2a1f4d">List every code</button><button id="rp" style="background:#2a1f4d">Orders vs codes (last 30 days)</button><div id="out" class="code" style="font-size:15px;text-align:left;white-space:pre-wrap;display:none"></div>'
         + '<script>(function(){var $=function(i){return document.getElementById(i)};var out=$("out");'
         + 'function show(t){out.style.display="block";out.textContent=t}'
         + 'function call(path,body){fetch("/admin/"+path,{method:body?"POST":"GET",headers:{authorization:"Bearer "+$("k").value,"content-type":"application/json"},body:body?JSON.stringify(body):undefined})'
         + '.then(function(r){return r.json()}).then(function(j){if(j.error)return show("Error: "+j.error);'
         + 'if(path==="issue")return show("New code: "+j.code);'
+        + 'if(path.indexOf("report")===0)return show(j.text);'
         + 'if(path==="fulfil-activated")return show("Fulfilled "+j.fulfilled+", already done "+j.already+", still to fulfil "+j.pending+(j.other?", other "+j.other:"")+(j.errors.length?"\\n"+j.errors.join("\\n"):""));'
         + 'if(path==="fulfil")return show(j.code.code+": "+(j.code.fulfil||"nothing to do")+(j.code.fulfilError?" ("+j.code.fulfilError+")":""));'
         + 'if(path==="list")return show(j.codes.map(function(c){return c.code+"  "+(c.revoked?"OFF ":"")+(c.vin?"car "+c.vin.slice(-6):"not used")+"  "+(c.order?(c.fulfilled?(c.fulfil==="cancelled"?"order cancelled ":c.fulfil==="gone"?"order gone ":"fulfilled "):c.fulfil==="failed"?"FULFIL FAILED ":c.vin?"to fulfil ":"open "):"")+(c.orderName?"#"+c.orderName+" ":"")+(c.email||c.note||"")}).join("\\n")||"No codes yet");'
@@ -438,7 +550,8 @@ function adminPage(env) {
         + '$("ur").onclick=function(){call("unrevoke",{code:$("c").value})};'
         + '$("ff").onclick=function(){call("fulfil",{code:$("c").value})};'
         + '$("fa").onclick=function(){call("fulfil-activated",{})};'
-        + '$("ls").onclick=function(){call("list")};})();</script>');
+        + '$("ls").onclick=function(){call("list")};'
+        + '$("rp").onclick=function(){call("report?days=30")};})();</script>');
 }
 function isAdmin(req, env) {
     const h = req.headers.get('authorization') || '';
@@ -455,6 +568,10 @@ async function admin(req, env, what) {
             cursor = page.list_complete ? null : page.cursor;
         } while (cursor);
         return json({ codes: out });
+    }
+    if (what === 'report') {
+        const r = await buildReport(env, new URL(req.url).searchParams.get('days'));
+        return json(Object.assign(r, { text: reportText(r) }));
     }
     let body = {};
     try { body = await req.json(); } catch (e) { /* empty */ }
@@ -532,5 +649,6 @@ export default {
     },
     async scheduled(event, env, ctx) {
         ctx.waitUntil(fulfilPending(env).catch(() => {}));
+        ctx.waitUntil(dailyReport(env).catch(() => {}));
     },
 };
