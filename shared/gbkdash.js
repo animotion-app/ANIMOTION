@@ -132,6 +132,67 @@ const BATS_FS = HEAD.concat(rowFn('hangK', bits(HANG_ROWS, 'ke')), rowFn('hangE'
     '}',
 ]).join('\n');
 
+// --- the swoop into Sport (gbswarm) and the HUD's roaming bats (gbroam) -------------------------------------------------
+// gbswarm: a flock of bats sweeping right to left across the layer as the theme goes into Sport (hud.js _driveMode holds the
+// Sport look until they cover the middle; on the HUD the Sport layout comes in under them). No loop: the flock is a band
+// of cells, each holding a bat or not (more in its middle), so the layer costs the same however many bats it shows.
+// u_sw: progress 0..1, on the HUD 1 (yellow bats), the bats' cell px, 0.
+// (ANIMOTION_SWOOP_S slows it for the bench's screenshots, like ANIMOTION_PORTAL_S)
+const SWOOP_S = Number(process.env.ANIMOTION_SWOOP_S) || 1.6;     // the flock's crossing (s)
+const SWOOP_HOLD = Math.round(SWOOP_S * 470);                       // the cluster turns Sport this long after it sets off (ms), as it covers the middle
+const FLYROWS = [rowFn('flyAK', bits(FLY_A, 'ke')), rowFn('flyAE', bits(FLY_A, 'e')), rowFn('flyBK', bits(FLY_B, 'ke')), rowFn('flyBE', bits(FLY_B, 'e'))];
+const SPRITE = [
+    'vec2 batAt(vec2 c, float wing, float left) {',   // ink, eye of the flying bat at cell c (15 x 7)
+    '    if (c.x < 0.0 || c.y < 0.0 || c.x > 14.0 || c.y > 6.0) return vec2(0.0);',
+    '    float cx = left > 0.5 ? 14.0 - c.x : c.x;',
+    '    return vec2(mix(bitAt(flyAK(c.y), cx, 15.0), bitAt(flyBK(c.y), cx, 15.0), wing), mix(bitAt(flyAE(c.y), cx, 15.0), bitAt(flyBE(c.y), cx, 15.0), wing));',
+    '}',
+    'vec4 batCol(vec2 ke, float hud) {',
+    '    vec4 c = hud > 0.5 ? vec4(1.0, 0.83, 0.20, 1.0) * (1.0 - ke.y) : vec4(mix(vec3(0.34, 0.34, 0.40), vec3(1.0, 0.83, 0.20), ke.y), 1.0);',
+    '    return c * ke.x;',
+    '}',
+];
+const SWARM_FS = HEAD.concat(FLYROWS[0], FLYROWS[1], FLYROWS[2], FLYROWS[3], SPRITE, [
+    'uniform vec4 u_sw;',
+    'void main() {',
+    '    vec2 p = v_uv * u_size.xy;',
+    '    float t = u_clock, px = u_sw.z, W = u_size.x, BW = W * 0.7 + 120.0;',
+    '    float qx = p.x - (W - u_sw.x * (W + BW));',
+    '    vec4 o = vec4(0.0);',
+    '    if (qx >= 0.0 && qx <= BW) {',
+    '        vec2 CS = vec2(18.0, 11.0) * px, q = vec2(qx, p.y);',
+    '        vec2 id = floor(q / CS);',
+    '        float h = hsh(id.x * 7.13 + id.y * 31.7 + 3.1), dens = sin(3.1416 * clamp((id.x + 0.5) * CS.x / BW, 0.0, 1.0));',
+    '        if (h > 1.0 - 0.8 * dens) {',
+    '            vec2 off = vec2(floor(hsh(h * 7.3) * 3.0), 1.0 + floor(hsh(h * 9.1) * 2.0) + floor(sin(t * 7.0 + h * 20.0) + 0.5)) * px;',
+    '            vec2 c = floor((q - id * CS - off) / px);',
+    '            o = batCol(batAt(c, step(0.5, fract(t * 5.0 + h)), 1.0), u_sw.y);',
+    '        }',
+    '    }',
+    '    gl_FragColor = o;',
+    '}',
+]).join('\n');
+// gbroam: a few small bats flitting round the layer (the Batman HUD, setting "HUD: Bats flying round the Batman HUD")
+// u_r: how many (1..3), their cell px
+const ROAM_FS = HEAD.concat(FLYROWS[0], FLYROWS[1], FLYROWS[2], FLYROWS[3], SPRITE, [
+    'uniform vec4 u_r;',
+    'void main() {',
+    '    vec2 p = v_uv * u_size.xy;',
+    '    float t = u_clock, px = u_r.y;',
+    '    vec2 range = u_size.xy - vec2(15.0, 7.0) * px;',
+    '    vec4 o = vec4(0.0);',
+    '    for (int i = 0; i < 3; i++) {',
+    '        float fi = float(i);',
+    '        if (fi >= u_r.x) continue;',
+    '        float sp = 0.32 + 0.18 * hsh(fi * 3.1 + u_size.z), ph = fi * 2.1 + u_size.z;',
+    '        vec2 pos = floor(vec2(0.5 + 0.5 * sin(t * sp + ph), 0.5 + 0.5 * sin(t * sp * 1.7 + fi * 4.3)) * range / px) * px;',
+    '        vec2 ke = batAt(floor((p - pos) / px), step(0.5, fract(t * 4.5 + hsh(fi))), step(cos(t * sp + ph), 0.0));',
+    '        o = max(o, batCol(ke, 1.0));',
+    '    }',
+    '    gl_FragColor = o;',
+    '}',
+]).join('\n');
+
 // --- the storm -----------------------------------------------------------------------------------------------------------
 const STORM_FS = HEAD.concat(rowFn('sigRow', bits(SIG_ROWS, 'k')), rowFn('boltInk', BOLT_INK), rowFn('boltFill', BOLT_FILL), [
     'uniform vec4 u_k;', 'uniform vec4 u_sig;',
@@ -213,4 +274,4 @@ function flight(i, ft) {
     return { x: Math.round(a[0]), y: Math.round(a[1]), wing: (ft * 4.5 + hsh(i * 2.3)) % 1 >= 0.5 ? 1 : 0, left: b[0] < a[0] ? 1 : 0 };
 }
 
-module.exports = { gbkpic: PIC_FS, gbbats: BATS_FS, gbstorm: STORM_FS, flight, layout: { CELL, FLY_S, PERCH, BAT_W, BAT_H, LCD, WIN, BAT_PX } };
+module.exports = { gbkpic: PIC_FS, gbbats: BATS_FS, gbstorm: STORM_FS, gbswarm: SWARM_FS, gbroam: ROAM_FS, flight, layout: { CELL, FLY_S, PERCH, BAT_W, BAT_H, LCD, WIN, BAT_PX, SWOOP_S, SWOOP_HOLD } };

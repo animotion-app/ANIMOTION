@@ -639,6 +639,9 @@ class Page {
         padBtn(cv, mx, my + 2 * (pad + gap), pad, 'down', step(0, 10), 'move:down');
         const sy = my + 3 * (pad + gap) + 16, w = CR - rx;
         const xy = 'x ' + (p.mx !== undefined ? p.mx : p.x) + '  y ' + (p.my !== undefined ? p.my : p.y);
+        // Game Boi Batman's HUD: its roaming bats on or off right here (the owner, Dec 14 2026: "a togglable quick setting")
+        // (beside the move pad, where there is room with Waze's rows too)
+        if (/^gbk/.test(shown || '') && this.item('gbkBats')) { const bx2 = rx + 3 * (pad + gap) + 14; this.toggleRow(cv, bx2, my, CR - bx2, 'Bats', 'gbkBats', 50); }
         if (!wz) {
             this.stepRow(cv, rx, sy, w, 'Size', K.s, (val) => val + ' %');
             cv.text(xy, rx, sy + 92, 16, C.dim, { literal: true });

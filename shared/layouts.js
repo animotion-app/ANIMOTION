@@ -36,6 +36,8 @@ const TYPES = {
     gbbats: [],
     gbstorm: [],
     gbsfx: [],
+    gbswarm: [],
+    gbroam: [],
     bssky: [],
     citysky: [],
     citywin: ['signal', 'min', 'max'],

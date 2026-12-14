@@ -469,6 +469,17 @@
       "align": "center",
       "showWhen": "wazeWait",
       "conn": 0
+    },
+    {
+      "id": "swoop",
+      "type": "gbswarm",
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 660,
+      "px": 4,
+      "z": 25,
+      "conn": 0
     }
   ]
 }

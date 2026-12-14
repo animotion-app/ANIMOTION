@@ -461,7 +461,7 @@ const PROVE_MS = Number(process.env.ANIMOTION_PROVE_MS) || 10 * 60000;   // caut
 // choppy at 30), fire, heat shimmer, the pictures' sparks, the ghosts (cheap), the HUDs, the needles or the readouts.
 const SLOW_TYPES = { gbcdash: true, bssky: true, bsplanet: true };
 const SLOW_LOW = { gbcdash: true, bsplanet: true };
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
@@ -2783,10 +2783,36 @@ class HudApp {
      * mode. Fields that change all the time while driving (boost, power, torque) are left out. Never throws.
      */
     /** A drive mode from the car (FES, or M Drive on M cars): the layout for it, or the status line. */
-    _driveMode(m, variant, raw, phev) {
+    /** A Game Boi Batman swoop layer in the layout showing now (the swoop into Sport needs one to show). */
+    _gbSwarmLive() {
+        let on = false;
+        this.widgets.forEach((x) => { if (x && x.w && x.w.type === 'gbswarm') on = true; });
+        return on;
+    }
+    _driveMode(m, variant, raw, phev, held) {
         phev = phev || null;
         if (this.demoKeep) { this.demoKeep.mode = m; this.demoKeep.variant = variant; this.demoKeep.phev = phev; return; }   // the demo show has the mode; kept for after
         if (m === this.driveMode && variant === this.driveVariant && phev === this.drivePhev) return;
+        // Game Boi Batman (the owner, Dec 14 2026: "for the sports transition can we have a collection of bats flying past
+        // and then the sports display appears"): into Sport a flock of bats sweeps across first (gbswarm, shared/gbkdash.js).
+        // A theme that stays the same layout (the cluster) holds the Sport look until they cover the middle; one that swaps
+        // to its Sport layout (the HUD, after MODE_HOLD_MS) times the flock to cover the swap.
+        if (this.swoopT && !held && m === 'sport' && variant === this.swoopV) return;      // already swooping into it (the car says it again)
+        if (this.swoopT) { clearTimeout(this.swoopT); this.swoopT = null; }
+        if (!held && m === 'sport' && this.driveMode !== 'sport' && this._gbSwarmLive()) {
+            const keep = [this.driveMode, this.driveVariant, this.drivePhev];
+            this.driveMode = m; this.driveVariant = variant; this.drivePhev = phev;
+            const same = this._layoutName() === this.activeName;
+            [this.driveMode, this.driveVariant, this.drivePhev] = keep;
+            if (same) {
+                this.gbSwarmAt = Date.now(); this.swoopV = variant;
+                this.log.info('Game Boi Batman: the bats swoop into Sport');
+                this.swoopT = setTimeout(() => this._guard('bat swoop', () => { this.swoopT = null; this._driveMode(m, variant, raw, phev, true); }), GBK.layout.SWOOP_HOLD);
+                return;
+            }
+            this.gbSwarmAt = Date.now() + MODE_HOLD_MS - Math.round(GBK.layout.SWOOP_S * 1000 * 0.55);
+            this.log.info('Game Boi Batman: the bats swoop into Sport (with the Sport layout)');
+        }
         this.log.info('drive mode ' + MODE_NAME[m] + (variant ? ' ' + variant : '') + (phev ? ' (' + phev + ')' : '') + ' (' + raw + ')');
         this.driveMode = m; this.driveVariant = variant; this.drivePhev = phev;
         try { fs.writeFileSync(this.modeFile, JSON.stringify({ mode: m, variant: variant || null, phev: phev || null })); } catch (e) { /* read-only: no memory */ }
@@ -3982,7 +4008,7 @@ class HudApp {
             else {
                 // Beerus Space: the shader at the level the car compiles (_bsRefused steps a refused one down); none: no layer
                 let fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : w.type === 'gbpic' && w.fx === 'saiyan' ? GB.gbgoku : w.type === 'gbpic' && w.fx === 'bat' ? GBK.gbkpic : w.type === 'gbpic' && w.fx === 'strange' ? GBS.gbspic
-                    : w.type === 'gbdash' && w.skin === 'bat' ? GB.gbdashBat : w.type === 'gbdash' && w.skin === 'mystic' ? GB.gbdashMystic : w.type === 'gbsfx' ? (w.hud ? GBS.gbsfxHud : GBS.gbsfx) : (w.type === 'gbbats' || w.type === 'gbstorm') ? GBK[w.type] : shaders[w.type];
+                    : w.type === 'gbdash' && w.skin === 'bat' ? GB.gbdashBat : w.type === 'gbdash' && w.skin === 'mystic' ? GB.gbdashMystic : w.type === 'gbsfx' ? (w.hud ? GBS.gbsfxHud : GBS.gbsfx) : (w.type === 'gbbats' || w.type === 'gbstorm' || w.type === 'gbswarm' || w.type === 'gbroam') ? GBK[w.type] : shaders[w.type];
                 if (!fs) { this.log.info('widget "' + w.id + '": left out at Beerus level ' + this._bsLevel(w.type)); return; }
                 let wz = false;
                 if (w.mapWin && this.mapWinCfg) {
@@ -4248,6 +4274,15 @@ class HudApp {
             if (c.values) {
                 this._clkLink(c, ref, x);
             }
+            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
+        } else if (w.type === 'gbswarm' || w.type === 'gbroam') {
+            // Game Boi Batman's swoop into Sport (shown only while the flock crosses) and the HUD's roaming bats (setting gbkBats)
+            c.uniform(ref, 'u_size', [w.w, w.h, w.seed || 0, 0], { type: 'vec4' });
+            if (w.type === 'gbswarm') { c.uniform(ref, 'u_sw', [0, w.hud ? 1 : 0, w.px || 4, 0], { type: 'vec4' }); c.set(ref, { visible: 0 }); x.shown = false; }
+            else { c.uniform(ref, 'u_r', [w.n || 2, w.px || 2, 0, 0], { type: 'vec4' }); x.shown = true; }
+            x.last = null;
+            c.uniform(ref, 'u_clock', [0]);
+            if (c.values) this._clkLink(c, ref, x);
             if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
         } else if (w.type === 'gbbats' || w.type === 'gbstorm' || w.type === 'gbsfx') {
             // Game Boi Batman's bats and storm (shared/gbkdash.js), Game Boi Doctor Strange's portal (shared/gbsdash.js): the
@@ -5361,6 +5396,18 @@ class HudApp {
             if (!force && key === x.last) return;
             x.last = key;
             x.c.uniform(x.ref, 'u_d', d, { type: 'vec4' });
+        } else if (w.type === 'gbswarm') {
+            // the flock crossing (hud.js _driveMode sets gbSwarmAt; a start in the future waits for the HUD's layout swap)
+            const pr = this.gbSwarmAt ? (Date.now() - this.gbSwarmAt) / 1000 / GBK.layout.SWOOP_S : -1, on = pr >= 0 && pr < 1;
+            if (x.shown !== on || force) { x.shown = on; x.c.set(x.ref, { visible: on ? 1 : 0 }); }
+            if (!on) return;
+            const u = [Math.round(pr * 200) / 200, w.hud ? 1 : 0, w.px || 4, 0], key = u.join('|');
+            if (!force && key === x.last) return;
+            x.last = key;
+            x.c.uniform(x.ref, 'u_sw', u, { type: 'vec4' });
+        } else if (w.type === 'gbroam') {
+            const on = this.setting('gbkBats') !== false;
+            if (x.shown !== on || force) { x.shown = on; x.c.set(x.ref, { visible: on ? 1 : 0 }); }
         } else if (w.type === 'gbsfx') {
             // (w.hud: the HUD's portal round its gear box, shared/gbsdash.js HUD_PORTAL; the HUD has no map shift)
             const fx = this._gbsFx(), P = w.hud ? GBS.layout.HUD_PORTAL : GBS.layout.PORTAL, on = fx.prog > 0.001 && (!!w.hud || !((this.mapShift || 0) > 0));
