@@ -4,6 +4,8 @@ Newest first.
 
 ## Dec 14 2026
 
+- **Arcade phone page: the list of game files and the car check's answer scroll (testing game room).** The owner: the text added at the bottom ran off the page. The "Games you can add" list and the Car check's answer are now boxes of their own that scroll (a finger drag inside moves the list, a fade at the bottom shows there's more), and the lobby itself scrolls when a short, sideways screen can't hold it all (it used to be cut off top and bottom). Phone page only; the car app is unchanged (0.9.4). Tested with a stand-in car at 375x667, 390x844, 667x375 and 932x430 with four players and a 40-line car check: the list box stays inside the screen's width, a finger drag scrolls the list, and a drag outside it scrolls the lobby. Room tests pass.
+
 - **ANIMOTION 1.9.69: 1.9.68 taken back (testing).** The owner: "revert this i dont want to change the names or the mario logo". The themes keep their names (Mario, Game Boi Pikachu, Game Boi Charizard, Game Boi Goku, Beerus Space, Batman, SpiderMan, Joker) and Mario's centre picture has its logo again, as in 1.9.67; the Store description, README and NOTICE are as they were. Only the version is new, so a car that took 1.9.68 from testing updates back.
 
 ## Dec 13 2026
