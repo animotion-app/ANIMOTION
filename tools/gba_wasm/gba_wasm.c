@@ -14,12 +14,30 @@
 #include <mgba/core/blip_buf.h>
 #include <mgba-util/vfs.h>
 #include <mgba/internal/gba/gba.h>
+#include <mgba/core/log.h>
+#include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define EXPORT(name) __attribute__((export_name(#name)))
 
 static struct mCore* core = NULL;
+
+/* mGBA's log: without a logger it prints every line, and at its info level that is each BIOS call a game makes (about
+ * 1,300 lines a second for Super Mario Advance 2 on the car, which filled the Arcade's log in 2 s). Only errors are
+ * kept, at most 40 a game. */
+static int logged = 0;
+static void quietLog(struct mLogger* l, int category, enum mLogLevel level, const char* format, va_list args) {
+	(void) l;
+	if (!(level & (mLOG_FATAL | mLOG_ERROR)) || logged >= 40) return;
+	logged++;
+	printf("%s: ", mLogCategoryName(category));
+	vprintf(format, args);
+	printf("\n");
+	fflush(stdout);
+}
+static struct mLogger quiet = { .log = quietLog, .filter = NULL };
 static color_t* video = NULL;
 static unsigned vw = 240, vh = 160;
 
@@ -28,6 +46,8 @@ EXPORT(gba_free) void gba_free(void* p) { free(p); }
 
 EXPORT(gba_load) int gba_load(void* rom, size_t n, const void* save, size_t saveN) {
 	if (core) { core->deinit(core); core = NULL; }
+	mLogSetDefaultLogger(&quiet);
+	logged = 0;
 	core = GBACoreCreate();
 	if (!core || !core->init(core)) return 0;
 	mCoreInitConfig(core, NULL);

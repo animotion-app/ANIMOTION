@@ -48,7 +48,7 @@ function instantiate(log) {
                 text += Buffer.from(b.buffer, b.byteOffset + p, len).toString('utf8'); total += len;
             }
             v[written >> 2] = total;
-            // whole lines from mGBA go to the app's log (rarely: it says little)
+            // whole lines from mGBA go to the app's log (only its errors, at most 40 a game: gba_wasm.c)
             let nl;
             while ((nl = text.indexOf('\n')) >= 0) { const line = text.slice(0, nl); text = text.slice(nl + 1); if (log && line) log('gba: ' + line); }
             return 0;
