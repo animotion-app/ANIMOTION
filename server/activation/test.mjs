@@ -38,6 +38,14 @@ r = await call('POST', '/v1/activate', JSON.stringify({ code, vin: VIN, app: 'an
 assert.equal(r.status, 200);
 r = await call('POST', '/v1/activate', JSON.stringify({ code, vin: VIN2, app: 'animotion' }));
 assert.equal(r.status, 409);
+// the car's model code (VIN letters 4 to 7) is kept; an app version only when the app sends a sane one
+assert.equal(JSON.parse(kv.get('code:' + code)).model, '5R1C');
+assert.equal(JSON.parse(kv.get('code:' + code)).appVersion, undefined);
+r = await call('POST', '/v1/activate', JSON.stringify({ code, vin: VIN, app: 'animotion', ver: '<b>x</b>' }));
+assert.equal(r.status, 200);
+assert.equal(JSON.parse(kv.get('code:' + code)).appVersion, undefined);
+r = await call('POST', '/v1/activate', JSON.stringify({ code, vin: VIN, app: 'animotion', ver: '1.9.68' }));
+assert.equal(JSON.parse(kv.get('code:' + code)).appVersion, '1.9.68');
 
 // the car's check (shared/licence.js, Node 8 API)
 const pemKey = await (await call('GET', '/v1/public-key')).text();
@@ -301,7 +309,8 @@ put({ code: 'ANIM-AAAA-AAAC', order: '8003', orderName: '8003', vin: 'WBA5R1C50L
 put({ code: 'ANIM-AAAA-AAAD', order: '8004', orderName: '8004' });
 put({ code: 'ANIM-AAAA-AAAE', order: '8005', orderName: '8005', vin: 'WBA5R1C50LFH80055', fulfil: 'pending', fulfilError: 'Shopify 503' });
 put({ code: 'ANIM-AAAA-AAAF', order: '8099', orderName: '8099' });
-put({ code: 'ANIM-AAAA-AAAG', note: 'my X3', vin: 'WBA5R1C50LFH80077' });
+put({ code: 'ANIM-AAAA-AAAG', note: 'my X3', vin: 'WBA5R1C50LFH80077', model: '5R1C', appVersion: '1.9.68' });
+put({ code: 'ANIM-AAAA-AAAJ', vin: 'WBA7U2C00LGM80088', model: '7U2C', revoked: true });   // switched off: not counted
 put({ code: 'ANIM-AAAA-AAAH', order: '8008', orderName: '8008', revoked: true });
 env.PRODUCT_MATCH = 'ANIMOTION'; env.VAT_RATE = '20';
 assert.equal((await callC('GET', '/admin/report?days=30')).status, 401);
@@ -310,10 +319,14 @@ assert.equal(r.status, 200);
 const rp = await r.json();
 assert.deepEqual([rp.orders, rp.paidOrders, rp.freeOrders, rp.cancelledOrders], [6, 4, 1, 1]);     // test order and the T-shirt left out
 assert.deepEqual([rp.gross, rp.refunded, rp.net, rp.netExVat], [15996, 3999, 11997, 9998]);
-assert.deepEqual([rp.codes, rp.shopCodes, rp.adminCodes, rp.activated, rp.revoked, rp.fulfilled], [7, 6, 1, 4, 1, 2]);
+assert.deepEqual([rp.codes, rp.shopCodes, rp.adminCodes, rp.activated, rp.revoked, rp.fulfilled], [8, 6, 2, 5, 2, 2]);
 assert.equal(rp.activationRate, 50);                                   // 3 of the 6 order codes are on a car
 const kinds = rp.issues.map((i) => i.kind + ' ' + i.order).sort();
 assert.deepEqual(kinds, ['no-code #8002', 'not-fulfilled #8005', 'refunded-active #8003', 'unknown-order #8099']);
+assert.deepEqual(rp.models, { '5R1C': 4 });                           // older codes get it from their VIN
+assert.deepEqual(rp.appVersions, { '1.9.68': 1 });
+assert.match(rp.text, /Cars by BMW model code \(VIN letters 4 to 7\): 5R1C x4/);
+assert.match(rp.text, /App versions at activation: 1\.9\.68 x1/);
 assert.ok(!JSON.stringify(rp).includes('WBA5R1C5'), 'no VINs in the report');
 assert.ok(!JSON.stringify(rp).toLowerCase().includes('@'), 'no emails in the report');
 assert.match(rp.text, /Taken: £159\.96, refunded £39\.99, net £119\.97 \(£99\.98 ex VAT\)/);

@@ -10,7 +10,7 @@
  * Routes
  *   GET  /                      "Find your code": order number + email -> the code (for the order confirmation link)
  *   POST /lookup                the form above
- *   POST /v1/activate           { code, vin, app } -> { licence, sig } | { error }
+ *   POST /v1/activate           { code, vin, app, ver? } -> { licence, sig } | { error }
  *   GET  /v1/public-key         the public key (PEM), to build into the app
  *   POST /shopify/orders-paid   Shopify webhook (HMAC checked with SHOPIFY_WEBHOOK_SECRET): one code per order
  *   POST /admin/issue           Bearer ADMIN_KEY; { email?, note? } -> { code }
@@ -337,6 +337,14 @@ export async function buildReport(env, days) {
         activated: codes.filter((c) => c.vin).length, revoked: codes.filter((c) => c.revoked).length,
         fulfilled: shopCodes.filter((c) => c.fulfilled).length, issues: [],
     };
+    // cars by BMW model code (VIN letters 4 to 7; codes activated before Dec 14 2026 have it from their VIN) and app version
+    r.models = {}; r.appVersions = {};
+    for (const c of codes) {
+        if (!c.vin || c.revoked) continue;
+        const m = c.model || c.vin.slice(3, 7);
+        r.models[m] = (r.models[m] || 0) + 1;
+        if (c.appVersion) r.appVersions[c.appVersion] = (r.appVersions[c.appVersion] || 0) + 1;
+    }
     const shopActivated = shopCodes.filter((c) => c.vin).length;
     r.activationRate = shopCodes.length ? Math.round(100 * shopActivated / shopCodes.length) : null;
     if (r.shopify) {
@@ -380,6 +388,9 @@ export function reportText(r) {
     } else lines.push('Shopify is not set up here: codes only');
     lines.push('Codes: ' + r.codes + ' (' + r.shopCodes + ' from orders, ' + r.adminCodes + ' made by hand), ' + r.activated + ' on a car, ' + r.revoked + ' switched off');
     lines.push('Activated: ' + (r.activationRate == null ? 'n/a' : r.activationRate + '% of order codes') + ', orders fulfilled: ' + r.fulfilled);
+    const counts = (o) => Object.keys(o).sort((a, b) => o[b] - o[a] || (a < b ? -1 : 1)).map((k) => k + ' x' + o[k]).join(', ');
+    if (r.models && Object.keys(r.models).length) lines.push('Cars by BMW model code (VIN letters 4 to 7): ' + counts(r.models));
+    if (r.appVersions && Object.keys(r.appVersions).length) lines.push('App versions at activation: ' + counts(r.appVersions));
     lines.push(r.issues.length ? r.issues.length + ' to look at:' : 'Everything matches.');
     for (const i of r.issues) lines.push('- ' + i.order + (i.code ? ' ' + i.code : '') + ': ' + i.why);
     return lines.join('\n');
@@ -421,6 +432,11 @@ async function activate(req, env, ctx) {
     let first = false;
     if (!rec.vin) { rec.vin = vin; rec.activated = new Date().toISOString(); first = true; }
     rec.lastSeen = new Date().toISOString();
+    // which BMW it is (Prompt 04, Dec 14 2026): VIN letters 4 to 7 are BMW's model code, not personal like the whole VIN.
+    // An app that sends its version (ver) gets that kept too, so the report can say which models and versions are in use.
+    rec.model = vin.slice(3, 7);
+    const ver = String(body.ver || '').slice(0, 20);
+    if (/^[\w.-]+$/.test(ver)) rec.appVersion = ver;
     const due = rec.order && !rec.fulfilled && shopOn(env);
     if (first && due) rec.fulfil = 'pending';
     await putCode(env, rec);
@@ -542,7 +558,7 @@ function adminPage(env) {
         + 'if(path.indexOf("report")===0)return show(j.text);'
         + 'if(path==="fulfil-activated")return show("Fulfilled "+j.fulfilled+", already done "+j.already+", still to fulfil "+j.pending+(j.other?", other "+j.other:"")+(j.errors.length?"\\n"+j.errors.join("\\n"):""));'
         + 'if(path==="fulfil")return show(j.code.code+": "+(j.code.fulfil||"nothing to do")+(j.code.fulfilError?" ("+j.code.fulfilError+")":""));'
-        + 'if(path==="list")return show(j.codes.map(function(c){return c.code+"  "+(c.revoked?"OFF ":"")+(c.vin?"car "+c.vin.slice(-6):"not used")+"  "+(c.order?(c.fulfilled?(c.fulfil==="cancelled"?"order cancelled ":c.fulfil==="gone"?"order gone ":"fulfilled "):c.fulfil==="failed"?"FULFIL FAILED ":c.vin?"to fulfil ":"open "):"")+(c.orderName?"#"+c.orderName+" ":"")+(c.email||c.note||"")}).join("\\n")||"No codes yet");'
+        + 'if(path==="list")return show(j.codes.map(function(c){return c.code+"  "+(c.revoked?"OFF ":"")+(c.vin?"car "+c.vin.slice(-6)+" ("+(c.model||c.vin.slice(3,7))+")":"not used")+"  "+(c.order?(c.fulfilled?(c.fulfil==="cancelled"?"order cancelled ":c.fulfil==="gone"?"order gone ":"fulfilled "):c.fulfil==="failed"?"FULFIL FAILED ":c.vin?"to fulfil ":"open "):"")+(c.orderName?"#"+c.orderName+" ":"")+(c.email||c.note||"")}).join("\\n")||"No codes yet");'
         + 'show("Done: "+j.code.code+(j.code.revoked?" is off":" is on")+(j.code.vin?", on car "+j.code.vin.slice(-6):", free"))}).catch(function(e){show("Error: "+e)})}'
         + '$("mk").onclick=function(){var b={note:$("n").value};if($("on")&&$("on").value)b.orderName=$("on").value;call("issue",b)};'
         + '$("rs").onclick=function(){call("reset",{code:$("c").value})};'
