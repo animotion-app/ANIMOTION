@@ -4,7 +4,7 @@ Newest first.
 
 ## Dec 14 2026
 
-- **ANIMOTION 1.9.68: the eight character themes renamed, and the Super Mario logo taken out (testing).** Growth playbook, safety and rights review (Prompt 06): the paid app shouldn't sell other companies' character names. Only the names people see change; every theme's id, art, layout and saved setting stays the same, so a car keeps its picks. Mario -> Haunted Night, Game Boi Pikachu -> Game Boi Spark, Game Boi Charizard -> Game Boi Dragon, Game Boi Goku -> Game Boi Flame, Beerus Space -> Deep Space, Batman -> Night City, SpiderMan -> Sunset City, Joker -> Neon Storm: in the Themes, HUD and Screens lists, the settings, the HUD layouts' names, the Store description and the README. Haunted Night's cluster no longer draws the Super Mario logo above the speed (art-centre rebaked without it, its layout rect now just the mph label). The README and NOTICE no longer say all the art is ANIMOTION's own: some theme pictures and fonts are the owner's supplied pictures and are being replaced with original designs. Still to do: the traced fonts, the Batman emblem and Joker card on the HUDs, and the characters in the pictures.
+- **ANIMOTION 1.9.69: 1.9.68 taken back (testing).** The owner: "revert this i dont want to change the names or the mario logo". The themes keep their names (Mario, Game Boi Pikachu, Game Boi Charizard, Game Boi Goku, Beerus Space, Batman, SpiderMan, Joker) and Mario's centre picture has its logo again, as in 1.9.67; the Store description, README and NOTICE are as they were. Only the version is new, so a car that took 1.9.68 from testing updates back.
 
 ## Dec 13 2026
 

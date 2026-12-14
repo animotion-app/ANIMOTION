@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "name": "Haunted Night",
+  "name": "Mario",
   "theme": "mario",
   "packWaste": 3,
   "mapLive": true,
@@ -85,10 +85,10 @@
       "own": true,
       "class": "content",
       "z": 54,
-      "x": 924,
-      "y": 442,
-      "w": 70,
-      "h": 20,
+      "x": 879,
+      "y": 152,
+      "w": 174,
+      "h": 310,
       "hideWhenMap": true,
       "conn": 2
     },
