@@ -278,4 +278,65 @@ delete env.TEST_SERVER;
 // the admin page's script still parses
 const adminHtml = await (await callC('GET', '/admin')).text();
 new Function(adminHtml.split('<script>')[1].split('</script>')[0]);
-console.log('activation server: all checks passed (fulfilment included)');
+assert.ok(adminHtml.includes('Orders vs codes'));
+
+// ---------- the report: Shopify orders against codes and cars (read only) ----------
+for (const k of [...kv.keys()]) if (/^(code|order|ordername|fulfil|report):/.test(k)) kv.delete(k);
+const rep = [];
+const node = (n, amount, extra = {}) => Object.assign({ id: 'gid://shopify/Order/' + n, name: '#' + n, createdAt: new Date().toISOString(), test: false,
+    cancelledAt: null, displayFinancialStatus: 'PAID', totalPriceSet: { shopMoney: { amount, currencyCode: 'GBP' } },
+    totalRefundedSet: { shopMoney: { amount: '0.0' } }, lineItems: { nodes: [{ title: 'ANIMOTION Complete MGU App Pack', sku: null }] } }, extra);
+const sent = [];
+globalThis.fetch = ((f) => async (u, o) => {
+    if (String(u).includes('api.resend.com')) { sent.push(JSON.parse(o.body)); return new Response('{}'); }
+    if (o && o.body && String(o.body).includes('orders(first:$first')) return new Response(JSON.stringify({ data: { orders: { nodes: rep, pageInfo: { hasNextPage: false, endCursor: null } } } }));
+    return f(u, o);
+})(globalThis.fetch);
+const put = (rec) => kv.set('code:' + rec.code, JSON.stringify(Object.assign({ created: new Date().toISOString(), vin: null, activated: null, revoked: false }, rec)));
+rep.push(node(8001, '39.99'), node(8002, '39.99'), node(8003, '39.99', { displayFinancialStatus: 'REFUNDED', totalRefundedSet: { shopMoney: { amount: '39.99' } } }),
+    node(8004, '0.0'), node(8005, '39.99'), node(8006, '39.99', { test: true }),
+    node(8007, '19.99', { lineItems: { nodes: [{ title: 'T-shirt', sku: 'TEE' }] } }), node(8008, '39.99', { cancelledAt: new Date().toISOString(), displayFinancialStatus: 'VOIDED' }));
+put({ code: 'ANIM-AAAA-AAAB', order: '8001', orderName: '8001', vin: 'WBA5R1C50LFH80011', fulfilled: '2026-12-14T00:00:00Z', fulfil: 'done' });
+put({ code: 'ANIM-AAAA-AAAC', order: '8003', orderName: '8003', vin: 'WBA5R1C50LFH80033', fulfilled: '2026-12-14T00:00:00Z' });
+put({ code: 'ANIM-AAAA-AAAD', order: '8004', orderName: '8004' });
+put({ code: 'ANIM-AAAA-AAAE', order: '8005', orderName: '8005', vin: 'WBA5R1C50LFH80055', fulfil: 'pending', fulfilError: 'Shopify 503' });
+put({ code: 'ANIM-AAAA-AAAF', order: '8099', orderName: '8099' });
+put({ code: 'ANIM-AAAA-AAAG', note: 'my X3', vin: 'WBA5R1C50LFH80077' });
+put({ code: 'ANIM-AAAA-AAAH', order: '8008', orderName: '8008', revoked: true });
+env.PRODUCT_MATCH = 'ANIMOTION'; env.VAT_RATE = '20';
+assert.equal((await callC('GET', '/admin/report?days=30')).status, 401);
+r = await callC('GET', '/admin/report?days=30', undefined, ADM);
+assert.equal(r.status, 200);
+const rp = await r.json();
+assert.deepEqual([rp.orders, rp.paidOrders, rp.freeOrders, rp.cancelledOrders], [6, 4, 1, 1]);     // test order and the T-shirt left out
+assert.deepEqual([rp.gross, rp.refunded, rp.net, rp.netExVat], [15996, 3999, 11997, 9998]);
+assert.deepEqual([rp.codes, rp.shopCodes, rp.adminCodes, rp.activated, rp.revoked, rp.fulfilled], [7, 6, 1, 4, 1, 2]);
+assert.equal(rp.activationRate, 50);                                   // 3 of the 6 order codes are on a car
+const kinds = rp.issues.map((i) => i.kind + ' ' + i.order).sort();
+assert.deepEqual(kinds, ['no-code #8002', 'not-fulfilled #8005', 'refunded-active #8003', 'unknown-order #8099']);
+assert.ok(!JSON.stringify(rp).includes('WBA5R1C5'), 'no VINs in the report');
+assert.ok(!JSON.stringify(rp).toLowerCase().includes('@'), 'no emails in the report');
+assert.match(rp.text, /Taken: £159\.96, refunded £39\.99, net £119\.97 \(£99\.98 ex VAT\)/);
+assert.equal(rp.issues.find((i) => i.kind === 'not-fulfilled').why.includes('Shopify 503'), true);
+// read only: no code changed
+assert.equal(JSON.parse(kv.get('code:ANIM-AAAA-AAAC')).revoked, false);
+// the daily report: once a day, an email only when something doesn't match and an address is set
+Object.assign(env, { REPORT_HOUR: '0', ALERT_EMAIL: 'owner@example.com', RESEND_API_KEY: 're', MAIL_FROM: 'ANIMOTION <a@example.com>' });
+await worker.scheduled({}, env, ctx); await settle();
+assert.equal(sent.length, 1); assert.match(sent[0].subject, /4 order\(s\) to look at/); assert.deepEqual(sent[0].to, ['owner@example.com']);
+assert.ok(kv.get('report:latest'));
+await worker.scheduled({}, env, ctx); await settle();
+assert.equal(sent.length, 1);                                          // not again the same day
+kv.delete('report:day');                                               // a clean shop: every order has its code
+rep.length = 0; rep.push(node(8001, '39.99'), node(8004, '0.0'), node(8008, '39.99', { cancelledAt: new Date().toISOString(), displayFinancialStatus: 'VOIDED' }));
+for (const c of ['ANIM-AAAA-AAAC', 'ANIM-AAAA-AAAE', 'ANIM-AAAA-AAAF']) kv.delete('code:' + c);
+await worker.scheduled({}, env, ctx); await settle();
+assert.equal(sent.length, 1);                                          // everything matches: no email
+assert.equal(JSON.parse(kv.get('report:latest')).issues.length, 0);
+// Shopify not set up: the report still counts the codes
+const shopKeep = env.SHOP_DOMAIN; delete env.SHOP_DOMAIN;
+r = await callC('GET', '/admin/report', undefined, ADM);
+const rp2 = await r.json();
+assert.equal(rp2.shopify, false); assert.match(rp2.text, /codes only/); assert.equal(rp2.days, 30);
+env.SHOP_DOMAIN = shopKeep;
+console.log('activation server: all checks passed (fulfilment and report included)');
