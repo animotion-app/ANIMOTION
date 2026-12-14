@@ -463,6 +463,7 @@ const SLOW_TYPES = { gbcdash: true, bssky: true, bsplanet: true };
 const SLOW_LOW = { gbcdash: true, bsplanet: true };
 const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
+const SWOOP_WAIT_MS = 2000;            // Game Boi Batman's swoop waits at most this long for the cluster back from BMW's pop-up
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
 const GUARD_CALM_MS = 60000;   // a theme up this long starts its count again
@@ -1345,6 +1346,8 @@ class HudApp {
         const dt = Math.min(0.25, Math.max(0, (now - g.at) / 1000));
         g.at = now;
         const was = g.prog;
+        // (not while BMW's drive-mode pop-up has the screen: the portal opens once it is ours again, owner's log Dec 14 2026)
+        if (this.targetState && this.targetState.state !== 'shown') { this.gbsFxAt = now; this.gbsFxV = { prog: Math.round(g.prog * 1000) / 1000 }; return this.gbsFxV; }
         g.prog = sport ? Math.min(1, g.prog + dt / P.openS) : Math.max(0, g.prog - dt / P.closeS);
         if (was === 0 && g.prog > 0) this.log.info('Game Boi Doctor Strange: the portal opens');
         if (was === 1 && g.prog < 1) this.log.info('Game Boi Doctor Strange: the portal closes');
@@ -1727,6 +1730,7 @@ class HudApp {
         c.on('target', (name, state, holder, reason) => {
             if (name !== this.target) return;
             this.targetState = { state, holder, reason };
+            if (state === 'shown' && this.swoopGo) { if (this.swoopT) clearTimeout(this.swoopT); this.swoopT = null; this._guard('bat swoop', this.swoopGo); }
             if (ci === 0) this._guardTarget(state);
             this.log.info('target ' + name + tag + ' ' + state + (holder ? ' (holder ' + holder + ')' : '') + (reason ? ': ' + reason : ''));
             this._statusSoon();
@@ -2798,16 +2802,31 @@ class HudApp {
         // A theme that stays the same layout (the cluster) holds the Sport look until they cover the middle; one that swaps
         // to its Sport layout (the HUD, after MODE_HOLD_MS) times the flock to cover the swap.
         if (this.swoopT && !held && m === 'sport' && variant === this.swoopV) return;      // already swooping into it (the car says it again)
-        if (this.swoopT) { clearTimeout(this.swoopT); this.swoopT = null; }
+        if (this.swoopT) { clearTimeout(this.swoopT); this.swoopT = null; this.swoopGo = null; }
         if (!held && m === 'sport' && this.driveMode !== 'sport' && this._gbSwarmLive()) {
             const keep = [this.driveMode, this.driveVariant, this.drivePhev];
             this.driveMode = m; this.driveVariant = variant; this.drivePhev = phev;
             const same = this._layoutName() === this.activeName;
             [this.driveMode, this.driveVariant, this.drivePhev] = keep;
             if (same) {
-                this.gbSwarmAt = Date.now(); this.swoopV = variant;
-                this.log.info('Game Boi Batman: the bats swoop into Sport');
-                this.swoopT = setTimeout(() => this._guard('bat swoop', () => { this.swoopT = null; this._driveMode(m, variant, raw, phev, true); }), GBK.layout.SWOOP_HOLD);
+                // BMW's own drive-mode pop-up takes the cluster for about 0.6 s as the mode changes (the owner's log, Dec 14
+                // 2026: "slot locked" from just before the mode until "shown" again), so the flock sets off when we have the
+                // cluster back, not while it is hidden (at most SWOOP_WAIT_MS; then Sport comes in without it)
+                this.swoopV = variant;
+                const apply = () => this._driveMode(m, variant, raw, phev, true);
+                const go = () => {
+                    this.swoopGo = null;
+                    this.gbSwarmAt = Date.now();
+                    this.log.info('Game Boi Batman: the bats swoop into Sport');
+                    this.swoopT = setTimeout(() => this._guard('bat swoop', () => { this.swoopT = null; apply(); }), GBK.layout.SWOOP_HOLD);
+                };
+                if (this.targetState && this.targetState.state !== 'shown') {
+                    this.swoopGo = go;
+                    this.log.info('Game Boi Batman: the swoop waits for the cluster back from BMW\'s pop-up');
+                    this.swoopT = setTimeout(() => this._guard('bat swoop', () => { this.swoopT = null; if (this.swoopGo) { this.swoopGo = null; apply(); } }), SWOOP_WAIT_MS);
+                    return;
+                }
+                go();
                 return;
             }
             this.gbSwarmAt = Date.now() + MODE_HOLD_MS - Math.round(GBK.layout.SWOOP_S * 1000 * 0.55);

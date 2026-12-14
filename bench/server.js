@@ -857,6 +857,15 @@ const web = http.createServer(async (req, res) => {
         restartApp('restart button');
         res.writeHead(204); return res.end();
     }
+    if (req.method === 'POST' && url === '/popup') {
+        // BMW's own pop-up taking the cluster for a moment, as the car does on a drive-mode change (owner's log, Dec 14
+        // 2026: "slot locked" for about 0.6 s): the target waits, then is shown again. body { target: 'panel', ms }
+        const b = await body(req), t = b.target || 'panel', ms = Math.max(50, Number(b.ms) || 600);
+        renderSocks.forEach((s) => writeEv(s, { ev: 'target', target: t, state: 'waiting', reason: 'slot locked' }));
+        setTimeout(() => renderSocks.forEach((s) => writeEv(s, { ev: 'target', target: t, state: 'shown', holder: 'us' })), ms);
+        log('info', 'bench: a BMW pop-up holds ' + t + ' for ' + ms + ' ms');
+        res.writeHead(204); return res.end();
+    }
     if (req.method === 'POST' && url === '/cap') {
         // The layer cap, set live from the page. The app restarts so it registers its layers again under the new cap.
         const b = await body(req);
