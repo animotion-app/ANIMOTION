@@ -45,6 +45,13 @@ const { drawCredit } = require('./credits');
 
 // FrontCCU deflection: short / long push per direction (DREHGEBER enums as numbers)
 const TILT = { 1: 'N', 2: 'N', 4: 'E', 5: 'E', 7: 'S', 8: 'S', 10: 'W', 11: 'W' };
+// FrontCCU by name (the SDK's) or number: the push button pressed, and the tilts (TILT's numbers)
+const CCU_PRESS = { KEINE_BETAETIGUNG: 0, DREHGEBER_KURZ_GEDRUECKT: 1, DREHGEBER_LANG_GEDRUECKT: 2 };
+const CCU_TILT = { MITTELSTELLUNG: 0, NORD_KURZ_GEDRUECKT: 1, NORD_LANG_GEDRUECKT: 2, OST_KURZ_GEDRUECKT: 4, OST_LANG_GEDRUECKT: 5,
+    SUED_KURZ_GEDRUECKT: 7, SUED_LANG_GEDRUECKT: 8, WEST_KURZ_GEDRUECKT: 10, WEST_LANG_GEDRUECKT: 11 };
+const CTL_RETRIES = 3, CTL_RETRY_MS = 30000;   // connecting again for the controller (_ctlRetry)
+// the car's own controller message is used when the renderer sent nothing for it within this long (ms)
+const CCU_CAR_WAIT_MS = 160;
 const PAGE = { w: 1600, h: 520 };
 // bar buttons that only turn pages (Next page, Previous page)
 const PAGER = ['BTN_PAGE', 'BTN_PREV'];
@@ -95,7 +102,10 @@ class Display {
         this.place = null;
         this.frames = 0; this.jsMs = 0; this.statT = Date.now();
         this.sheet = null;                           // sheet.js page drawn over the app's (openSheet)
-        this.ccuLast = null;                         // last controller state (knob counter, press, push)
+        this.ccuLast = null;                         // last controller state (knob counter, press, push), the renderer's
+        this.ccuCarLast = null;                      // the same from the car's own messages (FrontCCU)
+        this.ccuRendAt = 0;                          // when the renderer last sent a controller event
+        this.ccuStat = { rend: 0, car: 0, used: 0 }; // controller events since the last log line (_ccuReport)
         this.ownHidden = new Set();                  // more bar buttons left out where the kit runs the screen (hideButton)
         G.onConfirm(() => { this.lastWords = null; this.tickHandlers.forEach((fn) => fn()); });   // a reset asks / runs out
         const canvasScreens = (spec.screens || []).filter((s) => s.kind === 'canvas');
@@ -162,7 +172,7 @@ class Display {
         // mgu-render/1 for every app that draws no pixel images (Doom: "chrome": false)
         const native = this.screen.chrome !== false && process.env.MGU_RENDERD_PROTO !== 'upstream';
         const gpu = this.gpu = new RenderClient(this.spec.id, this.log, Object.assign({ native }, file ? { file } : {}));
-        gpu.on('ready', () => { if (this.gpu !== gpu) return; this._place(); this._syncVisible(); this._grab(); });
+        gpu.on('ready', () => { if (this.gpu !== gpu) return; this._place(); this._syncVisible(); this._grab(); this._frontCcuWanted(); });
         gpu.on('tick', () => { if (this.gpu === gpu) { this.tickT = Date.now(); this.tickHandlers.forEach((fn) => fn()); } });
         gpu.on('close', () => { if (this.gpu === gpu) { clearTimeout(this.frontTimer); this.blocked = false; this._lost(); } });
         gpu.on('stats', (s) => { this.gpuStats = s; });
@@ -173,6 +183,8 @@ class Display {
             if (this.gpu !== gpu) return;
             clearTimeout(this.frontTimer);
             if (st.front) {
+                this._ctlRetry(gpu);
+                this._frontCcuWanted();
                 if (this.blocked) { this.blocked = false; this.log.info('display: renderer has the app in front again'); this.lastWords = null; this._syncVisible(); this._grab(); this._hmiBar(); }
                 return;
             }
@@ -185,13 +197,69 @@ class Display {
                 this._lost();                       // (shows the HMI's bar again)
             }, 1500);
         });
-        gpu.on('ccu', (v) => { if (this.gpu !== gpu) return; if (this.onCcu && !this.own()) this.onCcu(v); else this._ccu(v); });
+        gpu.on('ccu', (v) => {
+            if (this.gpu !== gpu) return;
+            this.ccuRendAt = Date.now(); this.ccuStat.rend++;
+            if (!this.ccuRendSeen) { this.ccuRendSeen = true; this.log.info('display: the iDrive controller reaches the app (renderer)'); }
+            if (this.onCcu && !this.own()) this.onCcu(v); else this._ccu(v);
+        });
         gpu.on('touch', (phase, x, y) => { if (this.gpu === gpu) this._touch(phase, x, y); });
         // the HMI was touched outside the tabs: shown again unless that left the screen
         gpu.on('closed', () => setTimeout(() => { if (this.gpu === gpu) this._syncVisible(); }, 700));
         G.onLayerDrop((id) => { if (this.gpu) this.gpu.dropLayer(id); });
         gpu.connect();
         if (this.grabbing) gpu.grab(true);
+    }
+
+    /**
+     * In front without the controller: the renderer offers it only if no other renderer held it when this app
+     * connected (the Store's open while this app restarts after its update). Connected again, at most CTL_RETRIES
+     * times, CTL_RETRY_MS apart, so it asks again (from the kit's upstream, Dec 2026).
+     */
+    _ctlRetry(gpu) {
+        const now = Date.now();
+        if (!gpu.native || !gpu.info || gpu.info.controller || !this.ownable() || !gpu.reconnect) return;
+        if ((this.ctlTries || 0) >= CTL_RETRIES || now - (this.ctlTryT || 0) < CTL_RETRY_MS) return;
+        this.ctlTries = (this.ctlTries || 0) + 1; this.ctlTryT = now;
+        if (gpu.reconnect()) this.log.info('display: in front without the controller, connecting to the renderer again (' + this.ctlTries + '/' + CTL_RETRIES + ')');
+    }
+    /**
+     * The car's own controller messages (FrontCCU, app.json signals): watched while the kit runs the screen. Used when
+     * the renderer did not pass that turn or press on within CCU_CAR_WAIT_MS (it has no controller to give, or the
+     * HMI's gate did not hand it over: ANIMOTION's owner, Dec 15 2026, "the iDrive controls ... make them work on the
+     * app so we can scroll and select"). The HMI gets these too, so north (its menu) and west (BACK) are left to it.
+     */
+    frontCcu(signals) { this.ccuSignals = signals; }
+    _frontCcuWanted() {
+        const g = this.gpu;
+        if (!this.ccuSignals || this.ccuWatch || !g || !g.native || this.onCcu || !this.own()) return;
+        this.ccuWatch = true;
+        const num = (v, names) => (typeof v === 'number' ? v : names[v] !== undefined ? names[v] : 15);
+        Promise.resolve().then(() => this.ccuSignals.watch('de.bmw.infotainment.controlelements.FrontCCU', '1', {
+            statusRotaryEncoderState: (v) => {
+                const gg = this.gpu;
+                if (!v || !gg || this.onCcu || !this.own() || !this._shown()) { this.ccuCarLast = null; return; }
+                this.ccuStat.car++;
+                const df = num(v.frontRotaryEncoderDeflection, CCU_TILT), at = Date.now();
+                const ev = { frontRotaryEncoderOperation: v.frontRotaryEncoderOperation, frontRotaryEncoderPushButton: num(v.frontRotaryEncoderPushButton, CCU_PRESS),
+                    frontRotaryEncoderDeflection: TILT[df] === 'N' || TILT[df] === 'W' ? 0 : df };
+                setTimeout(() => {
+                    if (this.ccuRendAt >= at - 20) { this.ccuCarLast = null; return; }      // the renderer had it
+                    if (!this.ccuCarUsed) { this.ccuCarUsed = true; this.log.info('display: the iDrive controller through the car\'s own messages (the renderer sent none' + (gg.info && gg.info.controller ? ', though it offers the controller' : ', it has no controller to give') + ')'); }
+                    this.ccuStat.used++;
+                    this._ccu(ev, 'car');
+                }, CCU_CAR_WAIT_MS);
+            },
+        }, this.log)).then((s) => this.log.info('display: the car\'s controller messages ' + (s && s.error ? 'unavailable: ' + s.error : 'watched (used when the renderer sends none)')),
+            (e) => { this.ccuWatch = false; this.log.warn('display: the car\'s controller messages: ' + (e && e.message)); });
+        if (!this.ccuReportT) this.ccuReportT = setInterval(() => this._ccuReport(), 60000);
+    }
+    /** Once a minute while the controller was used: where its events came from (renderer, car's, car's used). */
+    _ccuReport() {
+        const c = this.ccuStat;
+        if (!c.rend && !c.car) return;
+        this.log.info('display: controller events in the last minute: ' + c.rend + ' from the renderer, ' + c.car + ' car messages (' + c.used + ' used), held ' + !!(this.gpu && this.gpu.grabbing));
+        this.ccuStat = { rend: 0, car: 0, used: 0 };
     }
 
     /** the iDrive controller to this app alone while on (GPU renderer + mgu-inputgate.so needed) */
@@ -203,7 +271,9 @@ class Display {
     _grab() {
         if (!this.gpu) return;
         const gate = !this.gpu.native || !this.gpu.info || this.gpu.info.controller;
-        this.gpu.grab(this.grabbing || (this.own() && gate && !process.env.MGU_NO_GRAB));
+        const on = !!(this.grabbing || (this.own() && gate && !process.env.MGU_NO_GRAB));
+        if (on !== this.grabLogged) { this.grabLogged = on; this.log.info('display: iDrive controller ' + (on ? 'held for the app' : 'left to the HMI') + (this.gpu.info ? ' (renderer offers it: ' + !!this.gpu.info.controller + ')' : '')); }
+        this.gpu.grab(on);
     }
 
     /** The kit runs the screen: mgu-render/1 with touch, full-screen layout. */
@@ -311,10 +381,10 @@ class Display {
     }
 
     /** The controller (held by the kit): knob, press and push, from the renderer. */
-    _ccu(v) {
+    _ccu(v, from) {
         const k = Number(v.frontRotaryEncoderOperation), pb = Number(v.frontRotaryEncoderPushButton), df = Number(v.frontRotaryEncoderDeflection);
-        const L = this.ccuLast;
-        this.ccuLast = { k, pb, df };
+        const last = from === 'car' ? 'ccuCarLast' : 'ccuLast', L = this[last];
+        this[last] = { k, pb, df };
         if (pb === 15 && df === 15) return;              // no controller behind it
         let d = L ? ((k - L.k + 32768) & 0xffff) - 32768 : 0;
         if (Math.abs(d) > 64) d = 0;                     // a counter reset
@@ -402,7 +472,10 @@ class Display {
     }
     /** The controller is on place p of the ring (null: nowhere). */
     _focus(p) {
+        const was = this.focusKey;
         this.focusKey = p ? p.k : null;
+        // the app draws again when the controller moved on its page (a list there follows it: ANIMOTION's pickers)
+        if (was !== this.focusKey && p && p.tgt) this.tickHandlers.forEach((fn) => fn());
         this.focusTab = p && p.tab != null ? p.tab : null;
         this.focused = p && p.bar ? p.bar : null;
         if (this.focused) this._scroll();

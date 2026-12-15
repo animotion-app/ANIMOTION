@@ -71,6 +71,8 @@ function headUnit(stage, o) {
     const { Display } = require(path.join(kitDir, 'display'));
     settings.onChange = settings.onChange || (() => {});
     display = hu.display = new Display(ui, log, spec, settings, themeFn);
+    // (the car's controller messages, as mgu.js: after ctx below has its signals)
+    hu.wireCcu = () => { if (live && display.frontCcu) display.frontCcu(ctx.signals); };
     if (live) ui.display = display;
     else {
         // every frame goes to the stream, also unchanged ones (frames=<n> must stay in step with time)
@@ -104,6 +106,7 @@ function headUnit(stage, o) {
     };
 
     hu.start = () => {
+        if (hu.wireCcu) hu.wireCcu();
         const realLoad = Module._load;
         const run = live ? async (impl) => {
             // as mgu.js: impl.background (app.json "autostart"; o.noScreens = the car started the app without its
