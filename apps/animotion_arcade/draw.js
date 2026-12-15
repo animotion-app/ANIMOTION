@@ -141,6 +141,8 @@ class Draw {
             this.feed.push({ text: who.name + ' got it!  +' + pts, color: A.C.green });
             this.api.send(p, { t: 'guessed', text: this.word.toUpperCase() + '  +' + pts, ok: true });
             this.api.buzz(p, 120);
+            this.api.sfx(p, 'correct');
+            if (this.people[this.drawer]) this.api.sfx(this.drawer, 'ding');
             this.api.mode(p);
             if (this._allGot()) { this.state = 'reveal'; this.t = 0; this._toAll(); }
             return;

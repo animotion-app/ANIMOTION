@@ -51,6 +51,22 @@ function check(dataDir, done) {
     const players = ['/usr/bin/aplay', '/bin/aplay', '/usr/bin/pacat', '/usr/bin/paplay', '/usr/bin/gst-launch-1.0', '/usr/bin/pw-play', '/usr/bin/speaker-test'];
     L.push('Players: ' + (players.filter(exists).join(' ') || 'none found'));
     L.push('/run: ' + list('/run'));
+    // 0.10.5 (the owner, Dec 15 2026: "how can we add audio"): the Dec 13 check found the sound card but EACCES on
+    // pcmC0D0p, no sound server and no player. Who may open it, what the store's apps that play sound (RideTube, the
+    // browser) leave in /run, and which of the head unit's own services (its SOME/IP catalogue) name audio: read only.
+    ['/dev/snd/pcmC0D0p', '/dev/snd/pcmC0D1p', '/dev/snd/controlC0'].forEach((f) => {
+        try { const st = fs.statSync(f); L.push('Owner of ' + path.basename(f) + ': uid ' + st.uid + ' gid ' + st.gid + ' mode ' + (st.mode & 0o777).toString(8)); } catch (e) {}
+    });
+    L.push('/etc/asound.conf: ' + read('/etc/asound.conf', 300).replace(/\s+/g, ' '));
+    L.push('/proc/asound/pcm: ' + read('/proc/asound/pcm', 400).replace(/\n/g, ' | '));
+    ['/run/jap-ridetube-media', '/run/jap-ridetube-d', '/run/mgu-browser', '/run/mgu-renderd', '/run/mgu-render', '/run/hmi'].forEach((d) => {
+        if (exists(d)) L.push(d + ': ' + list(d));
+    });
+    try {
+        const db = JSON.parse(fs.readFileSync('/etc/oap/someip/someip-interfaces.json', 'utf8'));
+        const hit = Object.keys((db && db.interfaces) || {}).filter((n) => /audio|sound|entertain|mediaplay|speech|tts|gong|chime|tone|volume|mixer/i.test(n));
+        L.push('Car services naming audio (' + hit.length + '): ' + (hit.slice(0, 40).join(' ') || 'none'));
+    } catch (e) { L.push('Car services: catalogue not readable (' + (e.code || e.message) + ')'); }
     L.push('App folder: ' + (dataDir || '?') + ' (writable ' + can(dataDir || '.', fs.constants.W_OK) + ')');
     run('uname', ['-a'], (u) => {
         L.push('Run a program (uname): ' + u);

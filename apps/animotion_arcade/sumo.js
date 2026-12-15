@@ -58,7 +58,12 @@ class Sumo {
         this.t += dt;
         const ar = this._arena(this.box);
         if (this.bodies.some((b) => b.x === null)) this.bodies.forEach((b) => { b.x = ar.cx + b.ux * ar.r0; b.y = ar.cy + b.uy * ar.r0; });
-        if (this.state === 'count') { if (this.t >= ROUND_COUNT) { this.state = 'fight'; this.t = 0; } return; }
+        if (this.state === 'count') {
+            const left = Math.ceil(ROUND_COUNT - this.t);
+            if (left !== this.saidAll && left > 0 && left <= 2) { this.saidAll = left; this.api.sfxAll('tick'); }
+            if (this.t >= ROUND_COUNT) { this.state = 'fight'; this.t = 0; this.saidAll = 0; this.api.sfxAll('go'); }
+            return;
+        }
         if (this.state === 'end' || this.state === 'over') return;
         this.fight += dt;
         const live = this.bodies.filter((b) => !b.out);
@@ -75,7 +80,7 @@ class Sumo {
                 if (m < 0.2) { dx = Math.cos(b.look); dy = Math.sin(b.look); m = 1; }
                 b.vx += dx / m * DASH_V; b.vy += dy / m * DASH_V;
                 b.cool = DASH_CD; b.dashT = DASH_T;
-                if (b.p && !b.cpu) { this.api.send(b.p, { t: 'cool', ms: DASH_CD * 1000 }); this.api.buzz(b.p, 30); }
+                if (b.p && !b.cpu) { this.api.send(b.p, { t: 'cool', ms: DASH_CD * 1000 }); this.api.buzz(b.p, 30); this.api.sfx(b.p, 'dash'); }
             }
             b.dashHeld = !!inp.d;
             const v = Math.hypot(b.vx, b.vy), vm = b.dashT > 0 ? VMAX * 2.2 : VMAX;
@@ -97,12 +102,12 @@ class Sumo {
                 const e = 1.25, jimp = -(1 + e) * rv / (1 / ma + 1 / mb);
                 a.vx -= jimp * nx / ma; a.vy -= jimp * ny / ma; b.vx += jimp * nx / mb; b.vy += jimp * ny / mb;
                 const hard = Math.min(120, Math.round(-rv / 6));
-                if (hard > 12) [a, b].forEach((x) => { if (x.p && !x.cpu) this.api.buzz(x.p, hard); });
+                if (hard > 12) [a, b].forEach((x) => { if (x.p && !x.cpu) { this.api.buzz(x.p, hard); this.api.sfx(x.p, hard > 60 ? 'smash' : 'bump'); } });
             }
         }
         // off the edge
         live.forEach((b) => {
-            if (Math.hypot(b.x - ar.cx, b.y - ar.cy) > ar.r + RAD * 0.35) { b.out = true; b.fall = 0; if (b.p && !b.cpu) { this.api.buzz(b.p, 250); this.api.status(b.p, 'Out!  ·  ' + this._score(b)); } }
+            if (Math.hypot(b.x - ar.cx, b.y - ar.cy) > ar.r + RAD * 0.35) { b.out = true; b.fall = 0; if (b.p && !b.cpu) { this.api.buzz(b.p, 250); this.api.sfx(b.p, 'fall'); this.api.status(b.p, 'Out!  ·  ' + this._score(b)); } }
         });
         this.bodies.forEach((b) => { if (b.out) b.fall += dt; });
         const still = this.bodies.filter((b) => !b.out);
@@ -111,6 +116,7 @@ class Sumo {
             if (this.winner) this.winner.wins++;
             this.bodies.forEach((b) => { if (b.p && !b.cpu) this.api.status(b.p, (b === this.winner ? 'You win the round!' : 'Round to ' + (this.winner ? this.winner.name : 'nobody')) + '  ·  ' + this._score(b)); });
             this.state = this.bodies.some((b) => b.wins >= WINS) ? 'over' : 'end';
+            if (this.state === 'end') this.bodies.forEach((b) => { if (b.p && !b.cpu) this.api.sfx(b.p, b === this.winner ? 'win' : 'lose'); });
             this.t = 0;
             if (this.state === 'end') this.api.flash(this.winner ? this.winner.name + ' wins round ' + this.round : 'Nobody wins round ' + this.round, this.winner ? this.winner.color : '#ffd23f', 'Sumo Bumpers · first to ' + WINS);
         }

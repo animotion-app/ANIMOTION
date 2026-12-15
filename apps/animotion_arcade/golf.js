@@ -91,6 +91,7 @@ class Golf {
         me.from = me.ball.slice(); me.strokes++;
         this.state = 'roll'; this.t = 0;
         this.api.buzz(me.p, 40);
+        this.api.sfx(me.p, 'putt');
         this._all();
     }
     leave() { /* turns time out (TURN_S) */ }
@@ -144,7 +145,7 @@ class Golf {
         b[0] += me.v[0] * dt; b[1] += me.v[1] * dt;
         // the cup: in if slow enough over it, else it lips out
         const dc = Math.hypot(b[0] - H.cup[0], b[1] - H.cup[1]);
-        if (dc < CUP && Math.hypot(me.v[0], me.v[1]) < 420) { me.done = true; b[0] = H.cup[0]; b[1] = H.cup[1]; me.v = [0, 0]; this.api.buzz(me.p, 200); this.api.status(me.p, 'In the cup in ' + me.strokes + '!'); if (me.strokes === 1) this.api.flash('Hole in one!', me.color, me.name + '  ·  hole ' + (this.hole + 1)); return; }
+        if (dc < CUP && Math.hypot(me.v[0], me.v[1]) < 420) { me.done = true; b[0] = H.cup[0]; b[1] = H.cup[1]; me.v = [0, 0]; this.api.buzz(me.p, 200); this.api.sfx(me.p, me.strokes === 1 ? 'win' : 'cup'); this.api.status(me.p, 'In the cup in ' + me.strokes + '!'); if (me.strokes === 1) this.api.flash('Hole in one!', me.color, me.name + '  ·  hole ' + (this.hole + 1)); return; }
         // the edges and the walls (boxes): bounce
         const bounce = (r) => {
             const cx = Math.max(r[0], Math.min(b[0], r[0] + r[2])), cy = Math.max(r[1], Math.min(b[1], r[1] + r[3]));
@@ -175,6 +176,7 @@ class Golf {
             this.splash = { x: b[0], y: b[1], t: 0 };
             this.api.status(me.p, 'Splash! +1 stroke');
             this.api.buzz(me.p, 150);
+            this.api.sfx(me.p, 'splash');
         }
     }
 

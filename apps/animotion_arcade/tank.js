@@ -87,6 +87,7 @@ class Tank {
         this.trail = [];
         this.state = 'fly'; this.t = 0;
         this.api.buzz(me.p, 60);
+        this.api.sfxAll('fire');
         this._all();
     }
     leave() { /* its turns time out meanwhile (TURN_S) */ }
@@ -135,10 +136,12 @@ class Tank {
                     // the shooter's own tank can be hit too
                     this.pl[1 - i].hits++; hit = tk;
                     this.api.buzz(tk.p, 300);
+                    this.api.sfx(tk.p, 'boom');
                 }
             });
         }
         this.lastHit = hit;
+        this.pl.forEach((tk) => { if (tk !== hit) this.api.sfx(tk.p, hit ? 'hit' : 'thud'); });
         this.winner = this.pl.find((x) => x.hits >= HITS) || null;
         if (hit && !this.winner) { const by = this.pl[1 - this.pl.indexOf(hit)]; this.api.flash('Hit!', by.color, hit.name + ': ' + (HITS - by.hits) + ' hp left'); }
         this.state = 'hit'; this.t = 0;

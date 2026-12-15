@@ -48,6 +48,10 @@ class Arcade {
             send: (p, m) => this.link.send(Object.assign({ to: p || 0 }, m)),
             status: (p, text) => this.link.send({ to: p, t: 'status', text }),
             buzz: (p, ms) => this.link.send({ to: p, t: 'buzz', ms }),
+            // a sound on a player's phone (sfxAll: every phone), made there by its name (server/arcade/phone.html, SFX): a few
+            // bytes, so each controller sounds its own moments, like a real controller's speaker
+            sfx: (p, s) => { if (p >= 1) this.link.send({ to: p, t: 'sfx', s }); },
+            sfxAll: (s) => this.link.send({ to: 0, t: 'sfx', s }),
             mode: (p) => this._phoneMode(p),
             setting: (k) => ctx.settings.get(k),
             online: (p) => !!(this.players[p] && this.players[p].on),
@@ -275,6 +279,7 @@ class Arcade {
             this.result = this.game.result();
             const w = this.result.rows && this.result.rows[0];
             if (w && this.result.winner !== undefined) this.screens.flash(this.result.title, w.color, this.result.sub, true);
+            Object.keys(this.players).forEach((p) => this.api.sfx(Number(p), Number(p) === this.result.winner ? 'champ' : 'over'));
             this.view = 'results'; this.resultAt = now; this._end();
             this.log.info('arcade: ' + this.result.title);
             Object.keys(this.players).forEach((p) => this._phoneMode(Number(p)));

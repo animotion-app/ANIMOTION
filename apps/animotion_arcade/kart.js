@@ -107,6 +107,7 @@ class Kart {
         if (this.state === 'count') {
             const left = Math.ceil(3.2 - this.t);
             const say = left > 0 ? String(left) : 'GO!';
+            if (say !== this.saidAll) { this.saidAll = say; if (left <= 3) this.api.sfxAll(left > 0 ? 'tick' : 'go'); }
             this.karts.forEach((k) => { if (k.p && !k.cpu && k.said !== say) { k.said = say; this.api.status(k.p, say); } });
             if (this.t >= 3.2) { this.state = 'race'; this.t = 0; }
             return;
@@ -128,7 +129,7 @@ class Kart {
             k.a += inp.s * TURN * Math.min(1, k.v / 90) * dt;
             k.x += Math.cos(k.a) * k.v * dt; k.y += Math.sin(k.a) * k.v * dt;
             // off the track: a buzz going on to the grass
-            if (off && !k.offT && k.p && !k.cpu) this.api.buzz(k.p, 25);
+            if (off && !k.offT && k.p && !k.cpu) { this.api.buzz(k.p, 25); this.api.sfx(k.p, 'grass'); }
             k.offT = off ? k.offT + dt : 0;
             // never out of the box
             const b = this.tb;
@@ -145,7 +146,7 @@ class Kart {
             else if (prev < N * 0.15 && best > N * 0.85) k.half = false;          // backwards over the line
             if (best > N * 0.45 && best < N * 0.6) k.half = true;
             // boost pads
-            BOOSTS.forEach((f) => { const j = Math.round(f * N); if (Math.abs(best - j) <= 1 && bd < (HW * 0.7) * (HW * 0.7) && k.boostT <= 0.2) { k.boostT = 1.1; k.v = Math.max(k.v, VMAX * 1.2); if (k.p && !k.cpu) this.api.buzz(k.p, 60); } });
+            BOOSTS.forEach((f) => { const j = Math.round(f * N); if (Math.abs(best - j) <= 1 && bd < (HW * 0.7) * (HW * 0.7) && k.boostT <= 0.2) { k.boostT = 1.1; k.v = Math.max(k.v, VMAX * 1.2); if (k.p && !k.cpu) { this.api.buzz(k.p, 60); this.api.sfx(k.p, 'boost'); } } });
         });
         // bumping
         for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) {
@@ -154,8 +155,8 @@ class Kart {
                 const push = (R * 2 - d) / 2, nx = dx / d, ny = dy / d;
                 a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
                 const av = a.v; a.v = a.v * 0.85 + b.v * 0.1; b.v = b.v * 0.85 + av * 0.1;
-                if (a.hitT <= 0 && a.p && !a.cpu) this.api.buzz(a.p, 35);
-                if (b.hitT <= 0 && b.p && !b.cpu) this.api.buzz(b.p, 35);
+                if (a.hitT <= 0 && a.p && !a.cpu) { this.api.buzz(a.p, 35); this.api.sfx(a.p, 'bump'); }
+                if (b.hitT <= 0 && b.p && !b.cpu) { this.api.buzz(b.p, 35); this.api.sfx(b.p, 'bump'); }
                 a.hitT = b.hitT = 0.4;
             }
         }
@@ -181,12 +182,12 @@ class Kart {
     }
     _lapDone(k) {
         // the HUD (cluster_hud.js): the leader onto the last lap, and the first over the line
-        if (this.laps > 1 && k.lap === this.laps - 1 && !this.finalLap) { this.finalLap = true; this.api.flash('Final lap', '#ffd23f', k.name + ' leads'); }
+        if (this.laps > 1 && k.lap === this.laps - 1 && !this.finalLap) { this.finalLap = true; this.api.flash('Final lap', '#ffd23f', k.name + ' leads'); this.api.sfxAll('lap'); }
         if (k.lap >= this.laps && k.finished === null) {
             k.finished = this.raceT;
             if (this.firstDone === null) { this.firstDone = this.raceT; this.api.flash(k.name + ' finishes 1st', k.color, 'Kart Racer · ' + fmtTime(k.finished)); }
             this.order.push(k.i);
-            if (k.p && !k.cpu) { this.api.buzz(k.p, 200); }
+            if (k.p && !k.cpu) { this.api.buzz(k.p, 200); this.api.sfx(k.p, this.order.length === 1 ? 'win' : 'finish'); }
         }
     }
     _standings() {

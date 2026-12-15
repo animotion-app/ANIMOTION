@@ -26,6 +26,13 @@ becomes a controller; up to four players.
 - **Four in a Row:** a 7 x 6 board, counters drop on the car's screen, four in a line wins the game, first to two games wins. 45 s a turn, then a random column.
 - **Tank Duel:** rolling hills, wind that changes every turn (shown as an arrow and on the phone), angle and power on the phone. Every shell digs a crater; three hits destroy a tank. A shell above the screen shows as a marker on the top edge. 40 s a turn, then it fires as set.
 
+## Sound (0.10.5)
+
+Each phone plays its own player's sounds, like a controller's speaker: a game calls `api.sfx(p, name)` (one player; a
+computer player's 0 is ignored) or `api.sfxAll(name)`, and `server/arcade/phone.html` makes the sound with Web Audio
+(its `SFX` list). The speaker button on the phone turns it off. Retro games have no sound yet: the head unit's sound card
+is there but closed to apps (the Car check lists what may open it).
+
 ## On the cluster and the HUD (0.10.1, 0.10.2)
 
 While a game is played and the car is parked, the Arcade takes over the instrument cluster and the head-up display:

@@ -22,6 +22,11 @@
   #dot { width: 14px; height: 14px; border-radius: 50%; background: var(--me); box-shadow: 0 0 10px var(--me); flex: none; }
   #who { font-weight: 800; letter-spacing: .5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #stat { margin-left: auto; color: var(--dim); font-size: 13px; white-space: nowrap; }
+  #snd { flex: none; width: 36px; height: 32px; padding: 0; background: transparent; border: 1px solid var(--line); border-radius: 9px; color: var(--txt); display: flex; align-items: center; justify-content: center; }
+  #snd svg { width: 20px; height: 20px; }
+  #snd.off { opacity: .5; }
+  #snd.off .w { display: none; }
+  #snd:not(.off) .x { display: none; }
   #main { position: fixed; left: 0; right: 0; top: calc(46px + env(safe-area-inset-top)); bottom: 0; padding-bottom: env(safe-area-inset-bottom); background: var(--scene); }
   #top .mk { width: 24px; height: 22px; flex: none; }
   .view { position: absolute; inset: 0; display: none; }
@@ -180,7 +185,7 @@
 </style>
 </head>
 <body>
-<div id="top"><i class="mk"></i><div id="dot"></div><div id="who">ANIMOTION Arcade</div><div id="stat">connecting…</div></div>
+<div id="top"><i class="mk"></i><div id="dot"></div><div id="who">ANIMOTION Arcade</div><div id="stat">connecting…</div><button id="snd" aria-label="Sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M17 9l5 6M22 9l-5 6"/></svg></button></div>
 <div id="main">
   <div class="view on" id="lobby"><div class="center">
     <h1>ANIMOTION ARCADE</h1>
@@ -194,7 +199,7 @@
         <b>Games you can add</b><br>
         NES: .nes<br>Game Boy / Game Boy Color: .gb, .gbc<br>Game Boy Advance: .gba<br>SNES: .sfc, .smc<br>Master System: .sms<br>Game Gear: .gg<br>
         Or a .zip with one of those inside. Up to 32 MB each.<br>
-        <span style="opacity:.75">Not yet: Nintendo DS, Genesis / Mega Drive, PlayStation, N64. No sound yet.</span>
+        <span style="opacity:.75">Not yet: Nintendo DS, Genesis / Mega Drive, PlayStation, N64. Party games play their sounds on your phone (the speaker button, top right); retro games have no sound yet.</span>
       </div><div id="storeline" style="font-size:13px;opacity:.8"></div>
       <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button><pre id="probeout" class="scrollbox" style="display:none"></pre></div>
     <div id="dev"><b>For the developer</b><button id="logbtn">Download the Arcade's log</button><div id="logmsg"></div></div>
@@ -324,6 +329,7 @@
     if (m.t === 'mode') { setMode(m); return; }
     if (m.t === 'tally') { showWins(m.wins || 0); return; }
     if (m.t === 'status') { if (mode === 'kart') $('kinfo').textContent = m.text || ''; if (mode === 'sumo') $('sinfo').textContent = m.text || ''; return; }
+    if (m.t === 'sfx') { sfx(m.s); return; }
     if (m.t === 'buzz') { try { navigator.vibrate && navigator.vibrate(m.ms || 40); } catch (e) {} return; }
     if (m.t === 'cool') { coolUntil = performance.now() + (m.ms || 0); return; }
     if (m.t === 'guessed') { addGuess(m.text, m.ok ? 'ok' : m.close ? 'close' : ''); return; }
@@ -713,6 +719,84 @@
     el.addEventListener('mousedown', function (e) { e.stopPropagation(); });
     el.addEventListener('click', function (e) { if (e.detail !== 0 || !('ontouchstart' in window)) go(e); });
   });
+  /* ---------- sound: each phone sounds its own moments, like a real controller's speaker ----------
+     The car sends only a sound's name ({t:'sfx', s}); it's made here with Web Audio (no files to load). The speaker
+     button turns it on or off (kept on this phone). On iPhone it plays even with the ring switch on silent while the
+     button is on (navigator.audioSession 'playback', where Safari has it): the button is the switch for the game. */
+  var ac = null, mix = null, noiseBuf = null, sndOn = store.get('sfx') !== '0', sfxAt = {};
+  function audio() {
+    if (!sndOn) return null;
+    if (!ac) {
+      var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+      try {
+        try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+        ac = new AC();
+        var comp = ac.createDynamicsCompressor(); comp.connect(ac.destination);
+        mix = ac.createGain(); mix.gain.value = 0.55; mix.connect(comp);
+        noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+        var d = noiseBuf.getChannelData(0); for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      } catch (e) { ac = null; return null; }
+    }
+    if (ac.state === 'suspended') { try { ac.resume(); } catch (e) {} }
+    return ac;
+  }
+  function env(g, t, v, dur) { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); }
+  // a note: wave, frequency from f0 to f1, its length, its loudness, after `at` seconds
+  function tone(w, f0, f1, dur, v, at) {
+    var t = ac.currentTime + (at || 0), o = ac.createOscillator(), g = ac.createGain();
+    o.type = w; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    env(g, t, v, dur); o.connect(g); g.connect(mix); o.start(t); o.stop(t + dur + 0.05);
+  }
+  // a hiss through a filter whose frequency goes from f0 to f1: thuds, whooshes, splashes and bangs
+  function hiss(kind, f0, f1, dur, v, at) {
+    var t = ac.currentTime + (at || 0), n = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    n.buffer = noiseBuf; f.type = kind; f.frequency.setValueAtTime(f0, t); if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    env(g, t, v, dur); n.connect(f); f.connect(g); g.connect(mix); n.start(t, Math.random() * 0.5); n.stop(t + dur + 0.05);
+  }
+  function notes(w, fs, step, last, v) { fs.forEach(function (f, i) { tone(w, f, f, i === fs.length - 1 ? last : step * 0.9, v, i * step); }); }
+  var SFX = {
+    tick: function () { tone('square', 880, 880, 0.08, 0.22); },
+    go: function () { tone('square', 1320, 1320, 0.32, 0.24); tone('square', 660, 660, 0.32, 0.12); },
+    lap: function () { notes('square', [988, 988, 1319], 0.14, 0.22, 0.2); },
+    grass: function () { hiss('lowpass', 380, 220, 0.18, 0.35); },
+    boost: function () { tone('sawtooth', 220, 900, 0.32, 0.18); hiss('bandpass', 800, 3000, 0.3, 0.15); },
+    bump: function () { hiss('lowpass', 1000, 200, 0.12, 0.55); tone('sine', 150, 60, 0.14, 0.45); },
+    smash: function () { hiss('lowpass', 2200, 180, 0.28, 0.75); tone('sine', 130, 40, 0.28, 0.6); },
+    dash: function () { hiss('bandpass', 400, 2400, 0.2, 0.4); },
+    fall: function () { tone('sine', 760, 70, 0.75, 0.35); },
+    win: function () { notes('triangle', [523, 659, 784, 1047], 0.09, 0.3, 0.32); },
+    finish: function () { notes('triangle', [659, 988], 0.12, 0.3, 0.3); },
+    lose: function () { notes('triangle', [392, 330, 262], 0.16, 0.35, 0.3); },
+    champ: function () { notes('square', [523, 523, 523, 698, 880], 0.12, 0.5, 0.16); tone('triangle', 349, 349, 0.5, 0.2, 0.48); },
+    over: function () { notes('sine', [523, 392], 0.2, 0.35, 0.3); },
+    correct: function () { notes('sine', [988, 1319], 0.1, 0.3, 0.35); },
+    ding: function () { tone('sine', 1568, 1568, 0.35, 0.28); },
+    turn: function () { tone('sine', 880, 880, 0.14, 0.2); },
+    putt: function () { tone('sine', 1250, 900, 0.05, 0.5); hiss('highpass', 2500, 2500, 0.04, 0.3); },
+    cup: function () { hiss('bandpass', 1800, 900, 0.12, 0.3); tone('sine', 1568, 1568, 0.14, 0.3, 0.1); tone('sine', 2093, 2093, 0.35, 0.3, 0.22); },
+    splash: function () { hiss('lowpass', 2400, 260, 0.5, 0.6); },
+    drop: function () { tone('square', 330, 150, 0.09, 0.2); hiss('lowpass', 1200, 400, 0.06, 0.3); },
+    fire: function () { hiss('lowpass', 3200, 200, 0.32, 0.7); tone('square', 210, 60, 0.25, 0.2); },
+    boom: function () { hiss('lowpass', 2600, 90, 0.8, 0.95); tone('sine', 85, 30, 0.7, 0.8); },
+    hit: function () { hiss('lowpass', 1800, 120, 0.5, 0.55); notes('sine', [988, 1319], 0.1, 0.25, 0.25); },
+    thud: function () { hiss('lowpass', 500, 100, 0.25, 0.5); }
+  };
+  function sfx(name) {
+    var f = SFX[name]; if (!f || !audio()) return;
+    var now = performance.now(); if (sfxAt[name] && now - sfxAt[name] < 70) return; sfxAt[name] = now;   // one at a time of each
+    try { f(); } catch (e) {}
+  }
+  function sndPaint() { $('snd').classList.toggle('off', !sndOn); }
+  $('snd').addEventListener('click', function (e) {
+    e.preventDefault(); sndOn = !sndOn; store.set('sfx', sndOn ? '1' : '0'); sndPaint();
+    if (sndOn) sfx('ding'); else if (ac && ac.suspend) { try { ac.suspend(); } catch (x) {} }
+  });
+  sndPaint();
+  // browsers start sound only from a tap: the first tap anywhere wakes it
+  function unlock() { if (!sndOn) return; var a = audio(); if (a && !unlock.done) { unlock.done = true; try { var b = a.createBuffer(1, 1, 22050), s = a.createBufferSource(); s.buffer = b; s.connect(a.destination); s.start(0); } catch (e) {} } }
+  document.addEventListener('touchend', unlock, { passive: true });
+  document.addEventListener('click', unlock, true);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && ac && sndOn && ac.state !== 'running') { try { ac.resume(); } catch (e) {} } });
   /* ---------- the rest ---------- */
   function releaseAll() { padBits = 0; padRel(); held = {}; ['kl', 'kr', 'kg', 'kb'].forEach(function (id) { $(id).classList.remove('down'); }); kin = { s: tilt ? tiltS : 0, g: 0, b: 0 }; sin = { x: 0, y: 0, d: 0 }; stickId = null; base.style.display = 'none'; knob.style.display = 'none'; cur = null; }
   document.addEventListener('visibilitychange', function () { if (document.hidden) { releaseAll(); if (mode === 'kart') sendKart(true); if (mode === 'sumo') sendSumo(true); if (mode === 'joy') padSend(true); } });

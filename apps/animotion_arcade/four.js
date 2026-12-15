@@ -52,6 +52,7 @@ class Four {
         this.grid[c].push(this.turn);
         this.drop = { c, row, who: this.turn, y: -1, v: 0 };          // y in rows from the top, falling
         this.api.buzz(this.pl[this.turn].p, 25);
+        this.api.sfxAll('drop');
     }
     leave() { /* a phone that drops can come back; its turns time out meanwhile (TURN_S) */ }
     join() { this._all(); }
@@ -74,14 +75,16 @@ class Four {
         this.drop = null;
         const line = this._four(d.c, d.row, d.who);
         if (line) { this.line = line; this._won(d.who, line); return; }
-        if (this.grid.every((col) => col.length >= ROWS)) { this.state = 'end'; this.t = 0; this.winner = null; this.api.flash('Draw!', '#ffd23f', 'Four in a Row · the board is full'); this._all(); return; }
+        if (this.grid.every((col) => col.length >= ROWS)) { this.state = 'end'; this.t = 0; this.winner = null; this.api.flash('Draw!', '#ffd23f', 'Four in a Row · the board is full'); this.api.sfxAll('over'); this._all(); return; }
         this.turn = 1 - this.turn; this.t = 0;
+        this.api.sfx(this.pl[this.turn].p, 'turn');
         this._all();
     }
     _won(i, line) {
         this.winner = this.pl[i]; this.winner.wins++;
         this.api.buzz(this.winner.p, 200);
         this.state = this.winner.wins >= WINS ? 'over' : 'end'; this.t = 0; this.line = line;
+        if (this.state === 'end') this.pl.forEach((x) => this.api.sfx(x.p, x === this.winner ? 'win' : 'lose'));
         if (this.state === 'end') this.api.flash(this.winner.name + ' wins game ' + this.game, this.winner.color, 'Four in a Row · ' + this._score());
         this._all();
     }
