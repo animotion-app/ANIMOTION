@@ -1,40 +1,77 @@
 'use strict';
 /**
- * cluster_hud.js - the Arcade on the car's other screens (0.10.0): while a game is played, a scoreboard on the
- * instrument cluster, and the big moments ("ABBAS WINS ROUND 2", "HIT!", "HOLE IN ONE!") flashed on the head-up
- * display. The centre screen stays the game; this is the extra that no phone or console has.
+ * cluster_hud.js - the Arcade on the car's other screens while a game is played (0.10.1: the owner, "when arcade app
+ * is open and a game is running it takes over the cluster and hud so you can see the gameplay there and we have a
+ * section to keep score"; he chose the game in the middle with the scores beside it on the cluster, and the score
+ * with the big moments on the HUD).
  *
- * Its own connection to cluster-render (animotion_arcade_screens), separate from ANIMOTION's: two image layers at
- * most, drawn over whatever is on those screens (an ANIMOTION theme or BMW's own), class overlay:
- *   - the scoreboard: target panel, 640x168 at x 640 y 170 (clear of the hood line, the camera notch and BMW's bottom
- *     strip: shared/visible.js), drawn again only when what it says changes, and then only the rows that changed;
- *   - the flash: target hud, 500x124 in the part of the HUD seen through the windscreen, clear of BMW's speed and
- *     limit sign (480x240 HUDs: 440x104 at the top), for 3.5 s (the game's winner 5 s), then dropped.
- * cluster-render allows 32 layers across every app and an ANIMOTION theme with its HUD and Waze uses about 28, and
- * every image takes twice its bytes of its 16 MiB: so both are dropped whenever they are not shown, and the
- * connection closed 10 s after.
+ * The cluster (target panel), on a cluster-render connection of its own (animotion_arcade_screens), class overlay:
+ *   - the Arcade's own background over the whole cluster above BMW's bottom strip (0..648): an effect layer (a neon
+ *     floor, a glowing frame round the game; no pixel memory), exclusive, so ANIMOTION's theme under it is not drawn
+ *     while it shows (BMW's own warnings and its strip stay on top);
+ *   - Retro: the game itself, live, in the middle: a video layer at the console's own size (240x160 for the GBA, 256x224
+ *     for the SNES ...) scaled up by the cluster, at most 30 pictures a second, only the tiles that changed sent;
+ *     beside it on the right the score: the game, who holds which controller, the wins each has counted from their
+ *     phone ("WON +1");
+ *   - the party games and the results: a big scoreboard in the middle (their live picture is a later step).
+ * The HUD (target hud): one image in the part seen through the windscreen, clear of BMW's speed and limit sign: the
+ * score, and for 3.5 s (the winner 5 s) the big moments in its place ("ABBAS WINS ROUND 2", "HIT!", "HOLE IN ONE!").
+ *
+ * Budget: at most 4 layers (cluster-render allows 32 across every app; an ANIMOTION theme with its HUD and Waze uses
+ * about 28) and about 2.2 MiB of its 16 MiB (the score panel 1.3 MiB, the video ~0.3, the HUD 0.5). All dropped
+ * whenever not shown, the connection closed 10 s later. A layer refused (memory or layers full, too many videos) is
+ * left out for a minute and the game goes on.
  *
  * Only while the car is really parked: P and under 3 km/h (either one where only one is known), whatever the
- * "Only while parked" setting says, so nothing of a game ever shows in front of a driver on the move. The setting
- * "Scores on the cluster and HUD" turns it off. A car without a target (dials, no HUD) or a refusal leaves it out
- * for that screen; nothing here throws out of its methods.
- *
- * A game says what its board shows through board() -> { note, rows: [{ name, color, big, small, on, out }] } and
- * calls api.flash(text, color, sub) at its big moments; the Arcade flashes the result of a game itself.
- * Plain Node 8 (the car's 8.16.2).
+ * "Only while parked" setting says: the moment it moves, all of it goes and the theme is back. Two switches:
+ * "Game view on the cluster" (clusterView) and "Scores on the HUD" (hudView), in Settings, and together on the Retro
+ * screen (CLUSTER & HUD). Nothing here throws out of its methods. Plain Node 8 (the car's 8.16.2).
  */
 const { ClusterRender } = require('./cluster_render_client');
 const { Canvas } = require('./kit/canvas');
 
 const SOCKET = process.env.MGU_CLUSTER_SOCKET || process.env.HUD_CLUSTER_SOCKET || '/dev/shm/cluster-render/render.sock';
-const BOARD = { x: 640, y: 170, w: 640, h: 168 };
-const FLASH_STD = { x: 150, y: 108, w: 500, h: 124 };    // 800x480: inside the window seen through the windscreen
-const FLASH_SMALL = { x: 20, y: 16, w: 440, h: 104 };     // 480x240 (the F Series HUD)
+const PANEL_H = 648;                                       // above BMW's bottom strip (its gear letter, the belt light)
+const GAME_BOX = { x: 360, y: 118, w: 1000, h: 512 };      // where the game is fitted (under the camera notch, y 110)
+const SIDE = { x: 1420, y: 168, w: 380, h: 440 };          // Retro's score, right of the game (the hood: y 19-128 there)
+const CENTRE = { x: 580, y: 160, w: 760, h: 360 };         // the party games' and the results' scoreboard
+const HUD_STD = { x: 150, y: 108, w: 500, h: 124 };        // 800x480: inside the window seen through the windscreen
+const HUD_SMALL = { x: 20, y: 16, w: 440, h: 104 };        // 480x240 (the F Series HUD)
 const FLASH_MS = 3500, WIN_MS = 5000, QUEUE = 2;
-const BOARD_MS = 400;                                     // the scoreboard drawn again at most this often
+const DRAW_MS = 400;                                       // a score drawn again at most this often
+const VIDEO_MS = 33;                                       // a game picture sent at most 30 times a second
 const CLOSE_MS = 10000, RETRY_MS = 60000;
 const C = { bg: '#0d0820ea', edge: '#3a2a6e', title: '#ff3fa4', txt: '#f4efff', dim: '#a99bd6', cell: '#1a1236', on: '#2a1a58' };
 const T = (o) => Object.assign({ literal: true }, o || {});
+
+/** The background: a neon floor running towards you under a glowing horizon, the frame round u_r (x, y, w, h). */
+const BG_FS = [
+    'precision mediump float;',
+    'varying vec2 v_uv;',
+    'uniform vec4 u_r;',
+    'uniform highp float u_time;',
+    'float rbox(vec2 p, vec2 c, vec2 h, float r) { vec2 q = abs(p - c) - h + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }',
+    'void main() {',
+    '  vec2 p = v_uv * vec2(1920.0, ' + PANEL_H + '.0);',
+    '  vec3 col = mix(vec3(0.075, 0.035, 0.17), vec3(0.025, 0.012, 0.06), v_uv.y);',
+    '  float hz = 400.0;',
+    '  if (p.y > hz) {',
+    '    float d = p.y - hz;',
+    '    float gx = abs(fract((p.x - 960.0) / (d + 30.0) * 3.0 + 0.5) - 0.5) * (d + 30.0) / 3.0;',
+    '    float fz = fract(3000.0 / (d + 12.0) + u_time * 1.2);',
+    '    float grid = max(1.0 - smoothstep(0.0, 0.06, min(fz, 1.0 - fz)), 1.0 - smoothstep(0.0, 1.6, gx));',
+    '    col += vec3(1.0, 0.25, 0.64) * grid * smoothstep(0.0, 220.0, d) * 0.3;',
+    '  }',
+    '  col += vec3(1.0, 0.25, 0.65) * exp(-abs(p.y - hz) / 18.0) * 0.3;',
+    '  float d = rbox(p, u_r.xy + u_r.zw * 0.5, u_r.zw * 0.5 + 10.0, 16.0);',
+    '  if (d < 0.0) col = vec3(0.02, 0.01, 0.05);',
+    '  vec3 neon = mix(vec3(1.0, 0.25, 0.64), vec3(0.22, 0.82, 1.0), 0.5 + 0.5 * sin(u_time * 0.8 + p.x * 0.004));',
+    '  col += neon * (exp(-abs(d) / 9.0) * 0.8 + (1.0 - smoothstep(0.0, 2.5, abs(d))) * 0.7);',
+    '  vec2 q = v_uv - 0.5;',
+    '  col *= 1.0 - dot(q, q) * 0.9;',
+    '  gl_FragColor = vec4(col, 1.0);',
+    '}',
+].join('\n');
 
 /** "hud:480x240", "hud" or { hud: [w, h] } -> [w, h] of a target, [] when the service has no such target, null when it doesn't say. */
 function sizeOf(targets, name) {
@@ -50,16 +87,58 @@ function sizeOf(targets, name) {
     return Array.isArray(v) && v.length >= 2 ? [v[0], v[1]] : null;
 }
 
+/** The game's picture fitted into GAME_BOX at its console's shape, on even pixels. */
+function fitGame(aspect) {
+    const b = GAME_BOX;
+    let h = b.h, w = h * (aspect || 4 / 3);
+    if (w > b.w) { w = b.w; h = w / (aspect || 4 / 3); }
+    w = Math.round(w / 2) * 2; h = Math.round(h / 2) * 2;
+    return { x: Math.round((b.x + (b.w - w) / 2) / 2) * 2, y: Math.round((b.y + (b.h - h) / 2) / 2) * 2, w, h };
+}
+
+/** RGBA -> the video layer's 4:2:0 atlas (full-range BT.601, as the service draws it): Y (w x h), then U and V side
+ *  by side (w/2 each) in h/2 rows. */
+function toI420(src, w, h, out) {
+    for (let i = 0, j = 0, n = w * h; i < n; i++, j += 4) out[i] = (77 * src[j] + 150 * src[j + 1] + 29 * src[j + 2]) >> 8;
+    const base = w * h, hw = w >> 1, row = w * 4;
+    for (let y = 0; y < (h >> 1); y++) {
+        const o = base + y * w;
+        let j = y * 2 * row;
+        for (let x = 0; x < hw; x++, j += 8) {
+            const k = j + row;
+            const r = src[j] + src[j + 4] + src[k] + src[k + 4], g = src[j + 1] + src[j + 5] + src[k + 1] + src[k + 5], b = src[j + 2] + src[j + 6] + src[k + 2] + src[k + 6];
+            const u = ((-43 * r - 85 * g + 128 * b) >> 10) + 128, v = ((128 * r - 107 * g - 21 * b) >> 10) + 128;
+            out[o + x] = u < 0 ? 0 : u > 255 ? 255 : u;
+            out[o + hw + x] = v < 0 ? 0 : v > 255 ? 255 : v;
+        }
+    }
+    return out;
+}
+
 class ClusterHud {
     /** car: the kit's Car (speed and gear), for the parked check. */
     constructor(ctx, car) {
         this.ctx = ctx; this.log = ctx.log; this.car = car;
-        this.c = null; this.closeT = 0; this.boardL = 0;
-        this.board = null; this.boardKey = ''; this.boardAt = 0; this.boardPx = null;
-        this.flashes = []; this.flashL = null; this.flashUntil = 0;
+        this.c = null; this.closeT = 0;
+        this.L = { bg: 0, panel: 0, video: 0, hud: 0 };
+        this.mode = ''; this.panelKey = ''; this.panelAt = 0;
+        this.vid = null; this.vidN = -1; this.vidAt = 0; this.atlas = null;
+        this.flashes = []; this.flash1 = null; this.flashUntil = 0; this.hudKey = ''; this.hudAt = 0;
         this.hudSize = [800, 480];
-        this.failed = {};                // target -> time it was refused (not asked again for a minute)
+        this.failed = {};                // a layer -> when it was refused (not asked again for a minute)
         this.said = {};
+    }
+
+    /* ---------- the switches ---------- */
+    _on(k) { return this.ctx.settings.get(k) !== false; }
+    clusterOn() { return this._on('clusterView'); }
+    hudOn() { return this._on('hudView'); }
+    anyOn() { return this.clusterOn() || this.hudOn(); }
+    /** The Retro screen's switch: both off if either is on, else both on. */
+    toggleAll() {
+        const v = !this.anyOn();
+        try { this.ctx.settings.set('clusterView', v); this.ctx.settings.set('hudView', v); } catch (e) { this.log.warn('cluster & HUD: switch: ' + e.message); }
+        this.log.info('cluster & HUD: switched ' + (v ? 'on' : 'off') + ' on the car\'s screen');
     }
 
     /** P and under 3 km/h; only one of them where only one is known; a bench without a car: parked. */
@@ -69,48 +148,38 @@ class ClusterHud {
         if (d.stage && d.stage !== 'P') return false;
         return true;
     }
-    _enabled() { return this.ctx.settings.get('bigScreens') !== false; }
 
     /** A moment for the HUD: text (short, upper case reads best), its colour, a line under it. win: the game's winner. */
     flash(text, color, sub, win) {
-        if (!this._enabled() || !text) return;
+        if (!this.hudOn() || !text) return;
         const f = { text: String(text).toUpperCase(), color: color || '#ffd23f', sub: sub ? String(sub) : '', ms: win ? WIN_MS : FLASH_MS };
         if (win) this.flashes = [];
         this.flashes.push(f);
         while (this.flashes.length > QUEUE) this.flashes.shift();
     }
 
-    /** Every frame: board (what the scoreboard shows, or null) while a game is played. */
-    update(board) {
-        try { this._update(board); } catch (e) { this._say('err', 'cluster & HUD: ' + (e && e.message || e), 'warn'); }
+    /** Every frame. info: null (no game), or { board: what the score shows, video: { rgba, w, h, aspect, n } for a
+     *  Retro game (n counts its pictures) }. */
+    update(info) {
+        try { this._update(info); } catch (e) { this._say('err', 'cluster & HUD: ' + (e && e.stack || e), 'warn'); }
     }
 
-    _update(board) {
-        const now = Date.now();
-        const want = this._enabled() && this._reallyParked();
-        if (!want) {
-            this.flashes = [];
-            this._dropBoard(); this._dropFlash();
+    _update(info) {
+        const now = Date.now(), parked = this._reallyParked();
+        if (!parked) this.flashes = [];
+        const wantCluster = parked && !!info && this.clusterOn();
+        const wantHud = parked && this.hudOn() && (!!(info && info.board) || !!this.flash1 || this.flashes.length > 0);
+        if (!wantCluster) this._dropCluster();
+        if (!wantHud) this._dropHud();
+        if (!wantCluster && !wantHud) {
             if (this.c && !this.closeT) this.closeT = now + CLOSE_MS;
             if (this.c && now >= this.closeT) { this.c.close(); this.c = null; this.closeT = 0; this.log.info('cluster & HUD: closed'); }
             return;
         }
-        if (!board && !this.flashL && !this.flashes.length) {
-            this._dropBoard();
-            if (this.c && !this.closeT) this.closeT = now + CLOSE_MS;
-            if (this.c && now >= this.closeT) { this.c.close(); this.c = null; this.closeT = 0; }
-            return;
-        }
         this.closeT = 0;
         if (!this._conn()) return;
-        // the scoreboard
-        if (board) {
-            const key = JSON.stringify(board);
-            if (key !== this.boardKey && now - this.boardAt >= BOARD_MS) { this.boardKey = key; this.boardAt = now; this._showBoard(board); }
-        } else this._dropBoard();
-        // the HUD's moment
-        if (this.flashL && now >= this.flashUntil) this._dropFlash();
-        if (!this.flashL && this.flashes.length) this._showFlash(this.flashes.shift(), now);
+        if (wantCluster) this._cluster(info, now);
+        if (wantHud) this._hud(info && info.board, now);
     }
 
     _conn() {
@@ -118,69 +187,124 @@ class ClusterHud {
         this.c = new ClusterRender((this.ctx.spec && this.ctx.spec.id || 'animotion_arcade') + '_screens', SOCKET);
         this.c.on('ready', () => {
             const hud = sizeOf(this.c.targets, 'hud');
-            if (hud && hud.length && (hud[0] !== this.hudSize[0] || hud[1] !== this.hudSize[1])) { this.hudSize = hud; this._dropFlash(); }
+            if (hud && hud.length && (hud[0] !== this.hudSize[0] || hud[1] !== this.hudSize[1])) { this.hudSize = hud; this._dropHud(); }
             this._say('ready', 'cluster & HUD: connected (' + (this.c.targets || 'targets not given') + ')');
         });
         this.c.on('refused', (op, ref, reason) => {
-            const t = ref && ref === this.boardL ? 'panel' : ref && ref === this.flashL ? 'hud' : op;
-            this.failed[t] = Date.now();
-            this.log.warn('cluster & HUD: ' + t + ' refused: ' + reason + ' (not asked again for a minute)');
-            if (t === 'panel') { this.boardL = 0; this.boardPx = null; }
-            if (t === 'hud') { this.flashL = 0; }
+            const k = Object.keys(this.L).find((n) => this.L[n] && this.L[n] === ref) || op;
+            this.failed[k] = Date.now();
+            this.log.warn('cluster & HUD: ' + k + ' refused: ' + reason + ' (not asked again for a minute)');
+            if (this.L[k]) this.L[k] = 0;
+            if (k === 'panel') this.panelKey = '';
+            if (k === 'video') this.vid = null;
+            if (k === 'hud') { this.hudKey = ''; this.flash1 = null; }
         });
         this.c.connect();
         this.log.info('cluster & HUD: connecting');
         return false;
     }
 
-    _can(target) {
+    _can(target, k) {
         const sz = sizeOf(this.c.targets, target);
         if (sz && !sz.length) { this._say('no' + target, 'cluster & HUD: this car has no ' + target + ' screen to draw on'); return false; }
-        return !(this.failed[target] && Date.now() - this.failed[target] < RETRY_MS);
+        return !(this.failed[k] && Date.now() - this.failed[k] < RETRY_MS);
     }
+    _drop(k) { if (this.L[k] && this.c) this.c.drop(this.L[k]); this.L[k] = 0; }
 
-    /* ---------- the scoreboard ---------- */
-    _showBoard(b) {
-        if (!this._can('panel')) return;
-        const cv = new Canvas(BOARD.w, BOARD.h);
-        drawBoard(cv, b);
-        const px = Buffer.from(cv.d.buffer, cv.d.byteOffset, cv.d.length);
-        if (!this.boardL) {
-            this.boardL = this.c.image({ target: 'panel', klass: 'overlay', z: 900, x: BOARD.x, y: BOARD.y, w: BOARD.w, h: BOARD.h });
-            if (!this.boardL) return;
-            this.c.pixels(this.boardL, null, px);
-            this.boardPx = Buffer.from(px);
-            this.log.info('cluster & HUD: scoreboard on the cluster (' + b.title + ')');
-            return;
+    /* ---------- the cluster ---------- */
+    _cluster(info, now) {
+        if (!this._can('panel', 'bg')) return;
+        const v = info.video && info.video.w ? info.video : null;
+        const mode = v || (info.board && info.board.retro) ? 'retro' : 'board';
+        const frame = mode === 'retro' ? fitGame(v ? v.aspect : info.board.aspect) : CENTRE;
+        if (mode !== this.mode) {
+            this._drop('panel'); this.panelKey = '';
+            if (mode !== 'retro') { this._drop('video'); this.vid = null; }
+            this.mode = mode;
+            this.log.info('cluster & HUD: the cluster shows ' + (mode === 'retro' ? 'the game (at ' + frame.w + 'x' + frame.h + ') and its score' : 'the scoreboard'));
         }
-        // only the rows that changed: one band, top to bottom
-        const old = this.boardPx, row = BOARD.w * 4;
-        let y0 = -1, y1 = -1;
-        for (let y = 0; y < BOARD.h; y++) if (px.compare(old, y * row, (y + 1) * row, y * row, (y + 1) * row) !== 0) { if (y0 < 0) y0 = y; y1 = y; }
-        if (y0 < 0) return;
-        this.c.pixels(this.boardL, [{ x: 0, y: y0, w: BOARD.w, h: y1 - y0 + 1 }], px.slice(y0 * row, (y1 + 1) * row));
-        px.copy(this.boardPx);
+        // the background (once), its frame round the game or the scoreboard
+        if (!this.L.bg && !this.failed.bg) {
+            this.L.bg = this.c.effect({ target: 'panel', klass: 'overlay', z: 880, x: 0, y: 0, w: 1920, h: PANEL_H, exclusive: 1, time: true, fs: BG_FS });
+            this.bgKey = '';
+        }
+        const fk = frame.x + ',' + frame.y + ',' + frame.w + ',' + frame.h;
+        if (this.L.bg && this.bgKey !== fk) { this.bgKey = fk; this.c.uniform(this.L.bg, 'u_r', [frame.x, frame.y, frame.w, frame.h], { type: 'vec4' }); }
+        // the game, live
+        if (v && this._can('panel', 'video')) this._video(v, frame, now);
+        // the score: beside the game, or the big board in the middle
+        const b = info.board;
+        if (b && this._can('panel', 'panel')) {
+            const key = JSON.stringify(b);
+            if (key !== this.panelKey && now - this.panelAt >= DRAW_MS) {
+                this.panelKey = key; this.panelAt = now;
+                const r = mode === 'retro' ? SIDE : CENTRE, cv = new Canvas(r.w, r.h);
+                if (mode === 'retro') drawSide(cv, b); else drawBoard(cv, b);
+                const px = Buffer.from(cv.d.buffer, cv.d.byteOffset, cv.d.length);
+                if (!this.L.panel) {
+                    this.L.panel = this.c.image({ target: 'panel', klass: 'overlay', z: 900, x: r.x, y: r.y, w: r.w, h: r.h });
+                    if (this.L.panel) this.c.pixels(this.L.panel, null, px);
+                    this.panelPx = Buffer.from(px);
+                } else this._band(this.L.panel, r.w, r.h, px);
+            }
+        }
     }
-    _dropBoard() {
-        if (this.boardL && this.c) { this.c.drop(this.boardL); this.log.info('cluster & HUD: scoreboard off'); }
-        this.boardL = 0; this.boardPx = null; this.boardKey = '';
+    /** only the rows that changed since the last picture: one band, top to bottom */
+    _band(ref, w, h, px) {
+        const old = this.panelPx, row = w * 4;
+        if (!old || old.length !== px.length) { this.c.pixels(ref, null, px); this.panelPx = Buffer.from(px); return; }
+        let y0 = -1, y1 = -1;
+        for (let y = 0; y < h; y++) if (px.compare(old, y * row, (y + 1) * row, y * row, (y + 1) * row) !== 0) { if (y0 < 0) y0 = y; y1 = y; }
+        if (y0 < 0) return;
+        this.c.pixels(ref, [{ x: 0, y: y0, w, h: y1 - y0 + 1 }], px.slice(y0 * row, (y1 + 1) * row));
+        px.copy(this.panelPx);
+    }
+    _video(v, r, now) {
+        const key = v.w + 'x' + v.h + '@' + r.x + ',' + r.y + ',' + r.w + ',' + r.h;
+        if (this.vid !== key) {
+            this._drop('video');
+            if (v.w % 4 || v.h % 2) { this._say('vsize', 'cluster & HUD: a ' + v.w + 'x' + v.h + ' picture can\'t be a video (width a multiple of 4, height even)', 'warn'); return; }
+            this.L.video = this.c.video({ target: 'panel', klass: 'overlay', z: 890, x: r.x, y: r.y, w: r.w, h: r.h, vw: v.w, vh: v.h, fps: 30, stall_ms: 0 });
+            if (!this.L.video) return;
+            this.vid = key; this.vidN = -1; this.atlas = new Uint8Array(v.w * v.h * 3 / 2);
+        }
+        if (v.n === this.vidN || now - this.vidAt < VIDEO_MS || !v.rgba) return;
+        this.vidN = v.n; this.vidAt = now;
+        this.c.frame(this.L.video, Buffer.from(toI420(v.rgba, v.w, v.h, this.atlas).buffer), v.n);
+    }
+    _dropCluster() {
+        if (this.L.bg || this.L.panel || this.L.video) this.log.info('cluster & HUD: the cluster given back');
+        this._drop('bg'); this._drop('panel'); this._drop('video');
+        this.mode = ''; this.panelKey = ''; this.vid = null; this.bgKey = '';
     }
 
     /* ---------- the HUD ---------- */
-    _showFlash(f, now) {
-        if (!this._can('hud')) return;
-        const small = this.hudSize[0] < 600, r = small ? FLASH_SMALL : FLASH_STD;
+    _hud(board, now) {
+        if (!this._can('hud', 'hud')) return;
+        if (this.flash1 && now >= this.flashUntil) { this.flash1 = null; this.hudKey = ''; }
+        if (!this.flash1 && this.flashes.length) {
+            this.flash1 = this.flashes.shift(); this.flashUntil = now + this.flash1.ms; this.hudKey = '';
+            this.log.info('cluster & HUD: HUD shows "' + this.flash1.text + '"' + (this.flash1.sub ? ' (' + this.flash1.sub + ')' : ''));
+        }
+        const what = this.flash1 ? { f: this.flash1 } : board ? { b: board } : null;
+        if (!what) { this._drop('hud'); this.hudKey = ''; return; }
+        const key = JSON.stringify(what);
+        if (key === this.hudKey || (!this.flash1 && now - this.hudAt < DRAW_MS)) return;
+        this.hudKey = key; this.hudAt = now;
+        const small = this.hudSize[0] < 600, r = small ? HUD_SMALL : HUD_STD;
         const cv = new Canvas(r.w, r.h);
-        drawFlash(cv, f, small);
-        this.flashL = this.c.image({ target: 'hud', klass: 'overlay', z: 900, x: r.x, y: r.y, w: r.w, h: r.h });
-        if (!this.flashL) return;
-        this.c.pixels(this.flashL, null, Buffer.from(cv.d.buffer, cv.d.byteOffset, cv.d.length));
-        this.flashUntil = now + f.ms;
-        this.log.info('cluster & HUD: HUD shows "' + f.text + '"' + (f.sub ? ' (' + f.sub + ')' : ''));
+        if (this.flash1) drawFlash(cv, this.flash1, small); else drawHudScore(cv, board, small);
+        const px = Buffer.from(cv.d.buffer, cv.d.byteOffset, cv.d.length);
+        if (!this.L.hud) {
+            this.L.hud = this.c.image({ target: 'hud', klass: 'overlay', z: 900, x: r.x, y: r.y, w: r.w, h: r.h });
+            if (!this.L.hud) return;
+            this.log.info('cluster & HUD: the score on the HUD');
+        }
+        this.c.pixels(this.L.hud, null, px);
     }
-    _dropFlash() {
-        if (this.flashL && this.c) this.c.drop(this.flashL);
-        this.flashL = 0;
+    _dropHud() {
+        if (this.L.hud) this.log.info('cluster & HUD: the HUD given back');
+        this._drop('hud'); this.hudKey = ''; this.flash1 = null;
     }
 
     stop() { try { if (this.c) this.c.close(); } catch (e) { /* closing */ } this.c = null; }
@@ -196,25 +320,88 @@ function fit(cv, s, w, size, font) {
     while (s.length > 1 && cv.textWidth(s + '…', size, T({ font })) > w) s = s.slice(0, -1);
     return s + '…';
 }
+function wrap(cv, s, w, size, font, max) {
+    const words = String(s).split(' '), out = [];
+    let cur = '';
+    words.forEach((wd) => { const t = cur ? cur + ' ' + wd : wd; if (cv.textWidth(t, size, T({ font })) > w && cur) { out.push(cur); cur = wd; } else cur = t; });
+    if (cur) out.push(cur);
+    if (out.length > max) { out.length = max; out[max - 1] = fit(cv, out[max - 1] + '…', w, size, font); }
+    return out.map((l) => fit(cv, l, w, size, font));
+}
 
-/** The scoreboard: the game and its note on top, a cell per player (up to four) under it. */
+/** The scoreboard: the game and its note on top, a cell per player (up to four) under it; its sizes follow its
+ *  height (168: the old strip, 360: the middle of the cluster). */
 function drawBoard(cv, b) {
+    const W = cv.w, H = cv.h, k = H / 168, s = (n) => Math.round(n * k);
+    cv.roundRect(0, 0, W, H, s(22), C.bg);
+    cv.strokeRoundRect(1, 1, W - 2, H - 2, s(21), 2, C.edge);
+    cv.text(fit(cv, String(b.title || '').toUpperCase(), W * 0.5, s(20), 'bold'), s(22), s(32), s(20), C.title, T({ font: 'bold' }));
+    if (b.note) cv.text(fit(cv, b.note, W * 0.45, s(18)), W - s(22), s(32), s(18), C.dim, T({ align: 'right' }));
+    const rows = (b.rows || []).slice(0, 4), n = Math.max(1, rows.length);
+    // one row of cells; in the big board (the middle of the cluster) three or four players take two rows of two
+    const cols = H >= 300 && n > 2 ? 2 : n, lines = Math.ceil(n / cols);
+    const gap = s(10), pad = s(14), top = s(48), cw = (W - pad * 2 - gap * (cols - 1)) / cols, ch = (H - top - pad - gap * (lines - 1)) / lines;
+    const u = Math.min(ch / 106, cw / 150);                  // the strip's cell (106 high) scaled to this one
+    if (!rows.length) cv.text('Scan the QR code on the screen to play', W / 2, top + (H - top) / 2, s(18), C.dim, T({ align: 'center' }));
+    rows.forEach((r, i) => {
+        const x = pad + (i % cols) * (cw + gap), cy = top + Math.floor(i / cols) * (ch + gap), m = (v) => Math.round(v * u);
+        cv.roundRect(x, cy, cw, ch, m(14), r.on ? C.on : C.cell);
+        cv.roundRect(x, cy, m(8), ch, m(4), r.out ? '#4a3f6e' : r.color);
+        if (r.on) cv.strokeRoundRect(x, cy, cw, ch, m(14), 2, r.color);
+        const ink = r.out ? C.dim : C.txt, big = String(r.big === undefined ? '' : r.big);
+        let bs = m(40);
+        while (bs > 12 && cv.textWidth(big, bs, T({ font: 'bold' })) > cw - m(30)) bs -= 2;
+        const mid = cy + ch / 2;
+        cv.text(fit(cv, r.name, cw - m(30), m(19)), x + m(20), mid - m(25), m(19), ink, T());
+        cv.text(big, x + m(20), mid + m(21), bs, r.out ? C.dim : r.color, T({ font: 'bold' }));
+        if (r.small) cv.text(fit(cv, r.small, cw - m(30), m(15)), x + m(20), mid + m(43), m(15), C.dim, T());
+    });
+}
+
+/** Retro's score beside the game: the console and the game's name, then a row a player: their colour, name, which
+ *  controller, and the wins they have counted. */
+function drawSide(cv, b) {
     const W = cv.w, H = cv.h;
     cv.roundRect(0, 0, W, H, 22, C.bg);
     cv.strokeRoundRect(1, 1, W - 2, H - 2, 21, 2, C.edge);
-    cv.text(fit(cv, String(b.title || '').toUpperCase(), 300, 20, 'bold'), 22, 32, 20, C.title, T({ font: 'bold' }));
-    if (b.note) cv.text(fit(cv, b.note, 300, 18), W - 22, 32, 18, C.dim, T({ align: 'right' }));
-    const rows = (b.rows || []).slice(0, 4), n = Math.max(1, rows.length);
-    const gap = 10, cw = (W - 28 - gap * (n - 1)) / n, cy = 48, ch = H - cy - 14;
+    const tag = String(b.sys || 'RETRO').toUpperCase(), tw = cv.textWidth(tag, 16, T({ font: 'bold' })) + 24;
+    cv.roundRect(20, 18, tw, 28, 14, C.title);
+    cv.text(tag, 20 + tw / 2, 38, 16, '#0d0820', T({ font: 'bold', align: 'center' }));
+    cv.text('ANIMOTION ARCADE', W - 20, 38, 14, C.dim, T({ align: 'right' }));
+    const name = wrap(cv, b.note || '', W - 40, 28, 'bold', 2);
+    name.forEach((l, i) => cv.text(l, 20, 86 + i * 34, 28, C.txt, T({ font: 'bold' })));
+    let y = 86 + name.length * 34 + 6;
+    cv.text('SCORE', 20, y + 10, 15, C.title, T({ font: 'bold' }));
+    cv.fillRect(84, y + 4, W - 104, 2, C.edge);
+    y += 26;
+    const rows = (b.rows || []).slice(0, 4), rh = Math.min(66, (H - y - 44) / Math.max(1, rows.length));
+    if (!rows.length) cv.text('Scan the QR code to play', 20, y + 30, 18, C.dim, T());
     rows.forEach((r, i) => {
-        const x = 14 + i * (cw + gap);
-        cv.roundRect(x, cy, cw, ch, 14, r.on ? C.on : C.cell);
-        if (r.on) cv.strokeRoundRect(x, cy, cw, ch, 14, 2, r.color);
-        cv.roundRect(x, cy, 8, ch, 4, r.out ? '#4a3f6e' : r.color);
-        const ink = r.out ? C.dim : C.txt;
-        cv.text(fit(cv, r.name, cw - 30, 19), x + 20, cy + 28, 19, ink, T());
-        cv.text(fit(cv, r.big === undefined ? '' : r.big, cw - 30, 40, 'bold'), x + 20, cy + 74, 40, r.out ? C.dim : r.color, T({ font: 'bold' }));
-        if (r.small) cv.text(fit(cv, r.small, cw - 30, 15), x + 20, cy + 96, 15, C.dim, T());
+        const ry = y + i * rh;
+        cv.roundRect(16, ry, W - 32, rh - 8, 14, r.on ? C.on : C.cell);
+        cv.roundRect(16, ry, 8, rh - 8, 4, r.color);
+        cv.text(fit(cv, r.name, W - 150, 21), 36, ry + (rh - 8) / 2 - 2, 21, C.txt, T());
+        if (r.small) cv.text(r.small, 36, ry + (rh - 8) / 2 + 18, 14, C.dim, T());
+        cv.text(String(r.big), W - 32, ry + (rh - 8) / 2 + 15, 42, r.color, T({ font: 'bold', align: 'right' }));
+    });
+    cv.text('WON +1 on your phone counts a win', W / 2, H - 18, 14, C.dim, T({ align: 'center' }));
+}
+
+/** The HUD's score: the game on top, then each player's colour, name and score in a row. */
+function drawHudScore(cv, b, small) {
+    const W = cv.w, H = cv.h, big = small ? 24 : 28;
+    cv.roundRect(0, 0, W, H, 18, '#000000d0');
+    cv.strokeRoundRect(2, 2, W - 4, H - 4, 16, 2, '#3a2a6e');
+    cv.text(fit(cv, b.retro ? (b.note || b.title) : String(b.title || '') + (b.note ? '  ·  ' + b.note : ''), W - 32, small ? 15 : 17), W / 2, small ? 26 : 30, small ? 15 : 17, C.dim, T({ align: 'center' }));
+    const rows = (b.rows || []).slice(0, 4);
+    if (!rows.length) return;
+    const cw = (W - 24) / rows.length, cy = small ? 70 : 84;
+    rows.forEach((r, i) => {
+        const x = 12 + i * cw, label = String(r.big === undefined ? '' : r.big);
+        const lw = cv.textWidth(label, big, T({ font: 'bold' }));
+        cv.circle(x + 12, cy - big * 0.34, 6, r.color);
+        cv.text(fit(cv, r.name, Math.max(20, cw - lw - 36), small ? 16 : 18), x + 24, cy, small ? 16 : 18, '#ffffff', T());
+        cv.text(label, x + cw - 8, cy, big, r.color, T({ font: 'bold', align: 'right' }));
     });
 }
 
@@ -229,4 +416,4 @@ function drawFlash(cv, f, small) {
     if (f.sub) cv.text(fit(cv, f.sub, W - 36, small ? 18 : 22), W / 2, ty + (small ? 30 : 36), small ? 18 : 22, '#ffffff', T({ align: 'center' }));
 }
 
-module.exports = { ClusterHud, sizeOf, drawBoard, drawFlash, BOARD, FLASH_STD, FLASH_SMALL };
+module.exports = { ClusterHud, sizeOf, fitGame, toI420, drawBoard, drawSide, drawHudScore, drawFlash, GAME_BOX, SIDE, CENTRE, HUD_STD, HUD_SMALL, PANEL_H };

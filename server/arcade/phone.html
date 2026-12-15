@@ -150,6 +150,13 @@
   #plogo { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 1.4); transform: translate(-50%, -50%); pointer-events: none; }
   #plogo .mk { width: calc(var(--u) * 19); height: calc(var(--u) * 17); }
   #plogo .word { font-size: calc(var(--u) * 4.4); letter-spacing: calc(var(--u) * .8); }
+  /* Retro: count your wins (the score on the car's cluster and HUD) */
+  #tally { position: absolute; left: 50%; top: calc(10px + clamp(12px, calc(var(--u) * 4.2), 18px) * 1.3); transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 6px;
+    background: rgba(10, 6, 24, .62); border: 1px solid rgba(255,255,255,.16); border-radius: 16px; padding: 3px; }
+  #tally button { border: 0; border-radius: 13px; padding: 5px 11px; font-size: 13px; font-weight: 900; background: rgba(255,255,255,.14); color: #fff; }
+  #tally #tplus { background: var(--me); color: #0d0820; }
+  #tally button:active { transform: scale(.94); }
+  #twins { font-size: 13px; font-weight: 800; color: #fff; min-width: 54px; text-align: center; }
   #padinfo { position: absolute; left: 22%; right: 22%; top: 6px; text-align: center; font-weight: 800; pointer-events: none; color: var(--ptxt); font-size: clamp(12px, calc(var(--u) * 4.2), 18px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* ---------- each game's look (colours in the spirit of the game or console; no makers' names or logos) ---------- */
   body[data-theme=kart] { --scene: repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 2px, transparent 2px 44px), linear-gradient(180deg, #2c3038, #15171c); --card: #1d2027; --line: #3b404c; --dim: #c9ced8; }
@@ -235,6 +242,7 @@
     <button id="tfire">FIRE</button></div>
 
   <div class="view" id="joy"><div id="padinfo"></div>
+    <div id="tally"><button id="tminus" aria-label="Take a win back">−</button><span id="twins">0 wins</span><button id="tplus">WON +1</button></div>
     <div id="plogo"><i class="mk"></i><b class="word">ANIMOTION</b></div>
     <div class="dpad"><div class="d du" data-b="1">▲</div><div class="d dl" data-b="4">◀</div><div class="d dc"></div><div class="d dr" data-b="8">▶</div><div class="d dd" data-b="2">▼</div></div>
     <div class="ab bb" data-b="32">B</div><div class="ab ba" data-b="16">A</div>
@@ -314,6 +322,7 @@
     if (m.t === 'host') { host = m.on; stat(); if (!host && mode !== 'lobby') { show('wait'); $('wmsg').textContent = 'The car went offline'; $('wsub').textContent = 'It comes back by itself.'; } return; }
     if (m.t === 'bye') { gone = true; show('wait'); $('wmsg').textContent = m.removed ? 'You were taken out of the game' : 'You left the game'; $('wsub').textContent = m.removed ? 'Your place was freed on the car. Scan the car\'s code again to join.' : 'Scan the car\'s code again to play.'; return; }
     if (m.t === 'mode') { setMode(m); return; }
+    if (m.t === 'tally') { showWins(m.wins || 0); return; }
     if (m.t === 'status') { if (mode === 'kart') $('kinfo').textContent = m.text || ''; if (mode === 'sumo') $('sinfo').textContent = m.text || ''; return; }
     if (m.t === 'buzz') { try { navigator.vibrate && navigator.vibrate(m.ms || 40); } catch (e) {} return; }
     if (m.t === 'cool') { coolUntil = performance.now() + (m.ms || 0); return; }
@@ -373,6 +382,7 @@
       var k = String(m.kind || m.sys || ''); padTheme = /^(nes|gb|gbc|gba|snes|sms|gg)$/.test(k) ? k : '';
       show('joy'); $('padinfo').textContent = (m.text || '') + (m.sub ? '  ·  ' + m.sub : '');
       var extra = String(m.pad || ''); $('joy').classList.toggle('lr', extra.indexOf('lr') >= 0); $('joy').classList.toggle('xy', extra.indexOf('xy') >= 0);
+      showWins(m.wins || 0);
       layoutPad(); padBits = 0; padPaint(); return;
     }
     if (m.mode === 'golf') { show('golf'); $('gtext').textContent = m.text || ''; $('gsub').textContent = m.sub || ''; golfTurn = !!m.turn; $('gpad').classList.toggle('off', !golfTurn); $('ghint').textContent = golfTurn ? 'Touch, pull back, let go' : ''; setTimeout(sizeGolf, 0); return; }
@@ -695,6 +705,14 @@
   setInterval(function () { if (mode === 'joy') padSend(false); }, 120);
 
   function padRel() { try { padPaint(); } catch (e) {} }
+  // the win counter over the gamepad: its own touches (the gamepad's handler never sees them)
+  function showWins(n) { $('twins').textContent = n + (n === 1 ? ' win' : ' wins'); }
+  [['tplus', 1], ['tminus', -1]].forEach(function (b) {
+    var el = $(b[0]), go = function (e) { e.preventDefault(); e.stopPropagation(); try { navigator.vibrate && navigator.vibrate(15); } catch (x) {} send({ t: 'tally', d: b[1] }); };
+    el.addEventListener('touchstart', go, { passive: false });
+    el.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+    el.addEventListener('click', function (e) { if (e.detail !== 0 || !('ontouchstart' in window)) go(e); });
+  });
   /* ---------- the rest ---------- */
   function releaseAll() { padBits = 0; padRel(); held = {}; ['kl', 'kr', 'kg', 'kb'].forEach(function (id) { $(id).classList.remove('down'); }); kin = { s: tilt ? tiltS : 0, g: 0, b: 0 }; sin = { x: 0, y: 0, d: 0 }; stickId = null; base.style.display = 'none'; knob.style.display = 'none'; cur = null; }
   document.addEventListener('visibilitychange', function () { if (document.hidden) { releaseAll(); if (mode === 'kart') sendKart(true); if (mode === 'sumo') sendSumo(true); if (mode === 'joy') padSend(true); } });

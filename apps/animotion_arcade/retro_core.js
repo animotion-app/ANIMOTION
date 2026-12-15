@@ -168,6 +168,10 @@ class SnesCore {
         for (let i = 3; i < this.rgba.length; i += 4) this.rgba[i] = 255;
         let data = new Uint8Array(rom.buffer, rom.byteOffset, rom.length);
         if (data.length % 0x8000 === 512) data = data.subarray(512);          // a copier's 512-byte header
+        // what the cartridge is (0.10.1: a game needing a chip SnesJs lacks only showed a still picture)
+        const cart = RetroCore.snesCart(data);
+        if (RetroCore.log) RetroCore.log('retro: SNES cartridge "' + cart.name + '": ' + cart.text);
+        if (cart.needs) throw new Error(cart.needs);
         const s = this.snes = new Snes();
         if (!s.loadRom(data, RetroCore.snesHiRom(data))) throw new Error('not a SNES game this player can run');
         s.reset(true);
@@ -339,6 +343,26 @@ const RetroCore = {
         const smsName = /\.(sms|gg)$/i.exec(String(name || ''));
         if (smsName && buf.length >= 0x2000 && buf.length % 1024 === 0) return smsRegion(buf) || smsName[1].toLowerCase();
         return null;
+    },
+    /** What a SNES cartridge is, from its header: { name, text (for the log), needs } where needs says why this
+     *  player (SnesJs: LoROM and HiROM, the console alone) can't run it: an extra chip in the cartridge (the header's
+     *  byte 0x16: a low nibble of 3 or more has one, the high nibble says which), the ExHiROM layout of the biggest
+     *  games, or over 4 MB. Only from a header that looks right (score 4+), so a home-made program is never refused. */
+    snesCart(d) {
+        if (d.length % 0x8000 === 512) d = d.subarray(512);
+        const hi = RetroCore.snesHiRom(d), o = hi ? 0xFFC0 : 0x7FC0, sure = snesHeaderScore(d, o) >= 4;
+        let name = '';
+        for (let i = o; i < o + 21 && i < d.length; i++) { const c = d[i]; if (c >= 32 && c < 127) name += String.fromCharCode(c); }
+        const map = d[o + 0x15], type = d[o + 0x16], kb = Math.round(d.length / 1024);
+        const CHIP = { 0: 'a DSP chip (DSP-1 to 4)', 1: 'the Super FX chip', 2: 'the OBC-1 chip', 3: 'the SA-1 chip', 4: 'the S-DD1 chip',
+            5: 'the S-RTC clock chip', 14: 'another console\'s hardware (Super Game Boy or Satellaview)', 15: 'a custom chip (Cx4, SPC7110 or ST010/011)' };
+        let needs = null;
+        if (sure && (type & 15) >= 3) needs = 'needs ' + (CHIP[type >> 4] || 'an extra chip') + ' in its cartridge';
+        else if (sure && (map & 0xEF) === 0x25) needs = 'is an ExHiROM cartridge';
+        else if (d.length > 0x400000) needs = 'is over 4 MB';
+        const text = (hi ? 'HiROM' : 'LoROM') + ', ' + kb + ' KB, map 0x' + (map || 0).toString(16) + ', chips 0x' + (type || 0).toString(16)
+            + (sure ? '' : ' (its header looks wrong: a home-made program?)') + (needs ? ': it ' + needs + ', which the Arcade\'s SNES player can\'t run' : '');
+        return { name: name.trim(), text, needs: needs ? 'It ' + needs + ', which the Arcade\'s SNES player can\'t run yet' : null };
     },
     /** A SNES game's memory layout: HiROM when its header at 0xFFC0 looks better than the one at 0x7FC0. */
     snesHiRom(d) { return snesHeaderScore(d, 0xFFC0) > snesHeaderScore(d, 0x7FC0); },

@@ -39,6 +39,11 @@ const PER_PAGE = 8;
 const FORMATS = 'Add from your phone: NES .nes · Game Boy .gb .gbc · GBA .gba · SNES .sfc .smc · Master System .sms · Game Gear .gg · or a .zip of one · up to 32 MB';
 
 /** 1.2 GB / 48.3 MB / 6.4 MB / 640 KB */
+/** Why a game would not start, short, for the car's screen: a SNES cartridge's missing chip (RetroCore.snesCart). */
+function whyNot(err) {
+    const m = /It (needs [^,]+|is an ExHiROM cartridge|is over 4 MB)/.exec(String(err || ''));
+    return m ? ': it ' + m[1] : '';
+}
 function fmtSize(n) {
     if (n >= 1073741824) return (n / 1073741824).toFixed(1) + ' GB';
     if (n >= 10485760) return Math.round(n / 1048576) + ' MB';
@@ -73,6 +78,7 @@ class Retro {
         this.uploads = {};                   // phone slot -> { u, name, size, parts: [], have }
         this.game = null; this.core = null; this.acc = 0; this.frames = 0; this.restartAsk = false;
         this.saveMsg = ''; this.saveMsgAt = 0;
+        this.tally = {}; this.tallyGame = '';       // the wins counted from the phones for the game played (tallyAdd)
         mkdirs(path.join(this.dir, 'covers')); mkdirs(path.join(this.dir, 'incoming'));
         try { fs.readdirSync(path.join(this.dir, 'incoming')).forEach((f) => fs.unlinkSync(path.join(this.dir, 'incoming', f))); } catch (e) { /* none */ }
         this.cost = 0; this.skip = false; this.win = null; this.skipAt = 0; this.skipOdd = false;
@@ -164,6 +170,8 @@ class Retro {
         if (!name) name = RetroCore.title(sys, buf);
         name = (name || 'Game').slice(0, 40);
         try { fs.writeFileSync(path.join(this.dir, 'roms', id), buf); } catch (e) { return { why: 'The car couldn\'t keep it: ' + e.message }; }
+        const cart = sys === 'snes' ? RetroCore.snesCart(buf) : null;
+        if (cart && cart.needs) { this.log.info('retro: not added ' + name + ': SNES cartridge ' + cart.text); return { why: name + ': ' + cart.needs }; }
         const g = { id, name, sys, colour: sys === 'gb' && RetroCore.isColour(buf), size: buf.length, added: Date.now(), played: 0 };
         this.lib.push(g); this._saveLib(); this._changed();
         try { fs.unlinkSync(this._coverPath(id)); } catch (e) { /* none */ } delete this.covers[id];
@@ -297,12 +305,13 @@ class Retro {
                     } else {
                         this.log.error('retro: ' + g.name + (core.started ? ' stopped: ' : ' would not start: ') + core.err);
                         core.close('');
-                        this.core = null; this.saveMsg = core.started ? 'The game stopped' : g.name + ' would not start'; this.saveMsgAt = Date.now(); this._changed();
+                        this.core = null; this.saveMsg = core.started ? 'The game stopped' : g.name + ' would not start' + whyNot(core.err); this.saveMsgAt = Date.now() + 6000; this._changed();
                     }
                 } else if (ev === 'perf') { this.rperf = m; this._perfLine(); }
             });
         this.core = core; this.game = g; this.acc = 0; this.frames = 0; this.restartAsk = false; this.backOk = false; this.backAt = 0; this.perf = null; this.dtAvg = 0;
-        this.cost = 0; this.skip = false; this.win = null; this.skipAt = 0; this.rperf = null; this.wasMoving = false;
+        this.cost = 0; this.skip = false; this.win = null; this.skipAt = 0; this.rperf = null; this.wasMoving = false; this.oneSaid = false; this.oneFrom = 0;
+        if (this.tallyGame !== g.id) { this.tally = {}; this.tallyGame = g.id; }
         g.played = Date.now(); this._saveLib();
         return true;
     }
@@ -315,14 +324,15 @@ class Retro {
             const core = RetroCore.open(g.sys, rom, sram && sram.length ? sram : null);
             if (!fresh) { try { core.load(JSON.parse(fs.readFileSync(this._savePath(id), 'utf8'))); } catch (e) { /* no save: from the start */ } }
             this.core = core; this.game = g; this.acc = 0; this.frames = 0; this.restartAsk = false; this.backOk = false; this.backAt = 0; this.perf = null; this.dtAvg = 0;
-            this.cost = 0; this.skip = false;
+            this.cost = 0; this.skip = false; this.oneSaid = false; this.oneFrom = 0;
+            if (this.tallyGame !== g.id) { this.tally = {}; this.tallyGame = g.id; }
             g.played = Date.now(); this._saveLib();
             this.log.info('retro: playing ' + g.name + (fresh ? ' from the start' : '') + (this.inProc ? ' (in the app)' : '') + (g.sys === 'gba' ? (core.engine === 'mgba' ? ' (mGBA)' : ' (the JavaScript GBA core: ' + (RetroCore.gbaWhy || '?') + ')') : ''));
             return true;
         } catch (e) {
             this.log.error('retro: ' + g.name + ' would not start: ' + (e && e.stack || e));
             this.core = null; this.game = null;
-            this.saveMsg = g.name + ' would not start'; this.saveMsgAt = Date.now();
+            this.saveMsg = g.name + ' would not start' + whyNot(e && e.message); this.saveMsgAt = Date.now() + 6000;
             return false;
         }
     }
@@ -346,10 +356,24 @@ class Retro {
     /** The cluster's scoreboard (cluster_hud.js): the game, and who holds which controller. */
     board() {
         if (!this.game) return null;
-        const sy = SYS[this.game.sys] || {};
-        return { title: 'Retro  ·  ' + (sy.name || ''), note: this.game.name,
-            rows: this.arcade._on().map((pl) => { const c = this.controllerOf(pl.p); return { name: pl.name, color: pl.color, big: c ? 'P' + c : 'WATCH', small: c ? 'Playing' : 'Watching', on: c === 1 }; }) };
+        const sy = SYS[KIND(this.game)] || {};
+        return { title: 'Retro  ·  ' + (sy.name || ''), note: this.game.name, sys: sy.name || '', retro: true, aspect: this.aspect(),
+            rows: this.arcade._on().map((pl) => { const c = this.controllerOf(pl.p), w = this.tally[pl.p] || 0;
+                return { name: pl.name, color: pl.color, big: String(w), small: c ? 'P' + c : 'Watching', wins: w, on: c === 1 }; }) };
     }
+    /** The wins counted from the phones while a game is played ("WON +1"): kept while the same game is played again,
+     *  new for another game. d: +1 or -1. Each phone is told its own. */
+    tallyAdd(p, d) {
+        if (!this.game || !this.arcade.players[p]) return;
+        const w = Math.max(0, Math.min(99, (this.tally[p] || 0) + (Number(d) < 0 ? -1 : 1)));
+        if (w === (this.tally[p] || 0)) return;
+        this.tally[p] = w;
+        this.log.info('retro: ' + this.arcade.players[p].name + ' ' + (Number(d) < 0 ? 'takes a win back' : 'won') + ': ' + w);
+        if (Number(d) > 0) this.arcade.screens.flash(this.arcade.players[p].name + ' wins', this.arcade.players[p].color, this.game.name + '  ·  ' + w + (w === 1 ? ' win' : ' wins'));
+        this.arcade.api.send(p, { t: 'tally', wins: w });
+    }
+    /** The shape the game is shown at on the cluster: its console's own (the NES as a TV showed it, 4:3 ...). */
+    aspect() { return this.game ? SYS[this.game.sys].aspect : 4 / 3; }
     controllerOf(p) { const on = this.arcade._on(); const i = on.findIndex((x) => x.p === p); return i >= 0 && this.game && i < SYS[this.game.sys].players ? i + 1 : 0; }
     input(p, d) {
         if (!this.core || !d) return;
@@ -361,7 +385,7 @@ class Retro {
         const c = this.controllerOf(p);
         const sy = SYS[KIND(this.game)];
         if (!c) return { mode: 'wait', text: 'Watching ' + this.game.name, sub: sy.players > 1 ? 'Two players can play at once.' : 'The ' + sy.name + ' has one player.' };
-        return { mode: 'pad', sys: this.game.sys, kind: KIND(this.game), pad: sy.pad, text: this.game.name, sub: 'Player ' + c };
+        return { mode: 'pad', sys: this.game.sys, kind: KIND(this.game), pad: sy.pad, text: this.game.name, sub: 'Player ' + c, wins: this.tally[p] || 0 };
     }
 
     /** The console's clock: about 60 frames a second, frozen while the car moves. Only the last frame of a tick is
@@ -448,10 +472,31 @@ class Retro {
             + (lat ? ', phone round trip ' + lat : ''));
         this.perf = { at: now, ran: 0, shown: 0, gaps: 0, gapSum: 0, gapMax: 0, costMax: 0 };
     }
+    /** For the log: a game whose picture stays one colour for 15 s after it starts (a black screen: a game this
+     *  player can't run, or one waiting for a button), said once a game. 64 samples, about 8 times a second. */
+    _oneColour(src, w, h) {
+        if (this.oneSaid || !src || !w || !h) return;
+        const now = Date.now();
+        if (!this.oneFrom) this.oneFrom = now;
+        let same = true;
+        const first = src[0] | (src[1] << 8) | (src[2] << 16);
+        for (let k = 1; k < 64 && same; k++) {
+            const i = ((((k >> 3) + 0.5) * h / 8 | 0) * w + (((k & 7) + 0.5) * w / 8 | 0)) * 4;
+            if ((src[i] | (src[i + 1] << 8) | (src[i + 2] << 16)) !== first) same = false;
+        }
+        if (!same) { this.oneSaid = true; return; }          // a real picture: nothing to say for this game
+        if (now - this.oneFrom >= 15000) {
+            this.oneSaid = true;
+            const hex = '#' + [src[0], src[1], src[2]].map((v) => (v < 16 ? '0' : '') + v.toString(16)).join('');
+            this.log.warn('retro: ' + (this.game ? this.game.name : 'the game') + '\'s picture has been one colour (' + hex + ') for 15 s since it started'
+                + (this.arcade._on().length ? '' : ' (no phone is connected to press a button)'));
+        }
+    }
     /** The picture behind the game: the middle of the game's picture, shaped like the screen, shrunk to BACK_H rows,
      *  blurred (two box blurs each way) and dimmed. A small picture, scaled up by the screen: under a millisecond. */
     _blurBack() {
         const core = this.core, sw = core.w, sh = core.h, src = core.rgba;
+        this._oneColour(src, sw, sh);
         const bh = BACK_H, bw = Math.max(8, Math.min(160, Math.round(bh * this.backAspect)));
         if (!this.back || this.back.length !== bw * bh * 4) { this.back = new Uint8Array(bw * bh * 4); this.backTmp = new Float32Array(bw * bh * 3); }
         const out = this.back, t = this.backTmp;
@@ -534,6 +579,7 @@ class Retro {
             cv.roundRect(lx, yy, 230, 38, 19, pl ? '#24184a' : '#140c2e');
             cv.circle(lx + 20, yy + 19, 9, pl ? pl.color : '#2a2050');
             cv.text(pl ? 'P' + (i + 1) + '  ' + A.fit(cv, pl.name, 150, 18) : 'P' + (i + 1) + '  scan to play', lx + 38, yy + 25, 18, pl ? A.C.txt : '#6a5f90', A.T());
+            if (pl && this.tally[pl.p]) cv.text(String(this.tally[pl.p]), lx + 218, yy + 25, 18, pl.color, A.T({ font: 'bold', align: 'right' }));
         }
         if (this.saveMsg && Date.now() - this.saveMsgAt < 2500) cv.text(this.saveMsg, lx, box.y + box.h - 20, 18, A.C.green, A.T());
         this._sideButtons(cv, box);
@@ -548,6 +594,8 @@ class Retro {
             btn(box.y + 196, 'USE AS COVER', '#5dff6a', () => this.useAsCover(), 'retro:cover');
             if (!this.restartAsk) btn(box.y + 258, 'RESTART', '#8a7fb0', () => { this.restartAsk = true; setTimeout(() => { this.restartAsk = false; }, 5000); }, 'retro:restart');
             else btn(box.y + 258, 'SURE? RESTART', A.C.red, () => this.restart(), 'retro:restart2');
+            const on = this.arcade.screens.anyOn();
+            btn(box.y + 320, 'CLUSTER & HUD: ' + (on ? 'ON' : 'OFF'), on ? '#39d2ff' : '#6a5f90', () => this.arcade.screens.toggleAll(), 'retro:screens');
         }
         cv.text('No sound yet', bx + bw / 2, box.y + box.h - 20, 16, '#6a5f90', A.T({ align: 'center' }));
     }

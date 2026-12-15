@@ -5,11 +5,13 @@
  *   const c = new RemoteCore({ sys, rom, sram, state, fresh }, log, on)
  *     on(ev): 'started' (c.w, c.h, c.engine, c.why), 'failed' (c.err; c.spawnFailed when the process itself
  *     could not run: then play the game in the app's own process instead), 'saved' {why, ok, err}, 'perf' {...}
- *   c.frame            a new picture has come (c.rgba, c.w x c.h); take it, then c.ack() for the next one
+ *   c.frame            a new picture has come (c.rgba, c.w x c.h); take it, then c.ack()
  *   c.buttons(player, bits)   c.pause(on, why)   c.saveNow(why)   c.close(why)   (why: save first)
  *
- * Pictures come on the child's fd 4 as raw RGBA, w*h*4 bytes each, one at a time (the child sends the next only after
- * ack), into two buffers used in turn: the screen keeps a reference to the one it shows until it has uploaded it.
+ * Pictures come on the child's fd 4 as raw RGBA, w*h*4 bytes each. The child draws the next one once this end has
+ * the last whole (0.10.1; it waited for the app's loop to show it before, which left time for every other frame
+ * only: 25-27 shown a second on the car). Three buffers: the one the screen shows (it keeps a reference until it has
+ * uploaded it), the newest whole one, and the one filling; a newer picture replaces one not yet shown.
  */
 const path = require('path');
 const cp = require('child_process');
@@ -19,7 +21,7 @@ class RemoteCore {
         this.remote = true; this.log = log; this.on = on;
         this.w = 0; this.h = 0; this.rgba = null; this.frame = false; this.started = false; this.gone = false;
         this.engine = ''; this.why = ''; this.err = ''; this.spawnFailed = false;
-        this.bufs = null; this.fill = 0; this.cur = 0; this.stderr = '';
+        this.bufs = null; this.fill = 0; this.into = 0; this.newest = -1; this.shown = -1; this.stderr = '';
         let child;
         try {
             child = cp.fork(path.join(__dirname, 'retro_worker.js'), [], { stdio: ['ignore', 'ignore', 'pipe', 'ipc', 'pipe'], execArgv: [] });
@@ -52,26 +54,35 @@ class RemoteCore {
             clearTimeout(this.wait);
             this.started = true; this.w = m.w; this.h = m.h; this.engine = m.engine; this.why = m.why;
             const n = m.w * m.h * 4;
-            this.bufs = [new Uint8Array(n), new Uint8Array(n)]; this.fill = 0; this.cur = 0;
+            this.bufs = [new Uint8Array(n), new Uint8Array(n), new Uint8Array(n)]; this.fill = 0; this.into = 0; this.newest = -1; this.shown = -1;
             this.on('started');
         } else if (m.t === 'failed') this._fail(m.err, false);
         else if (m.t === 'log') this.log.info(m.l);
         else this.on(m.t, m);
     }
-    /** picture bytes: filled into the buffer not on screen; a whole one becomes this.rgba */
+    /** picture bytes: filled into a buffer neither on screen nor the newest; a whole one becomes this.rgba, and the
+     *  child may draw the next at once */
     _data(d) {
         if (!this.bufs) return;
         const n = this.bufs[0].length;
         let off = 0;
         while (off < d.length) {
-            const into = this.bufs[this.cur ^ 1], take = Math.min(n - this.fill, d.length - off);
-            into.set(d.subarray(off, off + take), this.fill);
+            const take = Math.min(n - this.fill, d.length - off);
+            this.bufs[this.into].set(d.subarray(off, off + take), this.fill);
             this.fill += take; off += take;
-            if (this.fill === n) { this.fill = 0; this.cur ^= 1; this.rgba = this.bufs[this.cur]; this.frame = true; }
+            if (this.fill === n) {
+                this.fill = 0; this.newest = this.into; this.rgba = this.bufs[this.newest]; this.frame = true;
+                this.into = [0, 1, 2].find((i) => i !== this.newest && i !== this.shown);
+                this._send({ t: 'ack' });
+            }
         }
     }
     _send(m) { if (this.child && !this.gone) { try { this.child.send(m); } catch (e) { /* gone */ } } }
-    ack() { this.frame = false; this._send({ t: 'ack' }); }
+    /** the app has taken this.rgba for the screen */
+    ack() {
+        this.frame = false; this.shown = this.newest;
+        if (this.into === this.shown) this.into = [0, 1, 2].find((i) => i !== this.newest && i !== this.shown);
+    }
     buttons(c, b) { this._send({ t: 'keys', c, b }); }
     pause(on, why) { this._send({ t: 'pause', on: !!on, why: why || '' }); }
     saveNow(why) { this._send({ t: 'save', why }); }

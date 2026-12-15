@@ -42,7 +42,7 @@ class Arcade {
         const host = process.env.MGU_ARCADE_HOST || cfg.host;
         this.link = new Link({ dataDir: ctx.dataDir, log: ctx.log, host, insecure: !!process.env.MGU_ARCADE_HOST, on: (m) => this._event(m) });
         this.retro = new Retro(this);
-        this.screens = new ClusterHud(ctx, this.car);       // the scoreboard on the cluster, the big moments on the HUD
+        this.screens = new ClusterHud(ctx, this.car);       // the game and its score on the cluster, the score and big moments on the HUD
         this.link.start();
         this.api = {
             send: (p, m) => this.link.send(Object.assign({ to: p || 0 }, m)),
@@ -126,6 +126,8 @@ class Arcade {
             this._sendLog(p);
             return;
         }
+        // a Retro win counted from a phone ("WON +1" / "−" over its gamepad): the score on the cluster and the HUD
+        if (m.t === 'tally') { if (this.view === 'retro') this.retro.tallyAdd(p, m.d); return; }
         if (m.t === 'in') {
             if (this.view === 'retro') { if (this.parked()) this.retro.input(p, m.d); return; }
             if (this.game && this.view === 'game' && this.parked()) this.game.input(p, m.d);
@@ -218,9 +220,16 @@ class Arcade {
     /** Called every frame before drawing: the game's clock, paused while the car moves; then the cluster and the HUD. */
     tick() {
         this._tick();
-        let b = null;
-        try { b = this._board(); } catch (e) { b = null; }
-        this.screens.update(b);
+        let info = null;
+        try {
+            const b = this._board();
+            if (b) {
+                info = { board: b, video: null };
+                const r = this.retro, c = r.core;
+                if (this.view === 'retro' && c && r.frames > 0 && c.rgba && c.w) info.video = { rgba: c.rgba, w: c.w, h: c.h, aspect: r.aspect(), n: r.frames };
+            }
+        } catch (e) { info = null; }
+        this.screens.update(info);
     }
 
     /** What the cluster's scoreboard shows now, or null (nothing on the cluster). */
