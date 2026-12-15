@@ -187,6 +187,14 @@ class SnesCore {
             for (let x = 0; x < 256; x++, i += 6, j += 4) { o[j] = px[i]; o[j + 1] = px[i + 1]; o[j + 2] = px[i + 2]; }
         }
     }
+    /** For the log when the picture stays one colour (0.10.2): where the CPU is, whether it has stopped or waits for
+     *  an interrupt that never comes, whether the game has blanked the screen itself. */
+    diag() {
+        const s = this.snes, c = s.cpu, p = s.ppu, h = (v, n) => ('000' + (v >>> 0).toString(16)).slice(-n);
+        return 'CPU at $' + h(c.r[1], 2) + ':' + h(c.br[4], 4) + (c.stopped ? ' stopped (STP)' : c.waiting ? ' waiting for an interrupt (WAI)' : '')
+            + (c.e ? ', 6502 mode' : '') + ', screen ' + (p.forcedBlank ? 'blanked by the game' : 'on, brightness ' + p.brightness)
+            + ', NMI ' + (s.nmiEnabled ? 'on' : 'off');
+    }
     buttons(player, bits) {
         // SnesJs's bits: B 0, Y 1, select 2, start 3, up 4, down 5, left 6, right 7, A 8, X 9, L 10, R 11
         const map = [[BTN.b, 0], [BTN.y, 1], [BTN.select, 2], [BTN.start, 3], [BTN.up, 4], [BTN.down, 5], [BTN.left, 6], [BTN.right, 7], [BTN.a, 8], [BTN.x, 9], [BTN.l, 10], [BTN.r, 11]];

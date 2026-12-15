@@ -9,10 +9,12 @@
  *   - the Arcade's own background over the whole cluster above BMW's bottom strip (0..648): an effect layer (a neon
  *     floor, a glowing frame round the game; no pixel memory), exclusive, so ANIMOTION's theme under it is not drawn
  *     while it shows (BMW's own warnings and its strip stay on top);
- *   - Retro: the game itself, live, in the middle: a video layer at the console's own size (240x160 for the GBA, 256x224
- *     for the SNES ...) scaled up by the cluster, at most 30 pictures a second, only the tiles that changed sent;
- *     beside it on the right the score: the game, who holds which controller, the wins each has counted from their
- *     phone ("WON +1");
+ *   - Retro (0.10.2, like the centre screen): the game's own picture, blurred and darkened, behind everything (an image
+ *     of 96x32 scaled up smoothly to 1920x648, made ~8 times a second, exclusive in place of the neon background);
+ *     the game itself, live, in the middle as big as fits (600 high): a video layer at the console's own size
+ *     (240x160 for the GBA, 256x224 for the SNES ...) scaled up by the cluster, at most 30 pictures a second, only the
+ *     tiles that changed sent; beside it on the right the score: the game, who holds which controller, the wins each
+ *     has counted from their phone ("WON +1");
  *   - the party games and the results: a big scoreboard in the middle (their live picture is a later step).
  * The HUD (target hud): one image in the part seen through the windscreen, clear of BMW's speed and limit sign: the
  * score, and for 3.5 s (the winner 5 s) the big moments in its place ("ABBAS WINS ROUND 2", "HIT!", "HOLE IN ONE!").
@@ -32,8 +34,11 @@ const { Canvas } = require('./kit/canvas');
 
 const SOCKET = process.env.MGU_CLUSTER_SOCKET || process.env.HUD_CLUSTER_SOCKET || '/dev/shm/cluster-render/render.sock';
 const PANEL_H = 648;                                       // above BMW's bottom strip (its gear letter, the belt light)
-const GAME_BOX = { x: 360, y: 118, w: 1000, h: 512 };      // where the game is fitted (under the camera notch, y 110)
-const SIDE = { x: 1420, y: 168, w: 380, h: 440 };          // Retro's score, right of the game (the hood: y 19-128 there)
+// 0.10.2 (the owner: "wrong size ... make the cluster work like the screen"): the game as big as the cluster allows,
+// in the middle, its own picture blurred behind it over the whole cluster, as on the centre screen
+const GAME_BOX = { x: 470, y: 40, w: 980, h: 600 };        // centred on x 960; the hood line is above y 20 there
+const SIDE = { x: 1474, y: 196, w: 352, h: 410 };          // Retro's score, right of the game (the hood: y 37-150 there)
+const BLUR_W = 96, BLUR_H = 32, BLUR_MS = 120;             // the blurred picture behind (1920x648, scaled up smoothly)
 const CENTRE = { x: 580, y: 160, w: 760, h: 360 };         // the party games' and the results' scoreboard
 const HUD_STD = { x: 150, y: 108, w: 500, h: 124 };        // 800x480: inside the window seen through the windscreen
 const HUD_SMALL = { x: 20, y: 16, w: 440, h: 104 };        // 480x240 (the F Series HUD)
@@ -120,7 +125,8 @@ class ClusterHud {
     constructor(ctx, car) {
         this.ctx = ctx; this.log = ctx.log; this.car = car;
         this.c = null; this.closeT = 0;
-        this.L = { bg: 0, panel: 0, video: 0, hud: 0 };
+        this.L = { bg: 0, blur: 0, panel: 0, video: 0, hud: 0 };
+        this.blurPx = null; this.blurAt = 0; this.blurAcc = null;
         this.mode = ''; this.panelKey = ''; this.panelAt = 0;
         this.vid = null; this.vidN = -1; this.vidAt = 0; this.atlas = null;
         this.flashes = []; this.flash1 = null; this.flashUntil = 0; this.hudKey = ''; this.hudAt = 0;
@@ -219,12 +225,15 @@ class ClusterHud {
         const frame = mode === 'retro' ? fitGame(v ? v.aspect : info.board.aspect) : CENTRE;
         if (mode !== this.mode) {
             this._drop('panel'); this.panelKey = '';
-            if (mode !== 'retro') { this._drop('video'); this.vid = null; }
+            if (mode !== 'retro') { this._drop('video'); this.vid = null; this._drop('blur'); }
+            else { this._drop('bg'); this.bgKey = ''; }
             this.mode = mode;
             this.log.info('cluster & HUD: the cluster shows ' + (mode === 'retro' ? 'the game (at ' + frame.w + 'x' + frame.h + ') and its score' : 'the scoreboard'));
         }
-        // the background (once), its frame round the game or the scoreboard
-        if (!this.L.bg && !this.failed.bg) {
+        // Retro: the game's picture blurred behind it (the neon background where that is refused or not there yet)
+        if (mode === 'retro' && v && v.rgba && !this.failed.blur) this._blur(v, now);
+        // the party games: the neon background (once), its frame round the scoreboard
+        if ((mode !== 'retro' || !this.L.blur) && !this.L.bg && !this.failed.bg) {
             this.L.bg = this.c.effect({ target: 'panel', klass: 'overlay', z: 880, x: 0, y: 0, w: 1920, h: PANEL_H, exclusive: 1, time: true, fs: BG_FS });
             this.bgKey = '';
         }
@@ -264,7 +273,8 @@ class ClusterHud {
         if (this.vid !== key) {
             this._drop('video');
             if (v.w % 4 || v.h % 2) { this._say('vsize', 'cluster & HUD: a ' + v.w + 'x' + v.h + ' picture can\'t be a video (width a multiple of 4, height even)', 'warn'); return; }
-            this.L.video = this.c.video({ target: 'panel', klass: 'overlay', z: 890, x: r.x, y: r.y, w: r.w, h: r.h, vw: v.w, vh: v.h, fps: 30, stall_ms: 0 });
+            // stall_ms: the service's longest (600 s, it refuses 0: the car's log of 0.10.1), so a game standing still keeps its picture
+            this.L.video = this.c.video({ target: 'panel', klass: 'overlay', z: 890, x: r.x, y: r.y, w: r.w, h: r.h, vw: v.w, vh: v.h, fps: 30, stall_ms: 600000 });
             if (!this.L.video) return;
             this.vid = key; this.vidN = -1; this.atlas = new Uint8Array(v.w * v.h * 3 / 2);
         }
@@ -272,9 +282,47 @@ class ClusterHud {
         this.vidN = v.n; this.vidAt = now;
         this.c.frame(this.L.video, Buffer.from(toI420(v.rgba, v.w, v.h, this.atlas).buffer), v.n);
     }
+    /** The game's picture shrunk to BLUR_W x BLUR_H (its middle, shaped like the cluster), softened and darkened:
+     *  shown 1920x648, scaled up smoothly, it is the blurred picture behind the game. ~8 times a second. */
+    _blur(v, now) {
+        if (now - this.blurAt < BLUR_MS && this.L.blur) return;
+        this.blurAt = now;
+        const W = BLUR_W, H = BLUR_H, sw = v.w, sh = v.h, src = v.rgba;
+        // the middle of the picture, shaped like the cluster (1920x648): the whole width, a band of the height
+        const ch = Math.max(1, Math.min(sh, Math.round(sw * PANEL_H / 1920))), cy = (sh - ch) >> 1;
+        const out = this.blurPx || (this.blurPx = new Uint8Array(W * H * 4)), acc = this.blurAcc || (this.blurAcc = new Float32Array(W * H * 3));
+        for (let y = 0; y < H; y++) {
+            const y0 = cy + Math.floor(y * ch / H), y1 = Math.max(y0 + 1, cy + Math.floor((y + 1) * ch / H));
+            for (let x = 0; x < W; x++) {
+                const x0 = Math.floor(x * sw / W), x1 = Math.max(x0 + 1, Math.floor((x + 1) * sw / W));
+                let r = 0, g = 0, b = 0, n = 0;
+                for (let yy = y0; yy < y1; yy += 2) for (let xx = x0; xx < x1; xx += 2) { const i = (yy * sw + xx) * 4; r += src[i]; g += src[i + 1]; b += src[i + 2]; n++; }
+                const o = (y * W + x) * 3; acc[o] = r / n; acc[o + 1] = g / n; acc[o + 2] = b / n;
+            }
+        }
+        // a 3x3 softening, then darker towards the edges (the game and its score read over it)
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            let r = 0, g = 0, b = 0, n = 0;
+            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+                const yy = y + dy, xx = x + dx;
+                if (yy < 0 || yy >= H || xx < 0 || xx >= W) continue;
+                const o = (yy * W + xx) * 3; r += acc[o]; g += acc[o + 1]; b += acc[o + 2]; n++;
+            }
+            const ex = (x + 0.5) / W - 0.5, ey = (y + 0.5) / H - 0.5, dim = 0.55 * (1 - Math.min(0.6, (ex * ex + ey * ey) * 1.6));
+            const o = (y * W + x) * 4;
+            out[o] = r / n * dim; out[o + 1] = g / n * dim; out[o + 2] = b / n * dim; out[o + 3] = 255;
+        }
+        const px = Buffer.from(out.buffer, out.byteOffset, out.length);
+        if (!this.L.blur) {
+            this.L.blur = this.c.image({ target: 'panel', klass: 'overlay', z: 881, x: 0, y: 0, w: 1920, h: PANEL_H, iw: W, ih: H, sampling: 'bilinear', exclusive: 1 });
+            if (!this.L.blur) return;
+            if (this.L.bg) { this._drop('bg'); this.bgKey = ''; }      // the neon stood in until the first picture
+        }
+        this.c.pixels(this.L.blur, null, px);
+    }
     _dropCluster() {
-        if (this.L.bg || this.L.panel || this.L.video) this.log.info('cluster & HUD: the cluster given back');
-        this._drop('bg'); this._drop('panel'); this._drop('video');
+        if (this.L.bg || this.L.blur || this.L.panel || this.L.video) this.log.info('cluster & HUD: the cluster given back');
+        this._drop('bg'); this._drop('blur'); this._drop('panel'); this._drop('video');
         this.mode = ''; this.panelKey = ''; this.vid = null; this.bgKey = '';
     }
 

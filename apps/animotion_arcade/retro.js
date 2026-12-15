@@ -308,6 +308,7 @@ class Retro {
                         this.core = null; this.saveMsg = core.started ? 'The game stopped' : g.name + ' would not start' + whyNot(core.err); this.saveMsgAt = Date.now() + 6000; this._changed();
                     }
                 } else if (ev === 'perf') { this.rperf = m; this._perfLine(); }
+                else if (ev === 'diag') this.log.warn('retro: ' + g.name + ' still one colour after 15 s: ' + m.text);
             });
         this.core = core; this.game = g; this.acc = 0; this.frames = 0; this.restartAsk = false; this.backOk = false; this.backAt = 0; this.perf = null; this.dtAvg = 0;
         this.cost = 0; this.skip = false; this.win = null; this.skipAt = 0; this.rperf = null; this.wasMoving = false; this.oneSaid = false; this.oneFrom = 0;

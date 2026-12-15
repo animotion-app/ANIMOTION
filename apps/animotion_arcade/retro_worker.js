@@ -58,6 +58,25 @@ function open(m) {
 
 /** One turn of the clock: the frames due (at most 3; further behind, it carries on from now), the last one drawn
  *  when the app is ready for it. */
+/** 0.10.2: a SNES game whose picture stays one colour for 15 s: once a game, where the CPU is and where it ended
+ *  its last frames (a game stuck in a loop waits at one or two places) for the log ('diag'). */
+let diagSaid = false, oneSince = 0, pcs = new Set();
+function oneColour() {
+    const p = core.rgba, w = core.w, h = core.h, first = p[0] | (p[1] << 8) | (p[2] << 16);
+    for (let k = 1; k < 64; k++) {
+        const i = ((((k >> 3) + 0.5) * h / 8 | 0) * w + (((k & 7) + 0.5) * w / 8 | 0)) * 4;
+        if ((p[i] | (p[i + 1] << 8) | (p[i + 2] << 16)) !== first) { diagSaid = true; return; }
+    }
+    const now = Date.now();
+    if (!oneSince) oneSince = now;
+    if (now - oneSince < 15000) { if (pcs.size > 4096) pcs = new Set(); return; }
+    diagSaid = true;
+    const list = Array.from(pcs).sort((a, b) => a - b), h6 = (v) => '$' + ('00000' + v.toString(16)).slice(-6);
+    let text = '';
+    try { text = core.diag(); } catch (e) { text = 'no state: ' + e.message; }
+    send({ t: 'diag', text: text + '; frames ended at ' + list.length + ' place' + (list.length === 1 ? '' : 's') + (list.length ? ' (' + list.slice(0, 6).map(h6).join(' ') + (list.length > 6 ? ' ... ' + h6(list[list.length - 1]) : '') + ')' : '') });
+}
+
 function step() {
     timer = null;
     if (!core) return;
@@ -73,7 +92,9 @@ function step() {
         if (draw) {
             ready = false; pf.drawn++;
             out.write(Buffer.from(core.rgba));         // a copy: the core draws into its own buffer again
+            if (core.diag && !diagSaid) oneColour();
         }
+        if (core.diag && !diagSaid && core.snes && core.snes.cpu) pcs.add(core.snes.cpu.r[1] * 65536 + core.snes.cpu.br[4]);
         if (++sinceSave >= 3600) { sinceSave = 0; save('every minute'); }
     }
     const t = Date.now();

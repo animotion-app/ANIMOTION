@@ -26,13 +26,15 @@ becomes a controller; up to four players.
 - **Four in a Row:** a 7 x 6 board, counters drop on the car's screen, four in a line wins the game, first to two games wins. 45 s a turn, then a random column.
 - **Tank Duel:** rolling hills, wind that changes every turn (shown as an arrow and on the phone), angle and power on the phone. Every shell digs a crater; three hits destroy a tank. A shell above the screen shows as a marker on the top edge. 40 s a turn, then it fires as set.
 
-## On the cluster and the HUD (0.10.1)
+## On the cluster and the HUD (0.10.1, 0.10.2)
 
 While a game is played and the car is parked, the Arcade takes over the instrument cluster and the head-up display:
 
-- **Cluster:** its own background (a neon floor, a glowing frame; the ANIMOTION theme under it is not drawn), a Retro
-  game live in the middle (a video layer at the console's own size, scaled up by the cluster, at most 30 pictures a
-  second) and the score beside it: the console, the game, each player's controller and wins. The party games and the
+- **Cluster (0.10.2, like the centre screen):** a Retro game live in the middle as big as the cluster allows (600
+  high: SNES 800x600, GBA 900x600; a video layer at the console's own size, scaled up by the cluster, at most 30
+  pictures a second, stall_ms 600000), its own picture blurred and darkened behind it over the whole cluster (96x32,
+  scaled up smoothly; the ANIMOTION theme under it is not drawn), and the score beside it: the console, the game, each
+  player's controller and wins. The neon background (a floor and a glowing frame) stands in until the first picture. The party games and the
   results: a big scoreboard in the middle (their live picture is a later step). BMW's bottom strip and warnings stay.
 - **HUD:** the score in the part seen through the windscreen, clear of BMW's speed; the big moments in its place for
   3.5 s (Kart Racer's final lap and finish, a Sumo round, the first right guess, a hole in one, a game of Four in a Row,

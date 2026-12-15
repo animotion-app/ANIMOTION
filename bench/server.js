@@ -485,6 +485,10 @@ const renderServer = net.createServer((sock) => {
                     if (!(m.iw > 0 && m.ih > 0 && m.iw <= 1920 && m.ih <= 720)) return refuse('layer', m.ref, 'image iw/ih out of range');
                     nl.image = Buffer.alloc(m.iw * m.ih * 4);
                 } else if (m.kind === 'video') {
+                    // the car's checks (PROTOCOL.md video fields; the Arcade's stall_ms 0 was refused on the car, not here)
+                    if (m.vw !== undefined && !(m.vw > 0 && m.vw % 4 === 0)) return refuse('layer', m.ref, 'vw must be a multiple of 4');
+                    if (m.vh !== undefined && !(m.vh > 0 && m.vh % 2 === 0)) return refuse('layer', m.ref, 'vh must be even');
+                    if (m.stall_ms !== undefined && !(m.stall_ms >= 1000 && m.stall_ms <= 600000)) return refuse('layer', m.ref, 'stall_ms must be a number from 1000 to 600000');
                     // drawn as an image of its frame's size: each 4:2:0 frame turned into RGBA here (full-range BT.601, as cluster-render's shader)
                     nl.vw = m.vw || 1088; nl.vh = m.vh || 480; nl.iw = nl.vw; nl.ih = nl.vh; nl.bpp = 4;
                     nl.image = Buffer.alloc(nl.vw * nl.vh * 4);
