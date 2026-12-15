@@ -317,6 +317,7 @@ const DemoShow = require('./demo_script');
 const hudData = require('./hud_data');
 const GB = require('./gbdash');                     // the Game Boi theme's console (gbdash) and picture windows (gbpic)
 const GBS = require('./gbsdash');                   // Game Boi Doctor Strange: his picture (gbpic fx "strange"), the portal (gbsfx)
+const NT = require('./ntdash');                                  // Night Tree: its lanterns' swing (_ntSway)
 const GBK = require('./gbkdash');                   // Game Boi Batman: his picture (gbpic fx "bat"), the bats (gbbats), the storm (gbstorm)
 const GBC = require('./gbcdash');                   // Game Boi Charizard: the console with the heat (gbcdash), the dragons (gbcpic)
 const BS = require('./bsdash');                     // the Beerus Space theme's sky (bssky) and dial planets (bsplanet)
@@ -444,7 +445,7 @@ const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
 // the Game Boi consoles that widen for the Waze window (u_e.x / u_gbm.z: px each way, hud.js mapShift)
 const GB_CONSOLES = { gbdash: true, gbcdash: true, gbcheat: true };
 // the picture themes' effect layers and the atlas each one samples (Batman, SpiderMan): u_cm, u_cb and the clock as citysky
-const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky' };
+const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky' };
 // Beerus Space layers that play the Waze window's opening (u_cb, as the skies above)
 const CB_BS = { bssky: true, bsaura: true };
 // theme levels (the owner, Dec 9 2026: every ID7 car): 0 full; 1 light: these decorative layers left out and the theme
@@ -461,7 +462,7 @@ const PROVE_MS = Number(process.env.ANIMOTION_PROVE_MS) || 10 * 60000;   // caut
 // choppy at 30), fire, heat shimmer, the pictures' sparks, the ghosts (cheap), the HUDs, the needles or the readouts.
 const SLOW_TYPES = { gbcdash: true, bssky: true, bsplanet: true };
 const SLOW_LOW = { gbcdash: true, bsplanet: true };
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const SWOOP_WAIT_MS = 2000;            // Game Boi Batman's swoop waits at most this long for the cluster back from BMW's pop-up
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
@@ -2131,7 +2132,9 @@ class HudApp {
         const r = glow ? Math.max(2, Math.round(size / 24)) : 0, PAD = 2 * r + 2;
         const key = ci + ':g:' + w.font + ':' + w.h + ':' + (glow ? r : 0) + ':' + (duo ? 1 : 0);
         if (this.atlases.has(key)) return this.atlases.get(key);
-        const chars = '0123456789- '.split('').filter((ch) => ch === ' ' || font.metrics.glyphs[ch]);
+        // the digits; a layout may list other characters a GPU text needs ("chars": Night Tree's labels and gear letters; every
+        // GPU text of one font and height in a theme lists the same, as they share this atlas)
+        const chars = ((typeof w.chars === 'string' && w.chars) || '0123456789-').concat(' ').split('').filter((ch, i, all) => all.indexOf(ch) === i && (ch === ' ' || font.metrics.glyphs[ch]));
         const adv = Math.max.apply(null, chars.map((ch) => textRaster.glyphOf(font, ch).advance));
         const ox = Math.min(0, Math.min.apply(null, chars.map((ch) => Math.round(textRaster.glyphOf(font, ch).ox))));
         const cellW = Math.ceil(adv - ox) + 2 * PAD + 2, cellH = w.h;
@@ -2256,7 +2259,7 @@ class HudApp {
         let layout = null;
         try { layout = name && name !== 'off' ? this.layouts.load(name) : null; } catch (e) { layout = null; }
         if (!layout) return use;
-        const SKY = { bssky: 'bs-sky', bsaura: 'bs-sky', bsplanet: 'bs-pl', citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky' };
+        const SKY = { bssky: 'bs-sky', bsaura: 'bs-sky', bsplanet: 'bs-pl', citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky' };
         layout.widgets.forEach((w) => {
             const ci = (w.conn || 0) + ':';
             if (w.font) { use.add(ci + w.font); use.add(ci + 'g:' + w.font + ':' + w.h); }
@@ -2321,6 +2324,25 @@ class HudApp {
      * The ghosts' clock, in seconds, about 30 times a second: one shared value per connection that all that connection's ghosts
      * follow (a service whose hello has values), else each ghost's own uniform.
      */
+    /**
+     * Night Tree: a lantern's numbers swing with it (shared/ntdash.js sway(), the shader's twin, at the clock t the
+     * shader gets): each GPU text with "lamp" in the layout is moved round its lantern's cord top, a pixel at a time.
+     */
+    _ntSway(t) {
+        const L = NT.layout.LAMPS;
+        this.widgets.forEach((x) => {
+            const w = x.w;
+            if (!w || !w.lamp || w.type !== 'gtext' || !x.c || !x.ref) return;
+            const lp = L[w.lamp], i = NT.ORDER.indexOf(w.lamp);
+            if (!lp || i < 0) return;
+            const th = NT.sway(i, t, this.ntStorm || 0), c = Math.cos(th), s = Math.sin(th);
+            const rx = w.x + w.w / 2 - lp[0], ry = w.y + w.h / 2 - lp[5];
+            const nx = Math.round(w.x + (c * rx - s * ry - rx)), ny = Math.round(w.y + (s * rx + c * ry - ry));
+            if (nx === x.swX && ny === x.swY) return;
+            x.swX = nx; x.swY = ny;
+            x.c.set(x.ref, { x: nx, y: ny });
+        });
+    }
     _marioClock() {
         if (!this.marioT0) this.marioT0 = Date.now();
         // how evenly the clock really runs (the head unit's event loop): logged with the speed readings (_speedSample)
@@ -2352,6 +2374,7 @@ class HudApp {
         this.clkTick = (this.clkTick || 0) + 1;
         const slowOn = lvl < 2 && this._slowBg(), slowDue = !slowOn || this.clkTick % 2 === 0;
         this._frameWidgets(nowMs);
+        if (this.ntSwayOn) this._guard('night tree sway', () => this._ntSway(t));
         this.widgets.forEach((x) => {
             if (!CLOCK_TYPES[x.w.type] || !x.c || !x.ref) return;
             // cluster-render hasn't taken what went before (it is behind drawing): this tick's clock isn't sent, so
@@ -3777,6 +3800,7 @@ class HudApp {
             if (layout.widgets.some((w) => w.type === 'citysky')) keep['city-sky'] = true;
             if (layout.widgets.some((w) => w.type === 'spidersky')) keep['spider-sky'] = true;
             if (layout.widgets.some((w) => w.type === 'darksky')) keep['dark-sky'] = true;
+            if (layout.widgets.some((w) => w.type === 'ntsky')) keep['nt-sky'] = true;
             Array.from(this.bsTex.keys()).forEach((k) => {
                 const ref = this.bsTex.get(k), name = k.slice(k.indexOf(':') + 1);
                 if (keep[name]) return;
@@ -4355,6 +4379,7 @@ class HudApp {
             if (a) c.bind(ref, 'u_ctex', a);
             c.uniform(ref, 'u_cm', [0, 0, 0, 0], { type: 'vec4' });
             c.uniform(ref, 'u_cb', [0, 0, 0, 0], { type: 'vec4' });
+            if (w.type === 'ntsky') { c.uniform(ref, 'u_nv', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_ns', [0, this.gtextOff ? 0 : 1, 0, 0], { type: 'vec4' }); x.nv = null; x.ns = null; }
             x.last = null; x.cb = null;
             // the clock: the Mario ghosts' (a value shared per connection, else a uniform), 60 times a second as Beerus Space's
             // (the owner, Dec 8 2026: at 30 the cape and the light in Sport looked choppy)
@@ -5510,6 +5535,21 @@ class HudApp {
             const k = 1 - Math.exp(-dt / 0.3);
             x.cm = !x.cm || force ? goal.slice() : x.cm.map((v, i) => (Math.abs(goal[i] - v) < 0.004 ? goal[i] : v + (goal[i] - v) * k));
             const m = x.cm.map((v) => Math.round(v * 1000) / 1000);
+            // Night Tree: its four gauge lanterns' values (speed, revs, fuel, oil; 0..1), eased as the sky's (bands light smoothly)
+            if (w.type === 'ntsky') {
+                const fuel = this._raw('fuel'), oil = this._raw('oil');
+                const gv = [cl((isNum(kmh) ? kmh * 0.621371 : 0) / 160), cl((isNum(rpm) ? rpm : 0) / 7000), cl(isNum(fuel) ? fuel : 0), cl(((isNum(oil) ? oil : 40) - 40) / 110)];
+                x.nvv = !x.nvv || force ? gv.slice() : x.nvv.map((v, i) => (Math.abs(gv[i] - v) < 0.003 ? gv[i] : v + (gv[i] - v) * (1 - Math.exp(-dt / 0.15))));
+                const nv = x.nvv.map((v) => Math.round(v * 1000) / 1000), nk = nv.join('|');
+                if (force || nk !== x.nv) { x.nv = nk; x.c.uniform(x.ref, 'u_nv', nv, { type: 'vec4' }); }
+                // the storm: Comfort 0, Sport 0.45, Sport Plus 1, eased over about a second (the lanterns' numbers swing with
+                // the same value: _ntSway); the lanterns swing only while their numbers can move with them (GPU text)
+                const sg = this.driveMode === 'sport' ? (this.driveVariant === 'plus' ? 1 : 0.45) : 0;
+                x.st = x.st === undefined || force ? sg : (Math.abs(sg - x.st) < 0.005 ? sg : x.st + (sg - x.st) * (1 - Math.exp(-dt / 1.0)));
+                const ns = [Math.round(x.st * 100) / 100, this.gtextOff ? 0 : 1, 0, 0], nsk = ns.join('|');
+                this.ntStorm = ns[0]; this.ntSwayOn = !!ns[1];
+                if (force || nsk !== x.ns) { x.ns = nsk; x.c.uniform(x.ref, 'u_ns', ns, { type: 'vec4' }); }
+            }
             const key = m.join('|');
             if (!force && key === x.last) return;
             x.last = key;

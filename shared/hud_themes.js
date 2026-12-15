@@ -321,6 +321,10 @@ THEMES.dark = Object.assign({}, THEMES.rs, { name: 'Joker', fg: [14, 16, 34, 235
     accent: [205, 220, 255, 255], arc: [145, 240, 203, 255], line: [145, 240, 203, 255], head: [14, 16, 34, 255], gear: [14, 16, 34, 235],
     track: [14, 16, 34, 160], dmSpeed: [145, 240, 203, 255], dmRev: [206, 167, 255, 255], dmAmb: [233, 205, 155, 255], dmRed: [255, 120, 130, 255],
     hot: [255, 120, 130, 255], cityAmber: [233, 205, 155, 255], cityOff: [0, 0, 0, 0], dmSpot: [214, 228, 255, 255], glow: 0 });
+// Night Tree (layout nt): the numbers in dark ink on the lantern paper (as the kanji on the owner's lantern); ntSpot the
+// Waze window's warm lantern light round it
+THEMES.nt = Object.assign({}, THEMES.rs, { name: 'Night Tree', fg: [34, 10, 4, 240], dim: [60, 24, 10, 220], label: [34, 10, 4, 240],
+    track: [34, 10, 4, 160], hot: [255, 60, 40, 255], ntSpot: [255, 170, 80, 255], glow: 0 });
 // Joker HUD (layouts dark / dark_sport, the Joker cluster's): the Joker colours, the speed and the rev bar in green,
 // the unit, the gear and the labels in purple; Sport a little brighter
 (function () {
