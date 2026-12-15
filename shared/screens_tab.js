@@ -40,6 +40,8 @@ const DESIGNS = [
     { id: 'gameboi', theme: 'gb', name: 'Game Boi', tag: 'console · vitals · music', colors: ['#b9b6c9', '#8bac0f', '#306230'] },
     { id: 'gbc', theme: 'gbc', name: 'Game Boi Charizard', tag: 'amber · melting', colors: ['#b9b6c9', '#ffb020', '#d1401a'] },
     { id: 'goku', theme: 'gbb', name: 'Game Boi Goku', tag: 'silver · blue in Sport', colors: ['#b9b6c9', '#66baff', '#1f4f86'] },
+    { id: 'gbk', theme: 'gbk', name: 'Game Boi Batman', tag: 'black · bats · storm in Sport', colors: ['#141418', '#ffd433', '#090908'] },
+    { id: 'gbs', theme: 'gbs', name: 'Game Boi Doctor Strange', tag: 'gold magic · portal in Sport', colors: ['#16141e', '#ffb43a', '#d696ff'] },
     { id: 'pocket', cat: 'games', name: 'Pocket Dash', tag: 'handheld · mascot', colors: ['#3a4256', '#9bbc0f', '#0f380f'] },
     { id: 'showcase', always: true, name: 'Showcase', tag: 'your picture or video', colors: ['#0d0820', '#ff3fa4', '#39ff88'] },
 ];
@@ -66,7 +68,7 @@ class Screens {
     step(k) { const i = IDS.indexOf(this.current()); this.set('screenDesign', IDS[(i + k + IDS.length) % IDS.length]); }
     /** Whether the LCD colour can be changed on this design (the plain Game Boi and Pocket Dash). */
     hasPalette(id) { return id === 'gameboi' || id === 'pocket'; }
-    palettes(id) { return Object.keys(id === 'gameboi' ? GameBoi.PALETTES : Pocket.PALETTES).filter((k) => k !== 'silver' && k !== 'blue'); }   // Game Boi Goku's own two
+    palettes(id) { return Object.keys(id === 'gameboi' ? GameBoi.PALETTES : Pocket.PALETTES).filter((k) => k !== 'silver' && k !== 'blue' && k !== 'batman' && k !== 'mystic' && k !== 'mysticS'); }   // Game Boi Goku's own two, Game Boi Batman's
 
     /** Showcase's phone relay and its picture / clip store, in data/screen/ (once). */
     startRelay() {
@@ -154,6 +156,8 @@ class Screens {
         const hit = design === 'beerus' ? Beerus.draw(cv, d, opts) : design === 'mario' ? Mario.draw(cv, d, opts) : design === 'city' ? City.draw(cv, d, opts) : design === 'spider' ? Spider.draw(cv, d, opts) : design === 'dark' ? Joker.draw(cv, d, opts) : design === 'gameboi' ? GameBoi.draw(cv, d, opts)
             : design === 'gbc' ? GameBoi.draw(cv, d, Object.assign({}, opts, { palette: 'amber', charizard: true }))
                 : design === 'goku' ? GameBoi.draw(cv, d, Object.assign({}, opts, { palette: sport || (o && o.preview) ? 'blue' : 'silver' }))
+                : design === 'gbk' ? GameBoi.draw(cv, d, Object.assign({}, opts, { palette: 'batman', batman: true, sport: sport || !!(o && o.preview) }))
+                : design === 'gbs' ? GameBoi.draw(cv, d, Object.assign({}, opts, { strange: true, sport: sport || !!(o && o.preview) }))
                 : design === 'showcase' ? Showcase.draw(cv, d, Object.assign({}, opts, { media: this.shows })) : Pocket.draw(cv, d, opts);
         const tap = (b, run, key) => cv.target(b[0] - b[2], b[1] - b[2], b[2] * 2, b[2] * 2, run, key, b[2]);
         tap(hit.unitsBtn, () => this.set('units', s.get('units') === 'metric' ? 'us' : 'metric'), 'screen:units');
@@ -165,7 +169,7 @@ class Screens {
         cv.target(pill[0], pill[1], pill[2], pill[3], () => this.step(1), 'screen:design', 13);
         // which design this is, one dot each, right of the pill
         const di = IDS.indexOf(design), dcy = pill[1] + pill[3] / 2;
-        const dk = design === 'beerus' || design === 'mario' || design === 'city' || design === 'spider' || design === 'dark' || design === 'showcase' ? '#ffffff' : '#2a2a35';
+        const dk = design === 'beerus' || design === 'mario' || design === 'city' || design === 'spider' || design === 'dark' || design === 'showcase' || design === 'gbk' || design === 'gbs' ? '#ffffff' : '#2a2a35';
         IDS.forEach((n, i) => cv.circle(pill[0] + pill[2] + 20 + i * 18, dcy, i === di ? 5.5 : 4, i === di ? dk : dk + '55'));
         // START on the Game Boi consoles goes back too (on the others it is the design pill)
         if (hit.startBtn && hit.startBtn !== pill) cv.target(hit.startBtn[0], hit.startBtn[1], hit.startBtn[2], hit.startBtn[3], () => this.close(), 'screen:start', 13);

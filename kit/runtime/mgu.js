@@ -536,6 +536,7 @@ async function runInner(impl) {
     const ui = new Ui(app);
     const display = new Display(ui, log, SPEC, settings, () => themes.theme(settings.get('theme')));
     ui.display = display;
+    display.frontCcu(require('./signals'));      // the controller through the car's messages when the renderer sends none
     const ctx = {
         app, ui, settings, log, spec: SPEC, dataDir: DATA_DIR, display, widget, background,
         signals: require('./signals'),

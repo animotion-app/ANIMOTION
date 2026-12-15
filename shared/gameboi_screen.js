@@ -14,6 +14,17 @@
  *
  * Game Boi Goku (screens_tab.js): the same console, silver in Comfort and Eco Pro, blue in Sport (palettes silver / blue).
  *
+ * Game Boi Batman (o.batman): the cluster's black console (body, bezel, yellow A / B) with the black LCD and yellow ink
+ * (palette batman), eight pixel bats hanging along the top that sway and blink, light rain on the LCD; in Sport heavier
+ * rain, lightning flashing the LCD now and then, and every 25 to 45 s the bats fly round the whole screen and back
+ * (batScene below; the same original pixel bats as the cluster's, shared/gbkdash.js).
+ *
+ * Game Boi Doctor Strange (o.strange): the cluster's mystic console, dark indigo with gold ink; a gold circle of runes turns
+ * round the music window and gold sparks drift up. Switching to Sport opens a portal: a ring of gold and violet sparks
+ * sweeps out from the music window while every colour turns to the purple of Sport (1.6 s; back in 1.1 s out of Sport);
+ * in Sport glowing orbs drift round the console, stars twinkle on the body and violet rune circles turn fast
+ * (strangeScene below, as the cluster's, shared/gbsdash.js).
+ *
  * draw(cv, d, o): d = car.data(); o = { palette, us, tempF, redline, media, fuel, now, charizard, sport }. Returns the tap areas.
  */
 const Pocket = require('./pocket');
@@ -21,13 +32,21 @@ const GLYPH = Pocket.GLYPH;
 
 const SW = 1600;
 // the Game Boi cluster's colours
-const BODY = { body: '#d8d8d4', shadow: '#9c9c98', pad: '#2f2f35', bezel: '#4b4b57', edge: '#2a2a30', led: '#e8332b', ledOff: '#7a2a26', pill: '#b4b4b8', btn: '#a8325e', btnEdge: '#6e1f3d', label: '#1e1e22', soft: '#cdcdd2', white: '#f5f5f5' };
+const BODY_BAT = { body: '#141418', shadow: '#040406', pad: '#36363e', bezel: '#28282e', edge: '#0a0a0c', led: '#e8332b', ledOff: '#7a2a26', pill: '#3a3a42', btn: '#ffcc28', btnEdge: '#a87c0a', label: '#b0b0ba', soft: '#9696a0', white: '#ebebf0' };
+const BODY_GREY = { body: '#d8d8d4', shadow: '#9c9c98', pad: '#2f2f35', bezel: '#4b4b57', edge: '#2a2a30', led: '#e8332b', ledOff: '#7a2a26', pill: '#b4b4b8', btn: '#a8325e', btnEdge: '#6e1f3d', label: '#1e1e22', soft: '#cdcdd2', white: '#f5f5f5' };
+const BODY = BODY_GREY;
+// Game Boi Doctor Strange: Comfort's mystic console and Sport's purple one (mixed by the portal)
+const BODY_MYS = { body: '#16141e', shadow: '#06050a', pad: '#343042', bezel: '#262234', edge: '#0c0a12', led: '#e8332b', ledOff: '#7a2a26', pill: '#383446', btn: '#ffaa28', btnEdge: '#aa600a', label: '#b0acc4', soft: '#9692a8', white: '#ebe8f5' };
+const BODY_MYS_S = { body: '#280e46', shadow: '#10041e', pad: '#5a288c', bezel: '#3c1664', edge: '#140624', led: '#e8332b', ledOff: '#7a2a26', pill: '#502478', btn: '#ff5ae6', btnEdge: '#961e82', label: '#d2b4f0', soft: '#b496d2', white: '#f5ebff' };                 // Charizard's melt (grey console)
 // LCD shades, lightest to darkest: the LCD, unlit segments, mid (artist, scale), ink. lime and amber are the cluster's own.
 const PALETTES = {
     lime:  ['#bada4c', '#a3c23d', '#5d7a1c', '#10180a'],
     amber: ['#f2b23a', '#d39628', '#8b5a1d', '#10180a'],
     silver: ['#b2bab6', '#98a09d', '#56606a', '#10161c'],       // Game Boi Goku in Comfort (the cluster's grey LCD)
     blue: ['#66baff', '#4e9ce2', '#1f4f86', '#081426'],         // Game Boi Goku in Sport (the cluster's blue LCD)
+    batman: ['#090908', '#2c260e', '#7a6214', '#ffd433'],       // Game Boi Batman: a black LCD, yellow ink (the cluster's)
+    mystic: ['#0a0810', '#342410', '#7a5418', '#ffb43a'],       // Game Boi Doctor Strange in Comfort: gold ink (the cluster's)
+    mysticS: ['#10041e', '#3e1e5c', '#7a4aa8', '#d696ff'],      // and in Sport, through the portal: violet
     green: Pocket.PALETTES.green, ice: Pocket.PALETTES.ice, mono: Pocket.PALETTES.mono,
 };
 const G = {
@@ -134,9 +153,132 @@ function melt(cv, pal, sport, now) {
     }
 }
 
+// Game Boi Batman's bats (the cluster's art, shared/gbkdash.js): hanging (7 x 9) and flying (15 x 7, two wing frames)
+const BAT_HANG = ['..X.X..', '..XXX..', '.XXXXX.', 'XXXXXXX', 'XXXXXXX', 'XXeXeXX', '.XXXXX.', '.XX.XX.', '.X...X.'];
+const BAT_FLY = [['X.............X', 'XX...........XX', '.XX...X.X...XX.', '.XXX.XXXXX.XXX.', '..XXXXeXeXXXX..', '....XXXXXXX....', '......XXX......'],
+    ['......X.X......', '....XXXXXXX....', '..XXXXeXeXXXX..', '.XXXX.XXX.XXXX.', 'XXX...XXX...XXX', 'XX.....X.....XX', 'X.............X']];
+const PERCH = [330, 410, 500, 590, 1010, 1100, 1190, 1270];
+const bat = { nextFly: 0, flyAt: -1, nextStrike: 0, strikeAt: -1 };
+function sprite(cv, rows, x, y, k, flip, body, eye) {
+    const w = rows[0].length;
+    rows.forEach((row, r) => row.split('').forEach((ch, q) => {
+        if (ch === '.') return;
+        cv.fillRect(Math.round(x + (flip ? w - 1 - q : q) * k), Math.round(y + r * k), k, k, ch === 'e' ? eye : body);
+    }));
+}
+/** The bats, the rain and the lightning over a drawn Game Boi Batman console (screen px). */
+function batScene(cv, sport, now) {
+    const t = now / 1000, [lx, ly, lw, lh] = G.LCD;
+    if (!bat.nextFly) { bat.nextFly = now + 8000; bat.nextStrike = now + 3000; }
+    // rain on the LCD: short slanted streaks, lighter in Comfort
+    const n = sport ? 46 : 28, a = sport ? '66' : '44';
+    for (let i = 0; i < n; i++) {
+        const h1 = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1, h2 = Math.abs(Math.sin(i * 78.233) * 12345.678) % 1;
+        const sp = 90 + 80 * h2 + (sport ? 60 : 0), y = ly + ((h1 * lh + t * sp) % lh), x = lx + 8 + ((h2 * (lw - 20) + (y - ly) * 0.25) % (lw - 16));
+        const len = Math.min(sport ? 14 : 10, ly + lh - 6 - y);
+        if (len > 2) cv.fillRect(Math.round(x), Math.round(y), 3, Math.round(len), '#d9b84a' + a);
+    }
+    // lightning (Sport): two flashes over the LCD, every 6 to 14 s
+    if (sport && now >= bat.nextStrike) { bat.strikeAt = now; bat.nextStrike = now + 6000 + Math.random() * 8000; }
+    const se = now - bat.strikeAt;
+    if (sport && bat.strikeAt > 0 && se < 450) {
+        const f = se < 90 ? 1 : se < 170 ? 0.2 : se < 260 ? 0.85 : Math.max(0, 0.85 - (se - 260) / 190);
+        cv.roundRect(lx, ly, lw, lh, G.LCD[4], '#fff2c0' + Math.round(f * 70).toString(16).padStart(2, '0'));
+    }
+    // the bats: hanging along the top; in Sport now and then a flight round the whole screen (5 s)
+    if (sport && bat.flyAt < 0 && now >= bat.nextFly) { bat.flyAt = now; bat.nextFly = now + 25000 + Math.random() * 20000; }
+    if (!sport && now >= bat.nextFly) bat.nextFly = now + 8000;
+    const ft = bat.flyAt >= 0 ? (now - bat.flyAt) / 1000 : -1;
+    if (ft > 5) bat.flyAt = -1;
+    const k = 4, sm = (a0, b0, x) => { const q = Math.min(1, Math.max(0, (x - a0) / (b0 - a0))); return q * q * (3 - 2 * q); };
+    PERCH.forEach((px, i) => {
+        if (ft >= 0 && ft <= 5) {
+            const e = sm(0, 1.1, ft) * (1 - sm(3.8, 5, ft)), dir = i % 2 ? -1 : 1;
+            const pos = (tt) => { const aa = (i * 0.79) + dir * tt * (1.3 + 0.1 * i); return [px + (800 + 620 * Math.cos(aa) - px) * e, 8 + (260 + 190 * Math.sin(aa * 1.4 + i) - 8) * e]; };
+            const [x, y] = pos(ft), [x2] = pos(ft + 0.05);
+            sprite(cv, BAT_FLY[Math.floor(ft * 9 + i) % 2], x - 30, y - 14, k, x2 < x, '#55555f', '#ffd433');
+        } else {
+            const sway = Math.round(Math.sin(t * 0.9 + i * 1.7) * 1.4) * k;
+            const eye = (t * 0.23 + i * 0.37) % 1 < 0.08 ? '#55555f' : '#ffd433';
+            sprite(cv, BAT_HANG, px + sway, 6, k, false, '#55555f', eye);
+        }
+    });
+}
+
+// colours mixed (#rrggbb, t 0..1)
+const hx = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+const mixHex = (a, b, t) => '#' + hx(a).map((v, i) => Math.round(v + (hx(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
+const mixAll = (A, B, t) => { const o = Array.isArray(A) ? [] : {}; Object.keys(A).forEach((k) => { o[k] = mixHex(A[k], B[k], t); }); return o; };
+const portal = { prog: -1, at: 0 };
+/** The portal's progress 0..1 (opens in Sport over 1.6 s, closes out of it over 1.1 s; the first frame starts where it is). */
+function portalStep(sport, now) {
+    if (portal.prog < 0) { portal.prog = sport ? 1 : 0; portal.at = now; }
+    const dt = Math.min(0.25, Math.max(0, (now - portal.at) / 1000));
+    portal.at = now;
+    portal.prog = sport ? Math.min(1, portal.prog + dt / 1.6) : Math.max(0, portal.prog - dt / 1.1);
+    return portal.prog;
+}
+const WIN_C = [984 + 142, 240];        // the music window's middle (screen px)
+const H = (i) => Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
+// (the car's canvas is pure JS, so all of it is small squares: no arcs or circles, a few hundred fillRects a frame)
+const px = (cv, x, y, k, c) => cv.fillRect(Math.round(x - k / 2), Math.round(y - k / 2), k, k, c);
+const A2 = (v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0');
+/** A circle of runes in pixels: two dotted rings and blocks of marks between them, turning (turn in radians). */
+function runes(cv, cx, cy, r, n, turn, c) {
+    for (let i = 0; i < 64; i++) { const a = (i / 64) * 6.2832 + turn; px(cv, cx + Math.cos(a) * r, cy + Math.sin(a) * r, 3, c); px(cv, cx + Math.cos(a) * (r + 16), cy + Math.sin(a) * (r + 16), 3, c); }
+    for (let i = 0; i < n; i++) {
+        if (H(i * 1.7) < 0.35) continue;
+        const a = turn + (i / n) * 6.2832, m = 1 + Math.floor(H(i + 3) * 3);
+        for (let j = 0; j < m; j++) px(cv, cx + Math.cos(a + j * 0.05) * (r + 8), cy + Math.sin(a + j * 0.05) * (r + 8), 6, c);
+    }
+}
+/** Game Boi Doctor Strange's magic over a drawn console (screen px): runes, sparks; the portal's ring; orbs and stars. */
+function strangeScene(cv, prog, now) {
+    const t = now / 1000, [bx, by, bw, bh] = G.BEZEL;
+    const gold = '#ffb43a', vio = '#d696ff';
+    // the circle of runes round the music window (gold and slow in Comfort, violet and fast as the portal opens)
+    runes(cv, WIN_C[0], WIN_C[1], 196, 32, t * (0.14 + 1.0 * prog), mixHex(gold, vio, prog) + '66');
+    if (prog > 0.5) runes(cv, WIN_C[0], WIN_C[1], 236, 24, -t * 1.2, vio + A2(prog * 80));
+    // sparks drifting up the body's sides
+    for (let i = 0; i < 16; i++) {
+        const ph = (t * (0.15 + 0.2 * H(i * 3.1)) + H(i * 7.7)) % 1, x = H(i * 1.3) < 0.5 ? 20 + H(i * 5) * 260 : 1320 + H(i * 5) * 260;
+        cv.fillRect(Math.round(x), Math.round(520 - ph * 520), H(i * 9) > 0.6 ? 10 : 6, H(i * 9) > 0.6 ? 10 : 6, mixHex(gold, H(i * 2) > 0.5 ? '#ff7ae6' : vio, prog) + A2(Math.sin(ph * Math.PI) * 200));
+    }
+    // the portal's edge while it opens or closes: a ring of gold and violet sparks sweeping across the screen
+    if (prog > 0.01 && prog < 0.99) {
+        const r = 1700 * prog * prog, n = Math.min(160, 40 + Math.round(r / 8));
+        for (let i = 0; i < n; i++) {
+            const a = (i / n) * 6.2832 + t * 2, rr = r + (H(i + Math.floor(t * 10)) - 0.5) * 36;
+            px(cv, WIN_C[0] + Math.cos(a) * rr, WIN_C[1] + Math.sin(a) * rr, i % 3 ? 8 : 12, i % 2 ? '#ffd26e' : '#e6aaff');
+        }
+    }
+    if (prog <= 0.01) return;
+    // stars twinkling on the body (outside the bezel)
+    for (let i = 0; i < 40; i++) {
+        const x = Math.round(H(i * 2.3) * 1600), y = Math.round(H(i * 4.7) * 520);
+        if (x > bx - 10 && x < bx + bw + 10 && y > by - 10 && y < by + bh + 10) continue;
+        const tw = 0.5 + 0.5 * Math.sin(t * (2 + 4 * H(i)) + H(i + 3) * 6.28);
+        if (tw < 0.4) continue;
+        cv.fillRect(x - 1, y - 6, 3, 13, '#f0e0ff' + A2(tw * 220 * prog));
+        cv.fillRect(x - 6, y - 1, 13, 3, '#f0e0ff' + A2(tw * 220 * prog));
+    }
+    // glowing orbs drifting round the console (pixel orbs: a halo, the orb, a white heart)
+    const OC = ['#ff73e6', '#ff73e6', '#8cdcff', '#8cdcff', '#c88cff', '#c88cff'];
+    for (let i = 0; i < 6; i++) {
+        const a = H(i * 4.1) * 6.2832 + t * (0.18 + 0.1 * H(i * 2.3)) * (i % 2 ? -1 : 1);
+        const x = 800 + 720 * Math.cos(a), y = 250 + 210 * Math.sin(a + i), pr = 1 + 0.15 * Math.sin(t * 3 + i * 1.7);
+        px(cv, x, y, Math.round(56 * pr / 4) * 4, OC[i] + A2(50 * prog));
+        px(cv, x, y, Math.round(40 * pr / 4) * 4, OC[i] + A2(110 * prog));
+        px(cv, x, y, Math.round(24 * pr / 4) * 4, OC[i] + A2(255 * prog));
+        px(cv, x, y, 8, '#ffffff' + A2(255 * prog));
+    }
+}
+
 let carX = 0, lastT = 0;
 function draw(cv, d, o) {
-    const pal = PALETTES[o.palette] || PALETTES.lime, now = o.now || Date.now();
+    const now0 = o.now || Date.now(), pp = o.strange ? portalStep(!!o.sport, now0) : 0;
+    const BODY = o.batman ? BODY_BAT : o.strange ? mixAll(BODY_MYS, BODY_MYS_S, pp) : BODY_GREY;
+    const pal = o.strange ? mixAll(PALETTES.mystic, PALETTES.mysticS, pp) : PALETTES[o.palette] || PALETTES.lime, now = now0;
     const us = o.us !== false, tF = !!o.tempF, red = o.redline || 7000;
     const rpm = isNum(d.rpm) ? d.rpm : 0, kmh = isNum(d.speed) ? d.speed : 0;
     const temp = (c) => (isNum(c) ? String(Math.round(tF ? c * 1.8 + 32 : c)) + '*' + (tF ? 'F' : 'C') : '--');
@@ -238,6 +380,8 @@ function draw(cv, d, o) {
         windowText(p, 'NO MUSIC', inX, inW, 44, now, ink);
     }
     if (o.charizard) melt(cv, pal, !!o.sport, now);
+    if (o.batman) batScene(cv, !!o.sport, now);
+    if (o.strange) strangeScene(cv, pp, now);
     return { styleBtn: G.A, unitsBtn: G.B, designBtn: G.PILLS[0], startBtn: G.PILLS[1] };
 }
 

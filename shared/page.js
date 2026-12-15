@@ -116,7 +116,13 @@ class Page {
         return o ? o[1] : String(v);
     }
     /** a layout's short name: "Off (BMW's own cluster)" -> "BMW's own" */
-    layoutName(v) { return v === 'off' ? "BMW's own" : v === 'same' ? 'Same' : this.optLabel('hudLayout', v); }
+    layoutName(v) {
+        if (v === 'off') return "BMW's own";
+        if (v === 'same') return 'Same';
+        // a Sport twin (gb_sport ...): not in the list itself, so its theme's name and Sport (it showed "gbk_sport", Dec 14 2026)
+        const m = /^(.+)_sport$/.exec(v || ''), l = this.optLabel('hudLayout', v);
+        return m && l === v && this.optLabel('hudLayout', m[1]) !== m[1] ? this.optLabel('hudLayout', m[1]) + ' Sport' : l;
+    }
     /** The drive mode cells: Comfort, Sport, Eco Pro, and Hybrid / Electric on a plug-in hybrid (Cluster Themes). */
     modes() {
         const phev = this.item('inHybrid') && (this.hud.phevSeen || this.get('inHybrid') !== 'same' || this.get('inElectric') !== 'same');
@@ -633,6 +639,9 @@ class Page {
         padBtn(cv, mx, my + 2 * (pad + gap), pad, 'down', step(0, 10), 'move:down');
         const sy = my + 3 * (pad + gap) + 16, w = CR - rx;
         const xy = 'x ' + (p.mx !== undefined ? p.mx : p.x) + '  y ' + (p.my !== undefined ? p.my : p.y);
+        // Game Boi Batman's HUD: its roaming bats on or off right here (the owner, Dec 14 2026: "a togglable quick setting")
+        // (beside the move pad, where there is room with Waze's rows too)
+        if (/^gbk/.test(shown || '') && this.item('gbkBats')) { const bx2 = rx + 3 * (pad + gap) + 14; this.toggleRow(cv, bx2, my, CR - bx2, 'Bats', 'gbkBats', 50); }
         if (!wz) {
             this.stepRow(cv, rx, sy, w, 'Size', K.s, (val) => val + ' %');
             cv.text(xy, rx, sy + 92, 16, C.dim, { literal: true });
@@ -1049,22 +1058,50 @@ class Page {
     drawPicker(cv, bottom) {
         const p = this.picker, s = this.item(p.key), opts = s.type === 'number' ? (s.steps || []).map((v) => [v, null]) : s.options || [];
         cv.fillRect(0, 36, W, bottom + 20, '#000000b0');
-        const w = 620, rh = 58, h = 76 + opts.length * rh, x = (W - w) / 2, y = Math.max(52, (bottom + 44 - h) / 2);
+        // a list longer than the screen shows a window of it (the owner, Dec 15 2026: scroll and select with the iDrive
+        // controller): round the row the controller is on, else the chosen one; a finger drags it (onScroll) or taps the arrows
+        const rh = 58, fitN = Math.max(3, Math.floor((bottom - 52 - 76 - 8) / rh)), n = opts.length;
+        const d = this.ctx.display, fk = d && d.focusKey && String(d.focusKey);
+        const fi = fk && fk.indexOf('tgt:pick:' + p.key + ':') === 0 ? opts.findIndex((o) => 'tgt:pick:' + p.key + ':' + o[0] === fk) : -1;
+        if (p.top == null) p.top = Math.max(0, Math.min(n - fitN, opts.findIndex((o) => o[0] === this.get(p.key)) - Math.floor(fitN / 2)));
+        if (fi >= 0 && fi < p.top) p.top = fi;
+        if (fi >= 0 && fi >= p.top + fitN) p.top = fi - fitN + 1;
+        p.top = Math.max(0, Math.min(Math.max(0, n - fitN), p.top));
+        const shownN = Math.min(n, fitN);
+        const w = 620, h = 76 + shownN * rh, x = (W - w) / 2, y = Math.max(52, (bottom + 44 - h) / 2);
         cv.card(x, y, w, h, 18, [[0, '#18233a'], [1, '#0c111b']]);
         cv.strokeRoundRect(x, y, w, h, 18, 1, A(C.blueHi, 0.3));
         cv.text(p.title.toUpperCase(), x + 26, y + 42, 15, C.label, { font: 'bold', spacing: 2.4, literal: true });
         const v = this.get(p.key);
+        // every row is a target (so the knob goes down the whole list); rows out of the window are drawn off the card and clipped
+        cv.clip(x, y + 54, w, shownN * rh + 6);
         opts.forEach((o, i) => {
-            const ry = y + 60 + i * rh, sel = o[0] === v;
+            const ry = y + 60 + (i - p.top) * rh, sel = o[0] === v;
             if (sel) cv.roundRect(x + 12, ry, w - 24, rh - 6, 12, A(C.blue, 0.35));
             const text = p.fmt ? p.fmt(o[0]) : o[1] !== null ? this.optLabel(p.key, o[0]) : fmtInt(o[0]) + ' rpm';
             cv.text(text, x + 30, ry + 34, 20, sel ? '#ffffff' : C.text, { font: sel ? 'bold' : 'label', literal: true });
             if (sel) check(cv, x + w - 50, ry + 26, '#ffffff');
-            cv.target(x + 12, ry, w - 24, rh - 6, () => {
+            // (a row out of the window: no width, so a finger beside the card never picks it; the knob still gets to it)
+            const vis = i >= p.top && i < p.top + shownN;
+            cv.target(x + 12, vis ? ry : Math.max(y + 60, Math.min(y + 60 + (shownN - 1) * rh, ry)), vis ? w - 24 : 0, rh - 6, () => {
                 this.picker = null;
                 if (LOOK_KEYS.indexOf(p.key) >= 0) this.chooseLayout(p.key, o[0]); else this.set(p.key, o[0]);
             }, 'pick:' + p.key + ':' + o[0], 12);
         });
+        cv.noclip();
+        if (n > fitN) {
+            // where the window is: a thin bar on the card's right, and arrows to move it by a page
+            const bh = shownN * rh, th = Math.max(30, bh * fitN / n), ty = y + 60 + (bh - th) * (p.top / Math.max(1, n - fitN));
+            cv.roundRect(x + w - 10, y + 60, 4, bh - 6, 2, A('#ffffff', 0.12));
+            cv.roundRect(x + w - 10, ty, 4, th - 6, 2, A(C.blueHi, 0.8));
+            const more = (dir, ax) => {
+                const can = dir < 0 ? p.top > 0 : p.top < n - fitN;
+                const col = can ? C.blueHi : A('#ffffff', 0.2), cx2 = ax + 20, cy2 = y + 32, k2 = dir < 0 ? -1 : 1;
+                cv.line(cx2 - 9, cy2 - 4 * k2, cx2, cy2 + 5 * k2, 3, col).line(cx2, cy2 + 5 * k2, cx2 + 9, cy2 - 4 * k2, 3, col);
+                if (can) cv.target(ax, y + 14, 40, 36, () => { p.top = Math.max(0, Math.min(n - fitN, p.top + dir * (fitN - 1))); this.kick(); }, 'pick:page' + dir, 10);
+            };
+            more(-1, x + w - 120); more(1, x + w - 70);
+        }
         cv.target(0, 36, W, bottom, () => { this.picker = null; this.kick(); }, 'pick:close');
     }
 
