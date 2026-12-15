@@ -176,9 +176,10 @@ const SKY_FS = [
     // the cape: a ripple running out along it to the tail (left), bigger in the gusts
     '    } else if (code > 100.5 && code < 200.5) {',
     '        float a = (code - 101.0) / 99.0;',
-    '        float d = (700.0 - p.x) / 42.0 + (p.y - 420.0) / 60.0;',
-    '        float ph = t * mix(4.2, 6.5, clamp(w - 0.2, 0.0, 1.0)) + t * 3.0 * st;',
-    '        q += a * vec2((3.0 + 5.0 * w) * sin(ph - d) + 1.5 * sin(2.0 * ph - 2.3 * d + 0.7), (1.5 + 2.0 * w) * sin(ph - d + 1.3));',
+    '        float d = (700.0 - p.x) / 46.0 + (p.y - 420.0) / 70.0, wc = clamp(w, 0.0, 1.2);',
+    // (its own speed, the storm only adding storm time: t x (a + b x wind) raced as the gusts came and went, 1.9.80)
+    '        float ph = 4.4 * t + 2.2 * tS;',
+    '        q += a * vec2((2.0 + 3.2 * wc) * sin(ph - d) + 0.9 * sin(2.0 * ph - 2.3 * d + 0.7), (0.5 + 0.7 * wc) * sin(ph - d + 1.3));',
     // the ship rides the swell: up and down and a slow roll
     '    } else if (code > 200.5) {',
     '        float a = (code - 201.0) / 54.0, r = (0.013 + 0.035 * st) * sin(0.83 * t + 0.6 * tS + 1.0);',

@@ -398,7 +398,7 @@ def main():
     leaf = np.clip(cv2.GaussianBlur(LEAF, (0, 0), 3) * 1.6, 0, 1)
     twig = cv2.GaussianBlur(BODY, (0, 0), 2) * np.clip((560 - yy) / 400, 0, 1) * (1 - np.clip((xx - 1780) / 120, 0, 1)) * 0.6
     leaf = np.maximum(leaf, twig) * (1 - LAMPM)
-    capew = cv2.GaussianBlur(cape_m, (0, 0), 5) * cape_weight()
+    capew = cv2.GaussianBlur(cape_m, (0, 0), 8) * cape_weight()
     shipw = cv2.GaussianBlur(ship_m, (0, 0), 4)
     code = np.zeros((H, W), np.float32)
     code = np.where(leaf > 0.03, 1 + 99 * leaf, code)
@@ -438,9 +438,14 @@ def cape_weight_mask():
 
 
 def cape_weight():
-    wy = ss((yy - 430) / 120)
-    wx = np.clip((690 - xx) / 220, 0, 1)
-    return np.clip(wy * 0.6 + wx * 0.9, 0, 1) * np.clip((760 - xx) / 60, 0, 1) * ss((yy - 400) / 50)
+    """How much of the cape moves (the shader's cape weight): the tail flaring out to the left the most, the lower hem a
+    little, the shoulders and the skull emblem on his back not at all (1.9.81, the owner: "his cape has a weird affect
+    doesn't look right": the emblem warped and the hem tore when the whole back rippled)."""
+    tail = np.clip((600 - xx) / 180, 0, 1)
+    hem = ss((yy - 500) / 80)
+    w = np.clip(tail * 0.95 + hem * 0.4, 0, 1)
+    emblem = ss((np.sqrt((xx - 610) ** 2 + (yy - 450) ** 2) - 72) / 45)
+    return w * emblem * np.clip((760 - xx) / 60, 0, 1) * ss((yy - 400) / 50)
 
 
 # ------------------------------------------------------------------------------------------------- the centre screen
