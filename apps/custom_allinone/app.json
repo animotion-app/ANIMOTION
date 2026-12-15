@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "The next generation of custom clusters, HUDs and screens, all at your fingertips. ANIMOTION brings your BMW to life with animated themes that move with the car: speed, revs, gear, drive mode and your music, all live. Pick a world for your cluster: Mario's haunted night sky, Beerus in deep space, Batman's city with a billowing cape, SpiderMan swinging over a sunset skyline, the Joker's neon city under helicopter searchlights, or the Game Boi consoles. Your head-up display matches it in one tap, and the centre screen gets a full-screen design to go with it. Switch to Sport and the themes change with you, with night falling, lights blazing and rev bars appearing. Send your own picture or video from your phone, follow the lyrics of the song playing on your HUD, and open Waze right inside your theme with the BC button. One app. Every screen. Your style.",
-  "version": "1.9.82",
+  "version": "1.9.83",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -192,54 +192,11 @@
     "de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl": {
       "displayDriverAssistanceLongitudinal": "rs",
       "displaySpeedLimitAndNoPassingRestriction": "rs",
-      "displayForesight": "rs",
-      "displayColorLabel": "rs",
       "_optional": "the cruise control and speed limit, read for the log (shared/cruise_probe.js)"
     },
     "de.bmw.dass.driverassistanceapplications.StatusDisplayXADAndSpeed": {
       "statusDisplaySpeed": "rs",
-      "statusDisplayXAD": "rs",
       "_optional": "the speed the driver assistance shows, read for the log (shared/cruise_probe.js)"
-    },
-    "de.bmw.dass.driverassistanceapplications.MultimodalControlDriverAssistance": {
-      "functionAvailabilityDriverAssistance": "rs",
-      "multimodalControlDriverAssistance": "rs",
-      "_optional": "driver assistance (cruise control, set speed, gap, speed limit), read for the log (shared/cruise_probe.js)"
-    },
-    "de.bmw.dass.driverassistanceapplications.DisplayDriverAssistanceLateral": {
-      "driverAssistanceDisplayLateral": "rs",
-      "_optional": "driver assistance (cruise control, set speed, gap, speed limit), read for the log (shared/cruise_probe.js)"
-    },
-    "de.bmw.dass.driverassistanceapplications.KeepDistanceObjectsLegacy": {
-      "_broadcasts": [
-        "keepDistanceParameters"
-      ],
-      "_optional": "driver assistance (cruise control, set speed, gap, speed limit), read for the log (shared/cruise_probe.js)"
-    },
-    "de.bmw.dass.GapVehicleAhead": {
-      "GapVehicleDrivingAhead": "rs",
-      "DataFrontVehicle": "rs",
-      "_optional": "driver assistance (cruise control, set speed, gap, speed limit), read for the log (shared/cruise_probe.js)"
-    },
-    "de.bmw.dass.HMIControlAD": {
-      "desiredDisplayedVelocity": "rs",
-      "controlSpeedLock": "rs",
-      "stateAD": "rs",
-      "_optional": "driver assistance (cruise control, set speed, gap, speed limit), read for the log (shared/cruise_probe.js)"
-    },
-    "de.bmw.dass.StatusDriverAssistanceFunctions": {
-      "statusForesight": "rs",
-      "_optional": "driver assistance (cruise control, set speed, gap, speed limit), read for the log (shared/cruise_probe.js)"
-    },
-    "de.bmw.dass.DisplayForesight": {
-      "displayForesight": "rs",
-      "_optional": "driver assistance (cruise control, set speed, gap, speed limit), read for the log (shared/cruise_probe.js)"
-    },
-    "de.bmw.dass.TrafficSignRecognition": {
-      "_broadcasts": [
-        "TrafficSignRecognition"
-      ],
-      "_optional": "driver assistance (cruise control, set speed, gap, speed limit), read for the log (shared/cruise_probe.js)"
     }
   },
   "screens": [
