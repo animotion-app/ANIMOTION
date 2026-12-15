@@ -99,6 +99,7 @@ function startEngines(ctx) {
     if (engines) return engines;
     // (once per version: what the car's interface catalogue has for cruise control, to the log: shared/catalog_scan.js)
     try { require('./catalog_scan').start(ctx); } catch (e) { ctx.log.warn('catalog scan: ' + e.message); }
+    try { require('./cruise_probe').start(ctx); } catch (e) { ctx.log.warn('cruise probe: ' + e.message); }
     dropGone(ctx.settings);
     // the HUD matches the cluster theme again at every start, even if a layout picked by hand turned it off; except on
     // Showcase (the owner, Dec 12 2026: a picture or video sent to the HUD puts it on Showcase, and it stays until another
