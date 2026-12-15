@@ -140,10 +140,18 @@ class Tank {
         }
         this.lastHit = hit;
         this.winner = this.pl.find((x) => x.hits >= HITS) || null;
+        if (hit && !this.winner) { const by = this.pl[1 - this.pl.indexOf(hit)]; this.api.flash('Hit!', by.color, hit.name + ': ' + (HITS - by.hits) + ' hp left'); }
         this.state = 'hit'; this.t = 0;
     }
 
     over() { return this.state === 'over' && this.t > 3; }
+    /** The cluster's scoreboard (cluster_hud.js): each tank's hit points, whose shot. */
+    board() {
+        return { note: 'FIRST TO ' + HITS + ' HITS',
+            rows: this.pl.map((x, i) => { const on = this.state === 'aim' && this.turn === i;
+                return { name: x.name, color: x.color, big: (HITS - this.pl[1 - i].hits) + ' HP', small: on ? 'Aiming' : '', on }; }) };
+    }
+
     result() {
         const rows = this.pl.slice().sort((a, b) => b.hits - a.hits).map((x) => ({ p: x.p, name: x.name, color: x.color, score: x.hits + (x.hits === 1 ? ' hit' : ' hits') }));
         return { title: rows[0].name + ' wins!', rows, sub: 'Tank Duel · first to ' + HITS + ' hits', winner: rows[0].p };

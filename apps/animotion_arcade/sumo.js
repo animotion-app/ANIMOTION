@@ -112,6 +112,7 @@ class Sumo {
             this.bodies.forEach((b) => { if (b.p && !b.cpu) this.api.status(b.p, (b === this.winner ? 'You win the round!' : 'Round to ' + (this.winner ? this.winner.name : 'nobody')) + '  ·  ' + this._score(b)); });
             this.state = this.bodies.some((b) => b.wins >= WINS) ? 'over' : 'end';
             this.t = 0;
+            if (this.state === 'end') this.api.flash(this.winner ? this.winner.name + ' wins round ' + this.round : 'Nobody wins round ' + this.round, this.winner ? this.winner.color : '#ffd23f', 'Sumo Bumpers · first to ' + WINS);
         }
     }
 
@@ -139,6 +140,11 @@ class Sumo {
     }
 
     over() { return this.state === 'over' && this.t > 3; }
+    /** The cluster's scoreboard (cluster_hud.js): the rounds each has won, who is out. */
+    board() {
+        return { note: 'ROUND ' + this.round + '  ·  FIRST TO ' + WINS,
+            rows: this.bodies.map((b) => ({ name: b.name, color: b.color, big: this._score(b).toUpperCase(), small: b.out ? 'Out' : b.cpu ? 'CPU' : '', out: b.out && this.state === 'fight' })) };
+    }
     /** between rounds: called by step's caller (arcade.js) */
     tick() { if (this.state === 'end' && this.t > 3) this._newRound(); }
 

@@ -22,12 +22,14 @@ const Golf = require('./golf');
 const Four = require('./four');
 const Tank = require('./tank');
 const Retro = require('./retro');
+const { ClusterHud } = require('./cluster_hud');
 
 const GAMES = [Kart, Sumo, Draw, Golf, Four, Tank];
 const PLAYERS = { kart: '1-4 players', sumo: '1-4 players', draw: '2-4 players', golf: '1-4 players', four: '2 players', tank: '2 players' };
 const STEP = 1 / 60;
 const AWAY_DROP_MS = 120000;    // a phone away this long, in the lobby, gives its place back
 const RESULTS_HOLD = 30;            // seconds the results stay before the lobby comes back by itself
+const ORD = ['1ST', '2ND', '3RD', '4TH'];
 
 class Arcade {
     constructor(ctx, cfg) {
@@ -40,6 +42,7 @@ class Arcade {
         const host = process.env.MGU_ARCADE_HOST || cfg.host;
         this.link = new Link({ dataDir: ctx.dataDir, log: ctx.log, host, insecure: !!process.env.MGU_ARCADE_HOST, on: (m) => this._event(m) });
         this.retro = new Retro(this);
+        this.screens = new ClusterHud(ctx, this.car);       // the scoreboard on the cluster, the big moments on the HUD
         this.link.start();
         this.api = {
             send: (p, m) => this.link.send(Object.assign({ to: p || 0 }, m)),
@@ -48,6 +51,8 @@ class Arcade {
             mode: (p) => this._phoneMode(p),
             setting: (k) => ctx.settings.get(k),
             online: (p) => !!(this.players[p] && this.players[p].on),
+            // a big moment of the game on the HUD ("ABBAS WINS ROUND 2"): cluster_hud.js
+            flash: (text, color, sub) => this.screens.flash(text, color, sub),
             // a cached picture that replaces the last one (old): the renderer keeps each as a texture, so a picture that
             // changes (Draw & Guess's drawing) mustn't pile up new ones
             layer: (w, h, draw, old) => {
@@ -60,7 +65,7 @@ class Arcade {
         };
     }
 
-    stop() { try { this.retro.stop(); } catch (e) { /* closing */ } this.link.stop(); }
+    stop() { try { this.retro.stop(); } catch (e) { /* closing */ } try { this.screens.stop(); } catch (e) { /* closing */ } this.link.stop(); }
     /** Frames a second the screen is drawn at: the Retro games want every frame of theirs. */
     drawFps() { return this.view === 'retro' ? 60 : 30; }
 
@@ -210,8 +215,25 @@ class Arcade {
     retroQuit() { this.retro.quit(); this.view = 'lobby'; this.section = 'retro'; this._lobbyAll(); }
     newRoom() { this.link.newRoom(); this.players = {}; }
 
-    /** Called every frame before drawing: the game's clock, paused while the car moves. */
+    /** Called every frame before drawing: the game's clock, paused while the car moves; then the cluster and the HUD. */
     tick() {
+        this._tick();
+        let b = null;
+        try { b = this._board(); } catch (e) { b = null; }
+        this.screens.update(b);
+    }
+
+    /** What the cluster's scoreboard shows now, or null (nothing on the cluster). */
+    _board() {
+        if (this.view === 'game' && this.game && this.game.board) return Object.assign({ title: this.Game.NAME }, this.game.board());
+        if (this.view === 'results' && this.result && this.result.rows && this.result.rows.length) {
+            return { title: 'Results', note: this.result.sub || '', rows: this.result.rows.map((r, i) => ({ name: r.name, color: r.color, big: ORD[i] || '', small: String(r.score), on: i === 0 })) };
+        }
+        if (this.view === 'retro' && this.retro.board) return this.retro.board();
+        return null;
+    }
+
+    _tick() {
         const now = Date.now();
         let dt = (now - this.last) / 1000;
         this.last = now;
@@ -242,6 +264,8 @@ class Arcade {
         if (this.acc > STEP) this.acc = 0;
         if (this.game.over()) {
             this.result = this.game.result();
+            const w = this.result.rows && this.result.rows[0];
+            if (w && this.result.winner !== undefined) this.screens.flash(this.result.title, w.color, this.result.sub, true);
             this.view = 'results'; this.resultAt = now; this._end();
             this.log.info('arcade: ' + this.result.title);
             Object.keys(this.players).forEach((p) => this._phoneMode(Number(p)));

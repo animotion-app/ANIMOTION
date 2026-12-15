@@ -136,6 +136,7 @@ class Draw {
             const left = Math.max(0, this.secs - this.t);
             const pts = 50 + Math.round(50 * left / this.secs) + (this.gotN === 0 ? 20 : 0);
             who.score += pts; this.gotN++; this.got[p] = true;
+            if (this.gotN === 1) this.api.flash(who.name + ' got it!', who.color, 'Draw & Guess · round ' + this.round + '  ·  +' + pts);
             if (this.people[this.drawer]) this.people[this.drawer].score += 20;
             this.feed.push({ text: who.name + ' got it!  +' + pts, color: A.C.green });
             this.api.send(p, { t: 'guessed', text: this.word.toUpperCase() + '  +' + pts, ok: true });
@@ -164,6 +165,12 @@ class Draw {
     /** The game is over or quit: its cached drawing goes. */
     dispose() { if (this.lastL) { this.api.layer(0, 0, null, this.lastL); this.lastL = null; } }
     over() { return this.state === 'over'; }
+
+    /** The cluster's scoreboard (cluster_hud.js): the points, who draws, who has guessed. */
+    board() {
+        return { note: 'ROUND ' + this.round,
+            rows: this._ranked().map((x) => ({ name: x.name, color: x.color, big: x.score + ' PTS', small: x.p === this.drawer && this.state !== 'over' ? 'Drawing' : this.got[x.p] ? 'Got it' : '', on: x.p === this.drawer })) };
+    }
 
     result() {
         const rows = this._ranked().map((x) => ({ p: x.p, name: x.name, color: x.color, score: x.score + ' pts' }));

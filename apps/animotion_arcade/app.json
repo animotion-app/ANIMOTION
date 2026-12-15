@@ -1,8 +1,8 @@
 {
   "id": "animotion_arcade",
   "title": "ANIMOTION Arcade",
-  "description": "Party games on your BMW's centre screen while you're parked, with everyone's phone as the controller. Scan the code to join, up to four players: Kart Racer, Sumo Bumpers, Draw & Guess, Mini Golf, Four in a Row and Tank Duel, and a Retro section for your own NES, Game Boy, Game Boy Advance, SNES, Master System and Game Gear games (none included). Games pause as soon as the car moves. Development build: test branch only.",
-  "version": "0.9.9",
+  "description": "Party games on your BMW's centre screen while you're parked, with everyone's phone as the controller. Scan the code to join, up to four players: Kart Racer, Sumo Bumpers, Draw & Guess, Mini Golf, Four in a Row and Tank Duel, and a Retro section for your own NES, Game Boy, Game Boy Advance, SNES, Master System and Game Gear games (none included). While you play, the scores show on your cluster and the big moments flash up on your head-up display. Games pause as soon as the car moves. Development build: test branch only.",
+  "version": "0.10.0",
   "internet": true,
   "maxDiskUsage": 335544320,
   "vendor": "custom",
@@ -12,7 +12,8 @@
     "qr.js",
     "licence.js",
     "licence_config.js",
-    "activate_page.js"
+    "activate_page.js",
+    "cluster_render_client.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.Vehicle2": {
@@ -45,6 +46,12 @@
     {
       "key": "parkedOnly",
       "label": "Only while parked",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "bigScreens",
+      "label": "Scores on the cluster and HUD",
       "type": "bool",
       "default": true
     },
@@ -92,7 +99,8 @@
   "config": {
     "arcade": {
       "host": "animotion-arcade-dev.abbas-03-aa.workers.dev",
-      "_comment": "the game rooms (server/arcade, the Worker animotion-arcade-dev). On the bench MGU_ARCADE_HOST=localhost:8790 points it at bench/arcade_relay.mjs."
+      "_comment": "the game rooms (server/arcade, the Worker animotion-arcade-dev). On the bench MGU_ARCADE_HOST=localhost:8790 points it at bench/arcade_relay.mjs.",
+      "_comment2": "the cluster and the HUD (cluster_hud.js): cluster-render at /dev/shm/cluster-render/render.sock; on the bench MGU_CLUSTER_SOCKET points it at the bench's socket."
     }
   }
 }

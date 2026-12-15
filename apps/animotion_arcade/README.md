@@ -26,6 +26,26 @@ becomes a controller; up to four players.
 - **Four in a Row:** a 7 x 6 board, counters drop on the car's screen, four in a line wins the game, first to two games wins. 45 s a turn, then a random column.
 - **Tank Duel:** rolling hills, wind that changes every turn (shown as an arrow and on the phone), angle and power on the phone. Every shell digs a crater; three hits destroy a tank. A shell above the screen shows as a marker on the top edge. 40 s a turn, then it fires as set.
 
+## On the cluster and the HUD (0.10.0)
+
+While a game is played (and for the 30 s of its results), the instrument cluster shows a scoreboard: the game, its
+round, lap or hole, and a box per player with their place, wins, points, strokes or hit points, the one whose turn it
+is outlined; in Retro, the game and who holds which controller. The head-up display flashes the big moments for
+3.5 s: Kart Racer's final lap and the first over the line, a Sumo round, the first right guess in Draw & Guess, a hole
+in one, a game of Four in a Row, a hit in Tank Duel, and the winner of every game (5 s).
+
+- `cluster_hud.js`, on a cluster-render connection of its own (`animotion_arcade_screens`): two image layers at most,
+  class overlay, drawn over an ANIMOTION theme or BMW's own screens. Scoreboard: `panel`, 640x168 at x 640 y 170,
+  clear of the hood line, the camera notch and BMW's strip (`shared/visible.js`), drawn again at most every 400 ms and
+  only when it changes, then only the band of rows that changed. HUD: 500x124 at 150,108, inside the part seen through
+  the windscreen and clear of BMW's speed and limit sign (on a 480x240 HUD, 440x104 at the top), dropped after it.
+- Both are dropped when not shown and the connection closes 10 s later: cluster-render allows 32 layers across all
+  apps and an ANIMOTION theme with its HUD and Waze uses about 28; the two take about 1.3 MiB of its 16 MiB.
+- Only while the car is really parked (P and under 3 km/h), even with "Only while parked" off: the moment it moves,
+  both go. Settings: "Scores on the cluster and HUD" (on by default). A car without a cluster or HUD screen, or a
+  refusal (memory full, too many layers), leaves that screen out for a minute and the game carries on.
+- A game gives its scoreboard with `board()` and its moments with `api.flash(text, color, sub)`.
+
 ## Retro (steps 1 to 3)
 
 The lobby's **Retro** tab: your own **NES**, **Game Boy / Game Boy Color**, **Game Boy Advance**, **SNES**, **Master

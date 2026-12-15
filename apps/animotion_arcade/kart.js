@@ -180,9 +180,11 @@ class Kart {
         return { s: Math.max(-1, Math.min(1, d * 2.6)), g: 1, b: Math.abs(d) > 0.9 && k.v > 140 ? 1 : 0 };
     }
     _lapDone(k) {
+        // the HUD (cluster_hud.js): the leader onto the last lap, and the first over the line
+        if (this.laps > 1 && k.lap === this.laps - 1 && !this.finalLap) { this.finalLap = true; this.api.flash('Final lap', '#ffd23f', k.name + ' leads'); }
         if (k.lap >= this.laps && k.finished === null) {
             k.finished = this.raceT;
-            if (this.firstDone === null) this.firstDone = this.raceT;
+            if (this.firstDone === null) { this.firstDone = this.raceT; this.api.flash(k.name + ' finishes 1st', k.color, 'Kart Racer · ' + fmtTime(k.finished)); }
             this.order.push(k.i);
             if (k.p && !k.cpu) { this.api.buzz(k.p, 200); }
         }
@@ -204,6 +206,12 @@ class Kart {
     }
 
     over() { return this.state === 'done' && this.t > 2.5; }
+    /** The cluster's scoreboard (cluster_hud.js): the places, and the lap. */
+    board() {
+        const list = this.rank || this.karts, lap = (k) => Math.max(1, Math.min(this.laps, k.lap + 1));
+        return { note: 'LAP ' + lap(list[0]) + ' / ' + this.laps,
+            rows: list.map((k, r) => ({ name: k.name, color: k.color, big: ORD[r], small: k.finished !== null ? 'Finished ' + fmtTime(k.finished) : 'Lap ' + lap(k) })) };
+    }
     result() {
         const rows = (this.rank || this.karts).map((k, r) => {
             const fin = k.finished !== null;

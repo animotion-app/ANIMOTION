@@ -74,7 +74,7 @@ class Four {
         this.drop = null;
         const line = this._four(d.c, d.row, d.who);
         if (line) { this.line = line; this._won(d.who, line); return; }
-        if (this.grid.every((col) => col.length >= ROWS)) { this.state = 'end'; this.t = 0; this.winner = null; this._all(); return; }
+        if (this.grid.every((col) => col.length >= ROWS)) { this.state = 'end'; this.t = 0; this.winner = null; this.api.flash('Draw!', '#ffd23f', 'Four in a Row · the board is full'); this._all(); return; }
         this.turn = 1 - this.turn; this.t = 0;
         this._all();
     }
@@ -82,6 +82,7 @@ class Four {
         this.winner = this.pl[i]; this.winner.wins++;
         this.api.buzz(this.winner.p, 200);
         this.state = this.winner.wins >= WINS ? 'over' : 'end'; this.t = 0; this.line = line;
+        if (this.state === 'end') this.api.flash(this.winner.name + ' wins game ' + this.game, this.winner.color, 'Four in a Row · ' + this._score());
         this._all();
     }
     _at(c, r) { return c >= 0 && c < COLS && r >= 0 && r < ROWS && this.grid[c].length > r ? this.grid[c][r] : -1; }
@@ -97,6 +98,13 @@ class Four {
     }
 
     over() { return this.state === 'over' && this.t > 3; }
+    /** The cluster's scoreboard (cluster_hud.js): the games each has won, whose turn. */
+    board() {
+        return { note: 'GAME ' + this.game + '  ·  FIRST TO ' + WINS,
+            rows: this.pl.map((x, i) => { const on = this.state === 'play' && this.turn === i;
+                return { name: x.name, color: x.color, big: x.wins + (x.wins === 1 ? ' WIN' : ' WINS'), small: on ? 'To play' : '', on }; }) };
+    }
+
     result() {
         const rows = this.pl.slice().sort((a, b) => b.wins - a.wins).map((x) => ({ p: x.p, name: x.name, color: x.color, score: x.wins + (x.wins === 1 ? ' win' : ' wins') }));
         return { title: rows[0].name + ' wins!', rows, sub: 'Four in a Row · first to ' + WINS, winner: rows[0].p };

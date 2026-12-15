@@ -48,6 +48,9 @@ LICENSE in the repository). The parts listed below keep their own licences.
    from musl libc, MIT, Copyright (c) 2005-2020 Rich Felker et al.) and LLVM compiler-rt's builtins
    (https://github.com/llvm/llvm-project, release 18.1.3: Apache License 2.0 with LLVM Exceptions). It uses mGBA's own
    replacement for the console's BIOS: no Nintendo BIOS is needed or included.
+11. cluster_render_client.js (the scoreboard on the cluster and the moments on the HUD, since 0.10.0): Mozilla Public
+   License 2.0, Copyright (C) 2026 Robert Nisipeanu. Unmodified copy from https://github.com/robertnisipeanu/idrive-apps
+   (native/cluster-render), the same file ANIMOTION ships.
 
 No games, BIOS or boot ROMs from the consoles' makers come with the app: players send their own games.
 

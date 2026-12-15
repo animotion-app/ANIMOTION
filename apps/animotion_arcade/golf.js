@@ -144,7 +144,7 @@ class Golf {
         b[0] += me.v[0] * dt; b[1] += me.v[1] * dt;
         // the cup: in if slow enough over it, else it lips out
         const dc = Math.hypot(b[0] - H.cup[0], b[1] - H.cup[1]);
-        if (dc < CUP && Math.hypot(me.v[0], me.v[1]) < 420) { me.done = true; b[0] = H.cup[0]; b[1] = H.cup[1]; me.v = [0, 0]; this.api.buzz(me.p, 200); this.api.status(me.p, 'In the cup in ' + me.strokes + '!'); return; }
+        if (dc < CUP && Math.hypot(me.v[0], me.v[1]) < 420) { me.done = true; b[0] = H.cup[0]; b[1] = H.cup[1]; me.v = [0, 0]; this.api.buzz(me.p, 200); this.api.status(me.p, 'In the cup in ' + me.strokes + '!'); if (me.strokes === 1) this.api.flash('Hole in one!', me.color, me.name + '  ·  hole ' + (this.hole + 1)); return; }
         // the edges and the walls (boxes): bounce
         const bounce = (r) => {
             const cx = Math.max(r[0], Math.min(b[0], r[0] + r[2])), cy = Math.max(r[1], Math.min(b[1], r[1] + r[3]));
@@ -179,6 +179,14 @@ class Golf {
     }
 
     over() { return this.state === 'over' && this.t > 0.5; }
+    /** The cluster's scoreboard (cluster_hud.js): the strokes so far, whose turn. */
+    board() {
+        const hole = Math.max(0, Math.min(this.hole, HOLES.length - 1));
+        return { note: 'HOLE ' + (hole + 1) + ' / ' + HOLES.length + '  ·  PAR ' + HOLES[hole].par,
+            rows: this.pl.map((x, i) => { const on = this.state === 'aim' && this.turn === i;
+                return { name: x.name, color: x.color, big: String(x.total + (x.strokes || 0)), small: on ? 'To putt' : x.strokes ? '+' + x.strokes + ' this hole' : '', on }; }) };
+    }
+
     result() {
         const par = HOLES.reduce((a, h) => a + h.par, 0);
         const rows = this.pl.slice().sort((a, b) => a.total - b.total).map((x) => ({ p: x.p, name: x.name, color: x.color, score: x.total + ' (' + (x.total - par >= 0 ? '+' : '') + (x.total - par) + ')' }));

@@ -2,8 +2,9 @@
 /**
  * ANIMOTION Arcade (Dec 12 2026, development: the "arcade" branch): party games on the centre screen with phones as
  * the controllers, like G's Games but our own games (no emulator, nothing downloaded). Kart Racer, Sumo Bumpers and
- * Draw & Guess. A separate app from ANIMOTION, so nothing here can touch the cluster or the HUD: it draws only on
- * the centre screen, through the kit's renderer, and never talks to cluster-render.
+ * Draw & Guess. A separate app from ANIMOTION: the games draw on the centre screen, through the kit's renderer. Since
+ * 0.10.0 a game also shows a scoreboard on the cluster and its big moments on the HUD (cluster_hud.js), on a
+ * connection to cluster-render of its own, two small layers drawn over ANIMOTION's, only while the car is parked.
  *
  * Activation (0.2.0): ANIMOTION's own (shared/licence.js, activate_page.js, the same server and key). A customer types
  * the code they bought ANIMOTION with; the server knows that code and this car's VIN and signs the same licence again

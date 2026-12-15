@@ -343,6 +343,13 @@ class Retro {
     restart() { if (this.game) { const id = this.game.id; if (this.core && this.core.remote) this.core.close(''); this.core = null; this.play(id, true); } }
 
     /** Controller 1 and 2: the first two phones in the room. */
+    /** The cluster's scoreboard (cluster_hud.js): the game, and who holds which controller. */
+    board() {
+        if (!this.game) return null;
+        const sy = SYS[this.game.sys] || {};
+        return { title: 'Retro  ·  ' + (sy.name || ''), note: this.game.name,
+            rows: this.arcade._on().map((pl) => { const c = this.controllerOf(pl.p); return { name: pl.name, color: pl.color, big: c ? 'P' + c : 'WATCH', small: c ? 'Playing' : 'Watching', on: c === 1 }; }) };
+    }
     controllerOf(p) { const on = this.arcade._on(); const i = on.findIndex((x) => x.p === p); return i >= 0 && this.game && i < SYS[this.game.sys].players ? i + 1 : 0; }
     input(p, d) {
         if (!this.core || !d) return;
