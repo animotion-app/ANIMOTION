@@ -162,7 +162,7 @@ mgu.run({
 function openPage(ctx, e, host) {
     const page = new Page(ctx, e.cluster, {
         title: ctx.spec.title, what: 'cluster', host: host || undefined,
-        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', gbk: 'handheld · black · bats', gbs: 'handheld · magic · portal in Sport', bs: 'space · purple fire in Sport', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport', dark: 'neon city · searchlights', nt: 'moonlit shore · lantern gauges' } },
+        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', gbk: 'handheld · black · bats', gbs: 'handheld · magic · portal in Sport', bs: 'space · purple fire in Sport', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport', dark: 'neon city · searchlights', nt: 'moonlit shore · lantern gauges · leaves on mode change' } },
         tabs: ['look', 'hud', 'screens', 'bmw', 'map', 'phone', 'settings'],
         settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'slowBg', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'demo', 'memCheck', 'wazePark'],
         // the Settings tab's filters (page.js settingsTab); the HUD's settings are here too (its page has no Settings tab)
@@ -180,7 +180,7 @@ function openPage(ctx, e, host) {
     // the HUD's page: drawn by the cluster page's loop while open; its Cluster tab goes back
     const hudPage = e.hud ? new H.Page(Object.assign(Object.create(ctx), { settings: e.hctx.settings }), e.hud, {
         title: ctx.spec.title, what: 'HUD', host: page,
-        look: { name: 'HUD layouts', style: 'cards', cats: CATS, tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', gbb: 'silver · rpm bar in Sport', gbk: 'yellow · rpm bar in Sport', gbs: 'gold · violet in Sport', bs: 'space · rpm bar in Sport', city: 'emblem · speed and gear', spider: 'spider logo · speed and gear', dark: 'Joker card · speed and gear', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
+        look: { name: 'HUD layouts', style: 'cards', cats: CATS, tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', gbb: 'silver · rpm bar in Sport', gbk: 'yellow · rpm bar in Sport', gbs: 'gold · violet in Sport', bs: 'space · rpm bar in Sport', city: 'emblem · speed and gear', spider: 'spider logo · speed and gear', dark: 'Joker card · speed and gear', nt: 'paper lantern · lantern revs in Sport', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
         tabs: ['cluster', 'look', 'position', 'colours', 'phone'],     // its settings: the app's Settings tab, HUD
         settings: ['on', 'follow', 'gbkBats', 'wazeShow', 'wazeOnHud', 'navDirections', 'lyricShift'],
         modeCheck: ['HMI', 'MDrive', 'Sport2'],

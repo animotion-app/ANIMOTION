@@ -321,9 +321,9 @@ THEMES.dark = Object.assign({}, THEMES.rs, { name: 'Joker', fg: [14, 16, 34, 235
     accent: [205, 220, 255, 255], arc: [145, 240, 203, 255], line: [145, 240, 203, 255], head: [14, 16, 34, 255], gear: [14, 16, 34, 235],
     track: [14, 16, 34, 160], dmSpeed: [145, 240, 203, 255], dmRev: [206, 167, 255, 255], dmAmb: [233, 205, 155, 255], dmRed: [255, 120, 130, 255],
     hot: [255, 120, 130, 255], cityAmber: [233, 205, 155, 255], cityOff: [0, 0, 0, 0], dmSpot: [214, 228, 255, 255], glow: 0 });
-// Night Tree (layout nt): the numbers in dark ink on the lantern paper (as the kanji on the owner's lantern); ntSpot the
+// One Piece Luffy (layout nt, was Night Tree): the numbers in dark ink on the lantern paper (as the kanji on the owner's lantern); ntSpot the
 // Waze window's warm lantern light round it
-THEMES.nt = Object.assign({}, THEMES.rs, { name: 'Night Tree', fg: [34, 10, 4, 240], dim: [60, 24, 10, 220], label: [34, 10, 4, 240],
+THEMES.nt = Object.assign({}, THEMES.rs, { name: 'One Piece Luffy', fg: [34, 10, 4, 240], dim: [60, 24, 10, 220], label: [34, 10, 4, 240],
     track: [34, 10, 4, 160], hot: [255, 60, 40, 255], ntSpot: [255, 170, 80, 255], glow: 0 });
 // Joker HUD (layouts dark / dark_sport, the Joker cluster's): the Joker colours, the speed and the rev bar in green,
 // the unit, the gear and the labels in purple; Sport a little brighter
@@ -332,6 +332,14 @@ THEMES.nt = Object.assign({}, THEMES.rs, { name: 'Night Tree', fg: [34, 10, 4, 2
         line: fg, head: fg, gear: purple, accent: fg, track: [90, 40, 140, 96], glow });
     THEMES.dark_hud = mk('Joker', [57, 255, 120, 255], [178, 70, 255, 255], 0.45);
     THEMES.dark_hud_sport = mk('Joker', [90, 255, 140, 255], [205, 95, 255, 255], 0.6);
+})();
+// One Piece Luffy HUD (layouts nt / nt_sport, the cluster's): the numbers in lantern light (warm paper white), the unit and the
+// gear in the lantern's orange; Sport the light gone red
+(function () {
+    const mk = (name, fg, warm, glow) => Object.assign({}, THEMES.mario, { name, fg, dim: [150, 90, 50, 255], label: warm, gold: fg, arc: fg,
+        line: fg, head: fg, gear: warm, accent: fg, track: [150, 60, 30, 96], glow });
+    THEMES.nt_hud = mk('One Piece Luffy', [255, 226, 168, 255], [255, 140, 60, 255], 0.45);
+    THEMES.nt_hud_sport = mk('One Piece Luffy', [255, 196, 150, 255], [255, 80, 46, 255], 0.6);
 })();
 // SpiderMan HUD (layouts spider / spider_sport): the cluster's LED amber, the unit a deeper amber; Sport a little brighter
 (function () {

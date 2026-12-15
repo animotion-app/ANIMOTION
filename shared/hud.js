@@ -462,7 +462,7 @@ const PROVE_MS = Number(process.env.ANIMOTION_PROVE_MS) || 10 * 60000;   // caut
 // choppy at 30), fire, heat shimmer, the pictures' sparks, the ghosts (cheap), the HUDs, the needles or the readouts.
 const SLOW_TYPES = { gbcdash: true, bssky: true, bsplanet: true };
 const SLOW_LOW = { gbcdash: true, bsplanet: true };
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true, nthud: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const SWOOP_WAIT_MS = 2000;            // Game Boi Batman's swoop waits at most this long for the cluster back from BMW's pop-up
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
@@ -494,10 +494,10 @@ const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
 const BC_HOLD_MS = 800;          // BC held this long: the next theme instead (a short press opens the theme's Waze window)
 const BC_CLICK_MS = 450;         // after a short press, this long for another: one press the Waze window, three Waze's map on the HUD
 // HUD layouts that swap with their Sport version by themselves (picking either one for any mode: the rev bar in Sport only)
-const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbb: 'gbb_sport', gbk: 'gbk_sport', gbs: 'gbs_sport', gbc: 'gbc_sport', bs: 'bs_sport', city: 'city_sport', spider: 'spider_sport', dark: 'dark_sport' };
+const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbb: 'gbb_sport', gbk: 'gbk_sport', gbs: 'gbs_sport', gbc: 'gbc_sport', bs: 'bs_sport', city: 'city_sport', spider: 'spider_sport', dark: 'dark_sport', nt: 'nt_sport' };
 // Custom Clusters' own HUD (config.mergedHud, Dec 5 2026): with "HUD matches the cluster" on, the HUD layout that goes
 // with the cluster theme picked now (its Sport twin swaps in by itself)
-const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbb: 'gbb', gbk: 'gbk', gbs: 'gbs', gbc: 'gbc', bs: 'bs', city: 'city', spider: 'spider', dark: 'dark' };
+const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbb: 'gbb', gbk: 'gbk', gbs: 'gbs', gbc: 'gbc', bs: 'bs', city: 'city', spider: 'spider', dark: 'dark', nt: 'nt' };
 // the all-in-one app (config.merged: the cluster and the HUD in one app) says what it draws here about every second,
 // one file per target; Custom Clusters and Custom HUDs (config.yieldToMerged) step aside on that target while it is
 // fresh and on, so two apps never draw on the cluster or the HUD at once
@@ -1732,6 +1732,7 @@ class HudApp {
             if (name !== this.target) return;
             this.targetState = { state, holder, reason };
             if (state === 'shown' && this.swoopGo) { if (this.swoopT) clearTimeout(this.swoopT); this.swoopT = null; this._guard('bat swoop', this.swoopGo); }
+            if (state === 'shown' && this.ntGustWait) this._guard('leaf gust', this.ntGustWait);
             if (ci === 0) this._guardTarget(state);
             this.log.info('target ' + name + tag + ' ' + state + (holder ? ' (holder ' + holder + ')' : '') + (reason ? ': ' + reason : ''));
             this._statusSoon();
@@ -2335,7 +2336,7 @@ class HudApp {
             if (!w || !w.lamp || w.type !== 'gtext' || !x.c || !x.ref) return;
             const lp = L[w.lamp], i = NT.ORDER.indexOf(w.lamp);
             if (!lp || i < 0) return;
-            const th = NT.sway(i, t, this.ntStorm || 0), c = Math.cos(th), s = Math.sin(th);
+            const th = NT.sway(i, t, this.ntTS || 0, this.ntTG || 0, this.ntStorm || 0), c = Math.cos(th), s = Math.sin(th);
             const rx = w.x + w.w / 2 - lp[0], ry = w.y + w.h / 2 - lp[5];
             const nx = Math.round(w.x + (c * rx - s * ry - rx)), ny = Math.round(w.y + (s * rx + c * ry - ry));
             if (nx === x.swX && ny === x.swY) return;
@@ -2374,6 +2375,15 @@ class HudApp {
         this.clkTick = (this.clkTick || 0) + 1;
         const slowOn = lvl < 2 && this._slowBg(), slowDue = !slowOn || this.clkTick % 2 === 0;
         this._frameWidgets(nowMs);
+        if (this.ntOn) {
+            // One Piece Luffy (Night Tree): the storm's own clocks (shared/ntdash.js): tS runs at the storm's strength, tG counts
+            // the gusts (one every 11 s calm, every 4 s in Sport Plus). The shader's motions are t * a + tS * b, so as the storm
+            // eases in or out between the modes nothing races (1.9.78 had t * (a + b * storm): with t hundreds of seconds, a
+            // change of storm swept everything along at speed; the owner, Dec 15 2026: "the wind inbetween switches is too fast")
+            const dtc = this.ntClkT === undefined ? 0 : t - this.ntClkT, st = this.ntStorm || 0;
+            this.ntClkT = t;
+            if (dtc > 0 && dtc < 2) { this.ntTS = (this.ntTS || 0) + st * dtc; this.ntTG = (this.ntTG || 0) + dtc / (11 - 7 * st); }
+        }
         if (this.ntSwayOn) this._guard('night tree sway', () => this._ntSway(t));
         this.widgets.forEach((x) => {
             if (!CLOCK_TYPES[x.w.type] || !x.c || !x.ref) return;
@@ -2387,6 +2397,7 @@ class HudApp {
             if (BS_TYPES[x.w.type] && (this.bsFs.get(x.w.id) || '').indexOf('u_clock') < 0) return;      // a Beerus level without the clock
             if (BS_TYPES[x.w.type] && this.bsClk && this.bsClk.has(x.ci)) return;                         // the service runs its clock
             if (v) { if (!sent.has(key)) { sent.add(key); x.c.setValue(v, [t]); } } else x.c.uniform(x.ref, 'u_clock', [t]);
+            if (x.w.type === 'ntsky' || x.w.type === 'nthud') this._ntTick(x);
         });
         if (this.fx && lvl < 2) this.fx.frame();          // the weather in the same frame as the theme (cluster_fx.js frame)
     }
@@ -2816,6 +2827,64 @@ class HudApp {
         this.widgets.forEach((x) => { if (x && x.w && x.w.type === 'gbswarm') on = true; });
         return on;
     }
+    /** One Piece Luffy (Night Tree) in the layout showing now: its cluster sky or its HUD lantern. */
+    _ntLive() {
+        let on = false;
+        this.widgets.forEach((x) => { if (x && x.w && (x.w.type === 'ntsky' || x.w.type === 'nthud')) on = true; });
+        return on;
+    }
+    /** The storm a drive mode brings: Comfort 0, Sport 0.45, Sport Plus 1. */
+    _ntGoalOf(m, variant) { return m === 'sport' ? (variant === 'plus' ? 1 : 0.45) : 0; }
+    /** The storm eased toward its goal over about 2 s; the old goal is held while the leaves wait for BMW's pop-up and until
+     *  they cover the panel (_ntGust). */
+    _ntStormStep(cur, dt, force) {
+        const now = Date.now(), mg = this._ntGoalOf(this.driveMode, this.driveVariant);
+        const sg = this.ntGoalAt && now < this.ntGoalAt ? this.ntGoalHold : mg;
+        if (cur === undefined || force) return sg;
+        return Math.abs(sg - cur) < 0.005 ? sg : cur + (sg - cur) * (1 - Math.exp(-dt / 2.0));
+    }
+    /** The flurry of leaves on a change of mode: when the cluster is back from BMW's drive-mode pop-up (at most SWOOP_WAIT_MS). */
+    _ntGust(from) {
+        if (this.ntGustT) clearTimeout(this.ntGustT);
+        if (!(this.ntGoalAt && Date.now() < this.ntGoalAt)) this.ntGoalHold = from;
+        this.ntGoalAt = Infinity;
+        const go = () => {
+            this.ntGustWait = null;
+            if (this.ntGustT) clearTimeout(this.ntGustT);
+            this.ntGustT = null;
+            this.ntGustAt = Date.now();
+            this.ntGoalAt = this.ntGustAt + Math.round(NT.LEAF_S * 400);
+            this.log.info('One Piece Luffy: the leaves blow across');
+        };
+        if (this.targetState && this.targetState.state !== 'shown') {
+            this.ntGustWait = go;
+            this.log.info('One Piece Luffy: the leaves wait for the ' + (this.target === 'hud' ? 'HUD' : 'cluster') + ' back from BMW\'s pop-up');
+            this.ntGustT = setTimeout(() => this._guard('leaf gust', go), SWOOP_WAIT_MS);
+            return;
+        }
+        go();
+    }
+    /** On the theme clock: the storm's clocks (u_ns) and the flurry's progress (u_nw; u_h.w on the HUD). */
+    _ntTick(x) {
+        const pr = this.ntGustAt ? (Date.now() - this.ntGustAt) / 1000 / NT.LEAF_S : -1, on = pr >= 0 && pr < 1;
+        const g = on ? Math.round(pr * 400) / 400 : -1;
+        if (x.w.type === 'nthud') { x.gust = g; this._ntHud(x, false); return; }
+        x.c.uniform(x.ref, 'u_ns', [this.ntStorm || 0, this.ntSwayOn ? 1 : 0, Math.round((this.ntTS || 0) * 1000) / 1000, Math.round((this.ntTG || 0) * 10000) / 10000], { type: 'vec4' });
+        if (g !== x.nw) { x.nw = g; x.c.uniform(x.ref, 'u_nw', [g, 0, 0, 0], { type: 'vec4' }); }
+    }
+    /** One Piece Luffy's HUD lantern layer: u_h (sport, the revs 0..1 of the redline, the storm, the flurry). */
+    _ntHud(x, force) {
+        const now = Date.now(), dt = Math.min(0.2, Math.max(0, (now - (x.hAt || now)) / 1000));
+        x.hAt = now;
+        x.st = this._ntStormStep(x.st, dt, force);
+        this.ntStorm = Math.round(x.st * 100) / 100; this.ntOn = true;
+        const rpm = this._raw('rpm'), red = this.setting('redline') || 7000;
+        const u = [this.driveMode === 'sport' ? 1 : 0, Math.round(Math.min(1, Math.max(0, (isNum(rpm) ? rpm : 0) / Math.max(red, 3000))) * 200) / 200, this.ntStorm, x.gust === undefined ? -1 : x.gust];
+        const key = u.join('|');
+        if (!force && key === x.last) return;
+        x.last = key;
+        x.c.uniform(x.ref, 'u_h', u, { type: 'vec4' });
+    }
     _driveMode(m, variant, raw, phev, held) {
         phev = phev || null;
         if (this.demoKeep) { this.demoKeep.mode = m; this.demoKeep.variant = variant; this.demoKeep.phev = phev; return; }   // the demo show has the mode; kept for after
@@ -2824,6 +2893,13 @@ class HudApp {
         // and then the sports display appears"): into Sport a flock of bats sweeps across first (gbswarm, shared/gbkdash.js).
         // A theme that stays the same layout (the cluster) holds the Sport look until they cover the middle; one that swaps
         // to its Sport layout (the HUD, after MODE_HOLD_MS) times the flock to cover the swap.
+        // One Piece Luffy (the owner, Dec 15 2026: "lets have a animation like batman but here we have a bunch of leaves from
+        // the right tree brush past the screen when switching modes"): any change of the storm (Comfort, Sport, Sport Plus)
+        // sends a flurry of the right maple's leaves across; the wind changes behind them (_ntGust)
+        if (!held && this.driveMode && this._ntLive()) {
+            const from = this._ntGoalOf(this.driveMode, this.driveVariant), to = this._ntGoalOf(m, variant);
+            if (from !== to) this._ntGust(from);
+        }
         if (this.swoopT && !held && m === 'sport' && variant === this.swoopV) return;      // already swooping into it (the car says it again)
         if (this.swoopT) { clearTimeout(this.swoopT); this.swoopT = null; this.swoopGo = null; }
         if (!held && m === 'sport' && this.driveMode !== 'sport' && this._gbSwarmLive()) {
@@ -4047,7 +4123,7 @@ class HudApp {
             c = this._clientAt(this._connOf(w));
             const base = { target: this.target, klass: w.class || 'content', z: w.z || 0, x: w.x, y: w.y, w: w.w, h: w.h };
             if (IMAGE_TYPES[w.type]) ref = c.image(Object.assign({ iw: w.w, ih: w.h }, w.type === 'nav' ? this._navImage(w) : null, base));
-            else if (w.type === 'scvideo') ref = c.video(Object.assign({ vw: this.shows.vw, vh: this.shows.vh, fps: SC.CLIP_FPS, stall_ms: 0, visible: 0 }, base));
+            else if (w.type === 'scvideo') ref = c.video(Object.assign({ vw: this.shows.vw, vh: this.shows.vh, fps: SC.CLIP_FPS, stall_ms: 600000, visible: 0 }, base));
             else {
                 // Beerus Space: the shader at the level the car compiles (_bsRefused steps a refused one down); none: no layer
                 let fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : w.type === 'gbpic' && w.fx === 'saiyan' ? GB.gbgoku : w.type === 'gbpic' && w.fx === 'bat' ? GBK.gbkpic : w.type === 'gbpic' && w.fx === 'strange' ? GBS.gbspic
@@ -4318,6 +4394,14 @@ class HudApp {
                 this._clkLink(c, ref, x);
             }
             if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
+        } else if (w.type === 'nthud') {
+            // One Piece Luffy's HUD: its lantern (part lamp) and, in Sport, the string of lanterns that counts the revs (shared/ntdash.js)
+            c.uniform(ref, 'u_size', [w.w, w.h, w.part === 'revs' ? 1 : 0, 0], { type: 'vec4' });
+            c.uniform(ref, 'u_h', [0, 0, 0, -1], { type: 'vec4' });
+            x.last = null; x.gust = -1;
+            c.uniform(ref, 'u_clock', [0]);
+            if (c.values) this._clkLink(c, ref, x);
+            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
         } else if (w.type === 'gbswarm' || w.type === 'gbroam') {
             // Game Boi Batman's swoop into Sport (shown only while the flock crosses) and the HUD's roaming bats (setting gbkBats)
             c.uniform(ref, 'u_size', [w.w, w.h, w.seed || 0, 0], { type: 'vec4' });
@@ -4379,7 +4463,7 @@ class HudApp {
             if (a) c.bind(ref, 'u_ctex', a);
             c.uniform(ref, 'u_cm', [0, 0, 0, 0], { type: 'vec4' });
             c.uniform(ref, 'u_cb', [0, 0, 0, 0], { type: 'vec4' });
-            if (w.type === 'ntsky') { c.uniform(ref, 'u_nv', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_ns', [0, this.gtextOff ? 0 : 1, 0, 0], { type: 'vec4' }); x.nv = null; x.ns = null; }
+            if (w.type === 'ntsky') { c.uniform(ref, 'u_nv', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_ns', [0, this.gtextOff ? 0 : 1, this.ntTS || 0, this.ntTG || 0], { type: 'vec4' }); c.uniform(ref, 'u_nw', [-1, 0, 0, 0], { type: 'vec4' }); x.nv = null; x.ns = null; x.nw = -1; }
             x.last = null; x.cb = null;
             // the clock: the Mario ghosts' (a value shared per connection, else a uniform), 60 times a second as Beerus Space's
             // (the owner, Dec 8 2026: at 30 the cape and the light in Sport looked choppy)
@@ -5449,6 +5533,8 @@ class HudApp {
             if (!force && key === x.last) return;
             x.last = key;
             x.c.uniform(x.ref, 'u_sw', u, { type: 'vec4' });
+        } else if (w.type === 'nthud') {
+            this._ntHud(x, force);
         } else if (w.type === 'gbroam') {
             const on = this.setting('gbkBats') !== false;
             if (x.shown !== on || force) { x.shown = on; x.c.set(x.ref, { visible: on ? 1 : 0 }); }
@@ -5529,7 +5615,9 @@ class HudApp {
             // jump, and Sport's light fades in and out. (1.6.4 glided them in the service instead, and the car then showed the
             // light in the mode before: in Comfort after Sport. Plain uniforms only.)
             const kmh = this._raw('speed'), rpm = this._raw('rpm'), cl = (v) => Math.min(1, Math.max(0, v));
-            const goal = [this.driveMode === 'sport' ? 1 : 0, cl((isNum(kmh) ? kmh * 0.621371 : 0) / 120), cl(((isNum(rpm) ? rpm : 0) - 1000) / 5500), 0];
+            // (One Piece Luffy: the Sport look, its blood moon, comes in behind the leaves too: held with the storm, _ntGust)
+            const held = w.type === 'ntsky' && this.ntGoalAt && now < this.ntGoalAt;
+            const goal = [(held ? this.ntGoalHold > 0 : this.driveMode === 'sport') ? 1 : 0, cl((isNum(kmh) ? kmh * 0.621371 : 0) / 120), cl(((isNum(rpm) ? rpm : 0) - 1000) / 5500), 0];
             const dt = Math.min(0.2, Math.max(0, (now - (x.cmAt || now)) / 1000));
             x.cmAt = now;
             const k = 1 - Math.exp(-dt / 0.3);
@@ -5544,10 +5632,9 @@ class HudApp {
                 if (force || nk !== x.nv) { x.nv = nk; x.c.uniform(x.ref, 'u_nv', nv, { type: 'vec4' }); }
                 // the storm: Comfort 0, Sport 0.45, Sport Plus 1, eased over about a second (the lanterns' numbers swing with
                 // the same value: _ntSway); the lanterns swing only while their numbers can move with them (GPU text)
-                const sg = this.driveMode === 'sport' ? (this.driveVariant === 'plus' ? 1 : 0.45) : 0;
-                x.st = x.st === undefined || force ? sg : (Math.abs(sg - x.st) < 0.005 ? sg : x.st + (sg - x.st) * (1 - Math.exp(-dt / 1.0)));
-                const ns = [Math.round(x.st * 100) / 100, this.gtextOff ? 0 : 1, 0, 0], nsk = ns.join('|');
-                this.ntStorm = ns[0]; this.ntSwayOn = !!ns[1];
+                x.st = this._ntStormStep(x.st, dt, force);
+                const ns = [Math.round(x.st * 100) / 100, this.gtextOff ? 0 : 1, this.ntTS || 0, this.ntTG || 0], nsk = ns[0] + '|' + ns[1];
+                this.ntStorm = ns[0]; this.ntSwayOn = !!ns[1]; this.ntOn = true;
                 if (force || nsk !== x.ns) { x.ns = nsk; x.c.uniform(x.ref, 'u_ns', ns, { type: 'vec4' }); }
             }
             const key = m.join('|');

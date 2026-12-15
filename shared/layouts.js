@@ -44,6 +44,7 @@ const TYPES = {
     spidersky: [],
     darksky: [],
     ntsky: [],
+    nthud: ['part'],
     darkring: ['signal', 'min', 'max'],
     bsaura: [],
     bsplanet: ['planet'],

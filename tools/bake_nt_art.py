@@ -197,7 +197,7 @@ def lantern(panel, L):
     paper_n = cv2.GaussianBlur(rng.random((H, W)).astype(np.float32), (0, 0), 0.8)
     vert = cv2.resize(rng.random((1, W)).astype(np.float32), (W, H), interpolation=cv2.INTER_LINEAR)
     col = col * (0.92 + 0.10 * paper_n + 0.06 * vert)[..., None]
-    band = (v * 0.93 + 0.93) / 1.86 * nb
+    band = (0.93 - v) / 1.86 * nb
     rib = np.exp(-((band - np.round(band)) / 0.06) ** 2) * (np.abs(v) < 0.9)
     col = col * (1 - 0.32 * rib)[..., None]
     panel[:] = over(panel, col, inside)
@@ -355,6 +355,10 @@ DIG = '0123456789'
 AZ = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 FONTS = [('nt_speed', 84, DIG + '-'), ('nt_rpm', 30, DIG + '-'), ('nt_gear', 58, DIG + 'PRNDMS-'),
          ('nt_label', 20, ' ' + AZ + '/'), ('nt_val', 26, DIG + '-%°CF')]
+# the HUD's sizes (hudw/fonts) and the centre screen's (art/, shared/nt_screen.js)
+FONTS_HUD = [('nt_h_speed', 50, DIG + '-'), ('nt_h_gear', 40, DIG + 'PRNDMS-'), ('nt_h_label', 16, ' ' + AZ + '/'), ('nt_h_rpm', 22, DIG + '-')]
+FONTS_SCREEN = [('nt_c_speed', 66, DIG + '-'), ('nt_c_rpm', 26, DIG + '-'), ('nt_c_gear', 44, DIG + 'PRNDMS-'), ('nt_c_label', 17, ' ' + AZ + '/'),
+                ('nt_c_val', 21, DIG + '-%°CF')]
 
 
 
@@ -439,7 +443,45 @@ def cape_weight():
     return np.clip(wy * 0.6 + wx * 0.9, 0, 1) * np.clip((760 - xx) / 60, 0, 1) * ss((yy - 400) / 50)
 
 
+# ------------------------------------------------------------------------------------------------- the centre screen
+SCR_K, SCR_Y0 = 1600 / 1920, 30      # panel px -> screen px: x * K, y * K - Y0 (shared/nt_screen.js)
+
+
+def bake_screen(panel, tag):
+    """The centre screen's picture (shared/nt_screen.js): the panel with its four gauge lanterns lit whole (the screen darkens
+    the bands the values don't reach), 1600 x 520, brightness + half-size colour as the Joker's. Sport: the blood moon and the
+    lanterns' light gone red, as the cluster's Sport."""
+    pn = panel.copy()
+    for k, L in LAMPS.items():
+        lantern(pn, L)
+    if tag == 'sport':
+        M = G['MOON']
+        md = np.sqrt((xx - M[0]) ** 2 + (yy - M[1]) ** 2)
+        disk = np.clip((M[2] + 4 - md) / 12, 0, 1)
+        pn = pn * (1 - disk[..., None]) + pn * np.array([0.42, 0.55, 1.25], np.float32) * disk[..., None]
+        halo = np.exp(-np.maximum(md - M[2] * 0.92, 0) / 46) * 0.30 + np.exp(-np.maximum(md - M[2], 0) / 170) * 0.16
+        pn = pn + np.array([30, 56, 255], np.float32) * (halo * (md > M[2] * 0.9))[..., None] * np.clip(1 - pn / 300, 0, 1)
+        lit = cv2.GaussianBlur(LAMPM, (0, 0), 6)
+        pn = pn * (1 - 0.6 * lit[..., None]) + pn * np.array([0.36, 0.52, 1.12], np.float32) * (0.6 * lit[..., None])
+        pn = pn * np.array([0.92, 0.9, 1.0], np.float32)
+    pn = np.clip(pn[:660], 0, 255)
+    im = cv2.resize(pn, (1600, 550), interpolation=cv2.INTER_AREA)[SCR_Y0:SCR_Y0 + 520]
+    Y, Cb, Cr = ycc(im[..., ::-1].astype(np.float32) / 255)
+    folder = os.path.join(APP, 'art')
+    save_art('nt-screen-%s-y' % tag, 1600, 520, plane(Y, 1600, 520).tobytes(), 'r8', folder)
+    Cc = np.zeros((260, 1600), np.uint8)
+    Cc[:, :800] = plane(Cb, 800, 260)
+    Cc[:, 800:] = plane(Cr, 800, 260)
+    save_art('nt-screen-%s-c' % tag, 1600, 260, Cc.tobytes(), 'r8', folder)
+    if PREVIEW: cv2.imwrite(os.path.join(PREVIEW, 'nt-screen-%s.png' % tag), im.astype(np.uint8))
+
+
 if __name__ == '__main__':
-    if '--fonts' not in sys.argv: main()
+    if '--fonts' not in sys.argv:
+        panel, _ = main()
+        bake_screen(panel, 'comfort')
+        bake_screen(panel, 'sport')
     sh = Sheet(os.path.join(SRC, 'font-sheet.png'))
     for n, cap, chars in FONTS: bake_font(sh, n, cap, chars)
+    for n, cap, chars in FONTS_HUD: bake_font(sh, n, cap, chars, folder=os.path.join(APP, 'hudw', 'fonts'))
+    for n, cap, chars in FONTS_SCREEN: bake_font(sh, n, cap, chars, folder=os.path.join(APP, 'art'))
