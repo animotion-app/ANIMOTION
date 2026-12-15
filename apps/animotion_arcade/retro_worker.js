@@ -99,7 +99,7 @@ function step() {
     }
     const t = Date.now();
     if (t - pf.at >= 10000) {
-        send({ t: 'perf', ran: pf.ran, drawn: pf.drawn, cost: pf.ran ? pf.cost / pf.ran : 0, span: (t - pf.at) / 1000 });
+        send({ t: 'perf', ran: pf.ran, drawn: pf.drawn, cost: pf.ran ? pf.cost / pf.ran : 0, span: (t - pf.at) / 1000, rss: process.memoryUsage().rss });
         pf.at = t; pf.ran = 0; pf.drawn = 0; pf.cost = 0;
     }
     timer = setTimeout(step, Math.max(1, t0 + (n + 1) * per - Date.now()));

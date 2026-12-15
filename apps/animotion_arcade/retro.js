@@ -39,6 +39,12 @@ const PER_PAGE = 8;
 const FORMATS = 'Add from your phone: NES .nes · Game Boy .gb .gbc · GBA .gba · SNES .sfc .smc · Master System .sms · Game Gear .gg · or a .zip of one · up to 32 MB';
 
 /** 1.2 GB / 48.3 MB / 6.4 MB / 640 KB */
+/** For the perf line (0.10.3: the car closed the app twice while a game played, at 127 and 146 MB): the app's
+ *  memory, its JavaScript heap and buffers, and the game's process. */
+function memLine(childRss) {
+    const m = process.memoryUsage(), mb = (v) => Math.round(v / 1048576);
+    return 'app ' + mb(m.rss) + ' MB (heap ' + mb(m.heapUsed) + ', buffers ' + mb(m.external) + ')' + (childRss ? ', game ' + mb(childRss) + ' MB' : '');
+}
 /** Why a game would not start, short, for the car's screen: a SNES cartridge's missing chip (RetroCore.snesCart). */
 function whyNot(err) {
     const m = /It (needs [^,]+|is an ExHiROM cartridge|is over 4 MB)/.exec(String(err || ''));
@@ -459,7 +465,7 @@ class Retro {
         const lat = this.arcade.latReport ? this.arcade.latReport() : '';
         this.log.info('retro perf: ' + SYS[KIND(this.game)].label + ' ' + (pf.ran / span).toFixed(1) + ' frames a second run, ' + (pf.shown / span).toFixed(1) + ' shown'
             + ' (a shown frame ' + this.cost.toFixed(1) + ' ms' + (this.skip ? ', every other frame' : '') + '), loop every ' + (pf.gapSum / Math.max(1, pf.gaps) * 1000).toFixed(1) + ' ms (longest ' + Math.round(pf.gapMax * 1000) + ')'
-            + (lat ? ', phone round trip ' + lat : ''));
+            + (lat ? ', phone round trip ' + lat : '') + ', memory ' + memLine());
         this.perf = { at: now, ran: 0, shown: 0, gaps: 0, gapSum: 0, gapMax: 0, costMax: 0 };
     }
     /** A game in its own process: every 10 s it says what it ran and what a frame cost; with what this app showed and
@@ -470,7 +476,7 @@ class Retro {
         const now = Date.now(), span = Math.max(0.5, (now - pf.at) / 1000), lat = this.arcade.latReport ? this.arcade.latReport() : '';
         this.log.info('retro perf: ' + SYS[KIND(this.game)].label + ' (own process) ' + (r.ran / r.span).toFixed(1) + ' frames a second run (a frame ' + r.cost.toFixed(1) + ' ms), '
             + (pf.shown / span).toFixed(1) + ' shown, loop every ' + (pf.gapSum / Math.max(1, pf.gaps) * 1000).toFixed(1) + ' ms (longest ' + Math.round(pf.gapMax * 1000) + ')'
-            + (lat ? ', phone round trip ' + lat : ''));
+            + (lat ? ', phone round trip ' + lat : '') + ', memory ' + memLine(r.rss));
         this.perf = { at: now, ran: 0, shown: 0, gaps: 0, gapSum: 0, gapMax: 0, costMax: 0 };
     }
     /** For the log: a game whose picture stays one colour for 15 s after it starts (a black screen: a game this

@@ -38,13 +38,13 @@ const PANEL_H = 648;                                       // above BMW's bottom
 // in the middle, its own picture blurred behind it over the whole cluster, as on the centre screen
 const GAME_BOX = { x: 470, y: 40, w: 980, h: 600 };        // centred on x 960; the hood line is above y 20 there
 const SIDE = { x: 1474, y: 196, w: 352, h: 410 };          // Retro's score, right of the game (the hood: y 37-150 there)
-const BLUR_W = 96, BLUR_H = 32, BLUR_MS = 120;             // the blurred picture behind (1920x648, scaled up smoothly)
+const BLUR_W = 96, BLUR_H = 32, BLUR_MS = 250;             // the blurred picture behind (1920x648, scaled up smoothly), 4 a second
 const CENTRE = { x: 580, y: 160, w: 760, h: 360 };         // the party games' and the results' scoreboard
 const HUD_STD = { x: 150, y: 108, w: 500, h: 124 };        // 800x480: inside the window seen through the windscreen
 const HUD_SMALL = { x: 20, y: 16, w: 440, h: 104 };        // 480x240 (the F Series HUD)
 const FLASH_MS = 3500, WIN_MS = 5000, QUEUE = 2;
 const DRAW_MS = 400;                                       // a score drawn again at most this often
-const VIDEO_MS = 33;                                       // a game picture sent at most 30 times a second
+const VIDEO_MS = 50;                                       // a game picture sent at most 20 times a second (0.10.3: 30 cost the car's games)
 const CLOSE_MS = 10000, RETRY_MS = 60000;
 const C = { bg: '#0d0820ea', edge: '#3a2a6e', title: '#ff3fa4', txt: '#f4efff', dim: '#a99bd6', cell: '#1a1236', on: '#2a1a58' };
 const T = (o) => Object.assign({ literal: true }, o || {});
@@ -79,8 +79,14 @@ const BG_FS = [
 ].join('\n');
 
 /** "hud:480x240", "hud" or { hud: [w, h] } -> [w, h] of a target, [] when the service has no such target, null when it doesn't say. */
+const sizes = {};
 function sizeOf(targets, name) {
     if (!targets) return null;
+    const k = (typeof targets === 'string' ? targets : JSON.stringify(targets)) + '|' + name;
+    if (!(k in sizes)) sizes[k] = sizeOf1(targets, name);       // asked every frame: worked out once
+    return sizes[k];
+}
+function sizeOf1(targets, name) {
     if (typeof targets === 'string') {
         const part = targets.split(',').map((x) => x.trim()).find((x) => x.split(':')[0] === name);
         if (!part) return [];
@@ -274,7 +280,7 @@ class ClusterHud {
             this._drop('video');
             if (v.w % 4 || v.h % 2) { this._say('vsize', 'cluster & HUD: a ' + v.w + 'x' + v.h + ' picture can\'t be a video (width a multiple of 4, height even)', 'warn'); return; }
             // stall_ms: the service's longest (600 s, it refuses 0: the car's log of 0.10.1), so a game standing still keeps its picture
-            this.L.video = this.c.video({ target: 'panel', klass: 'overlay', z: 890, x: r.x, y: r.y, w: r.w, h: r.h, vw: v.w, vh: v.h, fps: 30, stall_ms: 600000 });
+            this.L.video = this.c.video({ target: 'panel', klass: 'overlay', z: 890, x: r.x, y: r.y, w: r.w, h: r.h, vw: v.w, vh: v.h, fps: 20, stall_ms: 600000 });
             if (!this.L.video) return;
             this.vid = key; this.vidN = -1; this.atlas = new Uint8Array(v.w * v.h * 3 / 2);
         }

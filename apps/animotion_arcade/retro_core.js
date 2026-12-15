@@ -193,7 +193,20 @@ class SnesCore {
         const s = this.snes, c = s.cpu, p = s.ppu, h = (v, n) => ('000' + (v >>> 0).toString(16)).slice(-n);
         return 'CPU at $' + h(c.r[1], 2) + ':' + h(c.br[4], 4) + (c.stopped ? ' stopped (STP)' : c.waiting ? ' waiting for an interrupt (WAI)' : '')
             + (c.e ? ', 6502 mode' : '') + ', screen ' + (p.forcedBlank ? 'blanked by the game' : 'on, brightness ' + p.brightness)
-            + ', NMI ' + (s.nmiEnabled ? 'on' : 'off');
+            + ', NMI ' + (s.nmiEnabled ? 'on' : 'off') + ', ' + this._romAt('code there', c.r[1], c.br[4], 8)
+            + ', ' + this._romAt('reset vector', 0, 0xFFFC, 2) + ', ' + this._romAt('NMI vector', 0, 0xFFEA, 2);
+    }
+    /** 0.10.3, for the log: n bytes of the cartridge at bank:addr as a LoROM or HiROM game sees them (not the RAM). */
+    _romAt(what, bank, addr, n) {
+        const d = this.snes.cart && this.snes.cart.data;
+        if (!d) return what + ' ?';
+        const hi = RetroCore.snesHiRom(d), out = [];
+        for (let i = 0; i < n; i++) {
+            const a = addr + i, b = bank & 0x7F;
+            const off = hi ? ((b & 0x3F) * 0x10000 + a) : (a >= 0x8000 ? b * 0x8000 + (a - 0x8000) : -1);
+            out.push(off >= 0 ? ('0' + d[off % d.length].toString(16)).slice(-2) : '--');
+        }
+        return what + ' ' + out.join(' ');
     }
     buttons(player, bits) {
         // SnesJs's bits: B 0, Y 1, select 2, start 3, up 4, down 5, left 6, right 7, A 8, X 9, L 10, R 11

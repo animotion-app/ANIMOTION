@@ -8,10 +8,12 @@
  *   c.frame            a new picture has come (c.rgba, c.w x c.h); take it, then c.ack()
  *   c.buttons(player, bits)   c.pause(on, why)   c.saveNow(why)   c.close(why)   (why: save first)
  *
- * Pictures come on the child's fd 4 as raw RGBA, w*h*4 bytes each. The child draws the next one once this end has
- * the last whole (0.10.1; it waited for the app's loop to show it before, which left time for every other frame
- * only: 25-27 shown a second on the car). Three buffers: the one the screen shows (it keeps a reference until it has
- * uploaded it), the newest whole one, and the one filling; a newer picture replaces one not yet shown.
+ * Pictures come on the child's fd 4 as raw RGBA, w*h*4 bytes each; the child draws the next one once the app has
+ * taken the last for the screen (ack). 0.10.1 had it draw as soon as this end had the last whole: 60 pictures a
+ * second through the pipe for the ~30 the car shows, and on the car the app's loop took 6-10 ms a frame in place of
+ * 2-4, the games ran slower and the app was closed twice by the car while playing (0.10.2's log): back (0.10.3).
+ * Three buffers: the one the screen shows (it keeps a reference until it has uploaded it), the newest whole one,
+ * and the one filling.
  */
 const path = require('path');
 const cp = require('child_process');
@@ -73,7 +75,6 @@ class RemoteCore {
             if (this.fill === n) {
                 this.fill = 0; this.newest = this.into; this.rgba = this.bufs[this.newest]; this.frame = true;
                 this.into = [0, 1, 2].find((i) => i !== this.newest && i !== this.shown);
-                this._send({ t: 'ack' });
             }
         }
     }
@@ -82,6 +83,7 @@ class RemoteCore {
     ack() {
         this.frame = false; this.shown = this.newest;
         if (this.into === this.shown) this.into = [0, 1, 2].find((i) => i !== this.newest && i !== this.shown);
+        this._send({ t: 'ack' });
     }
     buttons(c, b) { this._send({ t: 'keys', c, b }); }
     pause(on, why) { this._send({ t: 'pause', on: !!on, why: why || '' }); }
