@@ -40,6 +40,8 @@ static void quietLog(struct mLogger* l, int category, enum mLogLevel level, cons
 static struct mLogger quiet = { .log = quietLog, .filter = NULL };
 static color_t* video = NULL;
 static unsigned vw = 240, vh = 160;
+static int sound = 0;
+#define SOUND_RATE 16000
 
 EXPORT(gba_alloc) void* gba_alloc(size_t n) { return malloc(n); }
 EXPORT(gba_free) void gba_free(void* p) { free(p); }
@@ -60,6 +62,9 @@ EXPORT(gba_load) int gba_load(void* rom, size_t n, const void* save, size_t save
 	/* the game's battery save lives in memory here (a copy of the one given, or empty): the type is found as it plays */
 	core->loadSave(core, VFileMemChunk(saveN ? save : NULL, saveN));
 	core->reset(core);
+	/* the sound, when the Arcade asks for it (0.10.6): mGBA's band-limited resampler straight to the rate it streams */
+	blip_set_rates(core->getAudioChannel(core, 0), core->frequency(core), SOUND_RATE);
+	blip_set_rates(core->getAudioChannel(core, 1), core->frequency(core), SOUND_RATE);
 	return 1;
 }
 
@@ -67,9 +72,30 @@ EXPORT(gba_frame) void gba_frame(int draw) {
 	if (!core) return;
 	((struct GBA*) core->board)->video.frameskipCounter = draw ? 0 : 1;
 	core->runFrame(core);
-	/* no sound on the car yet: let the samples go, so the buffers never fill */
-	blip_clear(core->getAudioChannel(core, 0));
-	blip_clear(core->getAudioChannel(core, 1));
+	/* the frame's sound: kept for gba_audio() when a phone listens, else let go, so the buffers never fill */
+	if (!sound) {
+		blip_clear(core->getAudioChannel(core, 0));
+		blip_clear(core->getAudioChannel(core, 1));
+	}
+}
+
+/* Sound (0.10.6, the owner: "i want retro audio"): gba_sound(1) keeps each frame's samples, gba_audio() hands them over
+ * as one channel (left and right mixed), 16-bit, SOUND_RATE a second; at most 1024 at a time (about 4 frames). */
+static int16_t stereo[2048], mono[1024];
+EXPORT(gba_sound) void gba_sound(int on) {
+	sound = on;
+	if (core) { blip_clear(core->getAudioChannel(core, 0)); blip_clear(core->getAudioChannel(core, 1)); }
+}
+EXPORT(gba_audio) int16_t* gba_audio(void) { return mono; }
+EXPORT(gba_audio_read) int gba_audio_read(void) {
+	if (!core) return 0;
+	int n = blip_samples_avail(core->getAudioChannel(core, 0));
+	if (n > 1024) n = 1024;
+	if (n <= 0) return 0;
+	blip_read_samples(core->getAudioChannel(core, 0), stereo, n, 1);
+	blip_read_samples(core->getAudioChannel(core, 1), stereo + 1, n, 1);
+	for (int i = 0; i < n; i++) mono[i] = (int16_t) (((int32_t) stereo[2 * i] + stereo[2 * i + 1]) >> 1);
+	return n;
 }
 
 EXPORT(gba_keys) void gba_keys(uint32_t k) { if (core) core->setKeys(core, k); }

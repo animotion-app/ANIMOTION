@@ -98,10 +98,11 @@ class Arcade {
         const p = Number(m.p);
         if (!(p >= 1 && p <= 4)) return;
         if (m.t === 'join') {
-            this.players[p] = { p, name: m.name, color: m.color, on: true, awayAt: 0 };
+            const was = this.players[p];
+            this.players[p] = { p, name: m.name, color: m.color, on: true, awayAt: 0, snd: was ? was.snd : undefined };
             this.log.info('arcade: P' + p + ' ' + m.name + (m.back ? ' back' : ' joined'));
             if (this.game && this.game.join) this.game.join(this.players[p]);
-            this._lobbyAll(); this._phoneMode(p);
+            this._lobbyAll(); this._phoneMode(p); this.retro.soundCheck();
             return;
         }
         if (m.t === 'leave') {
@@ -109,7 +110,7 @@ class Arcade {
             if (m.gone) delete this.players[p]; else { this.players[p].on = false; this.players[p].awayAt = Date.now(); }
             this.log.info('arcade: P' + p + (m.gone ? ' removed' : ' left'));
             if (this.game && this.game.leave) this.game.leave(p);
-            this._lobbyAll();
+            this._lobbyAll(); this.retro.soundCheck();
             return;
         }
         if (m.t === 'name') { if (this.players[p]) this.players[p].name = m.name; this._lobbyAll(); return; }
@@ -130,6 +131,10 @@ class Arcade {
             this._sendLog(p);
             return;
         }
+        // 0.10.6: the phone's speaker button ('snd': on or off), and "Play sound here" over a Retro gamepad ('sndhere'):
+        // a Retro game's sound goes to one phone (retro.js soundCheck)
+        if (m.t === 'snd') { this.players[p].snd = !!m.on; this.retro.soundCheck(); return; }
+        if (m.t === 'sndhere') { this.retro.soundHere(p); return; }
         // a Retro win counted from a phone ("WON +1" / "−" over its gamepad): the score on the cluster and the HUD
         if (m.t === 'tally') { if (this.view === 'retro') this.retro.tallyAdd(p, m.d); return; }
         if (m.t === 'in') {

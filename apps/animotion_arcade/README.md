@@ -30,8 +30,14 @@ becomes a controller; up to four players.
 
 Each phone plays its own player's sounds, like a controller's speaker: a game calls `api.sfx(p, name)` (one player; a
 computer player's 0 is ignored) or `api.sfxAll(name)`, and `server/arcade/phone.html` makes the sound with Web Audio
-(its `SFX` list). The speaker button on the phone turns it off. Retro games have no sound yet: the head unit's sound card
-is there but closed to apps (the Car check lists what may open it).
+(its `SFX` list). The speaker button on the phone turns it off.
+
+A retro game's own sound (0.10.6) goes to one phone, as the head unit's sound card is closed to apps (the Car check
+lists what may open it): `c.sound(on)` on each core (retro_core.js, gba_wasm.js) feeds a `Sound` (retro_sound.js: one
+channel, 16 kHz, mu-law); the game's process sends a chunk every 0.16 s (`aud`, with the game's speed `sp`), retro.js
+passes it to the sound phone (`soundTo`: the one that tapped "Play game sound here", else player 1, of those whose
+speaker button is on), and the phone page plays it 0.25 s ahead at the game's speed (`gameAudio`). No phone listening,
+the cores make no sound.
 
 ## On the cluster and the HUD (0.10.1, 0.10.2)
 

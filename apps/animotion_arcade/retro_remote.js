@@ -87,6 +87,8 @@ class RemoteCore {
     }
     buttons(c, b) { this._send({ t: 'keys', c, b }); }
     pause(on, why) { this._send({ t: 'pause', on: !!on, why: why || '' }); }
+    /** the game's sound for a phone (0.10.6): chunks come back as 'aud' */
+    sound(on) { this._send({ t: 'sound', on: !!on }); }
     saveNow(why) { this._send({ t: 'save', why }); }
     /** the game ends: saved first (why), then the process goes; stopped by force if it hangs */
     close(why) {

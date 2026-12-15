@@ -8,7 +8,7 @@
  *                               (the Cult-of-GBA open BIOS, MIT)
  *   SNES                        snes_core.js (SnesJs, MIT; no add-on chips: Super FX, DSP-1 and the like don't run)
  *   Master System / Game Gear   sms_core.js  (JSMoo's sms_gg, MIT; started straight from the cartridge: no Sega BIOS)
- * Sound is off in all of them (the car's sound path is still to be found).
+ * Sound (0.10.6): off until c.sound(on); then each frame's samples go to c.snd (retro_sound.js), for a phone to play.
  *
  *   const c = RetroCore.open(sys, romBuffer, sram)  sys: 'nes' | 'gb' | 'gba' | 'snes' | 'sms' | 'gg'
  *   c.w, c.h, c.rgba                              the picture (RGBA, opaque), updated by frame()
@@ -17,6 +17,7 @@
  *   c.buttons(player, bits)                       player 1 | 2, bits: BTN below
  *   c.save() -> object (JSON) ; c.load(object)    the whole machine, for "where you left off"
  *   c.sram() -> array                             the cartridge's battery memory (saved games inside the game)
+ *   c.sound(on)                                   the game's sound on (c.snd: a retro_sound.js Sound at 16 kHz) or off
  *   RetroCore.SYS[sys]                            what the library and the phone need to know about each console
  *   RetroCore.sysOf(name, buf)                    'nes' | 'gb' | 'gba' | 'snes' | 'sms' | 'gg' | null, from the file's
  *                                                 own header (and, for the SNES, Master System and Game Gear, its name)
@@ -24,6 +25,7 @@
  * Plain Node 8.
  */
 const Snap = require('./snap');
+const { Sound } = require('./retro_sound');
 
 const BTN = { up: 1, down: 2, left: 4, right: 8, a: 16, b: 32, start: 64, select: 128, x: 256, y: 512, l: 1024, r: 2048 };
 
@@ -49,7 +51,8 @@ class NesCore {
         this.sys = 'nes'; this.w = 256; this.h = 240;
         this.rgba = new Uint8Array(256 * 240 * 4);
         const out = new Uint32Array(this.rgba.buffer);
-        this.nes = new jsnes.NES({ emulateSound: false, onFrame: (buf) => {
+        this.snd = null;
+        this.nes = new jsnes.NES({ emulateSound: false, sampleRate: 16000, onAudioSample: (l, r) => { if (this.snd) this.snd.push((l + r) * 0.5); }, onFrame: (buf) => {
             // jsnes: 0xBBGGRR per pixel; RGBA bytes on a little-endian machine are 0xAABBGGRR as one word
             for (let i = 0; i < 61440; i++) out[i] = 0xFF000000 | buf[i];
         } });
@@ -58,6 +61,11 @@ class NesCore {
         this.K = jsnes.Controller;
     }
     frame() { this.nes.frame(); }
+    sound(on) {
+        const p = this.nes.papu;
+        this.snd = on ? new Sound(16000, 2.5) : null;
+        this.nes.opts.emulateSound = !!on; p.emulateSound = !!on; p.pendingAudioCycles = 0;
+    }
     buttons(player, bits) {
         const K = this.K;
         changed(this.held[player] || 0, bits, [[BTN.up, K.BUTTON_UP], [BTN.down, K.BUTTON_DOWN], [BTN.left, K.BUTTON_LEFT], [BTN.right, K.BUTTON_RIGHT], [BTN.a, K.BUTTON_A], [BTN.b, K.BUTTON_B], [BTN.start, K.BUTTON_START], [BTN.select, K.BUTTON_SELECT]],
@@ -85,6 +93,20 @@ class GbCore {
         gb.start();
         gb.stopEmulator &= 1;
         this.bits = 0;
+        // sound: its mixer's samples (about 44 kHz, left and right packed in one number) to this.snd instead of a speaker
+        this.snd = null;
+        const self = this;
+        gb.audioJIT = function () { if (self.snd) this.generateAudio(this.audioTicks); else this.generateAudioFake(this.audioTicks); this.audioTicks = 0; };
+        gb.outputAudio = function () {
+            const v = this.downsampleInput;
+            self.snd.push(((v >>> 16) + (v & 0xFFFF)) * this.downSampleInputDivider * 0.5 - 1);
+            this.downsampleInput = 0;
+        };
+    }
+    sound(on) {
+        const gb = this.gb;
+        gb.audioIndex = 0; gb.downsampleInput = 0;
+        this.snd = on ? new Sound(gb.clocksPerSecond / gb.audioResamplerFirstPassFactor, 0.9) : null;
     }
     frame() {
         const gb = this.gb;
@@ -132,6 +154,7 @@ class GbaCore {
         this.t = 0; this.bits = 0;
     }
     frame() { this.t += 16.74; this.emu.timerCallback(this.t); }
+    sound() { /* the JavaScript GBA core (only when WebAssembly can't run) stays silent */ }
     buttons(player, bits) {
         if (player !== 1) return;
         // IodineGBA's keys: A 0, B 1, select 2, start 3, right 4, left 5, up 6, down 7, R 8, L 9
@@ -176,10 +199,17 @@ class SnesCore {
         if (!s.loadRom(data, RetroCore.snesHiRom(data))) throw new Error('not a SNES game this player can run');
         s.reset(true);
         if (sram && sram.d && s.cart && s.cart.sram) s.cart.sram.set(Buffer.from(sram.d, 'base64').subarray(0, s.cart.sram.length));
+        this.snd = null;
     }
+    sound(on) { this.snd = on ? new Sound(32040, 1.0) : null; }
     frame(draw) {
         const s = this.snes;
         s.runFrame(draw === false);
+        const d = s.apu && s.apu.dsp;
+        if (d) {
+            if (this.snd) { const L = d.samplesL, R = d.samplesR, n = d.sampleOffset; for (let i = 0; i < n; i++) this.snd.push((L[i] + R[i]) * 0.5); }
+            d.sampleOffset = 0;
+        }
         if (draw === false) return;
         const px = s.ppu.pixelOutput, o = this.rgba;
         for (let y = 0; y < 224; y++) {
@@ -237,13 +267,17 @@ class SmsCore {
         this.rgba = new Uint8Array(this.w * this.h * 4);
         for (let i = 3; i < this.rgba.length; i += 4) this.rgba[i] = 255;
         const m = this.m = new M.SMSGG({ loaded: false, BIOS: null }, gg ? M.SMSGG_variants.GG : M.SMSGG_variants.SMS2, 0);
-        m.sn76489.output.set_audio_params(179208, 48000, 800, 5);           // its sound buffers (no sound played yet)
+        m.sn76489.output.set_audio_params(179208, 48000, 800, 5);           // a sample every 1/800 of a frame (48 kHz)
         m.load_ROM_from_RAM('game', new Uint8Array(rom.buffer, rom.byteOffset, rom.length));
         this._cart();
         this.pad = m.controller1_in;
         if (gg) m.bus.gg_joymap.start = 1;                                   // Game Gear Start: 0 when pressed
         this.bits = 0;
+        this.snd = null;
+        const self = this, o = m.sn76489.output, plain = o.sample;
+        o.sample = function (v) { if (!self.snd) return plain.call(this, v); this.next_buf_sample += this.clocks_per_sample; self.snd.push(v / 32768); };
     }
+    sound(on) { this.snd = on ? new Sound(800 * SYS.sms.fps, 1.2) : null; }
     _cart() { const mp = this.m.bus.mapper; mp.enable_bios = 0; mp.enable_cart = 1; }
     frame(draw) {
         const m = this.m;

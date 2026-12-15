@@ -22,6 +22,7 @@ const crypto = require('crypto');
 const R = require('./kit/record');
 const A = require('./art');
 const RetroCore = require('./retro_core');
+const SND_CHUNK = 2560;            // samples a chunk of sound for the phone: 0.16 s at 16 kHz (about 6 messages a second)
 const RemoteCore = require('./retro_remote');
 const Unzip = require('./unzip');
 const GAME_EXTS = ['nes', 'gb', 'gbc', 'gba', 'agb', 'sfc', 'smc', 'sms', 'gg'];
@@ -300,7 +301,9 @@ class Retro {
                     return;
                 }
                 if (this.core !== core) return;
+                if (ev === 'aud') { this._aud(m); return; }
                 if (ev === 'started') {
+                    this.sndOn = null; this.soundCheck(true);
                     this.log.info('retro: playing ' + g.name + (fresh ? ' from the start' : '') + ' (own process'
                         + (g.sys === 'gba' ? (core.engine === 'mgba' ? ', mGBA' : ', the JavaScript GBA core: ' + (core.why || '?')) : '') + ')');
                 } else if (ev === 'failed') {
@@ -335,6 +338,7 @@ class Retro {
             this.cost = 0; this.skip = false; this.oneSaid = false; this.oneFrom = 0;
             if (this.tallyGame !== g.id) { this.tally = {}; this.tallyGame = g.id; }
             g.played = Date.now(); this._saveLib();
+            this.sndOn = null; this.soundCheck(true);
             this.log.info('retro: playing ' + g.name + (fresh ? ' from the start' : '') + (this.inProc ? ' (in the app)' : '') + (g.sys === 'gba' ? (core.engine === 'mgba' ? ' (mGBA)' : ' (the JavaScript GBA core: ' + (RetroCore.gbaWhy || '?') + ')') : ''));
             return true;
         } catch (e) {
@@ -344,6 +348,36 @@ class Retro {
             return false;
         }
     }
+    /** 0.10.6 (the owner: "i want retro audio"): the game's sound goes to one phone, as its speaker: the one that asked
+     *  last ("Play sound here" over its gamepad, 'sndhere'), else the first player's, of those with their speaker button
+     *  on; none, and the game makes no sound at all (it costs its process a little: 0.1 ms a frame on the GBA, 1.5 on the
+     *  Master System). The phone plays it a quarter of a second behind (the line to it, and a little kept in hand). */
+    soundTo() {
+        const on = this.arcade._on().filter((pl) => pl.snd !== false);
+        if (!on.length) return 0;
+        if (this.sndWant && on.some((pl) => pl.p === this.sndWant)) return this.sndWant;
+        return on[0].p;
+    }
+    soundCheck(force) {
+        const p = this.game && this.core ? this.soundTo() : 0;
+        if (!force && p === this.sndP && (p > 0) === this.sndOn) return;
+        const was = this.sndP;
+        this.sndP = p;
+        if (this.core && this.core.sound && (force || (p > 0) !== this.sndOn)) { this.core.sound(p > 0); this.sndOn = p > 0; }
+        if (p !== was) {
+            const pl = this.arcade.players[p];
+            if (this.game) this.log.info('retro: sound ' + (p ? 'to ' + (pl ? pl.name : 'P' + p) + '\'s phone' : 'off (no phone with its speaker on)'));
+            [was, p].forEach((x) => { if (x && this.arcade.view === 'retro') this.arcade._phoneMode(x); });
+            this.sndSent = 0; this.sndAt = Date.now();
+        }
+    }
+    soundHere(p) { this.sndWant = p; const pl = this.arcade.players[p]; if (pl) pl.snd = true; this.soundCheck(); }
+    _aud(m) {
+        if (!this.sndP || !m || !m.d) return;
+        this.arcade.link.send({ to: this.sndP, t: 'aud', d: m.d, n: m.n, sp: m.sp || 1 });
+        this.sndSent = (this.sndSent || 0) + m.d.length;
+    }
+
     /** Where you left off, kept now (quitting, the car moving, the app going). */
     save(why) {
         if (!this.core || !this.game) return;
@@ -355,9 +389,9 @@ class Retro {
             this.log.info('retro: saved ' + this.game.name + (why ? ' (' + why + ')' : ''));
         } catch (e) { this.log.warn('retro: save failed: ' + e.message); }
     }
-    stop() { if (this.core && this.core.remote) this.core.close('closing'); else this.save('closing'); this.core = null; this.game = null; }
+    stop() { if (this.core && this.core.remote) this.core.close('closing'); else this.save('closing'); this.core = null; this.game = null; this.sndP = 0; this.sndOn = null; }
     /** Back to the lobby: where the game was kept first. */
-    quit() { if (this.core && this.core.remote) this.core.close('quit'); else this.save('quit'); this.core = null; this.game = null; }
+    quit() { if (this.core && this.core.remote) this.core.close('quit'); else this.save('quit'); this.core = null; this.game = null; this.sndP = 0; this.sndOn = null; }
     restart() { if (this.game) { const id = this.game.id; if (this.core && this.core.remote) this.core.close(''); this.core = null; this.play(id, true); } }
 
     /** Controller 1 and 2: the first two phones in the room. */
@@ -392,8 +426,8 @@ class Retro {
         if (!this.game) return null;
         const c = this.controllerOf(p);
         const sy = SYS[KIND(this.game)];
-        if (!c) return { mode: 'wait', text: 'Watching ' + this.game.name, sub: sy.players > 1 ? 'Two players can play at once.' : 'The ' + sy.name + ' has one player.' };
-        return { mode: 'pad', sys: this.game.sys, kind: KIND(this.game), pad: sy.pad, text: this.game.name, sub: 'Player ' + c, wins: this.tally[p] || 0 };
+        if (!c) return { mode: 'wait', text: 'Watching ' + this.game.name, sub: sy.players > 1 ? 'Two players can play at once.' : 'The ' + sy.name + ' has one player.', snd: this.sndP === p ? 1 : 0 };
+        return { mode: 'pad', sys: this.game.sys, kind: KIND(this.game), pad: sy.pad, text: this.game.name, sub: 'Player ' + c, wins: this.tally[p] || 0, snd: this.sndP === p ? 1 : 0 };
     }
 
     /** The console's clock: about 60 frames a second, frozen while the car moves. Only the last frame of a tick is
@@ -430,6 +464,7 @@ class Retro {
             const draw = n === want - 1 && !(this.skip && (this.skipOdd = !this.skipOdd));
             const t0 = Date.now();
             try { this.core.frame(draw); } catch (e) { this.log.error('retro: the game stopped: ' + (e && e.message || e)); this.core = null; this.saveMsg = 'The game stopped'; this.saveMsgAt = Date.now(); return; }
+            if (this.core.snd && this.core.snd.avail() >= SND_CHUNK) { const k = this.core.snd.take(); if (k) this._aud(k); }
             if (draw) { drew = true; this.cost = this.cost * 0.95 + (Date.now() - t0) * 0.05; }
             this.acc -= per; n++; this.frames++;
         }
@@ -478,7 +513,8 @@ class Retro {
         const now = Date.now(), span = Math.max(0.5, (now - pf.at) / 1000), lat = this.arcade.latReport ? this.arcade.latReport() : '';
         this.log.info('retro perf: ' + SYS[KIND(this.game)].label + ' (own process) ' + (r.ran / r.span).toFixed(1) + ' frames a second run (a frame ' + r.cost.toFixed(1) + ' ms), '
             + (pf.shown / span).toFixed(1) + ' shown, loop every ' + (pf.gapSum / Math.max(1, pf.gaps) * 1000).toFixed(1) + ' ms (longest ' + Math.round(pf.gapMax * 1000) + ')'
-            + (lat ? ', phone round trip ' + lat : '') + ', memory ' + memLine(r.rss));
+            + (lat ? ', phone round trip ' + lat : '') + ', memory ' + memLine(r.rss)
+            + (this.sndP ? ', sound to P' + this.sndP + ' ' + Math.round((this.sndSent || 0) / 1024 / Math.max(1, (now - (this.sndAt || now)) / 1000)) + ' KB/s' : ', no sound'));
         this.perf = { at: now, ran: 0, shown: 0, gaps: 0, gapSum: 0, gapMax: 0, costMax: 0 };
     }
     /** For the log: a game whose picture stays one colour for 15 s after it starts (a black screen: a game this

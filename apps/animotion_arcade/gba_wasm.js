@@ -67,7 +67,7 @@ const MAP = [[16, 0], [32, 1], [128, 2], [64, 3], [8, 4], [4, 5], [1, 6], [2, 7]
 
 class Core {
     constructor(rom, sram, log) {
-        this.sys = 'gba'; this.engine = 'mgba';
+        this.sys = 'gba'; this.engine = 'mgba'; this.snd = null;
         const x = this.x = instantiate(log);
         this.romPtr = x.gba_alloc(rom.length);
         new Uint8Array(x.memory.buffer, this.romPtr, rom.length).set(rom);
@@ -85,10 +85,21 @@ class Core {
     frame(draw) {
         const x = this.x;
         x.gba_frame(draw === false ? 0 : 1);          // not drawn: mGBA skips drawing the frame (the game runs on)
+        if (this.snd) {
+            const n = x.gba_audio_read();
+            if (n) this.snd.pushI16(new Int16Array(x.memory.buffer, x.gba_audio(), n), n);
+        }
         if (draw !== false) {
             const p = x.gba_video();
             this.rgba.set(new Uint8Array(x.memory.buffer, p, this.rgba.length));
         }
+    }
+    /** Sound (0.10.6): mGBA resamples to 16 kHz itself (gba_wasm.c); an older gba.wasm without it stays silent. */
+    sound(on) {
+        const x = this.x;
+        if (!x.gba_sound) { this.snd = null; return; }
+        x.gba_sound(on ? 1 : 0);
+        this.snd = on ? new (require('./retro_sound').Sound)(16000, 1) : null;
     }
     buttons(player, bits) {
         if (player !== 1) return;

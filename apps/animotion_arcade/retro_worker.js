@@ -12,6 +12,7 @@
  * Messages from the app (IPC):
  *   { t:'open', sys, rom, sram, state, fresh }   rom: the game file; sram / state: where its saves live
  *   { t:'keys', c, b }   { t:'ack' }   { t:'pause', on, why }   { t:'save', why }   { t:'quit', why }
+ *   { t:'sound', on }    (0.10.6) the game's sound for a phone: { t:'aud', d, n, sp } to the app every SND_CHUNK samples
  * To the app:
  *   { t:'started', w, h, engine, why }   { t:'failed', err }   { t:'saved', why, ok, err }   { t:'log', l }
  *   { t:'perf', ran, drawn, cost, span }   (every 10 s: frames run and drawn, ms a frame)
@@ -21,7 +22,8 @@ const net = require('net');
 const RetroCore = require('./retro_core');
 
 let core = null, opt = null, per = 1000 / 60, paused = false, ready = true, out = null;
-let t0 = 0, n = 0, timer = null, sinceSave = 0;
+let t0 = 0, n = 0, timer = null, sinceSave = 0, wantSound = false;
+const SND_CHUNK = 2560;            // 0.16 s at 16 kHz (retro_sound.js), already as text: the app only passes it on
 const pf = { at: Date.now(), ran: 0, drawn: 0, cost: 0 };
 
 function send(m) { try { process.send(m); } catch (e) { /* the app is gone */ } }
@@ -47,6 +49,7 @@ function open(m) {
         core = RetroCore.open(m.sys, rom, sram && sram.length ? sram : null);
         if (!m.fresh) { try { core.load(JSON.parse(fs.readFileSync(m.state, 'utf8'))); } catch (e) { /* no save: from the start */ } }
         per = 1000 / RetroCore.SYS[m.sys].fps;
+        if (wantSound && core.sound) core.sound(true);
         send({ t: 'started', w: core.w, h: core.h, engine: core.engine || '', why: RetroCore.gbaWhy || '' });
         t0 = Date.now(); n = 0;
         step();
@@ -54,6 +57,19 @@ function open(m) {
         send({ t: 'failed', err: String(e && e.stack || e) });
         setTimeout(() => process.exit(1), 50);
     }
+}
+
+/** 0.10.6: how fast the game ran over its last ~2 s of sound (1 = its console's speed): the phone plays the sound that
+ *  much slower (down to 85%), so a game the car can't run at full speed is heard slowed, not broken up by gaps. */
+let sndHist = [];
+function sndSpeed(n) {
+    const now = Date.now();
+    sndHist.push([now, n]);
+    if (sndHist.length > 13) sndHist.shift();
+    if (sndHist.length < 4) return 1;
+    let sum = 0; for (let i = 1; i < sndHist.length; i++) sum += sndHist[i][1];
+    const sp = sum / 16000 / Math.max(0.05, (now - sndHist[0][0]) / 1000);
+    return Math.round(Math.max(0.5, Math.min(1.1, sp)) * 1000) / 1000;
 }
 
 /** One turn of the clock: the frames due (at most 3; further behind, it carries on from now), the last one drawn
@@ -82,7 +98,7 @@ function step() {
     timer = null;
     if (!core) return;
     const now = Date.now();
-    if (paused) { t0 = now; n = 0; timer = setTimeout(step, 50); return; }
+    if (paused) { t0 = now; n = 0; if (core.snd) core.snd.take(); sndHist = []; timer = setTimeout(step, 50); return; }
     let due = Math.floor((now - t0) / per) - n;
     if (due > 3) { n = Math.floor((now - t0) / per) - 1; due = 1; }
     for (let i = 0; i < due; i++) {
@@ -98,6 +114,7 @@ function step() {
         if (core.diag && !diagSaid && core.snes && core.snes.cpu) pcs.add(core.snes.cpu.r[1] * 65536 + core.snes.cpu.br[4]);
         if (++sinceSave >= 3600) { sinceSave = 0; save('every minute'); }
     }
+    if (core.snd && core.snd.avail() >= SND_CHUNK) { const k = core.snd.take(); if (k) send({ t: 'aud', d: k.d, n: k.n, sp: sndSpeed(k.n) }); }
     const t = Date.now();
     // 0.10.4: how fast the game ran, every 2 s, so the app gives the cluster's picture less while the game falls behind
     pace.ran += n;
@@ -114,6 +131,7 @@ process.on('message', (m) => {
     if (m.t === 'open') open(m);
     else if (m.t === 'keys') { if (core) core.buttons(m.c, m.b); }
     else if (m.t === 'ack') ready = true;
+    else if (m.t === 'sound') { wantSound = !!m.on; sndHist = []; if (core && core.sound) core.sound(wantSound); }
     else if (m.t === 'pause') { const was = paused; paused = !!m.on; if (paused && !was && m.why) save(m.why); }
     else if (m.t === 'save') save(m.why);
     else if (m.t === 'quit') { if (m.why) save(m.why); core = null; process.exit(0); }

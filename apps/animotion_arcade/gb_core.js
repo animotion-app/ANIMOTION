@@ -4,7 +4,7 @@
 // (not strict mode: the core was written for a sloppy-mode page)
 // GameBoyIO.js's settings: sound off, no boot ROM, Game Boy Color mode first, colourised original Game Boy games, typed
 // arrays, one emulator iteration per frame (1000 / 59.7275 ms), browser scaling (none here), no smoothing
-var settings = [false, false, false, 1, true, false, 16.7427, 10, 20, false, false, false, false, false, [false, false, false, false]];
+var settings = [false, false, false, 1, true, false, 16.7427, 10, 20, false, false, false, false, false, [true, true, true, true]];   // [14]: the four sound channels (0.10.6: on; only heard when retro_core.js asks for the sound)
 var cout = function () {};
 var pause = function () {};
 var initNewCanvas = function () {};      // GameBoyIO.js resizes its page's canvas here
