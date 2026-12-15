@@ -282,7 +282,9 @@ if (require.main === module) {
             let lay;
             try { lay = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (e) { console.log('X ' + app + '/' + f + ': ' + e.message); worst = 'crash'; return; }
             (lay.widgets || []).forEach((w) => {
-                const src = w.type === 'gbpic' && w.fx === 'saiyan' ? require('../shared/gbdash').gbgoku : shaders[w.type];
+                const GBK = require('../shared/gbkdash'), GBD = require('../shared/gbdash');
+                const src = w.type === 'gbpic' && w.fx === 'saiyan' ? GBD.gbgoku : w.type === 'gbpic' && w.fx === 'bat' ? GBK.gbkpic : w.type === 'gbdash' && w.skin === 'bat' ? GBD.gbdashBat : w.type === 'gbdash' && w.skin === 'mystic' ? GBD.gbdashMystic
+                    : w.type === 'gbpic' && w.fx === 'strange' ? require('../shared/gbsdash').gbspic : w.type === 'gbsfx' ? require('../shared/gbsdash')[w.hud ? 'gbsfxHud' : 'gbsfx'] : GBK[w.type] || shaders[w.type];
                 if (!src) return;
                 if (compiler && !(w.type in compiled)) {
                     const b = compile(src);

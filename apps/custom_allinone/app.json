@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "The next generation of custom clusters, HUDs and screens, all at your fingertips. ANIMOTION brings your BMW to life with animated themes that move with the car: speed, revs, gear, drive mode and your music, all live. Pick a world for your cluster: Mario's haunted night sky, Beerus in deep space, Batman's city with a billowing cape, SpiderMan swinging over a sunset skyline, the Joker's neon city under helicopter searchlights, or the Game Boi consoles. Your head-up display matches it in one tap, and the centre screen gets a full-screen design to go with it. Switch to Sport and the themes change with you, with night falling, lights blazing and rev bars appearing. Send your own picture or video from your phone, follow the lyrics of the song playing on your HUD, and open Waze right inside your theme with the BC button. One app. Every screen. Your style.",
-  "version": "1.9.67",
+  "version": "1.9.76",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -41,6 +41,8 @@
     "garland.js",
     "gbdash.js",
     "gbcdash.js",
+    "gbkdash.js",
+    "gbsdash.js",
     "bsdash.js",
     "citydash.js",
     "spiderdash.js",
@@ -178,6 +180,10 @@
       "_optional": "directions on the HUD: whether Android Auto is guiding",
       "_instances": "AndroidAutoProjectedManagerInst1",
       "projectedGuidanceActive": "rs"
+    },
+    "de.bmw.infotainment.controlelements.FrontCCU": {
+      "statusRotaryEncoderState": "rs",
+      "_optional": "the iDrive controller through the car's own messages (when the renderer passes none on)"
     }
   },
   "screens": [
@@ -219,6 +225,14 @@
         [
           "gbb",
           "Game Boi Goku"
+        ],
+        [
+          "gbk",
+          "Game Boi Batman"
+        ],
+        [
+          "gbs",
+          "Game Boi Doctor Strange"
         ],
         [
           "bs",
@@ -277,6 +291,14 @@
           "Game Boi Goku"
         ],
         [
+          "gbk",
+          "Game Boi Batman"
+        ],
+        [
+          "gbs",
+          "Game Boi Doctor Strange"
+        ],
+        [
           "bs",
           "Beerus Space"
         ],
@@ -321,6 +343,14 @@
           "Game Boi Goku"
         ],
         [
+          "gbk",
+          "Game Boi Batman"
+        ],
+        [
+          "gbs",
+          "Game Boi Doctor Strange"
+        ],
+        [
           "bs",
           "Beerus Space"
         ],
@@ -363,6 +393,14 @@
         [
           "gbb",
           "Game Boi Goku"
+        ],
+        [
+          "gbk",
+          "Game Boi Batman"
+        ],
+        [
+          "gbs",
+          "Game Boi Doctor Strange"
         ],
         [
           "bs",
@@ -1029,6 +1067,14 @@
           "Game Boi Goku"
         ],
         [
+          "gbk",
+          "Game Boi Batman (black, bats, storm in Sport)"
+        ],
+        [
+          "gbs",
+          "Game Boi Doctor Strange (gold magic, portal in Sport)"
+        ],
+        [
           "pocket",
           "Pocket Dash (mascot, water temp)"
         ],
@@ -1203,6 +1249,12 @@
       "default": true
     },
     {
+      "key": "hud_gbkBats",
+      "label": "HUD: Bats flying round the Game Boi Batman HUD",
+      "type": "bool",
+      "default": true
+    },
+    {
       "key": "hud_wazeShow",
       "label": "HUD: Waze's map on the HUD",
       "type": "bool",
@@ -1253,6 +1305,14 @@
         [
           "gbb",
           "Game Boi Goku"
+        ],
+        [
+          "gbk",
+          "Game Boi Batman"
+        ],
+        [
+          "gbs",
+          "Game Boi Doctor Strange"
         ],
         [
           "bs",
@@ -1313,6 +1373,14 @@
           "Game Boi Goku"
         ],
         [
+          "gbk",
+          "Game Boi Batman"
+        ],
+        [
+          "gbs",
+          "Game Boi Doctor Strange"
+        ],
+        [
           "bs",
           "Beerus Space"
         ],
@@ -1365,6 +1433,14 @@
           "Game Boi Goku"
         ],
         [
+          "gbk",
+          "Game Boi Batman"
+        ],
+        [
+          "gbs",
+          "Game Boi Doctor Strange"
+        ],
+        [
           "bs",
           "Beerus Space"
         ],
@@ -1415,6 +1491,14 @@
         [
           "gbb",
           "Game Boi Goku"
+        ],
+        [
+          "gbk",
+          "Game Boi Batman"
+        ],
+        [
+          "gbs",
+          "Game Boi Doctor Strange"
         ],
         [
           "bs",

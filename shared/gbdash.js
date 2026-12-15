@@ -59,6 +59,8 @@ const LCDS = {
     amber: [[242, 178, 58], [211, 150, 40]],
     grey:  [[178, 186, 182], [152, 160, 157]],     // Game Boi Goku in Comfort
     blue:  [[102, 186, 255], [78, 156, 226]],      // Game Boi Goku in Sport
+    bat:   [[9, 9, 8], [44, 38, 14]],
+    mystic: [[10, 8, 16], [52, 36, 14]],           // Game Boi Doctor Strange in Comfort (its portal brings its own purple)               // Game Boi Batman: a black LCD, its unlit segments dim yellow (its ink is yellow)
 };
 const INK = [16, 24, 10];
 const f = (n) => (+n).toFixed(4);
@@ -109,7 +111,8 @@ const BZ = [G.BEZEL[0] - 4, G.BEZEL[1] - 4, G.BEZEL[2] + 4, G.BEZEL[3] + 4];
 const inBox = (b, parent) => '/*@area ' + (((b[2] - b[0]) * (b[3] - b[1])) / (parent ? (parent[2] - parent[0]) * (parent[3] - parent[1]) : LW * LH)).toFixed(4) + '*/ if (p.x > ' + f(b[0]) + ' && p.x < ' + f(b[2]) + ' && p.y > ' + f(b[1]) + ' && p.y < ' + f(b[3]) + ')';
 const rbox = (b) => 'sdBox(p, vec2(' + f((b[0] + b[2]) / 2) + ', ' + f((b[1] + b[3]) / 2) + '), vec2(' + f((b[2] - b[0]) / 2) + ', ' + f((b[3] - b[1]) / 2) + '), ' + f(b[4] || 0) + ')';
 
-const segBar = (b, frac, hot) => {
+const segBar = (b, frac, hot, off) => {
+    off = off || 'u_off.rgb';
     const [x, y, w, h, n] = b, gap = 5, sw = (w - gap * (n - 1)) / n;
     return [
         '    {',
@@ -117,68 +120,96 @@ const segBar = (b, frac, hot) => {
         '        float i = floor(dx / ' + f(sw + gap) + ');',
         '        float m = step(0.0, dx) * step(dx, ' + f(w) + ') * step(mod(dx, ' + f(sw + gap) + '), ' + f(sw) + ') * step(' + f(y) + ', p.y) * step(p.y, ' + f(y + h) + ');',
         '        float on = step(i + 0.5, floor(clamp(' + frac + ', 0.0, 1.0) * ' + f(n) + ' + 0.5));',
-        '        vec3 lit = mix(INK, u_off.rgb, ' + hot + ');',
-        '        c = mix(c, mix(u_off.rgb, lit, on), m);',
+        '        vec3 lit = mix(INK, ' + off + ', ' + hot + ');',
+        '        c = mix(c, mix(' + off + ', lit, on), m);',
         '    }',
     ];
 };
 
-const DASH_FS = [
+// the console's colours (GLSL vec3s): Game Boi's grey handheld; SKINS.bat is Game Boi Batman's black one, its LCD dark and
+// its ink (the lit segments, the frames, the road and the car) yellow
+const SKIN_GREY = {
+    ink: v3(INK), body: 'vec3(0.847, 0.847, 0.831)', dpadShadow: 'vec3(0.612, 0.612, 0.596)', dpad: 'vec3(0.184, 0.184, 0.208)',
+    btnShadow: 'vec3(0.612, 0.612, 0.596)', btn: 'vec3(0.659, 0.196, 0.369)', btnRim: 'vec3(0.431, 0.122, 0.239)', pill: 'vec3(0.706, 0.706, 0.722)',
+    grill: 'vec3(0.184, 0.184, 0.208)', bezel: 'vec3(0.294, 0.294, 0.341)', bezelRim: 'vec3(0.165, 0.165, 0.188)',
+};
+const SKINS = {
+    grey: SKIN_GREY,
+    bat: {
+        ink: v3([255, 212, 51]), body: v3([20, 20, 24]), dpadShadow: v3([4, 4, 6]), dpad: v3([54, 54, 62]),
+        btnShadow: v3([4, 4, 6]), btn: v3([255, 204, 40]), btnRim: v3([168, 124, 10]), pill: v3([58, 58, 66]),
+        grill: v3([4, 4, 6]), bezel: v3([40, 40, 46]), bezelRim: v3([10, 10, 12]),
+    },
+};
+// A skin with "portal": two palettes, its colours mixed per pixel by how far the point is inside u_portal (x, y, radius, soft
+// edge; panel px): Game Boi Doctor Strange's portal turns the console from one to the other as it opens (shared/gbsdash.js)
+const portalSkin = (A, B) => {
+    const mixed = {};
+    Object.keys(A).forEach((k) => { mixed[k] = 'mix(' + A[k] + ', ' + B[k] + ', pw)'; });
+    mixed.portal = true;
+    return mixed;
+};
+const dashFs = (K) => [
     'precision highp float;',
     'uniform vec4 u_d;', 'uniform vec4 u_e;', 'uniform vec4 u_lcd;', 'uniform vec4 u_off;',
+].concat(K.portal ? ['uniform vec4 u_portal;'] : [], [
     'varying vec2 v_uv;',
-    'const vec3 INK = ' + v3(INK) + ';',
-].concat(COMMON, rowFn('carRow', CAR_ROWS), [
+    K.portal ? 'vec3 INK;' : 'const vec3 INK = ' + K.ink + ';',
+]).concat(COMMON, rowFn('carRow', CAR_ROWS), [
     'void main() {',
     '    vec2 p = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
     '    ' + widen('p.x', 'u_e.x'),                                                 // widened for the Waze window
-    '    vec3 c = vec3(0.847, 0.847, 0.831);',                                     // the body
+].concat(K.portal ? [
+    '    float pw = 1.0 - smoothstep(u_portal.z - u_portal.w, u_portal.z, length(p - u_portal.xy));',
+    '    INK = ' + K.ink + ';',
+] : [], [
+    '    vec3 c = ' + K.body + ';',                                     // the body
     // the d-pad: a shadow, then the cross (only round it)
     '    ' + inBox([G.DPAD.cx - G.DPAD.len / 2 - 8, G.DPAD.cy - G.DPAD.len / 2 - 8, G.DPAD.cx + G.DPAD.len / 2 + 10, G.DPAD.cy + G.DPAD.len / 2 + 10]) + ' {',
     '    for (int k = 0; k < 2; k++) {',
     '        vec2 o = k == 0 ? vec2(6.0) : vec2(0.0);',
     '        vec2 dc = vec2(' + f(G.DPAD.cx) + ', ' + f(G.DPAD.cy) + ') + o;',
     '        float d = min(sdBox(p, dc, vec2(' + f(G.DPAD.thick / 2) + ', ' + f(G.DPAD.len / 2) + '), ' + f(G.DPAD.r) + '), sdBox(p, dc, vec2(' + f(G.DPAD.len / 2) + ', ' + f(G.DPAD.thick / 2) + '), ' + f(G.DPAD.r) + '));',
-    '        c = mix(c, k == 0 ? vec3(0.612, 0.612, 0.596) : vec3(0.184, 0.184, 0.208), cv(d));',
+    '        c = mix(c, k == 0 ? ' + K.dpadShadow + ' : ' + K.dpad + ', cv(d));',
     '    }',
     '    }',
     // A and B: shadow, button, darker rim (only round them)
     '    ' + inBox([G.BTN_B[0] - G.BTN_B[2] - 8, G.BTN_A[1] - G.BTN_A[2] - 8, G.BTN_A[0] + G.BTN_A[2] + 10, G.BTN_B[1] + G.BTN_B[2] + 12]) + ' {',
     '    for (int k = 0; k < 2; k++) {',
     '        vec3 b = k == 0 ? vec3(' + G.BTN_A.map(f).join(', ') + ') : vec3(' + G.BTN_B.map(f).join(', ') + ');',
-    '        c = mix(c, vec3(0.612, 0.612, 0.596), cv(length(p - b.xy - vec2(4.0, 6.0)) - b.z));',
+    '        c = mix(c, ' + K.btnShadow + ', cv(length(p - b.xy - vec2(4.0, 6.0)) - b.z));',
     '        float d = length(p - b.xy) - b.z;',
-    '        c = mix(c, vec3(0.659, 0.196, 0.369), cv(d));',
-    '        c = mix(c, vec3(0.431, 0.122, 0.239), cv(abs(d + 2.0) - 2.0));',
+    '        c = mix(c, ' + K.btn + ', cv(d));',
+    '        c = mix(c, ' + K.btnRim + ', cv(abs(d + 2.0) - 2.0));',
     '    }',
     '    }',
     // SELECT / START
-    '    c = mix(c, vec3(0.706, 0.706, 0.722), cv(' + rbox(G.PILLS[0].concat([8])) + '));',
-    '    c = mix(c, vec3(0.706, 0.706, 0.722), cv(' + rbox(G.PILLS[1].concat([8])) + '));',
+    '    c = mix(c, ' + K.pill + ', cv(' + rbox(G.PILLS[0].concat([8])) + '));',
+    '    c = mix(c, ' + K.pill + ', cv(' + rbox(G.PILLS[1].concat([8])) + '));',
     // the speaker slots: six bars leaning 30 degrees (only round them)
     '    ' + inBox([G.GRILL.x - 28, G.GRILL.y - 41, G.GRILL.x + (G.GRILL.n - 1) * G.GRILL.step + 28, G.GRILL.y + 41]) + ' {',
     '    for (int k = 0; k < ' + G.GRILL.n + '; k++) {',
     '        vec2 q = p - vec2(' + f(G.GRILL.x) + ' + float(k) * ' + f(G.GRILL.step) + ', ' + f(G.GRILL.y) + ');',
     '        q = vec2(0.8660 * q.x + 0.5 * q.y, -0.5 * q.x + 0.8660 * q.y);',
-    '        c = mix(c, vec3(0.184, 0.184, 0.208), cv(sdBox(q, vec2(0.0), vec2(' + f(G.GRILL.w / 2) + ', ' + f(G.GRILL.h / 2) + '), 4.0)));',
+    '        c = mix(c, ' + K.grill + ', cv(sdBox(q, vec2(0.0), vec2(' + f(G.GRILL.w / 2) + ', ' + f(G.GRILL.h / 2) + '), 4.0)));',
     '    }',
     '    }',
     // the bezel and everything in it (only inside its box: outside it all of this left the body as it was)
     '    ' + inBox(BZ) + ' {',
     '    float sb = ' + rbox(G.BEZEL) + ';',
-    '    c = mix(c, vec3(0.294, 0.294, 0.341), cv(sb));',
-    '    c = mix(c, vec3(0.165, 0.165, 0.188), cv(abs(sb + 2.0) - 2.0));',
+    '    c = mix(c, ' + K.bezel + ', cv(sb));',
+    '    c = mix(c, ' + K.bezelRim + ', cv(abs(sb + 2.0) - 2.0));',
     '    float led = length(p - vec2(' + f(G.LED[0]) + ', ' + f(G.LED[1]) + ')) - ' + f(G.LED[2]) + ';',
     '    c = mix(c, mix(vec3(0.910, 0.200, 0.169), vec3(0.478, 0.165, 0.149), u_e.y), cv(led));',
     // the LCD with its ink frame
     '    float sl = ' + rbox(G.LCD) + ';',
-    '    c = mix(c, u_lcd.rgb, cv(sl));',
+    '    c = mix(c, ' + (K.lcd || 'u_lcd.rgb') + ', cv(sl));',
     '    c = mix(c, INK, cv(abs(sl + 3.0) - 3.0));',
     // bars: rpm (dark segments; all of them pale while flashing), oil and fuel (pale while their warning is on)
 ].concat(
-    segBar(G.RPM_BAR, 'u_d.x / 8000.0', 'u_e.y'),
-    segBar(G.OIL_BAR, 'u_d.y', 'u_e.z'),
-    segBar(G.FUEL_BAR, 'u_d.z', 'u_e.w'),
+    segBar(G.RPM_BAR, 'u_d.x / 8000.0', 'u_e.y', K.off),
+    segBar(G.OIL_BAR, 'u_d.y', 'u_e.z', K.off),
+    segBar(G.FUEL_BAR, 'u_d.z', 'u_e.w', K.off),
     [
         // the gear box, the picture panel's frame (its picture is another layer)
         '    float gb = ' + rbox(G.GEAR_BOX.slice(0, 4).concat([0])) + ';',
@@ -199,7 +230,21 @@ const DASH_FS = [
         '    }',
         '    gl_FragColor = vec4(c, 1.0);',
         '}',
-    ])).join('\n');
+    ]))).join('\n');
+const DASH_FS = dashFs(SKIN_GREY);
+// Game Boi Doctor Strange: dark indigo with gold ink (Comfort); inside the portal (Sport) deep purple with violet ink and
+// pink buttons, the LCD purple-black
+SKINS.mysticA = {
+    ink: v3([255, 180, 58]), body: v3([22, 20, 30]), dpadShadow: v3([6, 5, 10]), dpad: v3([52, 48, 66]),
+    btnShadow: v3([6, 5, 10]), btn: v3([255, 170, 40]), btnRim: v3([170, 96, 10]), pill: v3([56, 52, 70]),
+    grill: v3([6, 5, 10]), bezel: v3([38, 34, 52]), bezelRim: v3([12, 10, 18]), lcd: 'u_lcd.rgb', off: 'u_off.rgb',
+};
+SKINS.mysticB = {
+    ink: v3([214, 150, 255]), body: v3([40, 14, 70]), dpadShadow: v3([16, 4, 30]), dpad: v3([90, 40, 140]),
+    btnShadow: v3([16, 4, 30]), btn: v3([255, 90, 230]), btnRim: v3([150, 30, 130]), pill: v3([80, 36, 120]),
+    grill: v3([16, 4, 30]), bezel: v3([60, 22, 100]), bezelRim: v3([20, 6, 36]), lcd: v3([16, 4, 30]), off: v3([62, 30, 92]),
+};
+SKINS.mystic = portalSkin(SKINS.mysticA, SKINS.mysticB);
 
 const PIC_FS = [
     'precision highp float;',
@@ -393,4 +438,4 @@ const HUD_FS = [
 // HUD geometry (800 x 480 target; only x 120..680, y 100..380 shows, and BMW draws its speed at x 120..350, y 235..380)
 const HUD = { BOX: [360, 236, 500, 360, 4], BAR: [140, 150, 520, 36, 20], SPEED: [510, 680] };
 
-module.exports = { gbdash: DASH_FS, gbpic: PIC_FS, gbgoku: GOKU_FS, gbhud: HUD_FS, LCDS, widen, layout: { LW, LH, G, PIC, HUD, DX, BX, MAP } };
+module.exports = { gbdash: DASH_FS, gbpic: PIC_FS, gbgoku: GOKU_FS, gbhud: HUD_FS, gbdashBat: dashFs(SKINS.bat), gbdashMystic: dashFs(SKINS.mystic), LCDS, SKINS, widen, util: { COMMON, rowFn, f, v3, BOLT_INK: boltInk, BOLT_FILL: boltFill }, layout: { LW, LH, G, PIC, HUD, DX, BX, MAP } };
