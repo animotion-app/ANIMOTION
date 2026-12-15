@@ -12,6 +12,9 @@
  *   GET  /v1/rooms/<id>/car?key=       the car's event stream (NDJSON, room.js)
  *   POST /v1/rooms/<id>/send?key=      { m: [messages] } from the car to the phones
  *   POST /v1/rooms/<id>/drop?key=      { p } a player out (0: everyone)
+ *   GET  /v1/rooms/<id>/cws?key=       the car's WebSocket (Arcade 0.10.7): the event stream's lines in, and
+ *                                      { m: [messages] } / { drop: p } out, on one kept-open connection: no request a
+ *                                      message (each was one: a wait for the last one's answer, and Cloudflare's count)
  *   GET  /v1/rooms/<id>/ws?pid=&name=  a phone's WebSocket
  *   GET  /j/<id>                       the controller page (phone.html)
  *   GET  /                             a short note
@@ -48,7 +51,7 @@ export default {
                 if (!r.ok) return json({ error: 'busy' }, 503);
                 return json({ room: id, key, join: url.origin + '/j/' + id });
             }
-            m = p.match(/^\/v1\/rooms\/([^/]+)\/(car|send|drop|ws)$/);
+            m = p.match(/^\/v1\/rooms\/([^/]+)\/(car|cws|send|drop|ws)$/);
             if (m) {
                 const id = cleanRoomId(m[1]);
                 if (!id) return json({ error: 'no such room' }, 404);
@@ -116,6 +119,28 @@ export class ArcadeRoom {
             id = this.core.carOpen(write, close);
             if (!this.ka) this.ka = setInterval(() => this.core.keepalive(), 15000);
             return new Response(ts.readable, { headers: { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+        }
+        if (what === 'cws') {
+            if (req.headers.get('Upgrade') !== 'websocket') return new Response('WebSocket only', { status: 426 });
+            const pair = new WebSocketPair();
+            const [client, server] = [pair[0], pair[1]];
+            server.accept();
+            let id = 0;
+            const write = (line) => { try { server.send(line); } catch (e) { this.core.carGone(id); } };
+            const close = () => { try { server.close(1000, 'another connection from the car'); } catch (e) { /* closed */ } };
+            id = this.core.carOpen(write, close);
+            if (!this.ka) this.ka = setInterval(() => this.core.keepalive(), 15000);
+            server.addEventListener('message', (ev) => {
+                let b = null;
+                try { b = JSON.parse(typeof ev.data === 'string' ? ev.data : ''); } catch (e) { return; }
+                if (!b) return;
+                if (Array.isArray(b.m)) this.core.carSend(b.m);
+                else if (b.drop !== undefined) this.core.carDrop(Number(b.drop) || 0);
+            });
+            const gone = () => this.core.carGone(id);
+            server.addEventListener('close', gone);
+            server.addEventListener('error', gone);
+            return new Response(null, { status: 101, webSocket: client });
         }
         if (what === 'send') {
             let b = null;

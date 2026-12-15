@@ -15,6 +15,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const cp = require('child_process');
+const http = require('http');
 
 function read(f, max) { try { return fs.readFileSync(f, 'utf8').slice(0, max || 600).trim(); } catch (e) { return '(' + (e.code || e.message) + ')'; } }
 function list(d) { try { return fs.readdirSync(d).slice(0, 40).join(' ') || '(empty)'; } catch (e) { return '(' + (e.code || e.message) + ')'; } }
@@ -31,7 +32,38 @@ function run(cmd, args, done) {
     } catch (e) { done('failed: ' + (e.code || e.message)); }
 }
 
-function check(dataDir, done) {
+/** 0.10.7: can a phone on the car's own Wi-Fi reach the app straight (no internet between them: the game's sound and
+ *  the controls a fraction of the delay)? Only a phone can tell: a tiny page on the car's network addresses for
+ *  2 minutes, the phone page shows links to it, and a phone that opens one is logged. Started only by the Car check. */
+let wifiServer = null;
+function wifiTest(log, done) {
+    const addrs = [];
+    const ifs = os.networkInterfaces() || {};
+    Object.keys(ifs).forEach((name) => (ifs[name] || []).forEach((a) => { if (a.family === 'IPv4' && !a.internal) addrs.push({ name, ip: a.address }); }));
+    const lines = ['Network: ' + (addrs.map((a) => a.name + ' ' + a.ip).join(', ') || 'no addresses')];
+    if (wifiServer) { try { wifiServer.close(); } catch (e) { /* closed */ } wifiServer = null; }
+    let srv;
+    try {
+        srv = http.createServer((req, res) => {
+            const who = (req.socket && req.socket.remoteAddress) || '?', at = req.headers.host || '?';
+            if (log) log('car check: a phone reached the car straight over its network: ' + who + ' opened http://' + at + req.url);
+            res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+            res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font:18px sans-serif;background:#0d0820;color:#fff;padding:24px">'
+                + '<h2 style="color:#5dff6a">This phone reached the car directly</h2><p>Over the car\'s own network (' + at + '), no internet in between.</p>'
+                + '<p>Go back to the Arcade and download the log for the developer.</p></body>');
+        });
+        srv.on('error', (e) => { lines.push('Wi-Fi test: the app can\'t listen (' + (e.code || e.message) + ')'); wifiServer = null; done(lines, []); });
+        srv.listen(0, '0.0.0.0', () => {
+            wifiServer = srv;
+            const port = srv.address().port, links = addrs.map((a) => 'http://' + a.ip + ':' + port + '/car-test');
+            lines.push('Wi-Fi test: the app listens on port ' + port + ' for 2 minutes. On the car\'s Wi-Fi, open one of the links below on this phone: if it loads, a direct link can work');
+            setTimeout(() => { if (wifiServer === srv) { try { srv.close(); } catch (e) { /* closed */ } wifiServer = null; } }, 120000);
+            done(lines, links);
+        });
+    } catch (e) { lines.push('Wi-Fi test: ' + e.message); done(lines, []); }
+}
+
+function check(dataDir, done, log) {
     const L = [];
     const cpus = os.cpus() || [];
     L.push('Processor: ' + process.arch + ', ' + cpus.length + ' x ' + (cpus[0] ? cpus[0].model + ' @ ' + cpus[0].speed + ' MHz' : '?'));
@@ -70,7 +102,7 @@ function check(dataDir, done) {
     L.push('App folder: ' + (dataDir || '?') + ' (writable ' + can(dataDir || '.', fs.constants.W_OK) + ')');
     run('uname', ['-a'], (u) => {
         L.push('Run a program (uname): ' + u);
-        run('id', [], (i) => { L.push('Runs as: ' + i); done(L.join('\n')); });
+        run('id', [], (i) => { L.push('Runs as: ' + i); wifiTest(log, (lines, links) => { lines.forEach((l) => L.push(l)); done(L.join('\n'), links); }); });
     });
 }
 

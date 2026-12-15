@@ -22,7 +22,21 @@ const crypto = require('crypto');
 const R = require('./kit/record');
 const A = require('./art');
 const RetroCore = require('./retro_core');
+/** 0.10.7: the garbage collector, once things have settled after a heavy moment (a game added from a phone, a game
+ *  started or ended): the car closed the app twice as games started (the log of 0.10.5: the app 88-118 MB, a game's
+ *  process up to 151 MB), and what Node hasn't cleaned up yet counts. global.gc where the app has it, else switched on. */
+let gcFn = null;
+function tidySoon() {
+    setTimeout(() => {
+        if (!gcFn) {
+            if (typeof global.gc === 'function') gcFn = global.gc;
+            else { try { require('v8').setFlagsFromString('--expose_gc'); gcFn = require('vm').runInNewContext('gc'); } catch (e) { gcFn = () => {}; } }
+        }
+        try { gcFn(); } catch (e) { /* ignore */ }
+    }, 1500);
+}
 const SND_CHUNK = 2560;            // samples a chunk of sound for the phone: 0.16 s at 16 kHz (about 6 messages a second)
+const SND_CHUNK_FAST = 960;        // 0.06 s, on the kept-open line to the room (link.fast(): 0.10.7)
 const RemoteCore = require('./retro_remote');
 const Unzip = require('./unzip');
 const GAME_EXTS = ['nes', 'gb', 'gbc', 'gba', 'agb', 'sfc', 'smc', 'sms', 'gg'];
@@ -155,6 +169,7 @@ class Retro {
             const r = this._add(up.name, buf);
             reply({ t: 'romdone', ok: !r.why, msg: r.why || ('Added ' + r.name + ' (' + SYS_NAME[KIND(r)] + ')') });
             this.arcade._lobbyAll();
+            buf = null; tidySoon();                     // (the game's bytes, and its pieces as they came: 0.10.7)
         }
     }
     _dropUpload(p) { const up = this.uploads[p]; delete this.uploads[p]; if (up && up.file) { try { fs.unlinkSync(up.file); } catch (e) { /* gone */ } } }
@@ -303,7 +318,7 @@ class Retro {
                 if (this.core !== core) return;
                 if (ev === 'aud') { this._aud(m); return; }
                 if (ev === 'started') {
-                    this.sndOn = null; this.soundCheck(true);
+                    this.sndOn = null; this.soundCheck(true); tidySoon();
                     this.log.info('retro: playing ' + g.name + (fresh ? ' from the start' : '') + ' (own process'
                         + (g.sys === 'gba' ? (core.engine === 'mgba' ? ', mGBA' : ', the JavaScript GBA core: ' + (core.why || '?')) : '') + ')');
                 } else if (ev === 'failed') {
@@ -363,7 +378,7 @@ class Retro {
         if (!force && p === this.sndP && (p > 0) === this.sndOn) return;
         const was = this.sndP;
         this.sndP = p;
-        if (this.core && this.core.sound && (force || (p > 0) !== this.sndOn)) { this.core.sound(p > 0); this.sndOn = p > 0; }
+        if (this.core && this.core.sound && (force || (p > 0) !== this.sndOn)) { this.sndFast = this.arcade.link.fast(); this.core.sound(p > 0, this._chunk()); this.sndOn = p > 0; }
         if (p !== was) {
             const pl = this.arcade.players[p];
             if (this.game) this.log.info('retro: sound ' + (p ? 'to ' + (pl ? pl.name : 'P' + p) + '\'s phone' : 'off (no phone with its speaker on)'));
@@ -371,6 +386,9 @@ class Retro {
             this.sndSent = 0; this.sndAt = Date.now();
         }
     }
+    /** samples a chunk of sound: small on the kept-open line to the room (sent at once: less to wait for), bigger when
+     *  each message is a request (0.10.7) */
+    _chunk() { return this.sndFast ? SND_CHUNK_FAST : SND_CHUNK; }
     soundHere(p) { this.sndWant = p; const pl = this.arcade.players[p]; if (pl) pl.snd = true; this.soundCheck(); }
     _aud(m) {
         if (!this.sndP || !m || !m.d) return;
@@ -389,9 +407,9 @@ class Retro {
             this.log.info('retro: saved ' + this.game.name + (why ? ' (' + why + ')' : ''));
         } catch (e) { this.log.warn('retro: save failed: ' + e.message); }
     }
-    stop() { if (this.core && this.core.remote) this.core.close('closing'); else this.save('closing'); this.core = null; this.game = null; this.sndP = 0; this.sndOn = null; }
+    stop() { tidySoon(); if (this.core && this.core.remote) this.core.close('closing'); else this.save('closing'); this.core = null; this.game = null; this.sndP = 0; this.sndOn = null; }
     /** Back to the lobby: where the game was kept first. */
-    quit() { if (this.core && this.core.remote) this.core.close('quit'); else this.save('quit'); this.core = null; this.game = null; this.sndP = 0; this.sndOn = null; }
+    quit() { tidySoon(); if (this.core && this.core.remote) this.core.close('quit'); else this.save('quit'); this.core = null; this.game = null; this.sndP = 0; this.sndOn = null; }
     restart() { if (this.game) { const id = this.game.id; if (this.core && this.core.remote) this.core.close(''); this.core = null; this.play(id, true); } }
 
     /** Controller 1 and 2: the first two phones in the room. */
@@ -434,6 +452,7 @@ class Retro {
      *  drawn; when the console costs too much to draw every frame (the SNES on a slow day), every other one is. */
     tick(dt, moving) {
         if (!this.core) return;
+        if (this.sndOn && this.core.sound && this.arcade.link.fast() !== this.sndFast) { this.sndFast = this.arcade.link.fast(); this.core.sound(true, this._chunk()); }
         if (this.core.remote) {
             const c = this.core;
             if (moving !== this.wasMoving) { this.wasMoving = moving; c.pause(moving, moving ? 'the car moved' : ''); }
@@ -464,7 +483,7 @@ class Retro {
             const draw = n === want - 1 && !(this.skip && (this.skipOdd = !this.skipOdd));
             const t0 = Date.now();
             try { this.core.frame(draw); } catch (e) { this.log.error('retro: the game stopped: ' + (e && e.message || e)); this.core = null; this.saveMsg = 'The game stopped'; this.saveMsgAt = Date.now(); return; }
-            if (this.core.snd && this.core.snd.avail() >= SND_CHUNK) { const k = this.core.snd.take(); if (k) this._aud(k); }
+            if (this.core.snd && this.core.snd.avail() >= this._chunk()) { const k = this.core.snd.take(); if (k) this._aud(k); }
             if (draw) { drew = true; this.cost = this.cost * 0.95 + (Date.now() - t0) * 0.05; }
             this.acc -= per; n++; this.frames++;
         }

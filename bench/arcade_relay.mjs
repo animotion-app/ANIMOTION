@@ -84,6 +84,7 @@ const server = http.createServer((req, res) => {
     req.on('data', (c) => chunks.push(c));
     req.on('end', async () => {
         let r;
+        if (LAT) await new Promise((ok) => setTimeout(ok, LAT));          // (the way in too: a request crosses the line as a WebSocket message does)
         try { r = await worker.fetch(toRequest(req, Buffer.concat(chunks)), env); } catch (e) { res.writeHead(500); res.end(String(e && e.stack || e)); return; }
         const h = {};
         r.headers.forEach((v, k) => { h[k] = v; });

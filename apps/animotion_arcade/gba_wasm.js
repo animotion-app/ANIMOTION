@@ -69,13 +69,21 @@ class Core {
     constructor(rom, sram, log) {
         this.sys = 'gba'; this.engine = 'mgba'; this.snd = null;
         const x = this.x = instantiate(log);
-        this.romPtr = x.gba_alloc(rom.length);
-        new Uint8Array(x.memory.buffer, this.romPtr, rom.length).set(rom);
+        // rom: the game's bytes, or { file } to read it straight into mGBA's memory (0.10.7: no copy of it in JavaScript)
+        const romLen = Buffer.isBuffer(rom) ? rom.length : fs.statSync(rom.file).size;
+        this.romPtr = x.gba_alloc(romLen);
+        if (!this.romPtr) throw new Error('no memory for a ' + Math.round(romLen / 1024) + ' KB game');
+        if (Buffer.isBuffer(rom)) new Uint8Array(x.memory.buffer, this.romPtr, romLen).set(rom);
+        else {
+            const fd = fs.openSync(rom.file, 'r'), into = Buffer.from(x.memory.buffer, this.romPtr, romLen);
+            try { let got = 0; while (got < romLen) { const k = fs.readSync(fd, into, got, Math.min(1 << 20, romLen - got), got); if (k <= 0) break; got += k; } }
+            finally { fs.closeSync(fd); }
+        }
         // the game's own battery save, given before it starts (mGBA's, or the raw bytes the older core kept: the same)
         const d = sram && sram.d ? Buffer.from(sram.d, 'base64') : null;
         let sp = 0;
         if (d && d.length) { sp = x.gba_alloc(d.length); new Uint8Array(x.memory.buffer, sp, d.length).set(d); }
-        const ok = x.gba_load(this.romPtr, rom.length, sp, d ? d.length : 0);
+        const ok = x.gba_load(this.romPtr, romLen, sp, d ? d.length : 0);
         if (sp) x.gba_free(sp);                          // (mGBA keeps its own copy)
         if (!ok) throw new Error('the Game Boy Advance would not start this game');
         this.w = x.gba_width(); this.h = x.gba_height();

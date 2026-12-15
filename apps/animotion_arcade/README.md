@@ -36,8 +36,9 @@ A retro game's own sound (0.10.6) goes to one phone, as the head unit's sound ca
 lists what may open it): `c.sound(on)` on each core (retro_core.js, gba_wasm.js) feeds a `Sound` (retro_sound.js: one
 channel, 16 kHz, mu-law); the game's process sends a chunk every 0.16 s (`aud`, with the game's speed `sp`), retro.js
 passes it to the sound phone (`soundTo`: the one that tapped "Play game sound here", else player 1, of those whose
-speaker button is on), and the phone page plays it 0.25 s ahead at the game's speed (`gameAudio`). No phone listening,
-the cores make no sound.
+speaker button is on), and the phone page plays it ahead by what the line needs (0.1-0.35 s, `GLEAD`) at the game's speed (`gameAudio`). No
+phone listening, the cores make no sound. 0.10.7: link.js keeps a WebSocket open to the room (`/cws`) and the sound
+goes in 0.06 s pieces on it (0.16 s when messages are requests).
 
 ## On the cluster and the HUD (0.10.1, 0.10.2)
 

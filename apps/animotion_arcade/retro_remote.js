@@ -26,7 +26,7 @@ class RemoteCore {
         this.bufs = null; this.fill = 0; this.into = 0; this.newest = -1; this.shown = -1; this.stderr = '';
         let child;
         try {
-            child = cp.fork(path.join(__dirname, 'retro_worker.js'), [], { stdio: ['ignore', 'ignore', 'pipe', 'ipc', 'pipe'], execArgv: [] });
+            child = cp.fork(path.join(__dirname, 'retro_worker.js'), [], { stdio: ['ignore', 'ignore', 'pipe', 'ipc', 'pipe'], execArgv: ['--expose-gc'] });   // (its tidy(): retro_worker.js)
         } catch (e) { this._fail('could not start: ' + (e && e.message || e), true); return; }
         this.child = child;
         child.on('error', (e) => { if (!this.started) this._fail('could not start: ' + (e && e.message || e), true); });
@@ -88,7 +88,7 @@ class RemoteCore {
     buttons(c, b) { this._send({ t: 'keys', c, b }); }
     pause(on, why) { this._send({ t: 'pause', on: !!on, why: why || '' }); }
     /** the game's sound for a phone (0.10.6): chunks come back as 'aud' */
-    sound(on) { this._send({ t: 'sound', on: !!on }); }
+    sound(on, chunk) { this._send({ t: 'sound', on: !!on, chunk: chunk || 0 }); }
     saveNow(why) { this._send({ t: 'save', why }); }
     /** the game ends: saved first (why), then the process goes; stopped by force if it hangs */
     close(why) {

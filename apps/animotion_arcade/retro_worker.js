@@ -22,8 +22,12 @@ const net = require('net');
 const RetroCore = require('./retro_core');
 
 let core = null, opt = null, per = 1000 / 60, paused = false, ready = true, out = null;
-let t0 = 0, n = 0, timer = null, sinceSave = 0, wantSound = false;
-const SND_CHUNK = 2560;            // 0.16 s at 16 kHz (retro_sound.js), already as text: the app only passes it on
+let t0 = 0, n = 0, timer = null, sinceSave = 0, wantSound = false, pics = null, picI = 0;
+/** The garbage collector now (this process is started with --expose-gc: retro_remote.js), after the heavy moments: the
+ *  game loaded, its saves written. Memory freed then isn't counted against the app while Node waits to get round to it. */
+function tidy() { if (typeof global.gc === 'function') { try { global.gc(); } catch (e) { /* ignore */ } } }
+let SND_CHUNK = 2560;              // samples a chunk, already as text (the app only passes it on): the app sets it,
+                                   // 960 (0.06 s) on the kept-open line to the room, 2560 (0.16 s) when messages are requests
 const pf = { at: Date.now(), ran: 0, drawn: 0, cost: 0 };
 
 function send(m) { try { process.send(m); } catch (e) { /* the app is gone */ } }
@@ -35,6 +39,7 @@ function save(why) {
         fs.writeFileSync(opt.state, JSON.stringify(core.save()));
         if (core.sram) { const s = core.sram(); if (s && s.length) fs.writeFileSync(opt.sram, JSON.stringify(s)); }
         send({ t: 'saved', why, ok: true });
+        tidy();
     } catch (e) { send({ t: 'saved', why, ok: false, err: String(e && e.message || e) }); }
 }
 
@@ -43,11 +48,17 @@ function open(m) {
     try {
         out = new net.Socket({ fd: 4, readable: false, writable: true });
         out.on('error', () => { out = null; });
-        const rom = fs.readFileSync(m.rom);
         let sram = null;
         try { sram = JSON.parse(fs.readFileSync(m.sram, 'utf8')); } catch (e) { /* none */ }
-        core = RetroCore.open(m.sys, rom, sram && sram.length ? sram : null);
+        // 0.10.7: a GBA game goes from its file straight into mGBA's memory (no copy of it in this process: the car
+        // closed the app with the game's process at 151 MB as Final Fantasy 6 started); the other consoles' cores
+        // take the file's bytes
+        core = RetroCore.openFile(m.sys, m.rom, sram && sram.length ? sram : null);
+        sram = null;
         if (!m.fresh) { try { core.load(JSON.parse(fs.readFileSync(m.state, 'utf8'))); } catch (e) { /* no save: from the start */ } }
+        const before = process.memoryUsage().rss;
+        tidy();
+        send({ t: 'log', l: 'retro: the game\'s process at ' + Math.round(before / 1048576) + ' MB after loading, ' + Math.round(process.memoryUsage().rss / 1048576) + ' MB tidied' });
         per = 1000 / RetroCore.SYS[m.sys].fps;
         if (wantSound && core.sound) core.sound(true);
         send({ t: 'started', w: core.w, h: core.h, engine: core.engine || '', why: RetroCore.gbaWhy || '' });
@@ -101,14 +112,21 @@ function step() {
     if (paused) { t0 = now; n = 0; if (core.snd) core.snd.take(); sndHist = []; timer = setTimeout(step, 50); return; }
     let due = Math.floor((now - t0) / per) - n;
     if (due > 3) { n = Math.floor((now - t0) / per) - 1; due = 1; }
+    let ranNow = 0;
     for (let i = 0; i < due; i++) {
         const draw = i === due - 1 && ready && !!out;
         const a = Date.now();
         try { core.frame(draw); } catch (e) { send({ t: 'failed', err: 'the game stopped: ' + String(e && e.message || e) }); core = null; return; }
-        pf.cost += Date.now() - a; pf.ran++; n++;
+        pf.cost += Date.now() - a; pf.ran++; n++; ranNow++;
         if (draw) {
             ready = false; pf.drawn++;
-            out.write(Buffer.from(core.rgba));         // a copy: the core draws into its own buffer again
+            // a copy (the core draws into its own buffer again), into one of two kept for it: one picture is in flight
+            // at a time (the next waits for the app's 'ack'), so two never clash (0.10.7: was a new one every frame,
+            // 5 MB a second for the garbage collector)
+            if (!pics || pics[0].length !== core.rgba.length) pics = [Buffer.alloc(core.rgba.length), Buffer.alloc(core.rgba.length)];
+            const pic = pics[picI ^= 1];
+            pic.set(core.rgba);
+            out.write(pic);
             if (core.diag && !diagSaid) oneColour();
         }
         if (core.diag && !diagSaid && core.snes && core.snes.cpu) pcs.add(core.snes.cpu.r[1] * 65536 + core.snes.cpu.br[4]);
@@ -117,7 +135,7 @@ function step() {
     if (core.snd && core.snd.avail() >= SND_CHUNK) { const k = core.snd.take(); if (k) send({ t: 'aud', d: k.d, n: k.n, sp: sndSpeed(k.n) }); }
     const t = Date.now();
     // 0.10.4: how fast the game ran, every 2 s, so the app gives the cluster's picture less while the game falls behind
-    pace.ran += n;
+    pace.ran += ranNow;          // (0.10.7: was n, the running total: the log's "the game ran 34275.6 of 59.7")
     if (t - pace.at >= 2000) { send({ t: 'pace', ran: pace.ran, span: (t - pace.at) / 1000 }); pace.at = t; pace.ran = 0; }
     if (t - pf.at >= 10000) {
         send({ t: 'perf', ran: pf.ran, drawn: pf.drawn, cost: pf.ran ? pf.cost / pf.ran : 0, span: (t - pf.at) / 1000, rss: process.memoryUsage().rss });
@@ -131,7 +149,11 @@ process.on('message', (m) => {
     if (m.t === 'open') open(m);
     else if (m.t === 'keys') { if (core) core.buttons(m.c, m.b); }
     else if (m.t === 'ack') ready = true;
-    else if (m.t === 'sound') { wantSound = !!m.on; sndHist = []; if (core && core.sound) core.sound(wantSound); }
+    else if (m.t === 'sound') {
+        if (m.chunk >= 320 && m.chunk <= 8000) SND_CHUNK = m.chunk | 0;
+        if (!!m.on === wantSound && core && core.snd) return;          // (only the chunk changed)
+        wantSound = !!m.on; sndHist = []; if (core && core.sound) core.sound(wantSound);
+    }
     else if (m.t === 'pause') { const was = paused; paused = !!m.on; if (paused && !was && m.why) save(m.why); }
     else if (m.t === 'save') save(m.why);
     else if (m.t === 'quit') { if (m.why) save(m.why); core = null; process.exit(0); }

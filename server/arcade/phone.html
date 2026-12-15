@@ -341,7 +341,12 @@
     if (m.t === 'cool') { coolUntil = performance.now() + (m.ms || 0); return; }
     if (m.t === 'guessed') { addGuess(m.text, m.ok ? 'ok' : m.close ? 'close' : ''); return; }
     if (m.t === 'romprog') { $('addbar').style.display = 'block'; $('addbar').firstChild.style.width = (m.pct || 0) + '%'; return; }
-    if (m.t === 'probe') { $('probeout').style.display = 'block'; $('probeout').textContent = m.text || ''; return; }
+    if (m.t === 'probe') {
+      var po = $('probeout'); po.style.display = 'block'; po.textContent = m.text || '';
+      // 0.10.7: links to the car's own network (the Wi-Fi test): plain http, opened as a new page, not fetched
+      (m.links || []).forEach(function (u) { if (!/^http:\/\/[0-9.]+:\d+\/car-test$/.test(u)) return; var a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.textContent = '\n' + u; a.style.color = 'var(--green)'; po.appendChild(a); });
+      return;
+    }
     if (m.t === 'cpong') { var at = pings[m.k]; if (at) { delete pings[m.k]; carRtt = Math.round(performance.now() - at); showLat(); } return; }
     if (m.t === 'logpart') { logPart(m); return; }
     if (m.t === 'romack') { if (m.u === romU) romAcked = Math.max(romAcked, +m.i || 0); return; }
@@ -797,7 +802,9 @@
      apps/animotion_arcade/retro_sound.js). Played GLEAD ahead, so the line's ups and downs aren't heard as gaps (dry, it
      starts again GLEAD ahead), at the speed the game ran on the car (sp: a game the car can't run at full speed is
      heard slowed, down to 85%, not broken up), give or take 3% to keep GLEAD in hand (smoothed: no wobble). */
-  var UNMU = new Float32Array(256), GLEAD = 0.25, gAt = 0, gAvg = 0.25, gSp = 1, gGain = null, gRate = 16000, gStats = window.arcadeSound = { n: 0, dry: 0 };   // (counts, for the bench)
+  // GLEAD (0.10.7): what's kept in hand, as small as the line allows: 0.1 s to start, 0.05 s more after each gap (to
+  // 0.35 at most), 0.01 s less after each 20 s without one (a good line: about 0.2 s behind the picture in all)
+  var UNMU = new Float32Array(256), GLEAD = 0.1, gDryAt = 0, gAt = 0, gAvg = 0.1, gSp = 1, gGain = null, gRate = 16000, gStats = window.arcadeSound = { n: 0, dry: 0 };   // (counts, for the bench)
   (function () { for (var b = 0; b < 256; b++) { var q = ((b << 24) >> 24) / 127, a = Math.abs(q); UNMU[b] = (q < 0 ? -1 : 1) * (Math.pow(256, a) - 1) / 255; } })();
   function gameAudio(m) {
     var a = audio(); if (!a || !m.d) return;
@@ -810,10 +817,16 @@
     if (up === 1) for (i = 0; i < n; i++) ch[i] = UNMU[bin.charCodeAt(i)];
     else for (i = 0; i < n; i++) { var v = UNMU[bin.charCodeAt(i)], w = i + 1 < n ? UNMU[bin.charCodeAt(i + 1)] : v; ch[2 * i] = v; ch[2 * i + 1] = (v + w) * 0.5; }
     var now = a.currentTime, lead = gAt - now;
-    if (lead < 0.02) { gAt = now + GLEAD; lead = GLEAD; if (gStats.n) gStats.dry++; }
+    if (lead < 0.02) {
+      if (gStats.n && now - gAt < 2) { gStats.dry++; GLEAD = Math.min(0.35, GLEAD + 0.05); }   // (not after a pause: a gap)
+      gDryAt = now; gAt = now + GLEAD; lead = GLEAD;
+    }
     else if (lead > 1.5) { gAt = now + GLEAD; lead = GLEAD; gAvg = GLEAD; }      // far behind (the phone was asleep): catch up
-    gAvg += (lead - gAvg) * 0.08;
-    gSp += (Math.max(0.85, Math.min(1.02, +m.sp || 1)) - gSp) * 0.3;
+    if (now - gDryAt > 20) { GLEAD = Math.max(0.1, GLEAD - 0.01); gDryAt = now; }
+    gStats.lead = GLEAD;
+    var dur = n / 16000;                                                         // (smoothing by time: chunks of 0.06 or 0.16 s)
+    gAvg += (lead - gAvg) * Math.min(1, dur * 0.5);
+    gSp += (Math.max(0.85, Math.min(1.02, +m.sp || 1)) - gSp) * Math.min(1, dur * 1.9);
     var rate = Math.max(0.85, Math.min(1.06, gSp * (1 + Math.max(-0.03, Math.min(0.03, (gAvg - GLEAD) * 0.3)))));
     var src = a.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate; src.connect(gGain);
     try { src.start(gAt); } catch (e) { return; }

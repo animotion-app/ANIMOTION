@@ -364,6 +364,16 @@ function gbaHeaderOk(buf) {
 
 const RetroCore = {
     BTN, SYS,
+    /** As open(), from the game's file: a GBA game for mGBA is read straight into its memory (no copy of it here). */
+    openFile(sys, file, sram) {
+        if (sys === 'gba') {
+            const G = require('./gba_wasm');
+            if (G.available() && !process.env.ARCADE_GBA_JS) {
+                try { return new G.Core({ file }, sram, RetroCore.log); } catch (e) { RetroCore.gbaWhy = String(e && e.message || e); }
+            }
+        }
+        return RetroCore.open(sys, require('fs').readFileSync(file), sram);
+    },
     open(sys, rom, sram) {
         if (sys === 'nes') return new NesCore(rom);
         if (sys === 'gba') {

@@ -7,6 +7,7 @@ car's hotspot, anything). One Cloudflare Worker, one Durable Object per room. De
 ```
 phone (controller page, WebSocket) ──▶ room (Durable Object) ──▶ car (kept-open stream)
 car ──POST /send──▶ room ──▶ phones (what each phone shows: the lobby, steering, the drawing pad, the results)
+(Arcade 0.10.7: both of the car's ways on one kept-open WebSocket, /cws, when the server has it; /car and /send otherwise)
 ```
 
 - `worker.js`: the routes and the Durable Object (`ArcadeRoom`). `room.js`: the room's logic with no Cloudflare in it
