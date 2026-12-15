@@ -29,7 +29,7 @@ const GAME_EXTS = ['nes', 'gb', 'gbc', 'gba', 'agb', 'sfc', 'smc', 'sms', 'gg'];
 const MAX_ROM = 32 * 1024 * 1024, MAX_LIB = 256 * 1024 * 1024;
 const IMG = 0x52545230;                  // the pixel image id of the game's picture ('RTR0')
 const BACK = 0x52545231;                 // the game again, blurred and dimmed, filling the screen behind it ('RTR1')
-const BACK_H = 40, BACK_MS = 120;         // its height in pixels (the width follows the screen's shape); redone ~8 a second
+const BACK_H = 40, BACK_MS = 1000;        // its height in pixels (the width follows the screen's shape); redone once a second (0.10.4: 8 a second, but it is only a backdrop)
 const SYS = RetroCore.SYS;
 const SYS_NAME = {}, SYS_COL = {};
 Object.keys(SYS).forEach((k) => { SYS_NAME[k] = SYS[k].name; SYS_COL[k] = SYS[k].col; });
@@ -315,6 +315,7 @@ class Retro {
                     }
                 } else if (ev === 'perf') { this.rperf = m; this._perfLine(); }
                 else if (ev === 'diag') this.log.warn('retro: ' + g.name + ' still one colour after 15 s: ' + m.text);
+                else if (ev === 'pace' && this.core === core) this.arcade.screens.pace(m.ran / Math.max(0.5, m.span), SYS[g.sys].fps);
             });
         this.core = core; this.game = g; this.acc = 0; this.frames = 0; this.restartAsk = false; this.backOk = false; this.backAt = 0; this.perf = null; this.dtAvg = 0;
         this.cost = 0; this.skip = false; this.win = null; this.skipAt = 0; this.rperf = null; this.wasMoving = false; this.oneSaid = false; this.oneFrom = 0;
@@ -441,6 +442,7 @@ class Retro {
         w.ran += n;
         if (nowW - w.at >= 2000) {
             const rate = w.ran * 1000 / (nowW - w.at), fps = SYS[this.game.sys].fps, behind = rate < fps * 0.93, was = this.skip;
+            this.arcade.screens.pace(rate, fps);
             if (!this.skip && behind && this.frames > 120) { this.skip = true; this.skipAt = nowW; }
             else if (this.skip && !behind && (this.cost < SLOW_MS * 0.6 || nowW - this.skipAt > 20000)) this.skip = false;
             if (was !== this.skip) this.log.info('retro: ' + (this.skip ? 'drawing every other frame' : 'drawing every frame') + ' (' + rate.toFixed(1) + ' frames a second, ' + this.cost.toFixed(1) + ' ms a drawn frame)');

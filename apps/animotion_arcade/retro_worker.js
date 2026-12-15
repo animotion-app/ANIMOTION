@@ -61,6 +61,7 @@ function open(m) {
 /** 0.10.2: a SNES game whose picture stays one colour for 15 s: once a game, where the CPU is and where it ended
  *  its last frames (a game stuck in a loop waits at one or two places) for the log ('diag'). */
 let diagSaid = false, oneSince = 0, pcs = new Set();
+const pace = { at: Date.now(), ran: 0 };
 function oneColour() {
     const p = core.rgba, w = core.w, h = core.h, first = p[0] | (p[1] << 8) | (p[2] << 16);
     for (let k = 1; k < 64; k++) {
@@ -98,6 +99,9 @@ function step() {
         if (++sinceSave >= 3600) { sinceSave = 0; save('every minute'); }
     }
     const t = Date.now();
+    // 0.10.4: how fast the game ran, every 2 s, so the app gives the cluster's picture less while the game falls behind
+    pace.ran += n;
+    if (t - pace.at >= 2000) { send({ t: 'pace', ran: pace.ran, span: (t - pace.at) / 1000 }); pace.at = t; pace.ran = 0; }
     if (t - pf.at >= 10000) {
         send({ t: 'perf', ran: pf.ran, drawn: pf.drawn, cost: pf.ran ? pf.cost / pf.ran : 0, span: (t - pf.at) / 1000, rss: process.memoryUsage().rss });
         pf.at = t; pf.ran = 0; pf.drawn = 0; pf.cost = 0;
