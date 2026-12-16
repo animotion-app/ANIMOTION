@@ -40,6 +40,8 @@ const R = require('./kit/record');
 const XSOCK = process.env.ARCADE_XSTREAM_SOCK || '/run/animotion-xstream/xstream.sock';
 const XVID = 0x58535431;                 // the game's picture as a video ('XST1')
 const XBACK = 0x58534231;                // 0.10.25: the game again, blurred and dimmed, behind it ('XSB1'), as Retro's
+const CLUSTER_FPS = 20;                   // 0.10.32: the cluster's pictures a second, and the sizes tried for it
+const CLUSTER_SIZES = [[640, 360], [560, 316], [480, 270], [400, 226], [320, 180]];
 const PMODES = ['fill', 'fit', 'stretch'];
 const PDESC = { fill: 'Fill (the whole screen, its top and bottom cut off)', fit: 'Fit (all of it, its sides blurred)', stretch: 'Stretch (all of it, widened to fill the screen)' };
 const PBTN = { fill: ['Picture: Fill', 'tap: whole picture'], fit: ['Picture: Fit', 'tap: stretch to screen'], stretch: ['Picture: Stretch', 'tap: fill (cut)'] };
@@ -652,7 +654,7 @@ class XCloud {
         // 0.10.27: the cluster's picture, made by the helper (cut and averaged down in C: sharper than the app's copy)
         this._picAsk(st, cl);
         if (!cl) return null;
-        const ms = Math.max(40, (this.arcade.screens.picMs && this.arcade.screens.picMs()) || 66);
+        const ms = Math.round(1000 / CLUSTER_FPS) - 4;
         if (now - (st.cpAt || 0) >= ms) { st.cpAt = now; try { this._cpic(st); } catch (e) { this._sayOnce('cpic', 'xbox: the cluster\'s picture: ' + e.message); } }
         // (no picture yet, or Fill/Fit just changed: the cluster stays the game's, its new picture a moment later)
         return { board: { title: 'Xbox', note: ses.title, sys: 'Xbox', retro: true, aspect: 16 / 9, foot: 'Xbox Cloud Gaming',
@@ -663,7 +665,12 @@ class XCloud {
     _picAsk(st, on) {
         // 0.10.29 (the owner: "on the cluster can we turn off full screen and have the normal small screen"): the cluster
         // shows the game as it did (beside its panel), all of it, whatever the centre screen does
-        const v = st.vid, want = on && v ? 'pic 640 360 0 0 ' + (v.sw || v.w) + ' ' + (v.sh || v.h) + ' ms=50' : 'pic off';
+        // 0.10.32: as a 4:2:0 atlas (1.5 bytes a pixel), sized so 20 a second fit the link to the cluster (80% of its
+        // budget: 5.5 MB a second as shipped -> 480x270); an older helper (no fmt=yuv) sends RGBA: read as such
+        const kb = (this.arcade.screens && this.arcade.screens.budgetKb && this.arcade.screens.budgetKb()) || 5500;
+        const yuv = !(this.arcade.screens && this.arcade.screens.yuvOk && !this.arcade.screens.yuvOk()), bpp = yuv ? 1.5 : 4;
+        const sz = CLUSTER_SIZES.find((q) => q[0] * q[1] * bpp * CLUSTER_FPS <= kb * 1024 * 0.8) || CLUSTER_SIZES[CLUSTER_SIZES.length - 1];
+        const v = st.vid, want = on && v ? 'pic ' + sz[0] + ' ' + sz[1] + ' 0 0 ' + (v.sw || v.w) + ' ' + (v.sh || v.h) + ' ms=' + Math.round(1000 / CLUSTER_FPS) + (yuv ? ' fmt=yuv' : '') : 'pic off';
         if (want === st.picCmd) return;
         st.picCmd = want; this.cpic = null;
         try { st.sock.write(want + '\n'); } catch (e) { /* gone */ }
@@ -674,11 +681,11 @@ class XCloud {
         if (st.pfd < 0) return;
         const hd = st.phd || (st.phd = Buffer.alloc(32));
         if (fs.readSync(st.pfd, hd, 0, 32, 0) < 32 || hd.readUInt32LE(0) !== 0x43495058) return;
-        const w = hd.readUInt32LE(8), h = hd.readUInt32LE(12), seq = hd.readUInt32LE(16);
+        const w = hd.readUInt32LE(8), h = hd.readUInt32LE(12), seq = hd.readUInt32LE(16), yuv = hd.readUInt32LE(20) === 1;
         if ((seq & 1) || seq === st.pseq || w < 16 || h < 16 || w > 1920 || h > 1080) return;
-        const n = w * h * 4;
+        const n = yuv ? w * h * 3 / 2 : w * h * 4;
         let c = this.cpic;
-        if (!c || c.w !== w || c.h !== h) c = this.cpic = { w, h, rgba: Buffer.alloc(n), n: 0, aspect: w / h, pic: true, smooth: true };
+        if (!c || c.w !== w || c.h !== h || c.yuv !== yuv) c = this.cpic = { w, h, rgba: Buffer.alloc(n), n: 0, aspect: 16 / 9, pic: true, smooth: true, yuv };
         if (fs.readSync(st.pfd, c.rgba, 0, n, 32) < n) return;
         if (fs.readSync(st.pfd, hd, 16, 4, 16) < 4 || hd.readUInt32LE(16) !== seq) return;          // written over meanwhile: the next one
         st.pseq = seq; c.n++;

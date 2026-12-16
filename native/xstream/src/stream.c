@@ -21,6 +21,7 @@
  *                   pad <buttons> <lx> <ly> <rx> <ry> <lt> <rt>   (0.2.2: the controller)
  *                   audio off|opus|pcm   pic W H SX SY SW SH [ms=N] | pic off   (0.2.3: the sound; the cluster's copy)
  *                   wide N   (0.2.4: the picture N% as wide, 100-200; also wide=N on the stream line)
+ *                   pic ... fmt=yuv   (0.2.5: the cluster's copy as a 4:2:0 atlas, header word 5 = 1)
  * Events: offer, cands, state (the connection's), chan (a data channel opened, or a message on one), video (path,
  * w, h: the first picture, or a new size), stats (every 2 s), ended.
  */
@@ -49,7 +50,7 @@ static struct {
     double t0; int first;
     /* 0.2.3: the game's sound (audio off|opus|pcm) and a small copy of the picture for the cluster (pic) */
     int amode; rtp_pkt *aq; int aqh, aqt, a_have; uint16_t a_next; long a_pkts, a_lost, a_out;
-    int pic_w, pic_h, pic_sx, pic_sy, pic_sw, pic_sh, pic_ms; double pic_at; long pics;
+    int pic_w, pic_h, pic_sx, pic_sy, pic_sw, pic_sh, pic_ms, pic_yuv; double pic_at; long pics;
     int wide, sw;                                 /* 0.2.4: the picture widened (percent; 0 or 100 none), the decoder's width */
 } S;
 static void on_video(int id, const char *m, int size, void *u);
@@ -319,7 +320,8 @@ static void pic_cmd(const char *a) {
     while (n < 6 && *q) { while (*q == ' ') q++; if (*q < '0' || *q > '9') break; long x = 0; while (*q >= '0' && *q <= '9' && x < 100000) x = x * 10 + (*q++ - '0'); v[n++] = x; }
     if (n < 6 || v[0] < 16 || v[1] < 16 || v[0] > 1920 || v[1] > 1080 || v[4] < 16 || v[5] < 16) { ev_error("pic: W H SX SY SW SH"); return; }
     const char *m = strstr(a, "ms="); S.pic_ms = m ? atoi(m + 3) : 50;
-    S.pic_w = (int)v[0]; S.pic_h = (int)v[1]; S.pic_sx = (int)v[2]; S.pic_sy = (int)v[3]; S.pic_sw = (int)v[4]; S.pic_sh = (int)v[5]; S.pic_at = 0;
+    S.pic_yuv = strstr(a, "fmt=yuv") != NULL;        /* 0.2.5: 1.5 bytes a pixel in place of 4 (the cluster's link) */
+    S.pic_w = (int)v[0] & ~1; S.pic_h = (int)v[1] & ~1; S.pic_sx = (int)v[2]; S.pic_sy = (int)v[3]; S.pic_sw = (int)v[4]; S.pic_sh = (int)v[5]; S.pic_at = 0;
 }
 static inline uint8_t clamp8(int x) { return x < 0 ? 0 : x > 255 ? 255 : (uint8_t)x; }
 static void pic_make(vfile *v) {
@@ -331,7 +333,7 @@ static void pic_make(vfile *v) {
     if (sx + sw > vw) sw = vw - sx;
     if (sy + sh > vh) sh = vh - sy;
     if (sw < W || sh < H || sx < 0 || sy < 0) { sx = 0; sy = 0; sw = vw; sh = vh; }
-    size_t need = (size_t)W * H * 4;
+    size_t need = S.pic_yuv ? (size_t)W * H * 3 / 2 : (size_t)W * H * 4;
     if (pic_fd < 0) {
         char path[160]; snprintf(path, sizeof path, "%s-pic", frames_path);
         pic_fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0644);
@@ -344,6 +346,27 @@ static void pic_make(vfile *v) {
     const uint8_t *Y = v->buf, *C = v->buf + (size_t)vw * vh;
     const uint8_t *U = C, *V = C + (size_t)(vw / 2) * (vh / 2);
     uint8_t *o = pic_px;
+    if (S.pic_yuv) {
+        /* the video layer's atlas, as an r8 picture: Y (W x H), then U and V side by side (W/2 each) in H/2 rows */
+        for (int y = 0; y < H; y++) {
+            int y0 = sy + (int)((long)y * sh / H), y1 = sy + (int)((long)(y + 1) * sh / H); if (y1 <= y0) y1 = y0 + 1;
+            for (int x = 0; x < W; x++) {
+                int acc = 0, k = 0;
+                for (int yy = y0; yy < y1; yy++) { const uint8_t *r = Y + (size_t)yy * vw; for (int xx = pic_x0[x]; xx < pic_x1[x]; xx++) { acc += r[xx]; k++; } }
+                *o++ = (uint8_t)(acc / k);
+            }
+        }
+        for (int y = 0; y < H / 2; y++) {
+            int cy = ((sy + (int)((long)(2 * y + 1) * sh / H)) >> 1);
+            for (int x = 0; x < W / 2; x++) {
+                int cx = ((pic_x0[2 * x] + pic_x1[2 * x + 1]) / 2) >> 1, u, w;
+                if (v->nv12) { const uint8_t *c = C + (size_t)cy * vw + cx * 2; u = c[0]; w = c[1]; }
+                else { u = U[(size_t)cy * (vw / 2) + cx]; w = V[(size_t)cy * (vw / 2) + cx]; }
+                o[x] = (uint8_t)u; o[W / 2 + x] = (uint8_t)w;
+            }
+            o += W;
+        }
+    } else
     for (int y = 0; y < H; y++) {
         int y0 = sy + (int)((long)y * sh / H), y1 = sy + (int)((long)(y + 1) * sh / H); if (y1 <= y0) y1 = y0 + 1;
         int cy = ((y0 + y1) / 2) >> 1;
@@ -357,7 +380,7 @@ static void pic_make(vfile *v) {
             o[0] = clamp8((c + 409 * e + 128) >> 8); o[1] = clamp8((c - 100 * d - 208 * e + 128) >> 8); o[2] = clamp8((c + 516 * d + 128) >> 8); o[3] = 255;
         }
     }
-    uint32_t hd[8] = { 0x43495058, 1, (uint32_t)W, (uint32_t)H, ++pic_seq | 1, 0, 0, 0 };
+    uint32_t hd[8] = { 0x43495058, 1, (uint32_t)W, (uint32_t)H, ++pic_seq | 1, (uint32_t)(S.pic_yuv ? 1 : 0), 0, 0 };
     pic_seq = hd[4];
     if (pwrite(pic_fd, hd, 32, 0) != 32) return;                       /* odd: being written */
     if (pwrite(pic_fd, pic_px, need, 32) != (ssize_t)need) return;

@@ -39,9 +39,26 @@ const PANEL_H = 648;                                       // above BMW's bottom
 const GAME_BOX = { x: 470, y: 40, w: 980, h: 600 };        // centred on x 960; the hood line is above y 20 there
 const SIDE = { x: 1474, y: 196, w: 352, h: 410 };          // Retro's score, right of the game (the hood: y 37-150 there)
 const BLUR_W = 48, BLUR_H = 16, BLUR_MS = 2000;            // the blurred picture behind (1920x648, scaled up smoothly): a backdrop, every 2 s (0.10.4)
-const CENTRE = { x: 580, y: 160, w: 760, h: 360 };
+const CENTRE = { x: 580, y: 160, w: 760, h: 360 };         // the party games' and the results' scoreboard
 const FILL = { x: 0, y: 0, w: 1920, h: PANEL_H };           // 0.10.27: an Xbox game over the whole panel, cut to its shape
-const FIT = { x: 402, y: 20, w: 1116, h: 628 };             // ... or all of it, 16:9, from under the hood line down         // the party games' and the results' scoreboard
+/** an r8 4:2:0 atlas (Y on top, U and V side by side below it) to RGB, BT.601 limited range; each plane's edge kept */
+const YUV_FS = [
+    'precision mediump float;',
+    'uniform sampler2D u_img;',
+    'uniform vec2 u_px;',
+    'varying vec2 v_uv;',
+    'void main() {',
+    '  float yv = clamp(v_uv.y * (2.0 / 3.0), u_px.y * 0.5, 2.0 / 3.0 - u_px.y * 0.5);',
+    '  float y = texture2D(u_img, vec2(v_uv.x, yv)).r;',
+    '  float cy = clamp(2.0 / 3.0 + v_uv.y / 3.0, 2.0 / 3.0 + u_px.y * 0.5, 1.0 - u_px.y * 0.5);',
+    '  float cx = clamp(v_uv.x * 0.5, u_px.x * 0.5, 0.5 - u_px.x * 0.5);',
+    '  float u = texture2D(u_img, vec2(cx, cy)).r - 0.5;',
+    '  float v = texture2D(u_img, vec2(cx + 0.5, cy)).r - 0.5;',
+    '  y = (y - 0.0625) * 1.164;',
+    '  gl_FragColor = vec4(clamp(vec3(y + 1.596 * v, y - 0.392 * u - 0.813 * v, y + 2.017 * u), 0.0, 1.0), 1.0);',
+    '}',
+].join('\n');
+const FIT = { x: 402, y: 20, w: 1116, h: 628 };             // ... or all of it, 16:9, from under the hood line down
 const HUD_STD = { x: 150, y: 108, w: 500, h: 124 };        // 800x480: inside the window seen through the windscreen
 const HUD_SMALL = { x: 20, y: 16, w: 440, h: 104 };        // 480x240 (the F Series HUD)
 const FLASH_MS = 3500, WIN_MS = 5000, QUEUE = 2;
@@ -195,6 +212,8 @@ class ClusterHud {
      *  a step slower while it falls behind (under 95%), a step faster after 10 s keeping up (98% and over). */
     /** ms between the game pictures the cluster wants (its video's rate), 0: it shows none (0.10.11: with the game's
      *  picture going straight to the main screen's renderer, the app takes pictures only as often as needed here) */
+    budgetKb() { return this.budget || 5500; }
+    yuvOk() { return !this.noYuv; }
     picMs() { return this.vid ? Math.round(1000 / RATES[this.rate]) : 0; }
     pace(ran, target) {
         if (!this.vid || !(target > 0)) return;
@@ -241,6 +260,8 @@ class ClusterHud {
     _conn() {
         if (this.c) return this.c.ready;
         this.c = new ClusterRender((this.ctx.spec && this.ctx.spec.id || 'animotion_arcade') + '_screens', SOCKET);
+        // 0.10.32: the link to the cluster's display takes about 5.5 MB a second (its 'budget'): pictures sized to it
+        this.c.on('budget', (cap) => { if (cap > 0 && cap !== this.budget) { this.budget = cap; this.log.info('cluster & HUD: the link to the cluster takes ' + cap + ' KB a second'); } });
         this.c.on('ready', () => {
             const hud = sizeOf(this.c.targets, 'hud');
             if (hud && hud.length && (hud[0] !== this.hudSize[0] || hud[1] !== this.hudSize[1])) { this.hudSize = hud; this._dropHud(); }
@@ -252,6 +273,12 @@ class ClusterHud {
             this.log.warn('cluster & HUD: ' + k + ' refused: ' + reason + ' (not asked again for a minute)');
             if (this.L[k]) this.L[k] = 0;
             if (k === 'panel') this.panelKey = '';
+            // 0.10.32: the 4:2:0 picture (its asset or its shader) refused: RGBA pictures again (xcloud.js asks for them)
+            if ((k === 'vasset' || k === 'video') && this.vid && String(this.vid).indexOf('yuv:') === 0) {
+                this.noYuv = reason || 'refused'; this.vid = null; this._drop('video'); this._drop('vasset'); delete this.failed.video;
+                this.log.warn('cluster & HUD: the 4:2:0 picture refused (' + reason + '): RGBA pictures instead');
+                return;
+            }
             if (k === 'video') {
                 this.vid = null;
                 // 0.10.18: the display holds 2 videos' buffers (ANIMOTION's own cluster takes them: the car's log); past
@@ -364,7 +391,32 @@ class ClusterHud {
     }
     /** 0.10.22: the game as an image layer (the console's own pixels, scaled up by the renderer, sharp), written at the
      *  cluster's rate: where the display has no video buffer to spare */
+    /** 0.10.32: an Xbox game as its 4:2:0 atlas (the video helper's: Y, then U and V side by side) in an r8 asset, made
+     *  RGB by a shader: 1.5 bytes a pixel where the picture took 4, so 2.7 times as many pictures through the link to
+     *  the cluster (the owner: "the cluster view is laggy compared to the main screen": 640x360 RGBA is 900 KB, about
+     *  6 a second at the link's 5.5 MB) */
+    _picYuv(v, r, now) {
+        const key = 'yuv:' + v.w + 'x' + v.h + '@' + r.x + ',' + r.y + ',' + r.w + ',' + r.h;
+        if (this.vid !== key) {
+            this._drop('video'); this._drop('vasset');
+            this.L.vasset = this.c.asset({ target: 'panel', format: 'r8', w: v.w, h: v.h * 3 / 2, sampling: 'bilinear' });
+            if (!this.L.vasset) return;
+            const o = { target: 'panel', klass: 'overlay', z: 890, x: r.x, y: r.y, w: r.w, h: r.h, fs: YUV_FS };
+            if (this.c.othersFps) o.others_fps = 15;           // other apps' cluster videos held to 15 a second meanwhile
+            this.L.video = this.c.effect(o);
+            if (!this.L.video) return;
+            this.c.bind(this.L.video, 'u_img', this.L.vasset);
+            this.c.uniform(this.L.video, 'u_px', [1 / v.w, 1 / (v.h * 3 / 2)], { type: 'vec2' });
+            this.vid = key; this.vidK = 0; this.vidN = -1;
+            this.log.info('cluster & HUD: the game on the cluster as a ' + v.w + 'x' + v.h + ' 4:2:0 picture (' + Math.round(v.w * v.h * 1.5 / 1024) + ' KB each; the link takes ' + this.budgetKb() + ' KB a second)');
+        }
+        if (v.n === this.vidN || !v.rgba) return;
+        if (this.c.backlog() > v.w * v.h) return;              // the last one still on its way: the newest goes next
+        this.vidN = v.n;
+        this.c.pixels(this.L.vasset, null, v.rgba);
+    }
     _pic(v, r, now) {
+        if (v.yuv) { if (!this.noYuv) this._picYuv(v, r, now); return; }
         const smp = v.smooth ? 'bilinear' : 'nearest';
         const key = 'pic:' + v.w + 'x' + v.h + '@' + r.x + ',' + r.y + ',' + r.w + ',' + r.h + ':' + smp;
         if (this.vid !== key) {
@@ -394,6 +446,12 @@ class ClusterHud {
             for (let x = 0; x < W; x++) {
                 const x0 = Math.floor(x * sw / W), x1 = Math.max(x0 + 1, Math.floor((x + 1) * sw / W));
                 let r = 0, g = 0, b = 0, n = 0;
+                if (v.yuv) {                                   // (an Xbox game's atlas: a few points made RGB here)
+                    for (let yy = y0; yy < y1; yy += 4) for (let xx = x0; xx < x1; xx += 4) {
+                        const Y = (src[yy * sw + xx] - 16) * 1.164, ci = sw * sh + (yy >> 1) * sw + (xx >> 1), U = src[ci] - 128, V = src[ci + (sw >> 1)] - 128;
+                        r += Y + 1.596 * V; g += Y - 0.392 * U - 0.813 * V; b += Y + 2.017 * U; n++;
+                    }
+                } else
                 for (let yy = y0; yy < y1; yy += 2) for (let xx = x0; xx < x1; xx += 2) { const i = (yy * sw + xx) * 4; r += src[i]; g += src[i + 1]; b += src[i + 2]; n++; }
                 const o = (y * W + x) * 3; acc[o] = r / n; acc[o + 1] = g / n; acc[o + 2] = b / n;
             }
@@ -420,7 +478,7 @@ class ClusterHud {
     }
     _dropCluster() {
         if (this.L.bg || this.L.blur || this.L.panel || this.L.video) this.log.info('cluster & HUD: the cluster given back');
-        this._drop('bg'); this._drop('blur'); this._drop('panel'); this._drop('video');
+        this._drop('bg'); this._drop('blur'); this._drop('panel'); this._drop('video'); this._drop('vasset');
         this.mode = ''; this.panelKey = ''; this.vid = null; this.bgKey = '';
     }
 
