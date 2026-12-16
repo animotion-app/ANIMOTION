@@ -135,6 +135,10 @@ class XCloud {
         this.st = { signed: !!(this.saved.refresh), gt: this.saved.gt || '', phase: 'idle', note: '' };
         this.clusterOn = arcade.ctx.settings && arcade.ctx.settings.get('xboxCluster') !== false;
         this.fill = !(arcade.ctx.settings && arcade.ctx.settings.get('xboxFill') === false);       // 0.10.27: the game fills the screens
+        // 0.10.30: the picture's size and place, set on the car to its own screen (Adjust screen), kept for every game
+        this.afile = path.join(arcade.ctx.dataDir || '.', 'xcloud_screen.json');
+        this.adj = { size: 100, x: 0, y: 0 };
+        try { Object.assign(this.adj, JSON.parse(fs.readFileSync(this.afile, 'utf8'))); } catch (e) { /* as made */ }
         this.games = null; this.gamesAt = 0; this.stream = null; this.session = null; this.watchers = new Set(); this.busy = false;
     }
     _save() { try { fs.writeFileSync(this.file, JSON.stringify(this.saved), { mode: 0o600 }); } catch (e) { this.log.warn('xbox: could not keep the sign-in: ' + e.message); } }
@@ -848,21 +852,31 @@ class XCloud {
         const R = !pl ? { x: 0, y: 0, w: 1600, h: box.y + box.h + 6 } : pl.full ? { x: HMI_LEFT, y: HMI_HEAD, w: pl.w - HMI_LEFT, h: pl.h - HMI_HEAD } : { x: pl.x, y: pl.y, w: pl.w, h: pl.h };
         if (pl) cv.xf(1, 0, 0);
         cv.fillRect(R.x, R.y, R.w, R.h, '#000000');
+        // the picture's rect: Fill as wide as the screen, Fit as high; then the owner's size and place (Adjust screen)
+        const base = this.fill ? { w: R.w, h: Math.round(R.w * 9 / 16) } : { w: Math.min(R.w, Math.round(R.h * 16 / 9)), h: Math.min(R.h, Math.round(R.w * 9 / 16)) };
+        const k = Math.max(0.5, Math.min(1.5, (this.adj.size || 100) / 100)), vw = Math.round(base.w * k), vh = Math.round(base.h * k);
+        const V = { x: R.x + Math.round((R.w - vw) / 2) + (this.adj.x | 0), y: R.y + Math.round((R.h - vh) / 2) + (this.adj.y | 0), w: vw, h: vh };
+        this.vrect = V;
         if (this.fill) {
-            const h = Math.round(R.w * 9 / 16);
             cv.clip(R.x, R.y, R.w, R.h);
-            cv.video(XVID, R.x, R.y + Math.round((R.h - h) / 2), R.w, h, 0);
+            cv.video(XVID, V.x, V.y, V.w, V.h, 0);
             cv.noclip();
+            this.sides = null;
         } else {
             this.backAspect = R.w / R.h;
             if (this.backOk) { cv.image(XBACK, R.x, R.y, R.w, R.h); cv.fillRect(R.x, R.y, R.w, R.h, '#04080540'); }
-            const w = Math.min(R.w, Math.round(R.h * 16 / 9)), vx = R.x + Math.round((R.w - w) / 2);
-            cv.video(XVID, vx, R.y, w, R.h, 0);
+            cv.clip(R.x, R.y, R.w, R.h);
+            cv.video(XVID, V.x, V.y, V.w, V.h, 0);
+            cv.noclip();
+            const vx = Math.max(R.x, V.x), w = Math.min(R.x + R.w, V.x + V.w) - vx;
             // 0.10.29: the sides, in the page's pixels: the controls go there, never over the game
             const s = pl ? pl.scale : 1, ox = pl ? pl.ox : 0;
             this.sides = { l: (R.x - ox) / s, r: (vx - ox) / s, r2: (vx + w - ox) / s, end: (R.x + R.w - ox) / s };
         }
+        // adjusting: the picture's edges, so they can be lined up with the screen's
+        if (this.adjusting) cv.strokeRoundRect(V.x + 2, V.y + 2, V.w - 4, V.h - 4, 4, 4, '#3ccf4e');
         if (pl) cv.xf();
+        if (this.adjusting) { this._adjustPanel(cv, A); return; }
         // the controls (logical pixels). 0.10.29: Fit: always, either side of the game (the owner's photo: the bar
         // across the top hid the top of the picture, "the fit cropped a lot off"); Fill: a bar over the top on a tap
         if (!this.fill && this.sides && this.sides.r - this.sides.l > 180) { this._sideControls(cv, A, sv, box); return; }
@@ -884,6 +898,7 @@ class XCloud {
                 if (sub) cv.text(sub, x + w / 2, top + 58, 15, '#d7ffd9', A.T({ align: 'center' }));
                 cv.target(x, top + 10, w, bh - 4, run, key, 18);
             };
+            B(764, 180, 'Adjust screen', 'size and place', '#1a201b', () => { this.adjusting = true; }, 'xcloud:adjust');
             B(960, 180, 'Picture: Fill', 'tap: whole picture', '#1a201b', () => this.toggleFill(), 'xcloud:fill');
             B(1156, 180, 'Cluster', this.clusterOn ? 'On' : 'Off', this.clusterOn ? '#107c10' : '#1a201b', () => { this.toggleCluster(); this.ovUntil = Date.now() + 4000; }, 'xcloud:cluster');
             B(1352, 220, 'Stop', '', '#c42b1c', () => this.stop('Stop pressed on the screen'), 'xcloud:stop');
@@ -917,10 +932,39 @@ function sideControls(cv, A, sv) {
     };
     B(top + 6, 'Picture: Fit', 'tap: fill the screen', '#000000a0', () => this.toggleFill(), 'xcloud:fill');
     B(top + 6 + bh + gap, 'Cluster', this.clusterOn ? 'On' : 'Off', this.clusterOn ? '#107c10' : '#000000a0', () => this.toggleCluster(), 'xcloud:cluster');
+    B(top + 6 + 2 * (bh + gap), 'Adjust screen', 'size and place', '#000000a0', () => { this.adjusting = true; }, 'xcloud:adjust');
     B(bottom - bh, 'Stop', '', '#c42b1c', () => this.stop('Stop pressed on the screen'), 'xcloud:stop');
 }
 function sdpSummary(sdp) {
     return String(sdp || '').split(/\r?\n/).filter((l) => /^m=|^a=rtpmap|^a=setup|^a=fingerprint|^a=ice-options/.test(l)).map((l) => l.slice(0, 60)).join('; ').slice(0, 600);
 }
 XCloud.prototype._sideControls = sideControls;
+/** 0.10.30 (the owner: "the fit to screen on the gameplay is still cut out maybe we need to add a setting like screens
+ *  where user can adjust the size"): size and place, live, the picture's edges outlined; kept in xcloud_screen.json */
+XCloud.prototype._adjustPanel = function (cv, A) {
+    const a = this.adj, pw = 620, ph = 280, x = 800 - pw / 2, y = 110;
+    cv.roundRect(x, y, pw, ph, 22, '#000000d8');
+    cv.strokeRoundRect(x, y, pw, ph, 22, 2, '#3ccf4e');
+    cv.text('Adjust screen', x + 24, y + 38, 24, '#ffffff', A.T({ font: 'bold' }));
+    cv.text('Line the green edge up with your screen', x + 24, y + 64, 15, '#c9d6ca', A.T({}));
+    const save = () => { try { fs.writeFileSync(this.afile, JSON.stringify(this.adj)); } catch (e) { /* kept for now */ } };
+    const B = (bx, by, w, label, run, key, col) => {
+        cv.roundRect(bx, by, w, 50, 16, col || '#1d2620');
+        cv.text(label, bx + w / 2, by + 32, 18, '#ffffff', A.T({ font: 'bold', align: 'center' }));
+        cv.target(bx, by, w, 50, () => { run(); save(); }, key, 16);
+    };
+    const r1 = y + 84, r2 = y + 144, r3 = y + ph - 60;
+    cv.text('Size', x + 24, r1 + 32, 18, '#c9d6ca', A.T({}));
+    B(x + 90, r1, 70, 'Less', () => { a.size = Math.max(50, (a.size || 100) - 2); }, 'xcloud:adj:size-');
+    cv.text((a.size || 100) + '%', x + 205, r1 + 32, 20, '#ffffff', A.T({ font: 'bold', align: 'center' }));
+    B(x + 250, r1, 70, 'More', () => { a.size = Math.min(150, (a.size || 100) + 2); }, 'xcloud:adj:size+');
+    cv.text('Move', x + 24, r2 + 32, 18, '#c9d6ca', A.T({}));
+    B(x + 90, r2, 100, 'Up', () => { a.y = (a.y | 0) - 6; }, 'xcloud:adj:up');
+    B(x + 198, r2, 100, 'Down', () => { a.y = (a.y | 0) + 6; }, 'xcloud:adj:down');
+    B(x + 306, r2, 100, 'Left', () => { a.x = (a.x | 0) - 6; }, 'xcloud:adj:left');
+    B(x + 414, r2, 100, 'Right', () => { a.x = (a.x | 0) + 6; }, 'xcloud:adj:right');
+    cv.text('size ' + (a.size || 100) + '%, ' + (a.x | 0) + ', ' + (a.y | 0), x + 340, r1 + 32, 14, '#8a978b', A.T({}));
+    B(x + 24, r3, 140, 'Reset', () => { a.size = 100; a.x = 0; a.y = 0; }, 'xcloud:adj:reset');
+    B(x + pw - 184, r3, 160, 'Done', () => { this.adjusting = false; this.log.info('xbox: the picture set to ' + (a.size || 100) + '%, moved ' + (a.x | 0) + ', ' + (a.y | 0)); }, 'xcloud:adj:done', '#107c10');
+};
 module.exports = XCloud;
