@@ -50,7 +50,7 @@
 #include <dlfcn.h>
 #include "xs_mfx.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.2.0"
 
 /* ---- the head unit's glibc 2.27: the start of the program and dlopen as that glibc has them ---- */
 #ifndef XS_NATIVE_START
@@ -60,6 +60,22 @@ __asm__(".symver dlsym,dlsym@GLIBC_2.2.5");
 __asm__(".symver dlerror,dlerror@GLIBC_2.2.5");
 __asm__(".symver dlclose,dlclose@GLIBC_2.2.5");
 int main(int argc, char **argv);
+/* the program's constructors and destructors (0.2.0: libdatachannel and libstdc++ have them), run as glibc 2.27 runs
+ * them for a program that brings its own start: init and fini passed to __libc_start_main */
+extern void (*__preinit_array_start[])(int, char **, char **) __attribute__((weak));
+extern void (*__preinit_array_end[])(int, char **, char **) __attribute__((weak));
+extern void (*__init_array_start[])(int, char **, char **) __attribute__((weak));
+extern void (*__init_array_end[])(int, char **, char **) __attribute__((weak));
+extern void (*__fini_array_start[])(void) __attribute__((weak));
+extern void (*__fini_array_end[])(void) __attribute__((weak));
+__attribute__((used)) void xs_init(int argc, char **argv, char **envp) {
+    for (size_t i = 0; __preinit_array_start && __preinit_array_start + i < __preinit_array_end; i++) __preinit_array_start[i](argc, argv, envp);
+    for (size_t i = 0; __init_array_start && __init_array_start + i < __init_array_end; i++) __init_array_start[i](argc, argv, envp);
+}
+__attribute__((used)) void xs_fini(void) {
+    if (!__fini_array_start) return;
+    for (size_t i = (size_t)(__fini_array_end - __fini_array_start); i-- > 0;) __fini_array_start[i]();
+}
 __asm__(
     ".text\n.globl _start\n.type _start,@function\n_start:\n"
     "  xor %ebp, %ebp\n"
@@ -69,8 +85,8 @@ __asm__(
     "  and $-16, %rsp\n"
     "  push %rax\n"
     "  push %rsp\n"                     /* stack end */
-    "  xor %r8d, %r8d\n"                /* fini: none */
-    "  xor %ecx, %ecx\n"                /* init: none (no constructors here) */
+    "  lea xs_fini(%rip), %r8\n"        /* fini */
+    "  lea xs_init(%rip), %rcx\n"       /* init: the constructors */
     "  lea main(%rip), %rdi\n"
     "  call *__libc_start_main@GOTPCREL(%rip)\n"
     "  hlt\n");
@@ -103,13 +119,17 @@ static void jstr(char *d, size_t n, const char *s) {
     d[o] = 0;
 }
 /* one event line to the client (and the log with -v) */
+#include <pthread.h>
+static pthread_mutex_t ev_lock = PTHREAD_MUTEX_INITIALIZER;
 static void ev(const char *f, ...) {
-    char b[2048];
+    static char b[49152];                         /* (an offer's SDP fits) */
+    pthread_mutex_lock(&ev_lock);
     va_list a; va_start(a, f); vsnprintf(b, sizeof b - 2, f, a); va_end(a);
     if (verbose) logf_("%s", b);
     size_t n = strlen(b); b[n++] = '\n'; b[n] = 0;
-    if (out) { fputs(b, out); fflush(out); return; }
+    if (out) { fputs(b, out); fflush(out); pthread_mutex_unlock(&ev_lock); return; }
     if (cfd >= 0) { const char *p = b; while (n) { ssize_t w = write(cfd, p, n); if (w <= 0) { if (errno == EINTR) continue; break; } p += w; n -= (size_t)w; } }
+    pthread_mutex_unlock(&ev_lock);
 }
 static void ev_error(const char *what) { char j[1024]; jstr(j, sizeof j, what); ev("{\"ev\":\"error\",\"text\":\"%s\"}", j); }
 static int num(const char *s, int dflt) { int v = 0, any = 0; while (*s >= '0' && *s <= '9') { v = v * 10 + (*s++ - '0'); any = 1; } return any ? v : dflt; }
@@ -140,17 +160,29 @@ static int load_clip(const char *path) {
 /* ---------------- the renderer's frame file (mgu-render PROTOCOL.md "Video") ---------------- */
 #define NSLOT 3
 typedef struct { int fd; int w, h, nv12; uint32_t seq, slot; size_t fsz; uint8_t *buf; char path[128]; } vfile;
+/* 0.2.0: the frame file is made once, at the start, before the service gives up root (it then runs as its own uid,
+ * for the uplink's internet, and the renderer takes a frame file only from the app's uid, root or nobody): kept open,
+ * written by every test and stream after; its seq goes on from where the last left it */
+static int vf_keep = -1;
+static const char *frames_path = "/dev/shm/mgu-video-animotion-xstream";
+static int vf_make(const char *path) {
+    unlink(path);
+    vf_keep = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0644);
+    if (vf_keep >= 0 && fchmod(vf_keep, 0644) < 0) { /* (as made) */ }
+    return vf_keep;
+}
 static int vf_open(vfile *v, const char *path, int w, int h, int nv12) {
     memset(v, 0, sizeof *v); v->fd = -1;
-    snprintf(v->path, sizeof v->path, "%s", path);
-    unlink(path);
-    v->fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0644);
+    if (vf_keep < 0 && vf_make(path) < 0) return -1;
+    v->fd = dup(vf_keep);
     if (v->fd < 0) return -1;
+    uint32_t old[6] = { 0 };
+    if (pread(v->fd, old, sizeof old, 0) == (ssize_t)sizeof old && old[0] == 0x4656474d) { v->seq = old[4]; v->slot = old[5] % NSLOT; }
     v->w = w & ~1; v->h = h & ~1; v->nv12 = nv12;
     v->fsz = (size_t)v->w * v->h * 3 / 2;
     v->buf = malloc(v->fsz);
     if (!v->buf || ftruncate(v->fd, 64 + NSLOT * v->fsz) < 0) return -1;
-    uint32_t hd[16] = { 0x4656474d, 1, (uint32_t)v->w, (uint32_t)v->h, 0, 0, NSLOT, 0 /* BT.601 */, 0 /* limited */, (uint32_t)(nv12 ? 1 : 0) };
+    uint32_t hd[16] = { 0x4656474d, 1, (uint32_t)v->w, (uint32_t)v->h, v->seq, v->slot, NSLOT, 0 /* BT.601 */, 0 /* limited */, (uint32_t)(nv12 ? 1 : 0) };
     return pwrite(v->fd, hd, 64, 0) == 64 ? 0 : -1;
 }
 /* the frame in v->buf into the next slot, then slot, then seq */
@@ -160,7 +192,7 @@ static void vf_commit(vfile *v) {
     v->slot = slot; v->seq++;
     if (pwrite(v->fd, &v->slot, 4, 20) != 4 || pwrite(v->fd, &v->seq, 4, 16) != 4) return;
 }
-static void vf_close(vfile *v) { if (v->fd >= 0) close(v->fd); v->fd = -1; free(v->buf); v->buf = NULL; if (v->path[0]) unlink(v->path); }
+static void vf_close(vfile *v) { if (v->fd >= 0) close(v->fd); v->fd = -1; free(v->buf); v->buf = NULL; }
 /* NV12 (pitch) into the file's layout: NV12 as it is, or I420 (U and V apart) for a renderer without NV12 */
 static void vf_nv12(vfile *v, const uint8_t *y, const uint8_t *uv, int pitch) {
     int w = v->w, h = v->h;
@@ -211,6 +243,7 @@ typedef void *VADisplay;
 typedef struct {
     void *va, *vadrm, *mfx; int drm; VADisplay dpy; mfxSession s; mfxVideoParam par;
     mfxFrameSurface1 *surf; int nsurf; uint8_t *mem; mfxBitstream bs; size_t at; mfxFrameSurface1 *last;
+    int started, vmaj, vmin; mfxIMPL impl; mfxVersion got; const char *node; char libs[200], vendor[160];
     VADisplay (*vaGetDisplayDRM)(int); int (*vaInitialize)(VADisplay, int *, int *); int (*vaTerminate)(VADisplay);
     const char *(*vaQueryVendorString)(VADisplay); const char *(*vaErrorStr)(int);
     mfxStatus (*Init)(mfxIMPL, mfxVersion *, mfxSession *); mfxStatus (*InitEx)(mfxInitParam, mfxSession *); mfxStatus (*Close)(mfxSession);
@@ -263,7 +296,7 @@ static void hw_show(dec *d, vfile *v) {
 static void hw_close(dec *d) {
     hw_t *h = d->p;
     if (!h) return;
-    if (h->s) { if (h->DClose) h->DClose(h->s); h->Close(h->s); }
+    if (h->s) { if (h->started) h->DClose(h->s); h->Close(h->s); }
     if (h->dpy && h->vaTerminate) h->vaTerminate(h->dpy);
     if (h->drm >= 0) close(h->drm);
     free(h->surf); free(h->mem); free(h->bs.Data);
@@ -275,7 +308,7 @@ static void hw_close(dec *d) {
 #define SYM(lib, var, name) do { *(void **)&(var) = dlsym(lib, name); if (!(var)) { snprintf(d->err, sizeof d->err, "%s has no %s", #lib, name); return -1; } } while (0)
 /* gpu: the frames copied to system memory by the GPU (MFXInitEx GPUCopy), else by the library on the CPU (0.1.1 on the
  * car: 41.8 frames a second as fast as it goes, 77% of a core: the copy out of video memory on the CPU, presumably) */
-static int hw_open(dec *d, int gpu) {
+static int hw_session(dec *d, int gpu) {
     hw_t *h = calloc(1, sizeof *h); if (!h) return -1;
     h->drm = -1; d->p = h; d->name = gpu ? "hardware, GPU copy" : "hardware, CPU copy"; d->next = hw_next; d->show = hw_show; d->close = hw_close;
     static const char *const VA[] = { "libva.so.1", "libva.so.2", "libva.so", NULL };
@@ -316,7 +349,16 @@ static int hw_open(dec *d, int gpu) {
     if (st < 0) { snprintf(d->err, sizeof d->err, "SetHandle(VA display) %d", st); return -1; }
     h->bs.MaxLength = BS_MAX; h->bs.Data = malloc(BS_MAX);
     if (!h->bs.Data) return -1;
-    hw_feed(h);
+    h->vmaj = maj; h->vmin = min; h->impl = impl; h->got = got; h->node = node;
+    snprintf(h->libs, sizeof h->libs, "%s, %s", fva, fmfx);
+    jstr(h->vendor, sizeof h->vendor, vendor ? vendor : "?");
+    return 0;
+}
+/* the decoder from the header in h->bs (SPS, PPS): its surfaces, then Init; again after a change of size */
+static int hw_start(dec *d) {
+    hw_t *h = d->p;
+    mfxStatus st;
+    if (h->started) { h->DClose(h->s); h->started = 0; free(h->surf); free(h->mem); h->surf = NULL; h->mem = NULL; h->last = NULL; }
     memset(&h->par, 0, sizeof h->par);
     h->par.mfx.CodecId = MFX_CODEC_AVC; h->par.IOPattern = MFX_IOPATTERN_OUT_SYSTEM_MEMORY; h->par.AsyncDepth = 1;
     st = h->Header(h->s, &h->bs, &h->par);
@@ -336,12 +378,18 @@ static int hw_open(dec *d, int gpu) {
         s->Data.Y = h->mem + one * i; s->Data.UV = s->Data.Y + (size_t)pitch * H; s->Data.Pitch = (mfxU16)pitch;
     }
     st = h->DInit(h->s, &h->par);
-    if (st < 0) { snprintf(d->err, sizeof d->err, "DECODE_Init %d", st); h->DClose = NULL; return -1; }
+    if (st < 0) { snprintf(d->err, sizeof d->err, "DECODE_Init %d", st); return -1; }
+    h->started = 1;
     mfxFrameInfo *fi = &h->par.mfx.FrameInfo;
     d->w = fi->CropW ? fi->CropW : W; d->h = fi->CropH ? fi->CropH : H;
-    char vj[160]; jstr(vj, sizeof vj, vendor ? vendor : "?");
-    snprintf(d->what, sizeof d->what, "%s, %s, %s; VA-API %d.%d (%s); Media SDK %d.%d, impl 0x%x; %d surfaces %dx%d", node, fva, fmfx, maj, min, vj, got.Major, got.Minor, (unsigned)impl, n, W, H);
+    snprintf(d->what, sizeof d->what, "%s, %s; VA-API %d.%d (%s); Media SDK %d.%d, impl 0x%x; %d surfaces %dx%d", h->node, h->libs, h->vmaj, h->vmin, h->vendor, h->got.Major, h->got.Minor, (unsigned)h->impl, n, W, H);
     return 0;
+}
+/* the clip's decoder: the session, the clip in, the decoder */
+static int hw_open(dec *d, int gpu) {
+    if (hw_session(d, gpu) < 0) return -1;
+    hw_feed(d->p);
+    return hw_start(d);
 }
 
 /* ---- software: libavcodec ---- */
@@ -545,9 +593,12 @@ static void parse_test(const char *line, test_opts *o) {
     o->only = strstr(line, " hw") ? 1 : strstr(line, " sw") ? 2 : 0;
 }
 
+/* ---------------- the stream (0.2.0) ---------------- */
+#include "stream.c"
+
 /* ---------------- the service ---------------- */
 int main(int argc, char **argv) {
-    const char *sock = "/run/animotion-xstream/xstream.sock", *group = "tm_oap_app", *user = "nobody", *once = NULL;
+    const char *sock = "/run/animotion-xstream/xstream.sock", *group = "tm_oap_app", *user = "-", *once = NULL;
     char clipdef[512] = "", *cl = NULL;
     test_opts o = { 0, 20, 0, "/dev/shm/mgu-video-animotion-xstream" };
     for (int i = 1; i < argc; i++) {
@@ -555,7 +606,7 @@ int main(int argc, char **argv) {
         if (!strcmp(a, "--socket") && v) { sock = v; i++; }
         else if (!strcmp(a, "--group") && v) { group = v; i++; }
         else if (!strcmp(a, "--clip") && v) { cl = argv[++i]; }
-        else if (!strcmp(a, "--frames") && v) { o.frames = v; i++; }
+        else if (!strcmp(a, "--frames") && v) { o.frames = v; frames_path = v; i++; }
         else if (!strcmp(a, "--user") && v) { user = v; i++; }
         else if (!strcmp(a, "--once")) { once = v && v[0] != '-' ? argv[++i] : "test"; }
         else if (!strcmp(a, "-v")) verbose = 1;
@@ -582,14 +633,16 @@ int main(int argc, char **argv) {
     struct group *g = getgrnam(group);
     if (g && geteuid() == 0) { if (chown(sock, 0, g->gr_gid) < 0 || chmod(sock, 0660) < 0) logf_("socket rights: %s", strerror(errno)); }
     else chmod(sock, 0666);
-    /* then nobody, with the video group (the decoder's device) */
+    /* 0.2.0: the frame file made now, as root (the renderer takes root's); then the service's own uid, 3917 (no
+     * account: the Store's uplink gives the internet by uid, component.json "uids"), with the video group (the
+     * decoder's device). --user NAME: an account's uid instead. */
     if (geteuid() == 0) {
-        struct passwd *pw = getpwnam(user);
+        if (vf_make(o.frames) < 0) logf_("the frame file %s: %s", o.frames, strerror(errno));
+        uid_t uid = 3917; gid_t gid = 3917;
+        if (user && strcmp(user, "-")) { struct passwd *pw = getpwnam(user); if (pw) { uid = pw->pw_uid; gid = pw->pw_gid; } }
         struct group *vg = getgrnam("video");
-        if (pw) {
-            gid_t gs[1] = { vg ? vg->gr_gid : pw->pw_gid };
-            if (setgroups(1, gs) < 0 || setresgid(pw->pw_gid, pw->pw_gid, pw->pw_gid) < 0 || setresuid(pw->pw_uid, pw->pw_uid, pw->pw_uid) < 0) { logf_("could not become %s: %s", user, strerror(errno)); return 1; }
-        } else logf_("no user %s: staying root", user);
+        gid_t gs[1] = { vg ? vg->gr_gid : 44 };
+        if (setgroups(1, gs) < 0 || setresgid(gid, gid, gid) < 0 || setresuid(uid, uid, uid) < 0) { logf_("could not become uid %d: %s", (int)uid, strerror(errno)); return 1; }
     }
     logf_("%s on %s (uid %d, clip %zu bytes)", VERSION, sock, (int)getuid(), clip_len);
     while (!quit_all) {
@@ -608,6 +661,7 @@ int main(int argc, char **argv) {
             if (!nl && n < sizeof line - 1) continue;
             if (nl) *nl = 0;
             if (!strncmp(line, "test", 4)) { parse_test(line, &o); run_test(&o); }
+            else if (!strncmp(line, "stream", 6)) { run_stream(line); break; }     /* (the connection ends with it) */
             else if (!strncmp(line, "ping", 4)) ev("{\"ev\":\"pong\",\"version\":\"" VERSION "\"}");
             else if (line[0] && strncmp(line, "stop", 4)) ev_error("unknown command");
             n = 0;

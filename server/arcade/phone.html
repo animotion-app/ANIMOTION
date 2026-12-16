@@ -673,7 +673,7 @@
     $('xsign').style.display = st.phase === 'code' || st.phase === 'xbox' ? 'none' : '';
     var se = st.session;
     $('xses').style.display = se ? 'block' : 'none';
-    if (se) { $('xst').textContent = se.title || ''; $('xss').textContent = (se.state || '') + (se.secs ? ' (' + se.secs + ' s)' : ''); $('xstop').style.display = se.ok || se.err || /^Stopped/.test(se.state || '') ? 'none' : ''; }
+    if (se) { $('xst').textContent = se.title || ''; $('xss').textContent = (se.state || '') + (se.secs ? ' (' + se.secs + ' s)' : ''); $('xstop').style.display = (se.ok && !se.playing) || se.err || /^(Stopped|Ended)/.test(se.state || '') ? 'none' : ''; }
     $('xfind').style.display = st.signed && xgames.length ? '' : 'none';
     if (!st.signed) { xgames = []; xlist(); }
   }

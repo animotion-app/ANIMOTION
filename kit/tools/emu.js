@@ -3,7 +3,7 @@
  * emu.js - live emulator: a built app running with the real runtime, drawn in the browser by the car's
  * GPU draw engine (kit/renderd/src/gfx.c as WebAssembly, kit/emu/web/gfx/).
  *
- *   node kit/tools/emu.js redline [--port 8077] [--bg screenshot.png] [--no-touch] [--no-video]   ->  http://localhost:8077 (this computer only)
+ *   node kit/tools/emu.js redline [--port 8077] [--bg screenshot.png] [--no-touch] [--no-video] [--video-fps n]   ->  http://localhost:8077 (this computer only)
  *
  * Three parts in this process:
  *   app       python3 kit/tools/build.py <id>, then dist/<id> in a child node (hu-stub.js: a stubbed head
@@ -58,6 +58,7 @@ const WEB = path.join(ROOT, 'kit', 'emu', 'web');
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); if (i < 0) return d; const v = args[i + 1]; args.splice(i, 2); return v; };
 const PORT = Number(opt('--port', 8077));
+const VIDEO_MS = (() => { const f = Number(opt('--video-fps', 0)); return f > 0 ? 1000 / f : 0; })();   // e.g. 2: a page (or a test's browser) gets 2 video frames a second
 const BG = (() => { const b = opt('--bg', null); return b ? path.resolve(b) : null; })();
 // touch routing offered by the renderer (the Store's mgu-render: on; --no-touch or the page's switch: a renderer without
 // it, where the kit draws the slim bar over the HMI's own buttons and every tap is the HMI's)
@@ -447,6 +448,7 @@ function videoPoll() {
         const W = (k) => hd.readUInt32LE(k * 4);
         if (W(0) !== 0x4656474d || W(1) !== 1) return;
         const w = W(2), h = W(3), seq = W(4), slot = W(5), ns = W(6), nv12 = W(9) === 1;
+        if (VIDEO_MS && Date.now() - (v.at || 0) < VIDEO_MS) return;   // --video-fps: fewer frames to the pages
         if (seq === v.seq || w < 16 || h < 16 || w > 2048 || h > 2048 || (w | h) & 1 || ns < 1 || ns > 4 || slot >= ns) return;
         const fsz = w * h * 3 / 2, buf = Buffer.alloc(fsz);
         try { if (fs.readSync(v.fd, buf, 0, fsz, 64 + slot * fsz) < fsz) return; } catch (e) { return; }
@@ -469,7 +471,7 @@ function videoPoll() {
         const head = Buffer.alloc(24);
         head.writeUInt32LE(VPIX + id, 0); head.writeUInt32LE(1, 4); head.writeUInt32LE(w, 16); head.writeUInt32LE(h, 20);
         toPages(msg(X.PIXELS, null, Buffer.concat([head, o])));
-        v.seq = seq; v.frames++; changed = true;
+        v.seq = seq; v.frames++; v.at = Date.now(); changed = true;
     });
     if (changed && c.rawFrame && c.visible) { c.cache.frame = videoFrame(c, c.rawFrame); toPages(c.cache.frame); }
 }

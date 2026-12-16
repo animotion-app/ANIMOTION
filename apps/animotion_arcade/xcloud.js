@@ -2,6 +2,12 @@
 /**
  * xcloud.js - Xbox Cloud Gaming for the Arcade, steps 1 and 2 (0.10.15): signing in, the games, starting a session.
  *
+ * Step 3 (0.10.20), the picture: at Provisioned the video helper (native/xstream 0.2.0, a root service with the car's
+ * hardware decoder) makes the WebRTC connection. Its offer goes to Xbox (POST .../sdp, then GET .../sdp until the answer
+ * is there), then the candidates (POST .../ice, GET .../ice), as Xbox's web player (xbox-xcloud-player, MIT) does; a
+ * keepalive every 30 s. The helper decodes the game's video into the renderer's frame file and the car's screen shows
+ * it full screen (record.js video(), as the Video test). No sound or controls yet: those come next.
+ *
  * Step 1, signing in. Microsoft's device-code sign-in (as the open-source Xbox clients Greenlight and xal-node do, MIT):
  * the car asks login.microsoftonline.com for a code, the phone and the car's screen show it with microsoft.com/link,
  * the owner signs in there on the phone, and the car, asking every few seconds, gets a Microsoft token (and a refresh
@@ -28,6 +34,13 @@ const https = require('https');
 const http = require('http');
 const qs = require('querystring');
 const qr = require('./qr');
+const net = require('net');
+const R = require('./kit/record');
+
+const XSOCK = process.env.ARCADE_XSTREAM_SOCK || '/run/animotion-xstream/xstream.sock';
+const XVID = 0x58535431;                 // the game's picture as a video ('XST1')
+const STUN = ['stun.l.google.com', 19302];
+const b64 = (t) => Buffer.from(t).toString('base64');
 
 const CLIENT = '1f907974-e22b-4810-a9de-d9647380c97e';      // the Xbox web sign-in client (xal-node, Greenlight)
 const SCOPE = 'xboxlive.signin openid profile offline_access';
@@ -301,8 +314,11 @@ class XCloud {
                 } else if (state === 'Provisioned') {
                     const secs = Math.round((Date.now() - ses.at) / 1000);
                     this.log.info('xbox: ' + g.n + ' ready to stream after ' + secs + ' s');
-                    this._set({ session: { title: g.n, state: 'Ready: a console is running ' + g.n + ' for you (after ' + secs + ' s). The picture, sound and controls are the next step, so the car ends this session now.', ok: true } });
-                    await this._end(ses, 'step 2 done');
+                    this._set({ session: { title: g.n, state: 'A console is running ' + g.n + ' (after ' + secs + ' s): connecting the picture…' } });
+                    await this._stream(ses, g);
+                    const mins = Math.round((Date.now() - ses.at) / 60000);
+                    this._set({ session: { title: g.n, state: 'Ended' + (ses.why ? ' (' + ses.why + ')' : '') + '.' + (mins ? ' Played ' + mins + ' min.' : '') } });
+                    await this._end(ses, ses.why || 'the stream ended');
                     return;
                 } else if (state === 'Failed') {
                     const d = s.body.errorDetails || {};
@@ -319,6 +335,12 @@ class XCloud {
     async stop(why) {
         const ses = this.session;
         if (!ses) return;
+        if (ses.st && ses.finish) {               // streaming: the helper ends it, then play() ends the session
+            ses.why = why;
+            try { ses.st.sock.write('stop\n'); } catch (e) { /* gone */ }
+            const f = ses.finish; setTimeout(() => f(null), 1500);
+            return;
+        }
         this._set({ session: { title: ses.title, state: 'Stopping…' } });
         await this._end(ses, why);
         this._set({ session: { title: ses.title, state: 'Stopped (' + why + ').' } });
@@ -328,6 +350,149 @@ class XCloud {
         if (ses.path) {
             try { const r = await this._gs('DELETE', ses.path); this.log.info('xbox: session ended (' + why + '): HTTP ' + r.status); } catch (e) { this.log.warn('xbox: ending the session: ' + e.message); }
         }
+    }
+
+    /* ---------------- step 3: the picture (the video helper) ---------------- */
+    _gpu() { const d = this.arcade.ctx.display; return d && d.gpu; }
+    /** STUN's address, looked up at the internet lease's DNS (the helper can't look names up either) */
+    _stun() {
+        return new Promise((resolve) => {
+            const lk = lookupFn && lookupFn();
+            const t = setTimeout(() => resolve(''), 3000);
+            const done = (e, a) => { clearTimeout(t); resolve(e || !a ? '' : a + ':' + STUN[1]); };
+            if (lk) lk(STUN[0], {}, done); else require('dns').lookup(STUN[0], 4, done);
+        });
+    }
+    /** resolves when the stream ends (ses.why says why), rejects when it could not start */
+    _stream(ses, g) {
+        return new Promise((resolve, reject) => {
+            if (!fs.existsSync(XSOCK)) { reject(new Error('the video helper is not running on this car (the phone\'s Video test says why)')); return; }
+            const gpu = this._gpu(), can = !!(gpu && gpu.canVideo && gpu.canVideo()), nv12 = !!(can && gpu.info && gpu.info.videoNv12);
+            if (!can) { reject(new Error('the screen\'s renderer takes no video here')); return; }
+            const st = ses.st = { sock: null, cands: [], answered: false, iceSent: false, vid: null, stats: null, at: Date.now(), n: 0 };
+            const s = st.sock = net.createConnection(XSOCK);
+            let done = false, buf = '';
+            const finish = ses.finish = (err) => {
+                if (done) return;
+                done = true;
+                clearInterval(st.keep); clearTimeout(st.guard);
+                try { s.destroy(); } catch (e) { /* gone */ }
+                R.setVideo(XVID, null);
+                if (gpu && gpu.dropVideo) gpu.dropVideo(XVID);
+                const had = !!st.vid;
+                st.vid = null; ses.st = null; ses.finish = null;
+                this._push();
+                if (err && !had) reject(err);
+                else { if (err && !ses.why) ses.why = err.message; resolve(); }
+            };
+            const fault = (e) => { this.log.warn('xbox: stream: ' + e.message); finish(e); };
+            s.setEncoding('utf8');
+            s.on('connect', () => {
+                this._stun().then((stun) => {
+                    if (done) return;
+                    this.log.info('xbox: asking the video helper for the stream' + (stun ? ' (STUN ' + stun + ')' : ' (no STUN address)'));
+                    s.write('stream' + (nv12 ? ' nv12' : '') + (stun ? ' stun=' + stun : '') + '\n');
+                });
+            });
+            s.on('data', (d) => {
+                buf += d;
+                let i;
+                while ((i = buf.indexOf('\n')) >= 0) {
+                    const l = buf.slice(0, i); buf = buf.slice(i + 1);
+                    let m = null; try { m = JSON.parse(l); } catch (e) { /* not ours */ }
+                    if (m) { try { this._sev(ses, g, m, finish, fault); } catch (e) { fault(e); } }
+                }
+            });
+            s.on('error', (e) => fault(new Error('the video helper: ' + e.message)));
+            s.on('close', () => finish(st.vid ? null : new Error('the video helper ended before a picture')));
+            st.guard = setTimeout(() => { if (!st.vid) fault(new Error('no picture after 60 s')); }, 60000);
+            st.keep = setInterval(() => {
+                this._gs('POST', ses.path + '/keepalive', {}).then((r) => { if (r.status >= 300) this.log.warn('xbox: keepalive: HTTP ' + r.status); if (r.status === 404) fault(new Error('Xbox ended the session')); }).catch((e) => this.log.warn('xbox: keepalive: ' + e.message));
+            }, 30000);
+        });
+    }
+    /** one event from the helper while streaming */
+    _sev(ses, g, m, finish, fault) {
+        const st = ses.st;
+        if (!st) return;
+        switch (m.ev) {
+        case 'offer': this._sdp(ses, m.sdp).catch(fault); break;
+        case 'cands': st.cands = st.cands.concat(m.list || []); if (st.answered) this._ice(ses).catch(fault); break;
+        case 'state':
+            this.log.info('xbox: connection ' + m.state);
+            if (m.state === 'connected') this._set({ session: { title: g.n, state: 'Connected: waiting for the picture…' } });
+            if (m.state === 'failed' || m.state === 'closed' || m.state === 'disconnected') finish(new Error('the connection to the console ' + m.state));
+            break;
+        case 'chan': this.log.info('xbox: channel ' + m.name + ': ' + (m.open ? 'open' : m.server ? 'the console streams ' + m.server : String(m.text || '').slice(0, 200))); break;
+        case 'decoder': this.log.info('xbox: decoder ' + m.dec + (m.note ? ' (' + m.note + ')' : '')); break;
+        case 'video':
+            st.vid = m;
+            this.log.info('xbox: the picture: ' + m.w + 'x' + m.h + ', ' + m.dec + ' decoder, ' + m.after + ' s after the offer');
+            R.setVideo(XVID, m.path);
+            this.arcade.view = 'xcloud';
+            this._set({ session: { title: g.n, state: 'Playing on the car\'s screen (no sound or controls yet).', ok: true, playing: true } });
+            break;
+        case 'stats':
+            st.stats = m;
+            if (st.n++ % 5 === 0) this.log.info('xbox: stream ' + m.fps + ' fps, ' + m.kbps + ' kbit/s, ' + m.ms + ' ms a frame, lost ' + m.lost + ' (re-sent ' + (m.resent || 0) + '), dropped ' + m.dropped + (m.qdrop ? ', queue full ' + m.qdrop : ''));
+            if (Date.now() - st.at < 15000 || m.dropped) this.arcade.redraw && this.arcade.redraw();
+            break;
+        case 'error': this.log.warn('xbox: helper: ' + m.text); break;
+        case 'ended': if (!ses.why) ses.why = m.why || 'the console ended it'; finish(null); break;
+        default: break;
+        }
+    }
+    /** the offer to Xbox, the answer back (GET .../sdp answers 204 until it is ready) */
+    async _sdp(ses, sdp) {
+        const r = await this._gs('POST', ses.path + '/sdp', {
+            messageType: 'offer', sdp,
+            configuration: {
+                chatConfiguration: { bytesPerSample: 2, expectedClipDurationMs: 20, format: { codec: 'opus', container: 'webm' }, numChannels: 1, sampleFrequencyHz: 24000 },
+                chat: { minVersion: 1, maxVersion: 1 }, control: { minVersion: 1, maxVersion: 3 }, input: { minVersion: 1, maxVersion: 9 }, message: { minVersion: 1, maxVersion: 1 }
+            }
+        });
+        if (r.status < 200 || r.status > 299) throw fail('sending the offer', r);
+        for (let i = 0; i < 60 && ses.st; i++) {
+            const a = await this._gs('GET', ses.path + '/sdp');
+            if (a.status === 200 && a.body && a.body.exchangeResponse) {
+                const x = typeof a.body.exchangeResponse === 'string' ? JSON.parse(a.body.exchangeResponse) : a.body.exchangeResponse;
+                if (!x || !x.sdp) throw new Error('Xbox did not answer the offer: ' + JSON.stringify(x).slice(0, 200));
+                this.log.info('xbox: the console answered the offer');
+                if (!ses.st) return;
+                ses.st.sock.write('answer ' + b64(x.sdp) + '\n');
+                ses.st.answered = true;
+                await this._ice(ses);
+                return;
+            }
+            if (a.status !== 204 && a.status !== 200) throw fail('the answer', a);
+            await sleep(500);
+        }
+        throw new Error('no answer to the offer after 30 s');
+    }
+    /** our candidates to Xbox, its candidates to the helper */
+    async _ice(ses) {
+        const st = ses.st;
+        if (!st || !st.cands.length || st.iceSent) return;
+        st.iceSent = true;
+        const r = await this._gs('POST', ses.path + '/ice', { messageType: 'iceCandidate', candidate: st.cands });
+        if (r.status < 200 || r.status > 299) throw fail('sending the candidates', r);
+        for (let i = 0; i < 60 && ses.st; i++) {
+            const a = await this._gs('GET', ses.path + '/ice');
+            if (a.status === 200 && a.body && a.body.exchangeResponse) {
+                const list = typeof a.body.exchangeResponse === 'string' ? JSON.parse(a.body.exchangeResponse) : a.body.exchangeResponse;
+                let n = 0;
+                (Array.isArray(list) ? list : []).forEach((c) => {
+                    const cand = String((c && c.candidate) || '');
+                    if (!cand || /end-of-candidates/.test(cand) || !ses.st) return;
+                    ses.st.sock.write('cand ' + b64(cand) + ' ' + ((c.sdpMid != null ? c.sdpMid : '0') || '0') + '\n'); n++;
+                });
+                this.log.info('xbox: ' + st.cands.length + ' candidates sent, ' + n + ' from the console');
+                return;
+            }
+            if (a.status !== 204 && a.status !== 200) throw fail('the console\'s candidates', a);
+            await sleep(500);
+        }
+        throw new Error('no candidates from the console after 30 s');
     }
 
     _qr(cv, x, y, side, url) {
@@ -340,6 +505,8 @@ class XCloud {
     }
     /** the car's screen while signing in or starting a game */
     render(cv, box, A) {
+        const sv = this.session && this.session.st;
+        if (sv && sv.vid && cv.video) { this._renderPlay(cv, box, A, sv); return; }
         cv.fillRect(box.x, box.y, box.w, box.h, '#0b0b10');
         const cx = box.x + box.w / 2, green = '#3ccf4e';
         cv.text('XBOX CLOUD GAMING', box.x + 40, box.y + 70, 34, green, A.T({ font: 'bold' }));
@@ -366,6 +533,22 @@ class XCloud {
         cv.roundRect(bx, by, 132, 44, 22, '#2a2050');
         cv.text(ses && this.session ? 'Stop' : 'Back', bx + 66, by + 29, 18, A.C.txt, A.T({ align: 'center' }));
         cv.target(bx, by, 132, 44, () => { if (this.session) this.stop('Stop pressed on the screen'); else this.arcade.view = 'lobby'; }, 'xcloud:back', 20);
+    }
+    /** the game full screen (its shape kept by the renderer); the numbers for the first 15 s or while frames drop; Stop */
+    _renderPlay(cv, box, A, sv) {
+        cv.fillRect(box.x, box.y, box.w, box.h, '#000000');
+        cv.video(XVID, box.x, box.y, box.w, box.h, 0);
+        const s = sv.stats;
+        if (Date.now() - sv.at < 15000 || (s && s.dropped)) {
+            const t = this.session.title + ' · ' + (s ? s.fps.toFixed(0) + ' fps · ' + (s.kbps / 1000).toFixed(1) + ' Mbit/s' + (s.lost ? ' · lost ' + s.lost : '') + (s.dropped ? ' · dropped ' + s.dropped : '') : 'starting…');
+            const tw = cv.textWidth(t, 20, A.T({}));
+            cv.roundRect(box.x + 12, box.y + 12, tw + 28, 40, 20, '#000000b0');
+            cv.text(t, box.x + 26, box.y + 39, 20, A.C.txt, A.T({}));
+        }
+        const bx = box.x + box.w - 132, by = box.y + 12;
+        cv.roundRect(bx, by, 120, 40, 20, '#000000b0');
+        cv.text('Stop', bx + 60, by + 27, 18, A.C.txt, A.T({ align: 'center' }));
+        cv.target(bx, by, 120, 40, () => this.stop('Stop pressed on the screen'), 'xcloud:stop', 20);
     }
 }
 module.exports = XCloud;

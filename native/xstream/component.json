@@ -1,24 +1,57 @@
 {
   "id": "animotion-xstream",
   "kind": "tool",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "title": "ANIMOTION Video helper",
-  "description": "For ANIMOTION Arcade's Video test (the first step towards Xbox Cloud Gaming): decodes a 720p, 60 frames a second H.264 test clip with the head unit's hardware video decoder (Intel Media SDK, as the car's own map uses) and with FFmpeg's software decoder, and shows it on the centre screen through the Store's renderer. A service that waits for the Arcade on a socket; runs as nobody with the video group once started. Takes effect after the next start of the car. No internet.",
+  "description": "For ANIMOTION Arcade's Xbox Cloud Gaming and its Video test: receives the game's video from Xbox over WebRTC (libdatachannel), decodes it with the head unit's hardware video decoder (Intel Media SDK, as the car's own map uses) and shows it on the centre screen through the Store's renderer. A service that waits for the Arcade on a socket; runs as its own uid (3917) with the video group once started. Internet through mgu-uplink (for the game stream only). Takes effect after the next start of the car.",
   "optional": true,
   "uninstallable": true,
-  "requires": {},
-  "mguHmi": ["ID7"],
+  "requires": {
+    "mgu-uplink": "0.4.0"
+  },
+  "mguHmi": [
+    "ID7"
+  ],
   "files": [
-    { "path": "animotion-xstream", "from": "animotion-xstream", "mode": "0755" },
-    { "path": "test.h264", "from": "test.h264", "mode": "0644" }
+    {
+      "path": "animotion-xstream",
+      "from": "animotion-xstream",
+      "mode": "0755"
+    },
+    {
+      "path": "test.h264",
+      "from": "test.h264",
+      "mode": "0644"
+    },
+    {
+      "path": "THIRD_PARTY_NOTICES.txt",
+      "from": "THIRD_PARTY_NOTICES.txt",
+      "mode": "0644"
+    }
   ],
   "units": [
-    { "name": "animotion-xstream.service", "from": "animotion-xstream.service" }
+    {
+      "name": "animotion-xstream.service",
+      "from": "animotion-xstream.service"
+    }
   ],
   "enable": [
-    { "unit": "animotion-xstream.service", "target": "multi-user.target" }
+    {
+      "unit": "animotion-xstream.service",
+      "target": "multi-user.target"
+    }
   ],
-  "recmgr": ["animotion-xstream"],
-  "crashNames": ["animotion-xstream"],
-  "restart": ["animotion-xstream.service"]
+  "recmgr": [
+    "animotion-xstream"
+  ],
+  "crashNames": [
+    "animotion-xstream"
+  ],
+  "restart": [
+    "animotion-xstream.service"
+  ],
+  "internet": true,
+  "uids": [
+    3917
+  ]
 }
