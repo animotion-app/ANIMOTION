@@ -42,8 +42,8 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 <div class="card hide" id="wxcard"><h2>Weather in the theme</h2><div class="dim">The cluster themes show the weather where you are: rain, snow, fog, a storm, shooting stars on a clear night. Send your phone's location once so it's your weather (the car keeps it, rounded to about a kilometre; nothing else is shared). Weather data: MET Norway (CC BY 4.0).</div>
 <button class="go" id="wxsend">Use this phone's location for the weather</button></div>
 
-<div class="card hide" id="devcard"><h2>Logs and signal list</h2><p class="dim" id="devtext">Downloads what the car has: its signal list, or what an app recorded. The car must be on and online. Only for the app's developer: it needs the admin code.</p>
-<input id="devcode" type="password" inputmode="numeric" autocomplete="off" maxlength="64" spellcheck="false" placeholder="Admin code" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0d1118;color:inherit;font:inherit;font-size:20px;letter-spacing:1px;margin:8px 0">
+<div class="card hide" id="devcard"><h2>Logs and signal list</h2><p class="dim" id="devtext">Downloads what the car has: its signal list, or what an app recorded. The car must be on and online.</p>
+<input id="devcode" class="hide" type="password" inputmode="numeric" autocomplete="off" maxlength="64" spellcheck="false" placeholder="Admin code" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0d1118;color:inherit;font:inherit;font-size:20px;letter-spacing:1px;margin:8px 0">
 <div id="devbtns"></div></div>
 
 <div class="card"><progress id="prog" max="1" value="0" class="hide"></progress><div id="msg" class="msg dim">Pick a picture or video above, then tap Send. The car must be on and online.</div></div>
@@ -53,9 +53,11 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 'use strict';
 // keep in step with the car: shared/relay.js and shared/showcase.js in ANIMOTION (this repo)
 var RELAY = 'https://ntfy.sh', AAD = new TextEncoder().encode('cc-relay/1');
-var SIZES = { cluster: { pic: [720, 404], vid: [640, 360], name: 'cluster', files: [['log', 'Download the app\'s log', 'animotion-log.txt'], ['catalog', 'Download the car\'s signal list', 'someip-interfaces.json']] },
-  hud: { pic: [320, 180], vid: [320, 180], name: 'HUD' }, screen: { pic: [1600, 560], vid: [640, 360], name: 'centre screen' },
-  // apps that take no pictures: only their developer card (what the car recorded, with the developer code)
+// the log and the signal list from any of the car's three codes (ANIMOTION 1.9.96 sends them from each; an older one only from the cluster's)
+var FILES = [['log', 'Download the app\'s log', 'animotion-log.txt'], ['catalog', 'Download the car\'s signal list', 'someip-interfaces.json']];
+var SIZES = { cluster: { pic: [720, 404], vid: [640, 360], name: 'cluster', files: FILES },
+  hud: { pic: [320, 180], vid: [320, 180], name: 'HUD', files: FILES }, screen: { pic: [1600, 560], vid: [640, 360], name: 'centre screen', files: FILES },
+  // apps that take no pictures: only their developer card (what the car recorded)
   track: { name: 'Track', data: true, files: [['probe', 'Download the sensor check', 'track-sensor-check.json'], ['laps', 'Download your laps', 'track-laps.json']] } };
 var FPS = 12, MAXS = 10, PART = 12 * 1024 * 1024, PIC, VID, TARGET;
 var $ = function (i) { return document.getElementById(i); };
@@ -73,16 +75,20 @@ function parse(h) {
 function readLink() {
   var all = links(), h = location.hash.replace(/^#/, ''), l = parse(h), cur = null;
   try { var old = localStorage.getItem('cclink'); if (old && parse(old)) { all[parse(old).target] = old; localStorage.removeItem('cclink'); } } catch (e) {}
-  if (l) { all[l.target] = h; cur = l.target; history.replaceState(null, '', location.pathname); }
+  if (l) { all[l.target] = h; cur = l.target; }
   else { try { cur = localStorage.getItem('cctarget'); } catch (e) {} }
   if (!cur || !all[cur]) cur = Object.keys(all)[0];
   try { localStorage.setItem('cclinks', JSON.stringify(all)); if (cur) localStorage.setItem('cctarget', cur); } catch (e) {}
+  // the link stays in the page's address (Dec 16 2026, the owner: "my phone isn't connected"): it was taken out of it, so a
+  // bookmark, a home-screen icon (its own storage on an iPhone), another browser, or Safari clearing a site's storage after
+  // a week opened the page with no link: "Scan the code in the car first"
+  if (cur && all[cur] && location.hash.replace(/^#/, '') !== all[cur]) { try { history.replaceState(null, '', location.pathname + '#' + all[cur]); } catch (e) {} }
   // a chip for each screen this phone is linked to
   var names = Object.keys(all);
   if (names.length > 1) {
     var box = $('targets'); box.classList.remove('hide');
     ['cluster', 'hud', 'screen'].forEach(function (t) { if (!all[t]) return; var b = document.createElement('button'); b.textContent = t === 'cluster' ? 'Cluster' : t === 'hud' ? 'HUD' : 'Centre screen';
-      if (t === cur) b.className = 'on'; b.onclick = function () { try { localStorage.setItem('cctarget', t); } catch (e) {} location.reload(); }; box.appendChild(b); });
+      if (t === cur) b.className = 'on'; b.onclick = function () { try { localStorage.setItem('cctarget', t); } catch (e) {} location.replace(location.pathname + '#' + all[t]); location.reload(); }; box.appendChild(b); });
   }
   return cur ? parse(all[cur]) : null;
 }
@@ -222,8 +228,9 @@ function send(kind, bytes, extra) {
     function (e) { prog(null); say(e.message || String(e), 'bad'); }).then(function () { busy(false); });
 }
 function getCatalog(file, saveAs, btn) {
+  // no admin code (the owner, Dec 16 2026; ANIMOTION 1.9.94 asks for none): the box shows only if an older car answers
+  // that it wants one, and what is typed in it then goes along
   var code = ($('devcode').value || '').replace(/\s/g, '').toUpperCase();
-  if (code.length < 6) { say('Type the admin code first', 'bad'); return; }
   busy(true); btn.disabled = true; var since = Math.floor(Date.now() / 1000) - 5, id = Math.random().toString(36).slice(2, 10), key;
   crypto.subtle.importKey('raw', link.raw, 'AES-GCM', false, ['encrypt', 'decrypt']).then(function (k) { key = k;
     var head = new TextEncoder().encode(JSON.stringify({ v: 1, id: id, kind: 'catalog', file: file, part: 0, parts: 1, total: 0, z: 0, code: code }));
@@ -242,7 +249,10 @@ function getCatalog(file, saveAs, btn) {
   .then(function (z) { var ds = new DecompressionStream('deflate'), w = ds.writable.getWriter(); w.write(new Uint8Array(z)); w.close(); return new Response(ds.readable).blob(); })
   .then(function (blob) { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([blob], { type: /\.txt$/.test(saveAs) ? 'text/plain' : 'application/json' })); a.download = saveAs; document.body.appendChild(a); a.click();
     prog(1); say('Saved ' + saveAs + ' (' + Math.round(blob.size / 1024) + ' KB). Send it to Claude.', 'ok'); },
-    function (e) { prog(null); say(e.message || String(e), 'bad'); }).then(function () { busy(false); btn.disabled = false; });
+    function (e) { prog(null); var m = e.message || String(e);
+      if (/admin key|Wrong code|Locked/.test(m)) { $('devcode').classList.remove('hide'); m += ': this car has an older ANIMOTION. Update it, or type the admin code above'; }
+      else if (/has no "/.test(m)) m += ': this car has an older ANIMOTION. Update it, or scan the cluster\'s code (Phone tab, Cluster)';
+      say(m, 'bad'); }).then(function () { busy(false); btn.disabled = false; });
 }
 (SIZES[TARGET] && SIZES[TARGET].files || []).forEach(function (f) {
   var b = document.createElement('button'); b.className = 'go'; b.textContent = f[1];
@@ -263,7 +273,7 @@ $('vsend').onclick = function () { if (!vid.src || !vid.duration) return say('Pi
 if (!link) $('nolink').classList.remove('hide'); else {
   $('app').classList.remove('hide'); $('who').textContent = 'Linked to your car\'s ' + SIZES[TARGET].name + ' · ' + link.topic.slice(2, 8);
   // the developer card, always shown (the owner, Dec 9 2026: the hidden "Developer" link never showed, it came after
-  // this script); the download asks for the admin code
+  // this script); no admin code (Dec 16 2026)
   if (SIZES[TARGET].files) $('devcard').classList.remove('hide');
   if (TARGET === 'cluster' || TARGET === 'hud') $('wxcard').classList.remove('hide');
   if (SIZES[TARGET].data) {   // no pictures for this app: only the developer card
