@@ -82,6 +82,15 @@ function req(method, host, p, headers, body) {
         r.end();
     });
 }
+/** 0.10.21: a read (GET, or the catalogue's lookup) tried 3 times when the line drops (the car's log: "Could not get the
+ *  games: socket hang up", one of the ~32 requests the list takes cut off on the phone's hotspot); the error names the step */
+async function reqRead(what, method, host, p, headers, body) {
+    let last = null;
+    for (let i = 0; i < 3; i++) {
+        try { return await req(method, host, p, headers, body); } catch (e) { last = e; await new Promise((r) => setTimeout(r, 1500 * (i + 1))); }
+    }
+    throw new Error(what + ': ' + last.message + ' (3 tries)');
+}
 const fail = (what, r) => new Error(what + ': HTTP ' + r.status + (r.body && typeof r.body === 'object' ? ' ' + (r.body.error_description || r.body.error || r.body.message || r.body.XErr || JSON.stringify(r.body).slice(0, 160)) : r.body ? ' ' + String(r.body).slice(0, 160) : ''));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -103,6 +112,7 @@ class XCloud {
         this.arcade = arcade; this.log = arcade.log;
         lookupFn = () => (arcade.link && arcade.link._lookup ? arcade.link._lookup() : undefined);
         this.file = path.join(arcade.ctx.dataDir || '.', 'xcloud.json');
+        this.gfile = path.join(arcade.ctx.dataDir || '.', 'xcloud_games.json');     // the last games list (names, pictures)
         this.saved = {};
         try { this.saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) || {}; } catch (e) { /* not signed in */ }
         this.st = { signed: !!(this.saved.refresh), gt: this.saved.gt || '', phase: 'idle', note: '' };
@@ -121,7 +131,7 @@ class XCloud {
         if (a === 'close') { this.watchers.delete(p); return; }
         if (a === 'signin') { this.signIn(); return; }
         if (a === 'cancel') { this.cancelled = true; this._set({ phase: this.st.signed ? 'ready' : 'idle', code: '', link: '', note: 'Sign-in cancelled.' }); return; }
-        if (a === 'signout') { this.saved = {}; this._save(); try { fs.unlinkSync(this.file); } catch (e) { /* gone */ } this.games = null; this.stream = null; this._set({ signed: false, gt: '', phase: 'idle', code: '', link: '', note: 'Signed out: the car keeps nothing of the account.', session: null }); return; }
+        if (a === 'signout') { this.saved = {}; this._save(); try { fs.unlinkSync(this.file); } catch (e) { /* gone */ } try { fs.unlinkSync(this.gfile); } catch (e) { /* gone */ } this.games = null; this.stream = null; this._set({ signed: false, gt: '', phase: 'idle', code: '', link: '', note: 'Signed out: the car keeps nothing of the account.', session: null }); return; }
         if (a === 'games') { this._games(true); return; }
         if (a === 'play') { this.play(String(m.id || '')); return; }
         if (a === 'stop') { this.stop('stopped from the phone'); return; }
@@ -215,10 +225,10 @@ class XCloud {
     }
     _region() { return this.stream ? 'Region: ' + this.stream.region + (this.stream.offering === 'xgpuwebf2p' ? ' (free games only: no Game Pass Ultimate on this account?)' : '') + '.' : ''; }
     /** a request to the region's Xbox Cloud Gaming server */
-    async _gs(method, p, body) {
+    async _gs(method, p, body, what) {
         const s = await this._xbox();
         const host = s.base.replace(/^https:\/\//, '');
-        return req(method, host, p, { Authorization: 'Bearer ' + s.token, 'Content-Type': 'application/json', 'X-Gssv-Client': 'XboxComBrowser', 'X-MS-Device-Info': deviceInfo() }, body);
+        return (method === 'GET' ? (h, pp, hd, b) => reqRead(what || p, method, h, pp, hd, b) : (h, pp, hd, b) => req(method, h, pp, hd, b))(host, p, { Authorization: 'Bearer ' + s.token, 'Content-Type': 'application/json', 'X-Gssv-Client': 'XboxComBrowser', 'X-MS-Device-Info': deviceInfo() }, body);
     }
 
     /* ---------------- step 2: the games, a session ---------------- */
@@ -228,9 +238,9 @@ class XCloud {
         this.busy = true;
         try {
             this._set({ note: 'Getting your cloud games…' });
-            const all = await this._gs('GET', '/v2/titles');
+            const all = await this._gs('GET', '/v2/titles', null, 'the list of cloud games');
             if (all.status !== 200 || !all.body || !all.body.results) throw fail('the games', all);
-            const mru = await this._gs('GET', '/v2/titles/mru?mr=25').catch(() => null);
+            const mru = await this._gs('GET', '/v2/titles/mru?mr=25', null, 'the recently played').catch(() => null);
             const recent = new Map();
             ((mru && mru.body && mru.body.results) || []).forEach((t, i) => recent.set(t.titleId, i + 1));
             // 0.10.19: every cloud game, the account's own (bought or free) first: the car's first sign-in listed 17 of
@@ -241,28 +251,41 @@ class XCloud {
             const info = {};
             const ids = Array.from(byProduct.keys());
             const s = this.stream;
+            let missed = 0;
             for (let i = 0; i < ids.length; i += 100) {
-                const r = await req('POST', 'catalog.gamepass.com', '/v3/products?market=' + encodeURIComponent(s.market) + '&language=en-GB&hydration=RemoteHighSapphire0', { 'Content-Type': 'application/json', 'ms-cv': '0', 'calling-app-name': 'Xbox Cloud Gaming Web', 'calling-app-version': '26.1.97' }, { Products: ids.slice(i, i + 100) });
+                // a batch that still fails after 3 tries leaves those games unnamed (not the whole list lost)
+                const r = await reqRead('the catalogue', 'POST', 'catalog.gamepass.com', '/v3/products?market=' + encodeURIComponent(s.market) + '&language=en-GB&hydration=RemoteHighSapphire0', { 'Content-Type': 'application/json', 'ms-cv': '0', 'calling-app-name': 'Xbox Cloud Gaming Web', 'calling-app-version': '26.1.97' }, { Products: ids.slice(i, i + 100) }).catch((e) => ({ status: 0, err: e }));
                 if (r.status === 200 && r.body && r.body.Products) Object.assign(info, r.body.Products);
-                else this.log.warn('xbox: catalogue: HTTP ' + r.status);
+                else { missed += Math.min(100, ids.length - i); this.log.warn('xbox: catalogue: ' + (r.err ? r.err.message : 'HTTP ' + r.status)); }
             }
+            if (missed) this.log.warn('xbox: ' + missed + ' games without their names (the catalogue did not answer for them)');
+            const prev = new Map(((this._cached() || {}).list || []).map((g) => [g.id, g]));
             this.games = titles.map((t) => {
                 const c = info[t.details.productId] || {};
+                const old = prev.get(t.titleId);
+                if (!c.ProductTitle && old && old.n !== t.titleId) return Object.assign({}, old, { mru: recent.get(t.titleId) || 0, own: !!(t.details.hasEntitlement || t.details.isFreeInStore) });
                 const img = c.Image_Tile && c.Image_Tile.URL ? c.Image_Tile.URL : c.Image_Poster && c.Image_Poster.URL ? c.Image_Poster.URL : '';
                 return { id: t.titleId, n: c.ProductTitle || t.titleId, img: img ? (img.indexOf('//') === 0 ? 'https:' + img : img) : '', mru: recent.get(t.titleId) || 0,
                     own: !!(t.details.hasEntitlement || t.details.isFreeInStore) };
             }).filter((g) => g.n !== g.id || g.own)
               .sort((a, b) => (a.mru && b.mru ? a.mru - b.mru : a.mru ? -1 : b.mru ? 1 : a.own !== b.own ? (a.own ? -1 : 1) : a.n.localeCompare(b.n)));
             this.gamesAt = Date.now();
+            try { fs.writeFileSync(this.gfile, JSON.stringify({ at: this.gamesAt, list: this.games })); } catch (e) { this.log.warn('xbox: could not keep the games list: ' + e.message); }
             const own = this.games.filter((g) => g.own).length;
             this.log.info('xbox: ' + this.games.length + ' cloud games (' + all.body.results.length + ' listed, ' + own + ' marked the account\'s, ' + recent.size + ' played lately)');
             this._set({ phase: 'ready', games: this.games.length, note: 'Signed in as ' + this.st.gt + '. ' + this.games.length + ' cloud games (' + own + ' yours, the rest Game Pass or the store\'s). ' + this._region() });
             this._sendGames();
         } catch (e) {
             this.log.warn('xbox: games: ' + e.message);
-            this._set({ note: 'Could not get the games: ' + e.message });
+            const c = !this.games && this._cached();
+            if (c && c.list && c.list.length) {           // the last list the car got, until a fresh one comes
+                this.games = c.list; this.gamesAt = 0;
+                this._set({ phase: 'ready', games: this.games.length, note: 'Could not refresh the games (' + e.message + '): showing the list from ' + new Date(c.at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC. Try again refreshes it.' });
+                this._sendGames();
+            } else this._set({ note: 'Could not get the games: ' + e.message + '. Try again, or check the car\'s internet.' });
         } finally { this.busy = false; }
     }
+    _cached() { try { return JSON.parse(fs.readFileSync(this.gfile, 'utf8')); } catch (e) { return null; } }
     _sendGames() {
         const g = this.games || [], N = 40, of = Math.max(1, Math.ceil(g.length / N));
         this.watchers.forEach((p) => { for (let i = 0; i < of; i++) this.arcade.api.send(p, { t: 'xboxgames', part: i, of, list: g.slice(i * N, i * N + N) }); });

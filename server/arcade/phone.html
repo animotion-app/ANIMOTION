@@ -213,6 +213,7 @@
 <div id="top"><i class="mk"></i><div id="dot"></div><div id="who">ANIMOTION Arcade</div><div id="stat">connecting…</div><button id="snd" aria-label="Sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M17 9l5 6M22 9l-5 6"/></svg></button></div>
 <div id="xboxp"><div class="xh"><b>XBOX CLOUD GAMING</b><button id="xsign" class="x1">Sign in</button><button id="xclose">Close</button></div>
   <div id="xnote">Asking the car…</div>
+  <button id="xretry" style="display:none;margin:6px 0">Try again</button>
   <div id="xcode"><div>Open <a id="xlink" href="https://www.microsoft.com/link" target="_blank" rel="noopener">microsoft.com/link</a> and enter this code, then sign in with the account that has Game Pass Ultimate:</div><div class="c" id="xc"></div><div><button id="xcopy">Copy the code</button> <button id="xcancel">Cancel</button></div></div>
   <div id="xses"><b id="xst"></b><span id="xss"></span> <button id="xstop" style="margin-top:6px">Stop</button></div>
   <input id="xfind" type="search" placeholder="Search your cloud games" autocomplete="off" style="display:none">
@@ -671,6 +672,7 @@
     if (code) { $('xc').textContent = st.code; if (st.link) { $('xlink').href = st.link; $('xlink').textContent = st.link.replace(/^https?:\/\/(www\.)?/, ''); } }
     $('xsign').textContent = st.signed ? 'Sign out' : 'Sign in';
     $('xsign').style.display = st.phase === 'code' || st.phase === 'xbox' ? 'none' : '';
+    $('xretry').style.display = st.signed && /^Could not/.test(st.note || '') && !st.session ? '' : 'none';
     var se = st.session;
     $('xses').style.display = se ? 'block' : 'none';
     if (se) { $('xst').textContent = se.title || ''; $('xss').textContent = (se.state || '') + (se.secs ? ' (' + se.secs + ' s)' : ''); $('xstop').style.display = (se.ok && !se.playing) || se.err || /^(Stopped|Ended)/.test(se.state || '') ? 'none' : ''; }
@@ -698,6 +700,7 @@
   $('xfind').addEventListener('input', xlist);
   $('xboxbtn').addEventListener('click', function () { $('xboxp').classList.add('on'); send({ t: 'xbox', a: 'open' }); });
   $('xclose').addEventListener('click', function () { $('xboxp').classList.remove('on'); send({ t: 'xbox', a: 'close' }); });
+  $('xretry').addEventListener('click', function () { $('xretry').style.display = 'none'; $('xnote').textContent = 'Getting your cloud games…'; send({ t: 'xbox', a: 'games' }); });
   $('xsign').addEventListener('click', function () { if (xst.signed) { if (confirm('Sign out of Xbox on this car?')) send({ t: 'xbox', a: 'signout' }); } else send({ t: 'xbox', a: 'signin' }); });
   $('xcancel').addEventListener('click', function () { send({ t: 'xbox', a: 'cancel' }); });
   $('xstop').addEventListener('click', function () { send({ t: 'xbox', a: 'stop' }); });
