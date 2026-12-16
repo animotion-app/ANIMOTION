@@ -5979,7 +5979,7 @@ class HudApp {
     /** The cruise control readout ("cruise" widget, cruise_paint.js): painted again only when what it shows changes. */
     _cruisePaint(x, force) {
         const w = x.w, st = cruise.get(), fg = w.color ? color(this.theme, w.color) : cruisePaint.WHITE;   // BMW's white unless the layout says
-        const k = (st.on ? [st.look, st.set, st.bars, st.barsLook, st.atLimit].join('|') : 'off') + '|' + fg.join(',');
+        const k = (st.on ? [st.look, st.set, st.bars, st.barsLook, st.atLimit, st.next].join('|') : 'off') + '|' + fg.join(',');
         if (!force && k === x.last) return;
         x.last = k;
         this._blitDiff(x, cruisePaint.paint(w.w, w.h, st, { font: w.font, labelFont: w.labelFont, fg, bars: w.bars }));

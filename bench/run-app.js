@@ -170,9 +170,15 @@ process.on('message', (m) => {
         const rec = { cruiseCtrlSpeedHUD: typeof v.set === 'number' ? v.set : 65535, ldmSym: look === 'LDM_OFF' ? 'LDM_SYM_NONE' : 'LDM_SYM_ASSIST_ASSIST',
             ldmSymColor: look, statusLimiter: look === 'LDM_OFF' ? 'STATUS_INACTIVE' : 'STATUS_ACTIVE',
             activeCruiseControl: { symbolACC: look === 'LDM_ACTIVE' ? 'LDM_CAR_NORMAL' : 'LDM_CAR_OFF', barsColorACC: look === 'LDM_UEBERTRETEN' ? 'LDM_PASSOVER' : look, accBarsHUD: v.bars || 0 },
-            xSpeedLimitAssist: { vSLISymbol: v.limit ? 'LDM_VZA_VSLI_SPEED_LIMIT' : 'LDM_VZA_VSLI_NO_SYMBOL', vSLISpeedValue: v.limit ? Math.round(v.limit / 5) : 0 } };
+            xSpeedLimitAssist: { vSLISymbol: v.limit ? 'LDM_VZA_VSLI_SPEED_LIMIT' : 'LDM_VZA_VSLI_NO_SYMBOL', vSLISpeedValue: v.limit ? Math.round(v.limit / 5) : 0,
+                vSLIDistanceValues: 'LDM_VSLI_DIST_OFF', ldmAdditionalSign: v.limit && v.limit === v.set ? 'TAKEOVER_SET' : 'NO_TAKEOVER_OFFER' } };
+        // "next": the next limit announced ahead ("dist": BMW's distance value, e.g. LDM_VSLI_DIST_0_P_2_MILES): the block
+        // alternates between the limit the car is in and the one ahead, so the decoder keeps both
+        const ahead = v.next ? Object.assign({}, rec, { xSpeedLimitAssist: Object.assign({}, rec.xSpeedLimitAssist, { vSLISymbol: 'LDM_VZA_VSLI_SPEED_LIMIT',
+            vSLISpeedValue: Math.round(v.next / 5), vSLIDistanceValues: v.dist || 'LDM_VSLI_DIST_0_P_2_MILES', ldmAdditionalSign: 'TAKEOVER_INCREASE' }) }) : null;
         clearInterval(cruiseTimer);
-        const send1 = () => hu.feed('de.bmw.infotainment.displaydataserver.DisplayDataServer', 'functionalLibraryData', rec);
+        let n = 0;
+        const send1 = () => hu.feed('de.bmw.infotainment.displaydataserver.DisplayDataServer', 'functionalLibraryData', ahead && n++ % 2 ? ahead : rec);
         send1(); cruiseTimer = setInterval(send1, 500);
     }
     else if (m.t === 'pageshot') pageShot(m);

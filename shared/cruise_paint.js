@@ -11,6 +11,10 @@
  * distance setting as up to four bars, lit from the bottom (BMW's bars ahead of the car). "--" in the sign while no
  * speed is set. Nothing at all while the cruise control is off.
  *
+ *        (40)          the next limit, when the car announces one ahead (cruise.js "next"), as BMW's HUD shows it (the
+ *   SET  ( 30 )  ≡     owner's photo, Dec 16 2026): a small road sign over the big one, in a widget at least 96 px high
+ *                      (the row at its foot, 64 % of its height; below that the widget has no room and shows no next sign)
+ *
  * paint(W, H, state, opts) -> straight RGBA Buffer (W*H*4). opts: { font (the figures), labelFont ("SET"), fg (rgba,
  * the text on a dark disc), bars: false (no distance bars) }. state: cruise.js get().
  */
@@ -76,8 +80,10 @@ function paint(W, H, st, opts) {
     const col = COLORS[st.look] || COLORS.off, fg = o.fg || WHITE;
     const font = o.font || 'badge', labelFont = o.labelFont || 'head';
     const bars = o.bars !== false;
-    // the parts, left to right: "SET", the sign, the bars; the sign as big as the height allows
-    const R = Math.floor(H / 2) - 2, cy = H / 2;
+    // the parts, left to right: "SET", the sign, the bars; the sign as big as the row allows; a tall widget: the row at its
+    // foot, the next limit's small sign over the big one
+    const rowH = H >= 96 ? Math.round(H * 0.64) : H;
+    const R = Math.floor(rowH / 2) - 2, cy = H - rowH / 2;
     const lw = Math.ceil(textRaster.measure('SET', labelFont, 0));
     const gap = Math.round(H * 0.14), bw = bars ? Math.round(H * 0.42) : 0;
     const total = lw + gap + 2 * R + (bars ? gap + bw : 0);
@@ -94,6 +100,12 @@ function paint(W, H, st, opts) {
     else disc(buf, W, H, scx, cy, R, DISC, col, Math.max(2, R * 0.12));
     const s = st.set !== null && st.set !== undefined ? String(st.set) : '--';
     text(buf, W, H, s, font, scx, cy, sign ? SIGN.ink : fg);
+    // the next limit over it
+    if (rowH < H && st.next !== null && st.next !== undefined) {
+        const rn = Math.max(8, Math.min(Math.round(R * 0.7), Math.floor((H - rowH) / 2) - 1)), ncy = rn + 1;
+        disc(buf, W, H, scx, ncy, rn, SIGN.fill, SIGN.ring, Math.max(2, rn * 0.18));
+        text(buf, W, H, String(st.next), o.nextFont || labelFont, scx, ncy, SIGN.ink);
+    }
     x += 2 * R;
     // the distance bars: four, widest at the bottom, lit from the bottom up to the setting
     if (bars) {

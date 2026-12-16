@@ -822,7 +822,8 @@ const web = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url === '/cruise') {
         // the cruise control as the car's display data server sends it (shared/cruise.js): {"look": "active" | "standby" |
-        // "override" | "critical" | "off", "set": 30, "bars": 2, "limit": 30}; replayed to a restarted app
+        // "override" | "critical" | "off", "set": 30, "bars": 2, "limit": 30, "next": 40, "dist": "LDM_VSLI_DIST_0_P_2_MILES"};
+        // replayed to a restarted app
         const b = await body(req);
         fakeCruise = { t: 'cruise', v: b || {} };
         if (child) child.send(fakeCruise);

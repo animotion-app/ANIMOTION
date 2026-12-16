@@ -55,7 +55,7 @@ text('oilL_s', S.oilL, 62, 'g5s_label', 'OIL', holoL, Object.assign({ align: 'ri
 // the GPU texts' characters (one atlas per font and height)
 W.forEach((w) => { if (w.type === 'gtext') { w.chars = '0123456789-'; w.conn = 0; } });
 // the cruise control as BMW's HUD shows it (hud.js "cruise"): by Luffy's foot, over the sea; nothing there while it's off
-W.push({ id: 'cruise', type: 'cruise', class: 'content', z: 12, x: 770, y: 570, w: 240, h: 70, font: 'badge', labelFont: 'head', conn: 1 });
+W.push({ id: 'cruise', type: 'cruise', class: 'content', z: 12, x: 770, y: 530, w: 240, h: 110, font: 'badge', labelFont: 'head', conn: 1 });
 // the Waze window (BC button): over the castle and the sea / the Sunny, 450 x 304 (the owner: "extend the waze ... to be
 // taller so its more usable"), showing the middle of Waze's map ("centre"); a ring of embers or violet light as it opens
 const mapWin = { rect: MAP_RECT, conn: 0, shift: 1, extMs: 900, winMs: 500, radius: 16, ring: 'g5Ring', glow: true, centre: true };
