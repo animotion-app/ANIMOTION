@@ -523,7 +523,7 @@ function drawSide(cv, b) {
         if (r.small) cv.text(r.small, 36, ry + (rh - 8) / 2 + 18, 14, C.dim, T());
         cv.text(String(r.big), W - 32, ry + (rh - 8) / 2 + 15, 42, r.color, T({ font: 'bold', align: 'right' }));
     });
-    cv.text('WON +1 on your phone counts a win', W / 2, H - 18, 14, C.dim, T({ align: 'center' }));
+    cv.text(b.foot || 'WON +1 on your phone counts a win', W / 2, H - 18, 14, C.dim, T({ align: 'center' }));
 }
 
 /** The HUD's score: the game on top, then each player's colour, name and score in a row. */

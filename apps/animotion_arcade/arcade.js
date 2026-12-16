@@ -262,6 +262,9 @@ class Arcade {
                 const r = this.retro, c = r.core;
                 if (this.view === 'retro' && c && r.frames > 0 && c.rgba && c.w) info.video = { rgba: c.rgba, w: c.w, h: c.h, aspect: r.aspect(), n: r.frames };
             }
+            // 0.10.25: an Xbox game streaming: its picture's small copy (and the backdrop) each frame, on the cluster when on
+            const xi = this.xcloud && this.xcloud.session ? this.xcloud.tick(Date.now()) : null;
+            if (xi && this.view === 'xcloud') info = xi;
         } catch (e) { info = null; }
         this.screens.update(info);
     }

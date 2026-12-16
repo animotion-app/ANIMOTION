@@ -211,6 +211,7 @@
   #xses .k { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #3ccf4e; text-transform: uppercase; }
   #xses b { display: block; font-size: 17px; margin: 2px 0 4px; }
   #xss { font-size: 13px; color: #d5ddd6; }
+  #xclu { margin-top: 8px; }
   #xstop { margin-top: 8px; background: #c42b1c !important; border-color: #c42b1c !important; }
   #xfind { display: block; width: calc(100% - 32px); box-sizing: border-box; margin: 0 16px 12px; font: inherit; font-size: 15px; padding: 10px 16px; border-radius: 999px; border: 1px solid #2f3a31; background: #151b16; color: #f2f5f2; user-select: text; -webkit-user-select: text; }
   #xlist .xr h3 { margin: 6px 16px 8px; font-size: 16px; font-weight: 800; }
@@ -247,13 +248,13 @@
   <div id="xnote">Asking the car…</div>
   <button id="xretry" style="display:none">Try again</button>
   <div id="xcode"><div>Open <a id="xlink" href="https://www.microsoft.com/link" target="_blank" rel="noopener">microsoft.com/link</a> and enter this code, then sign in with the account that has Game Pass Ultimate:</div><div class="c" id="xc"></div><div><button id="xcopy">Copy the code</button> <button id="xcancel">Cancel</button></div></div>
-  <div id="xses"><div class="bg" id="xsbg"></div><div class="in"><img id="xsimg" alt=""><div class="t"><div class="k" id="xsk">On the car</div><b id="xst"></b><div id="xss"></div><button id="xstop">Stop</button></div></div></div>
+  <div id="xses"><div class="bg" id="xsbg"></div><div class="in"><img id="xsimg" alt="" onerror="this.style.visibility='hidden'"><div class="t"><div class="k" id="xsk">On the car</div><b id="xst"></b><div id="xss"></div><button id="xclu" style="display:none">Cluster</button> <button id="xstop">Stop</button></div></div></div>
   <input id="xfind" type="search" placeholder="Search cloud games" autocomplete="off" style="display:none">
   <div id="xlist"></div>
   <div id="xfoot">Unofficial: it signs in the way the open-source Xbox clients do. The car keeps only its sign-in (Sign out removes it).</div>
   </div>
 </div>
-<div id="xsheet"><div class="s"><img id="xshimg" alt=""><div class="t"><b id="xshn"></b><div class="tag" id="xsht"></div><div class="tag">On the car's screen; sound and controls come next.</div><div class="bt"><button id="xshno">Back</button><button id="xshgo" class="xgo">Play</button></div></div></div></div>
+<div id="xsheet"><div class="s"><img id="xshimg" alt="" onerror="this.style.visibility='hidden'"><div class="t"><b id="xshn"></b><div class="tag" id="xsht"></div><div class="tag">On the car's screen; sound and controls come next.</div><div class="bt"><button id="xshno">Back</button><button id="xshgo" class="xgo">Play</button></div></div></div></div>
 </div>
 <div id="main">
   <div class="view on" id="lobby"><div class="center">
@@ -718,6 +719,7 @@
       $('xsk').textContent = se.playing ? 'Playing on the car' : se.err ? 'Did not start' : /^(Stopped|Ended)/.test(se.state || '') ? 'Ended' : 'Starting on the car';
       $('xsimg').style.visibility = im ? 'visible' : 'hidden'; if (im) $('xsimg').src = im;
       $('xsbg').style.backgroundImage = im ? 'url("' + im + '")' : 'none';
+      $('xclu').style.display = se.playing ? '' : 'none'; $('xclu').textContent = 'Cluster: ' + (st.cluster ? 'On' : 'Off'); $('xclu').className = st.cluster ? 'x1' : '';
       $('xstop').style.display = (se.ok && !se.playing) || se.err || /^(Stopped|Ended)/.test(se.state || '') ? 'none' : '';
     }
     $('xfind').style.display = st.signed && xgames.length ? '' : 'none';
@@ -736,7 +738,7 @@
   function xtile(g) {
     var d = document.createElement('div'); d.className = 'xg';
     var p = document.createElement('div'); p.className = 'xp';
-    if (g.img) { var im = document.createElement('img'); im.loading = 'lazy'; im.alt = ''; im.onerror = function () { this.remove(); }; im.src = xpic(g.img, 220); p.appendChild(im); }
+    if (g.img) { var im = document.createElement('img'); im.loading = 'lazy'; im.alt = ''; im.onerror = function () { var n = document.createElement('div'); n.className = 'xn0'; n.textContent = g.n; p.replaceChild(n, this); }; im.src = xpic(g.img, 220); p.appendChild(im); }
     else { var n0 = document.createElement('div'); n0.className = 'xn0'; n0.textContent = g.n; p.appendChild(n0); }
     if (!g.own) { var gp = document.createElement('div'); gp.className = 'xgp'; gp.textContent = 'GAME PASS'; p.appendChild(gp); }
     d.appendChild(p);
@@ -790,6 +792,7 @@
   $('xretry').addEventListener('click', function () { $('xretry').style.display = 'none'; $('xnote').textContent = 'Getting your cloud games…'; send({ t: 'xbox', a: 'games' }); });
   $('xsign').addEventListener('click', function () { if (xst.signed) { if (confirm('Sign out of Xbox on this car?')) send({ t: 'xbox', a: 'signout' }); } else send({ t: 'xbox', a: 'signin' }); });
   $('xcancel').addEventListener('click', function () { send({ t: 'xbox', a: 'cancel' }); });
+  $('xclu').addEventListener('click', function () { send({ t: 'xbox', a: 'cluster', on: !xst.cluster }); });
   $('xstop').addEventListener('click', function () { send({ t: 'xbox', a: 'stop' }); });
   $('xcopy').addEventListener('click', function () { try { navigator.clipboard.writeText(xst.code || ''); $('xcopy').textContent = 'Copied'; } catch (e) {} });
   // the Xbox test (Arcade 0.10.12): the car's video helper decodes a test clip and shows it; its lines come back as 'probe'

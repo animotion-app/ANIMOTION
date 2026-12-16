@@ -39,6 +39,9 @@ const R = require('./kit/record');
 
 const XSOCK = process.env.ARCADE_XSTREAM_SOCK || '/run/animotion-xstream/xstream.sock';
 const XVID = 0x58535431;                 // the game's picture as a video ('XST1')
+const XBACK = 0x58534231;                // 0.10.25: the game again, blurred and dimmed, behind it ('XSB1'), as Retro's
+const PIC_W = 320;                       // the small copy of the picture (backdrop, cluster): 320x180 from 1280x720
+const BACK_H = 40, BACK_MS = 500;
 const STUN = ['stun.l.google.com', 19302];
 const b64 = (t) => Buffer.from(t).toString('base64');
 
@@ -129,11 +132,12 @@ class XCloud {
         this.saved = {};
         try { this.saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) || {}; } catch (e) { /* not signed in */ }
         this.st = { signed: !!(this.saved.refresh), gt: this.saved.gt || '', phase: 'idle', note: '' };
+        this.clusterOn = arcade.ctx.settings && arcade.ctx.settings.get('xboxCluster') !== false;
         this.games = null; this.gamesAt = 0; this.stream = null; this.session = null; this.watchers = new Set(); this.busy = false;
     }
     _save() { try { fs.writeFileSync(this.file, JSON.stringify(this.saved), { mode: 0o600 }); } catch (e) { this.log.warn('xbox: could not keep the sign-in: ' + e.message); } }
     _set(o) { Object.assign(this.st, o); this._push(); }
-    _push() { if (this.session) this.st.sid = this.session.titleId; this.watchers.forEach((p) => this.arcade.api.send(p, { t: 'xbox', st: this.st })); this.arcade.redraw && this.arcade.redraw(); }
+    _push() { if (this.session) this.st.sid = this.session.titleId; this.st.cluster = !!this.clusterOn; this.watchers.forEach((p) => this.arcade.api.send(p, { t: 'xbox', st: this.st })); this.arcade.redraw && this.arcade.redraw(); }
     _say(note) { this.log.info('xbox: ' + note); this._set({ note }); }
 
     /** a phone's message */
@@ -148,6 +152,7 @@ class XCloud {
         if (a === 'games') { this._games(true); return; }
         if (a === 'play') { this.play(String(m.id || '')); return; }
         if (a === 'stop') { this.stop('stopped from the phone'); return; }
+        if (a === 'cluster') { this.toggleCluster(m.on); return; }
     }
 
     /* ---------------- step 1: signing in ---------------- */
@@ -449,6 +454,8 @@ class XCloud {
                 try { s.destroy(); } catch (e) { /* gone */ }
                 R.setVideo(XVID, null);
                 if (gpu && gpu.dropVideo) gpu.dropVideo(XVID);
+                if (st.fd > 0) { try { fs.closeSync(st.fd); } catch (e) { /* gone */ } }
+                st.fd = -1; this.pic = null; this.backOk = false;
                 const had = !!st.vid;
                 st.vid = null; ses.st = null; ses.finish = null;
                 this._push();
@@ -565,6 +572,91 @@ class XCloud {
         throw new Error('no candidates from the console after 30 s');
     }
 
+    /* ---------- 0.10.25: the picture's small copy: the blurred backdrop, and the game on the cluster ---------- */
+    /** Every frame (arcade.tick): while a game streams, a small copy of its picture from the helper's frame file (a
+     *  few times a second; the cluster's rate when it shows the game), the backdrop from that; returns what the
+     *  cluster shows (as a Retro game's: the picture beside a panel), or null */
+    tick(now) {
+        const ses = this.session, st = ses && ses.st;
+        if (!st || !st.vid) return null;
+        const cl = this.clusterOn && this.arcade.screens && this.arcade.screens.clusterOn();
+        const ms = cl ? Math.max(40, (this.arcade.screens.picMs && this.arcade.screens.picMs()) || 66) : 250;
+        if (now - (st.grabAt || 0) >= ms) { st.grabAt = now; try { this._grab(st); } catch (e) { this._sayOnce('grab', 'xbox: the picture\'s copy: ' + e.message); } }
+        if (this.pic && now - (st.backAt || 0) >= BACK_MS) { st.backAt = now; this._blurBack(this.pic); }
+        if (!cl || !this.pic) return null;
+        return { board: { title: 'Xbox', note: ses.title, sys: 'Xbox', retro: true, aspect: 16 / 9, foot: 'Xbox Cloud Gaming',
+            rows: [{ name: this.st.gt || 'Player 1', color: '#3ccf4e', big: '', small: 'Playing', on: true }] }, video: this.pic };
+    }
+    _sayOnce(k, t) { this.said = this.said || {}; if (!this.said[k]) { this.said[k] = 1; this.log.warn(t); } }
+    /** the newest frame of the helper's frame file (mgu-render protocol 4: a 64-byte header, then slots of I420 or
+     *  NV12), every PIC step-th pixel to RGBA */
+    _grab(st) {
+        if (!st.fd) { try { st.fd = fs.openSync(st.vid.path, 'r'); } catch (e) { st.fd = -1; this._sayOnce('fd', 'xbox: can\'t read the frame file (' + e.message + '): no backdrop or cluster picture'); } }
+        if (st.fd < 0) return;
+        const hd = st.hd || (st.hd = Buffer.alloc(64));
+        if (fs.readSync(st.fd, hd, 0, 64, 0) < 64) return;
+        const W = (k) => hd.readUInt32LE(k * 4);
+        if (W(0) !== 0x4656474d) return;
+        const w = W(2), h = W(3), seq = W(4), slot = W(5), ns = W(6), bt709 = W(7) === 1, full = W(8) === 1, nv12 = W(9) === 1;
+        if (seq === st.seq || w < 16 || h < 16 || w > 4096 || h > 4096 || slot >= ns) return;
+        const fsz = w * h * 3 / 2;
+        if (!st.buf || st.buf.length !== fsz) st.buf = Buffer.alloc(fsz);
+        if (fs.readSync(st.fd, st.buf, 0, fsz, 64 + slot * fsz) < fsz) return;
+        const k = Math.max(1, Math.round(w / PIC_W)), pw = Math.floor(w / k) & ~1, ph = Math.floor(h / k) & ~1;
+        let pic = this.pic;
+        if (!pic || pic.w !== pw || pic.h !== ph) pic = this.pic = { w: pw, h: ph, rgba: new Uint8Array(pw * ph * 4), n: 0, aspect: w / h };
+        const kr = bt709 ? 1.5748 : 1.402, kgu = bt709 ? 0.1873 : 0.344136, kgv = bt709 ? 0.4681 : 0.714136, kb = bt709 ? 1.8556 : 1.772;
+        const b = st.buf, o = pic.rgba, cw = w >> 1, ub = w * h, vb = ub + cw * (h >> 1);
+        const cl = (x) => (x < 0 ? 0 : x > 255 ? 255 : x | 0);
+        for (let y = 0, i = 0; y < ph; y++) {
+            const sy = y * k, cy = sy >> 1;
+            for (let x = 0; x < pw; x++, i += 4) {
+                const sx = x * k, ci = cy * cw + (sx >> 1);
+                let Y = b[sy * w + sx], U = (nv12 ? b[ub + ci * 2] : b[ub + ci]) - 128, V = (nv12 ? b[ub + ci * 2 + 1] : b[vb + ci]) - 128;
+                if (!full) { Y = (Y - 16) * 1.164; U *= 1.138; V *= 1.138; }
+                o[i] = cl(Y + kr * V); o[i + 1] = cl(Y - kgu * U - kgv * V); o[i + 2] = cl(Y + kb * U); o[i + 3] = 255;
+            }
+        }
+        st.seq = seq; pic.n++;
+    }
+    /** the backdrop: the picture shrunk to BACK_H rows (the screen's shape), blurred (two box blurs each way) and
+     *  dimmed, as Retro's (retro.js _blurBack) */
+    _blurBack(pic) {
+        const sw = pic.w, sh = pic.h, src = pic.rgba, bh = BACK_H, bw = Math.max(8, Math.min(160, Math.round(bh * (this.backAspect || 3))));
+        if (!this.back || this.back.length !== bw * bh * 4) { this.back = new Uint8Array(bw * bh * 4); this.backTmp = new Float32Array(bw * bh * 3); this.backLine = new Float32Array(Math.max(bw, bh) * 3); }
+        const out = this.back, t = this.backTmp, line = this.backLine;
+        let cw = sw, ch = sw * bh / bw;
+        if (ch > sh) { ch = sh; cw = sh * bw / bh; }
+        const ox = (sw - cw) / 2, oy = (sh - ch) / 2, kx = cw / bw, ky = ch / bh;
+        for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+            let r = 0, g = 0, bl = 0;
+            for (let s2 = 0; s2 < 4; s2++) {
+                const px = Math.min(sw - 1, (ox + (x + 0.25 + (s2 & 1) * 0.5) * kx) | 0), py = Math.min(sh - 1, (oy + (y + 0.25 + (s2 >> 1) * 0.5) * ky) | 0), i = (py * sw + px) * 4;
+                r += src[i]; g += src[i + 1]; bl += src[i + 2];
+            }
+            const o = (y * bw + x) * 3; t[o] = r / 4; t[o + 1] = g / 4; t[o + 2] = bl / 4;
+        }
+        const blur = (n, stride, start) => {
+            for (let i = 0; i < n; i++) { const o = (start + i * stride) * 3; line[i * 3] = t[o]; line[i * 3 + 1] = t[o + 1]; line[i * 3 + 2] = t[o + 2]; }
+            for (let i = 0; i < n; i++) {
+                let r = 0, g = 0, bl = 0, c = 0;
+                for (let q = -2; q <= 2; q++) { const j = i + q; if (j < 0 || j >= n) continue; r += line[j * 3]; g += line[j * 3 + 1]; bl += line[j * 3 + 2]; c++; }
+                const o = (start + i * stride) * 3; t[o] = r / c; t[o + 1] = g / c; t[o + 2] = bl / c;
+            }
+        };
+        for (let pass = 0; pass < 2; pass++) { for (let y = 0; y < bh; y++) blur(bw, 1, y * bw); for (let x = 0; x < bw; x++) blur(bh, bw, x); }
+        // dimmed to 45%, tinted toward a dark green (Retro's tints toward the Arcade's purple)
+        for (let i = 0, o = 0; i < bw * bh; i++, o += 4) { out[o] = t[i * 3] * 0.45 + 6 * 0.55; out[o + 1] = t[i * 3 + 1] * 0.45 + 18 * 0.55; out[o + 2] = t[i * 3 + 2] * 0.45 + 9 * 0.55; out[o + 3] = 255; }
+        R.setImage(XBACK, bw, bh, out);
+        this.backOk = true;
+    }
+    /** the game on the cluster: on/off from the car's screen or the phone (starts as the "Xbox game on the cluster" setting) */
+    toggleCluster(on) {
+        this.clusterOn = on == null ? !this.clusterOn : !!on;
+        this.log.info('xbox: the game on the cluster ' + (this.clusterOn ? 'on' : 'off'));
+        this._push();
+    }
+
     _qr(cv, x, y, side, url) {
         if (!this.qrM || this.qrM.url !== url) { try { const m = qr.encode(url); this.qrM = { url, m, runs: qr.runs(m) }; } catch (e) { this.qrM = { url, m: null }; } }
         cv.roundRect(x, y, side, side, 14, '#ffffff');
@@ -606,19 +698,43 @@ class XCloud {
     }
     /** the game full screen (its shape kept by the renderer); the numbers for the first 15 s or while frames drop; Stop */
     _renderPlay(cv, box, A, sv) {
-        cv.fillRect(box.x, box.y, box.w, box.h, '#000000');
-        cv.video(XVID, box.x, box.y, box.w, box.h, 0);
+        // 0.10.25: as Retro: the game itself, blurred and dimmed, filling the screen behind it; the game 16:9 in a frame
+        const ax = box.x - 14, ay = box.y - 44, aw = 1600, ah = box.h + 100;
+        this.backAspect = aw / ah;
+        if (this.backOk) { cv.image(XBACK, ax, ay, aw, ah); cv.fillRect(ax, ay, aw, ah, '#04080540'); }
+        else cv.fillRect(ax, ay, aw, ah, '#050806');
+        let h = box.h - 12, w = h * 16 / 9;
+        const maxW = box.w - 300;
+        if (w > maxW) { w = maxW; h = w * 9 / 16; }
+        const x = box.x + (box.w - w) / 2, y = box.y + (box.h - h) / 2;
+        cv.roundRect(x - 8, y - 8, w + 16, h + 16, 14, '#0f1a11');
+        cv.video(XVID, x, y, w, h, 0);
+        // left: the game, its numbers
+        const lx = box.x + 10, lw = x - 18 - lx;
+        cv.roundRect(lx, box.y + 10, 80, 28, 14, '#107c10');
+        cv.text('XBOX', lx + 40, box.y + 30, 17, '#ffffff', A.T({ font: 'bold', align: 'center' }));
+        const words = String(this.session.title || '').split(' ');
+        let line = '', ly = box.y + 76;
+        const lines = [];
+        words.forEach((wd) => { if (cv.textWidth(line ? line + ' ' + wd : wd, 24, A.T({ font: 'bold' })) > lw && line) { lines.push(line); line = wd; } else line = line ? line + ' ' + wd : wd; });
+        if (line) lines.push(line);
+        lines.slice(0, 4).forEach((l) => { cv.text(l, lx, ly, 24, A.C.txt, A.T({ font: 'bold' })); ly += 30; });
         const s = sv.stats;
-        if (Date.now() - sv.at < 15000 || (s && s.dropped)) {
-            const t = this.session.title + ' · ' + (s ? s.fps.toFixed(0) + ' fps · ' + (s.kbps / 1000).toFixed(1) + ' Mbit/s' + (s.lost ? ' · lost ' + s.lost : '') + (s.dropped ? ' · dropped ' + s.dropped : '') : 'starting…');
-            const tw = cv.textWidth(t, 20, A.T({}));
-            cv.roundRect(box.x + 12, box.y + 12, tw + 28, 40, 20, '#000000b0');
-            cv.text(t, box.x + 26, box.y + 39, 20, A.C.txt, A.T({}));
+        if (s) {
+            ly += 10;
+            [s.fps.toFixed(0) + ' fps', (s.kbps / 1000).toFixed(1) + ' Mbit/s', s.lost ? 'lost ' + s.lost : 'no loss'].forEach((t) => { cv.text(t, lx, ly, 18, A.C.dim, A.T({})); ly += 26; });
         }
-        const bx = box.x + box.w - 132, by = box.y + 12;
-        cv.roundRect(bx, by, 120, 40, 20, '#000000b0');
-        cv.text('Stop', bx + 60, by + 27, 18, A.C.txt, A.T({ align: 'center' }));
-        cv.target(bx, by, 120, 40, () => this.stop('Stop pressed on the screen'), 'xcloud:stop', 20);
+        cv.text('No sound or controls yet', lx, box.y + box.h - 16, 15, A.C.dim, A.T({}));
+        // right: the cluster, Stop
+        const rx = x + w + 18, rw = box.x + box.w - 10 - rx, bh = 56;
+        const on = !!this.clusterOn;
+        cv.roundRect(rx, box.y + 10, rw, bh, 18, on ? '#107c10' : '#1a201b');
+        cv.text('Cluster', rx + rw / 2, box.y + 34, 18, '#ffffff', A.T({ font: 'bold', align: 'center' }));
+        cv.text(on ? 'On' : 'Off', rx + rw / 2, box.y + 56, 15, on ? '#d7ffd9' : A.C.dim, A.T({ align: 'center' }));
+        cv.target(rx, box.y + 10, rw, bh, () => this.toggleCluster(), 'xcloud:cluster', 20);
+        cv.roundRect(rx, box.y + box.h - 10 - bh, rw, bh, 18, '#c42b1c');
+        cv.text('Stop', rx + rw / 2, box.y + box.h - 10 - bh / 2 + 7, 20, '#ffffff', A.T({ font: 'bold', align: 'center' }));
+        cv.target(rx, box.y + box.h - 10 - bh, rw, bh, () => this.stop('Stop pressed on the screen'), 'xcloud:stop', 20);
     }
 }
 module.exports = XCloud;
