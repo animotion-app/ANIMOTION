@@ -80,7 +80,7 @@ function req(method, host, p, headers, body, idleMs) {
                 const t = Buffer.concat(parts).toString('utf8');
                 let j = t;
                 try { j = t ? JSON.parse(t) : null; } catch (e) { /* not JSON */ }
-                resolve({ status: res.statusCode, body: j, headers: res.headers });
+                resolve({ status: res.statusCode, body: j, headers: res.headers, raw: Buffer.concat(parts) });
             });
         });
         // 0.10.22: the error says what happened (the car's log only had "socket hang up": our own 20 s give-up looks the same)
@@ -149,8 +149,8 @@ class XCloud {
         if (a === 'open') { this._push(); if (this.st.signed && !this.games && !this.busy) this._games(); return; }
         if (a === 'close') { this.watchers.delete(p); return; }
         if (a === 'signin') { this.signIn(); return; }
-        if (a === 'cancel') { this.cancelled = true; this._set({ phase: this.st.signed ? 'ready' : 'idle', code: '', link: '', note: 'Sign-in cancelled.' }); return; }
-        if (a === 'signout') { this.saved = {}; this._save(); try { fs.unlinkSync(this.file); } catch (e) { /* gone */ } try { fs.unlinkSync(this.gfile); } catch (e) { /* gone */ } this.games = null; this.stream = null; this._set({ signed: false, gt: '', phase: 'idle', code: '', link: '', note: 'Signed out: the car keeps nothing of the account.', session: null }); return; }
+        if (a === 'cancel') { this.cancelSignIn(); return; }
+        if (a === 'signout') { this.signOut(); return; }
         if (a === 'games') { this._games(true); return; }
         if (a === 'play') { this.play(String(m.id || '')); return; }
         if (a === 'stop') { this.stop('stopped from the phone'); return; }
@@ -189,6 +189,30 @@ class XCloud {
             this.log.warn('xbox: sign-in: ' + e.message);
             this._set({ phase: this.st.signed ? 'ready' : 'idle', code: '', link: '', note: 'Sign-in did not work: ' + e.message });
         }
+    }
+    cancelSignIn() { this.cancelled = true; this._set({ phase: this.st.signed ? 'ready' : 'idle', code: '', link: '', note: 'Sign-in cancelled.' }); }
+    signOut() {
+        this.saved = {}; this._save();
+        try { fs.unlinkSync(this.file); } catch (e) { /* gone */ }
+        try { fs.unlinkSync(this.gfile); } catch (e) { /* gone */ }
+        this.games = null; this.stream = null;
+        this.log.info('xbox: signed out');
+        this._set({ signed: false, gt: '', phase: 'idle', code: '', link: '', note: 'Signed out: the car keeps nothing of the account.', session: null });
+    }
+    /** 0.10.28: a picture (a game's cover, for the car's Cloud Gaming section): its bytes */
+    async fetchImage(url) {
+        const m = /^(https?):\/\/([^/:]+)(?::(\d+))?(\/.*)?$/.exec(String(url || ''));
+        if (!m) throw new Error('not a picture address');
+        if (m[1] === 'http' && (m[2] === 'localhost' || m[2] === '127.0.0.1')) {          // (the bench's stand-in pictures)
+            return new Promise((resolve, reject) => {
+                http.get({ host: m[2], port: Number(m[3]) || 80, path: m[4] || '/' }, (res) => { const p = []; res.on('data', (c) => p.push(c)); res.on('end', () => (res.statusCode === 200 ? resolve(Buffer.concat(p)) : reject(new Error('HTTP ' + res.statusCode)))); }).on('error', reject);
+            });
+        }
+        if (m[1] !== 'https') throw new Error('not https');
+        const r = await req('GET', m[2], m[4] || '/', { Accept: 'image/jpeg,image/png,image/*' }, null, 15000);
+        if (r.status !== 200 || !r.raw || !r.raw.length) throw new Error('HTTP ' + r.status);
+        if (r.raw.length > 3000000) throw new Error('too big');
+        return r.raw;
     }
     _keep(tok) {
         this.saved.access = tok.access_token; this.saved.refresh = tok.refresh_token || this.saved.refresh;
@@ -425,6 +449,11 @@ class XCloud {
     }
     async _end(ses, why) {
         if (this.session === ses) this.session = null;
+        // 0.10.28: back to the Cloud Gaming section, after the screen has said how it ended
+        clearTimeout(this.backT);
+        this.backT = setTimeout(() => {
+            if (!this.session && this.arcade.view === 'xcloud') { this.arcade.view = 'lobby'; this.arcade.section = 'cloud'; this.arcade._lobbyAll && this.arcade._lobbyAll(); }
+        }, why === 'failed' ? 9000 : 4000);
         if (ses.path) {
             try { const r = await this._gs('DELETE', ses.path); this.log.info('xbox: session ended (' + why + '): HTTP ' + r.status); } catch (e) { this.log.warn('xbox: ending the session: ' + e.message); }
         }
@@ -802,7 +831,7 @@ class XCloud {
         const bx = box.x + box.w - 152, by = box.y + box.h - 64;
         cv.roundRect(bx, by, 132, 44, 22, '#2a2050');
         cv.text(ses && this.session ? 'Stop' : 'Back', bx + 66, by + 29, 18, A.C.txt, A.T({ align: 'center' }));
-        cv.target(bx, by, 132, 44, () => { if (this.session) this.stop('Stop pressed on the screen'); else this.arcade.view = 'lobby'; }, 'xcloud:back', 20);
+        cv.target(bx, by, 132, 44, () => { if (this.session) this.stop('Stop pressed on the screen'); else { this.arcade.view = 'lobby'; this.arcade.section = 'cloud'; } }, 'xcloud:back', 20);
     }
     /** 0.10.27 (the owner: "full screen on the centre screen as well"): the game over the whole screen, in screen
      *  pixels: Fill, as wide as the screen and its top and bottom cut off (16:9 on 1920x720: a third of its height);

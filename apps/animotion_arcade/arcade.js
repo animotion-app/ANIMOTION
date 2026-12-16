@@ -24,6 +24,7 @@ const Tank = require('./tank');
 const Retro = require('./retro');
 const XTest = require('./xtest');
 const XCloud = require('./xcloud');
+const CloudView = require('./cloudview');
 const { ClusterHud } = require('./cluster_hud');
 
 const GAMES = [Kart, Sumo, Draw, Golf, Four, Tank];
@@ -45,6 +46,7 @@ class Arcade {
         this.link = new Link({ dataDir: ctx.dataDir, log: ctx.log, host, insecure: !!process.env.MGU_ARCADE_HOST, on: (m) => this._event(m) });
         this.retro = new Retro(this);
         this.xcloud = new XCloud(this);        // Xbox Cloud Gaming (0.10.15): sign-in, the games, a session
+        this.cloud = new CloudView(this.xcloud, this);      // 0.10.28: its section on the car's screen
         this.xtest = new XTest(this);          // the Xbox test (0.10.12): the video helper decodes a test clip, shown full screen
         this.screens = new ClusterHud(ctx, this.car);       // the game and its score on the cluster, the score and big moments on the HUD
         this.link.start();
@@ -226,7 +228,7 @@ class Arcade {
             const G0 = GAMES.find((g) => g.ID === this.pick);
             m = { mode: 'lobby', game: this.pick, gameName: G0.NAME, players: this._on().map((pl) => ({ p: pl.p, name: pl.name, color: pl.color, on: pl.on })),
                 canStart: this.section === 'party' && this.canStart(), leader: this._leader(), retro: this.section === 'retro', store: this.section === 'retro' ? this._store() : null,
-                hint: this.section === 'retro' ? 'Retro: pick a game on the car\'s screen, or add one of yours below.' : this.canStart() ? 'Start it here or on the car\'s screen.' : this._on().length < G0.MIN ? G0.NAME + ' needs ' + G0.MIN + ' phones.' : !this.parked() ? 'Park the car to play.' : 'Pick a game on the car\'s screen.' };
+                hint: this.section === 'cloud' ? 'Cloud Gaming: pick a game on the car\'s screen. This phone is the controller and the speaker.' : this.section === 'retro' ? 'Retro: pick a game on the car\'s screen, or add one of yours below.' : this.canStart() ? 'Start it here or on the car\'s screen.' : this._on().length < G0.MIN ? G0.NAME + ' needs ' + G0.MIN + ' phones.' : !this.parked() ? 'Park the car to play.' : 'Pick a game on the car\'s screen.' };
         }
         this.link.send(Object.assign({ to: p, t: 'mode', keep: true }, m));
     }
@@ -260,6 +262,10 @@ class Arcade {
     /** Called every frame before drawing: the game's clock, paused while the car moves; then the cluster and the HUD. */
     tick() {
         this._tick();
+        if (this.view === 'lobby' && this.section === 'cloud') {
+            try { this.cloud.tick(); } catch (e) { this.log.warn('cloud: ' + e.message); }
+            if (Date.now() - (this.cloudLogAt || 0) > 120000) { this.cloudLogAt = Date.now(); this.cloud.logCovers(); }
+        }
         let info = null;
         try {
             const b = this._board();
@@ -353,6 +359,11 @@ class Arcade {
         else this._lobby(cv, box);
         if (!this.parked() && (this.view === 'game' || this.view === 'retro')) A.parkedOverlay(cv, box);
         // the header: no tabs, no badge (the activation screen's NOT ACTIVATED goes once the Arcade opens)
+        // (the bench: where the touch targets are, for its scripts to tap them by name)
+        if (process.env.ARCADE_TARGETS && Date.now() - (this.tgtAt || 0) > 300) {
+            this.tgtAt = Date.now();
+            try { require('fs').writeFileSync(process.env.ARCADE_TARGETS, JSON.stringify({ place: cv.place, t: (cv.targets || []).map((q) => [q.key, q.x, q.y, q.w, q.h]) })); } catch (e) { /* the bench's */ }
+        }
         // (0.10.27: not over an Xbox game: it fills the screen; its controls come with a tap)
         if (cv.chrome && !(this.view === 'xcloud' && this.xcloud.playing())) G.frame(cv, this.ctx.theme(), [], -1, []);
     }
@@ -372,16 +383,26 @@ class Arcade {
         cv.text('ANIMOTION', lx, box.y + 46, 44, A.C.pink, A.T({ font: 'bold' }));
         cv.text('ARCADE', lx + cv.textWidth('ANIMOTION ', 44, A.T({ font: 'bold' })), box.y + 46, 44, A.C.cyan, A.T({ font: 'bold' }));
         // the two sections: a pill each, beside the title
-        const tabs = [['party', 'PARTY GAMES'], ['retro', 'RETRO']];
+        const tabs = [['party', 'PARTY GAMES'], ['retro', 'RETRO'], ['cloud', 'CLOUD GAMING']];
         let tx = lx + cv.textWidth('ANIMOTION ARCADE', 44, A.T({ font: 'bold' })) + 34;
         tabs.forEach(([id, label]) => {
             const on = this.section === id, w = cv.textWidth(label, 19, A.T({ font: 'bold' })) + 44;
-            cv.roundRect(tx, box.y + 14, w, 42, 21, on ? (id === 'retro' ? A.C.yellow : A.C.pink) : '#24184a');
+            cv.roundRect(tx, box.y + 14, w, 42, 21, on ? (id === 'retro' ? A.C.yellow : id === 'cloud' ? '#3ccf4e' : A.C.pink) : '#24184a');
             cv.text(label, tx + w / 2, box.y + 42, 19, on ? '#0d0820' : A.C.dim, A.T({ font: 'bold', align: 'center' }));
             cv.target(tx, box.y + 14, w, 42, () => this.section_(id), 'arc:tab:' + id, 21);
             tx += w + 12;
         });
         const gy = box.y + 76;
+        if (this.section === 'cloud') {
+            // 0.10.28: the whole width; the room as a pill top right (its QR on a tap: phones still join to play)
+            this.cloud.render(cv, { x: lx - 6, y: gy - 6, w: box.x + box.w - lx, h: box.y + box.h - gy + 6 });
+            const n = this._on().length, label = (this.link.room ? 'Room ' + this.link.room + ' · ' : '') + n + ' phone' + (n === 1 ? '' : 's') + (this.cloud.qrShow ? ' · close' : ' · join'), pw = cv.textWidth(label, 17, A.T({ font: 'bold' })) + 40, px = box.x + box.w - pw;
+            cv.roundRect(px, box.y + 14, pw, 42, 21, n ? '#1d2620' : A.C.yellow);
+            cv.text(label, px + pw / 2, box.y + 41, 17, n ? '#ffffff' : '#0d0820', A.T({ font: 'bold', align: 'center' }));
+            cv.target(px, box.y + 14, pw, 42, () => { this.cloud.qrShow = !this.cloud.qrShow; }, 'arc:cloudjoin', 21);
+            if (this.cloud.qrShow) this._joinPanel(cv, { x: box.x, y: box.y + 64, w: box.w, h: box.h - 64 });
+            return;
+        }
         if (this.section === 'retro') {
             this.retro.library(cv, { x: lx, y: gy - 6, w: 3 * 316 + 36, h: box.y + box.h - gy - 2 });
             if (!this.parked()) cv.text('Park the car to play.', lx, box.y + box.h - 8, 20, A.C.yellow, A.T());
