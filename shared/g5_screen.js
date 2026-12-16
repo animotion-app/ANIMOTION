@@ -32,7 +32,7 @@ const BAND = 150;                                // the band's solid half-width 
 // the music player in the sky above the sun / Punk Records; the DESIGN pill by the sea
 const MUSIC0 = [520, 24, 440, 120], PILL0 = [1450, 484, 120, 26];
 // the cluster's colours (shared/hud_themes.js THEMES.g5): [fill, rim]
-const SUNI = ['#4a1004', '#ffecaa'], SKY = ['#fff0d6', '#380a04'], STONE = ['#1e140e', '#d6a074'], WALL = ['#221816', '#eedcd0'];
+const SUNI = ['#4a1004', '#ffecaa'], SKY = ['#fff0d6', '#380a04'];
 const HOLO = ['#ecf6ff', '#1c0842'], HOLOL = ['#96e6ff', '#1c0842'], RED = '#ff3a22';
 let DY = 0;
 const isNum = (x) => typeof x === 'number' && isFinite(x);
@@ -321,10 +321,13 @@ function draw(cv, d, o) {
         if (at(X(OIL[0] + OIL[2] / 2), OIL[2] * K)) banner(cv, OIL, oilV, '#ff7a22', oilV >= 0.82);
         if (k(C.speed, 120)) { ink(cv, 'g5sc_speed', speed, X(C.speed[0]), Y(C.speed[1]), SUNI); ink(cv, 'g5sc_label', unit, X(C.unit[0]), Y(C.unit[1]), SUNI); }
         if (k(C.rpm, 100)) { ink(cv, 'g5sc_val', rpmT, X(C.rpm[0]), Y(C.rpm[1]), SKY); ink(cv, 'g5sc_label', 'RPM', X(C.rpmL[0]), Y(C.rpmL[1]), SKY); }
-        if (k(C.gear, 60)) ink(cv, 'g5sc_gear', gl, X(C.gear[0]), Y(C.gear[1]), gearHot ? [RED, STONE[1]] : STONE);
-        if (k([C.mode[0] - 20], 170)) ink(cv, 'g5sc_label', mode, X(C.mode[0] - 100), Y(C.mode[1]), STONE, 'left');
-        if (k(C.fuel, 80)) { ink(cv, 'g5sc_val', fuelT, X(C.fuel[0]), Y(C.fuel[1]), WALL); ink(cv, 'g5sc_label', 'FUEL', X(C.fuelL[0]), Y(C.fuelL[1]), WALL); }
-        if (k(C.oil, 80)) { ink(cv, 'g5sc_val', oilT, X(C.oil[0]), Y(C.oil[1]), WALL); ink(cv, 'g5sc_label', 'OIL', X(C.oilL[0]), Y(C.oilL[1]), WALL); }
+        // on the rampart: the gear, the mode, fuel and oil, in the revs' colours (as the cluster's, Dec 16 2026)
+        if (k(C.gear, 60)) ink(cv, 'g5sc_gear', gl, X(C.gear[0]), Y(C.gear[1]), gearHot ? [RED, SKY[1]] : SKY);
+        if (k([C.mode[0] - 40], 120)) ink(cv, 'g5sc_label', mode, X(C.mode[0] - 94), Y(C.mode[1]), SKY, 'left');
+        // (a little further along than the cluster's: the screen's letters are a touch bigger for their scale)
+        const fx = X(C.fuel[0] + 34), ox = X(C.oil[0] + 50);
+        if (at(fx, 80)) { ink(cv, 'g5sc_val', fuelT, fx, Y(C.fuel[1]), SKY); ink(cv, 'g5sc_label', 'FUEL', fx, Y(C.fuelL[1]), SKY); }
+        if (at(ox, 80)) { ink(cv, 'g5sc_val', oilT, ox, Y(C.oil[1]), SKY); ink(cv, 'g5sc_label', 'OIL', ox, Y(C.oilL[1]), SKY); }
     } else {
         if (at(X(HEART[0]), 0)) drums(cv, t);
         const S = SPOT.s;

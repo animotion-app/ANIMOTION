@@ -32,11 +32,11 @@ const SIGN = [1240, 236, 172, 62];                    // Sport Plus: the EGGHEAD
 const RING = [1326, 272, 112, 58, 14];                // ellipse centre, radii, segments (its upper half, arching over the sign, left to right)
 const BARS = [1262, 306, 128, 8, 18, 10];             // the holo bars: x, y (fuel), w, h, oil below by, segments
 const HEART = [430, 236];                             // Gear 5 Luffy's chest (the drums of liberation)
-const MAP_RECT = [1440, 480, 470, 174];               // the Waze window: the sea under the castle / by the Sunny
+const MAP_RECT = [1460, 350, 450, 304];               // the Waze window: the sea under the castle / by the Sunny
 // the numbers (centres, panel px): Comfort's c, Sport Plus's s (tools/gen_g5_cluster.js)
 const SPOT = {
     c: { speed: [1105, 378], unit: [1105, 426], rpm: [900, 396], rpmL: [900, 428], gear: [300, 612], mode: [452, 614],
-        fuel: [1612, 458], fuelL: [1612, 434], oil: [1700, 458], oilL: [1700, 434] },
+        fuel: [536, 622], fuelL: [536, 594], oil: [642, 622], oilL: [642, 594] },
     s: { speed: [1326, 260], unit: [1326, 288], rpm: [1311, 186], rpmL: [1372, 186], gear: [907, 262], mode: [907, 318],
         fuel: [1412, 310], fuelL: [1244, 310], oil: [1412, 328], oilL: [1244, 328] },
 };

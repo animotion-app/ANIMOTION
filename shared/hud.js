@@ -1992,6 +1992,9 @@ class HudApp {
         const clamp = (v, hi) => Math.max(0, Math.min(hi, Math.round(v)));
         r.src_x = clamp((MAP_SLOT[2] - r.src_w) / 2, MAP_SLOT[2] - r.src_w);
         r.src_y = clamp(r.y + r.h / 2 - MAP_SLOT[1] - r.src_h / 2, MAP_SLOT[3] - r.src_h);
+        // "centre": the map's middle up and down too, wherever the window is (One Piece Gear 5's, low on the right, showed
+        // the map's bottom rows: the owner, Dec 16 2026, "make sure waze is central in the box")
+        if (mw && mw.centre) r.src_y = clamp((MAP_SLOT[3] - r.src_h) / 2, MAP_SLOT[3] - r.src_h);
         return r;
     }
 
