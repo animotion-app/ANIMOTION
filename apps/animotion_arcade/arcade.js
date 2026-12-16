@@ -23,6 +23,7 @@ const Four = require('./four');
 const Tank = require('./tank');
 const Retro = require('./retro');
 const XTest = require('./xtest');
+const { DlTest } = require('./dltest');
 const XCloud = require('./xcloud');
 const CloudView = require('./cloudview');
 const { ClusterHud } = require('./cluster_hud');
@@ -47,6 +48,7 @@ class Arcade {
         this.retro = new Retro(this);
         this.xcloud = new XCloud(this);        // Xbox Cloud Gaming (0.10.15): sign-in, the games, a session
         this.cloud = new CloudView(this.xcloud, this);      // 0.10.28: its section on the car's screen
+        this.dltest = new DlTest(this);        // the Direct link test (0.10.35): phone to car without the internet in between
         this.xtest = new XTest(this);          // the Xbox test (0.10.12): the video helper decodes a test clip, shown full screen
         this.screens = new ClusterHud(ctx, this.car);       // the game and its score on the cluster, the score and big moments on the HUD
         this.link.start();
@@ -176,6 +178,8 @@ class Arcade {
             this.xcloud.on(p, m);
             return;
         }
+        // the Direct link test (0.10.35): the phone's WebRTC offer, through the video helper
+        if (m.t === 'dl') { this.dltest.on(p, m); return; }
         // the Xbox test (0.10.12): parked, from the lobby; { stop: 1 } ends it
         if (m.t === 'xtest') {
             if (m.stop) { this.xtest.stop('stopped from the phone'); return; }

@@ -136,7 +136,8 @@
   #lat.mid { color: #ffd23f; } #lat.slow { color: #ff6a6a; }
   body.playing #lat { display: block; }
   #dev { margin-top: 4px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); }
-  #logbtn { background: transparent; border: 2px solid var(--line); color: var(--txt); font-size: 13px; padding: 6px 14px; }
+  #logbtn, #dlbtn { background: transparent; border: 2px solid var(--line); color: var(--txt); font-size: 13px; padding: 6px 14px; }
+  #dlout { margin: 6px 0 0; white-space: pre-wrap; font-size: 11px; text-align: left; user-select: text; -webkit-user-select: text; max-height: clamp(120px, 34vh, 260px); }
   #probeout { margin: 0; white-space: pre-wrap; font-size: 11px; user-select: text; -webkit-user-select: text; max-height: clamp(120px, 34vh, 260px); }
   #joy { touch-action: none; --u: 3px; }
   #joy .dpad, #joy .ab, #joy .sh, #joy .ss, #plogo { position: absolute; }
@@ -289,7 +290,7 @@
         <span style="opacity:.75">Not yet: Nintendo DS, Genesis / Mega Drive, PlayStation, N64. Sound plays on your phone (the speaker button, top right): party games on each player's phone, a retro game's on one phone (tap "Play game sound here" to have it on yours).</span>
       </div><div id="storeline" style="font-size:13px;opacity:.8"></div>
       <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button> <button id="xboxbtn" style="margin-top:6px;background:#107c10;border:2px solid #107c10;color:#fff;font-size:13px;padding:6px 14px">Xbox</button> <button id="xtestbtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Video test</button><pre id="probeout" class="scrollbox" style="display:none"></pre></div>
-    <div id="dev"><b>For the developer</b><button id="logbtn">Download the Arcade's log</button><div id="logmsg"></div></div>
+    <div id="dev"><b>For the developer</b><button id="logbtn">Download the Arcade's log</button><div id="logmsg"></div><button id="dlbtn">Direct link test</button><pre id="dlout" class="scrollbox" style="display:none"></pre></div>
   </div></div>
 
   <div class="view" id="wait"><div class="center"><div id="wmsg" class="big"></div><div id="wsub" class="dim"></div><button id="wsnd" class="gs" style="display:none"></button></div></div>
@@ -427,13 +428,14 @@
     if (m.t === 'romprog') { $('addbar').style.display = 'block'; $('addbar').firstChild.style.width = (m.pct || 0) + '%'; return; }
     if (m.t === 'xbox') { xboxState(m.st || {}); return; }
     if (m.t === 'xboxgames') { xboxGames(m); return; }
+    if (m.t === 'dl') { dlMsg(m); return; }
     if (m.t === 'probe') {
       var po = $('probeout'); po.style.display = 'block'; po.textContent = m.text || '';
       // 0.10.7: links to the car's own network (the Wi-Fi test): plain http, opened as a new page, not fetched
       (m.links || []).forEach(function (u) { if (!/^http:\/\/[0-9.]+:\d+\/car-test$/.test(u)) return; var a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.textContent = '\n' + u; a.style.color = 'var(--green)'; po.appendChild(a); });
       return;
     }
-    if (m.t === 'cpong') { var at = pings[m.k]; if (at) { delete pings[m.k]; carRtt = Math.round(performance.now() - at); showLat(); } return; }
+    if (m.t === 'cpong') { var at = pings[m.k]; if (at) { delete pings[m.k]; carRtt = Math.round(performance.now() - at); showLat(); if (dl && !dl.done && dl.room) dl.room.push(carRtt); } return; }
     if (m.t === 'logpart') { logPart(m); return; }
     if (m.t === 'romack') { if (m.u === romU) romAcked = Math.max(romAcked, +m.i || 0); return; }
     if (m.t === 'romdone') { uploading = false; $('addbtn').disabled = false; $('addbar').style.display = 'none'; $('addmsg').textContent = m.msg || (m.ok ? 'Added' : 'Not added'); $('addmsg').style.color = m.ok ? 'var(--green)' : 'var(--pink)'; return; }
@@ -828,6 +830,74 @@
   $('xfil').addEventListener('click', function () { send({ t: 'xbox', a: 'picture' }); });
   $('xstop').addEventListener('click', function () { send({ t: 'xbox', a: 'stop' }); });
   $('xcopy').addEventListener('click', function () { try { navigator.clipboard.writeText(xst.code || ''); $('xcopy').textContent = 'Copied'; } catch (e) {} });
+  /* 0.10.35: the Direct link test: a WebRTC data channel from this page to the car's video helper, on the car's own
+     network (the phone's hotspot) rather than through the game room on the internet; 40 pings timed both ways */
+  var dl = null;
+  function dlLine(t) { if (!dl) return; dl.lines.push(t); var po = $('dlout'); po.style.display = 'block'; po.textContent = dl.lines.join('\n'); }
+  function dlEnd(res) {
+    if (!dl || dl.done) return;
+    dl.done = true; clearTimeout(dl.guard); clearInterval(dl.tick);
+    var rr = dl.room.slice().sort(function (a, b) { return a - b; }); res.room = rr.length ? rr[Math.floor(rr.length / 2)] : null;
+    res.phone = dl.phoneInfo || '';
+    if (res.ok) dlLine('DIRECT LINK WORKS: round trip ' + Math.round(res.med) + ' ms (fastest ' + Math.round(res.min) + ', slowest ' + Math.round(res.max) + '; ' + res.got + ' of ' + res.sent + ' came back)' + (res.room != null ? '. Through the internet (the game room) just now: ' + res.room + ' ms.' : '.') + ' Send me the log.');
+    else dlLine('No direct link: ' + res.why + '. Send me the log: it says where it stopped.');
+    send({ t: 'dl', a: 'result', ok: !!res.ok, med: res.med, min: res.min, max: res.max, got: res.got, sent: res.sent, pair: res.pair, why: res.why, room: res.room, phone: res.phone });
+    try { dl.pc.close(); } catch (e) {}
+  }
+  function dlStats() {
+    // the pair in use, as the phone sees it
+    return dl.pc.getStats().then(function (r) {
+      var pair = null, c = {};
+      r.forEach(function (x) { if (x.type === 'candidate-pair' && (x.nominated || x.selected) && x.state === 'succeeded') pair = x; if (/candidate$/.test(x.type)) c[x.id] = x; });
+      if (!pair) return '?';
+      var f = function (x) { return x ? (x.candidateType || '?') + ' ' + (x.address || x.ip || '?') + ':' + (x.port || '?') : '?'; };
+      return f(c[pair.localCandidateId]) + ' <-> ' + f(c[pair.remoteCandidateId]);
+    }).catch(function () { return '?'; });
+  }
+  function dlStart() {
+    if (dl && !dl.done) return;
+    if (!window.RTCPeerConnection) { dl = { lines: [], done: false }; dlLine('This browser has no WebRTC.'); dl.done = true; return; }
+    var pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    dl = { lines: [], done: false, pc: pc, rtts: [], sent: 0, room: [] };
+    // the same kind of message through the game room, for comparison: 8, every 250 ms
+    for (var ri = 0; ri < 8; ri++) setTimeout(function () { pings[++pk] = performance.now(); send({ t: 'cping', k: pk, rtt: carRtt }); }, ri * 250);
+    dlLine('Direct link test: making the phone\'s side…');
+    var ch = dl.ch = pc.createDataChannel('dl', { ordered: false, maxRetransmits: 0 });
+    var types = [];
+    pc.onicecandidate = function (e) { if (e.candidate && e.candidate.candidate) { var m = / typ (\w+)/.exec(e.candidate.candidate); var h = (e.candidate.candidate.split(' ')[4] || ''); types.push((m ? m[1] : '?') + (/\.local$/.test(h) ? ' (hidden)' : '')); } };
+    pc.oniceconnectionstatechange = function () { dlLine('Phone\'s side: ' + pc.iceConnectionState + '.'); if (pc.iceConnectionState === 'failed') dlEnd({ ok: false, why: 'the phone could not reach the car (ICE failed)' }); };
+    ch.onopen = function () {
+      dlLine('Open. Timing 40 messages…');
+      dlStats().then(function (p) { dl.pair = p; dlLine('Over ' + p + '.'); });
+      dl.tick = setInterval(function () {
+        if (dl.sent >= 40) { clearInterval(dl.tick); setTimeout(function () {
+          var r = dl.rtts.slice().sort(function (a, b) { return a - b; });
+          if (!r.length) { dlEnd({ ok: false, why: 'open, but no message came back', sent: dl.sent, got: 0, pair: dl.pair }); return; }
+          dlEnd({ ok: true, med: r[Math.floor(r.length / 2)], min: r[0], max: r[r.length - 1], got: r.length, sent: dl.sent, pair: dl.pair });
+        }, 600); return; }
+        dl.sent++; try { ch.send('p' + performance.now().toFixed(2)); } catch (e) {}
+      }, 50);
+    };
+    ch.onmessage = function (e) { var t = parseFloat(String(e.data).slice(1)); if (String(e.data)[0] === 'q' && t > 0) dl.rtts.push(performance.now() - t); };
+    pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () {
+      return new Promise(function (res) {
+        if (pc.iceGatheringState === 'complete') { res(); return; }
+        var to = setTimeout(res, 3000);
+        pc.onicegatheringstatechange = function () { if (pc.iceGatheringState === 'complete') { clearTimeout(to); res(); } };
+      });
+    }).then(function () {
+      dl.phoneInfo = types.join(', ');
+      dlLine('Phone\'s addresses: ' + (types.join(', ') || 'none') + '. Asking the car…');
+      send({ t: 'dl', a: 'offer', sdp: pc.localDescription.sdp });
+      dl.guard = setTimeout(function () { dlEnd({ ok: false, why: 'no link after 20 s (the phone: ' + pc.iceConnectionState + ')' }); }, 20000);
+    }).catch(function (e) { dlEnd({ ok: false, why: 'the phone\'s side: ' + (e && e.message) }); });
+  }
+  function dlMsg(m) {
+    if (!dl || dl.done) return;
+    if (m.a === 'answer') { dl.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }).catch(function (e) { dlEnd({ ok: false, why: 'the car\'s answer: ' + (e && e.message) }); }); return; }
+    if (m.a === 'car') { dlLine('Car: ' + m.text); if (m.end) dlEnd({ ok: false, why: m.text }); }
+  }
+  $('dlbtn').addEventListener('click', dlStart);
   // the Xbox test (Arcade 0.10.12): the car's video helper decodes a test clip and shows it; its lines come back as 'probe'
   $('xtestbtn').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car for the video test…'; send({ t: 'xtest' }); });
   $('addfile').addEventListener('change', function () {
@@ -889,8 +959,11 @@
   /* 0.10.26: a controller on the phone (Bluetooth: Xbox, PlayStation, Switch Pro, MFi; the browser's Gamepad API, the
      standard layout): for an Xbox game its buttons, sticks and triggers as they are; for a Retro game its D-pad or left
      stick and buttons as the touch pad's (A A, B B, X X, Y Y, LB/LT L, RB/RT R, View Select, Menu Start) */
-  function gpPoll() {
-    requestAnimationFrame(gpPoll);
+  /* 0.10.35: read on a 4 ms timer as well as each screen refresh (16 ms, or 33 ms in Low Power Mode): a press goes out
+     sooner (the owner: "the controller delay is way more now") */
+  function gpPoll() { requestAnimationFrame(gpPoll); gpRead(); }
+  setInterval(gpRead, 4);
+  function gpRead() {
     var gs = navigator.getGamepads ? navigator.getGamepads() : [], g = null;
     for (var i = 0; i < (gs ? gs.length : 0); i++) if (gs[i] && gs[i].connected) { g = gs[i]; break; }
     if (!g) {
@@ -912,7 +985,7 @@
       [[0, 16], [1, 32], [2, 64], [3, 128], [4, 4096], [5, 8192], [8, 8], [9, 4], [10, 16384], [11, 32768], [12, 256], [13, 512], [14, 1024], [15, 2048], [16, 2]].forEach(function (q) { if (B(q[0])) m |= q[1]; });
       var x = [m, Math.round(ax[0] * 32767), Math.round(-ax[1] * 32767), Math.round(ax[2] * 32767), Math.round(-ax[3] * 32767), Math.round(V(6) * 65535), Math.round(V(7) * 65535)];
       var key = x.map(function (q, j) { return j ? Math.round(q / 1024) : q; }).join(',');
-      if ((key !== gpSent && now - gpAt > 15) || now - gpAt > 500) { gpSent = key; gpAt = now; send({ t: 'xpad', d: { x: x } }); }
+      if ((key !== gpSent && now - gpAt > 8) || now - gpAt > 500) { gpSent = key; gpAt = now; send({ t: 'xpad', d: { x: x } }); }
     } else {
       var rb = 0;
       if (B(12) || ax[1] < -0.5) rb |= 1; if (B(13) || ax[1] > 0.5) rb |= 2; if (B(14) || ax[0] < -0.5) rb |= 4; if (B(15) || ax[0] > 0.5) rb |= 8;
