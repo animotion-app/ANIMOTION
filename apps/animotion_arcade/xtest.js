@@ -32,7 +32,8 @@ class XTest {
         this._line('Video test (for Xbox Cloud Gaming): a 1280x720 H.264 clip at 60 frames a second, as Xbox streams it.');
         if (!can) this._line('The screen\'s renderer takes no video here (an older renderer, or not connected): the decoder is tested without showing it.');
         if (!fs.existsSync(SOCK)) {
-            this._line('The video helper is not running on this car. Install "ANIMOTION Video helper" from the Store\'s tools, then restart the car once (its service starts at the next start), and try again.');
+            this._line('The video helper is not running on this car.');
+            this._why().forEach((l) => this._line(l));
             this._send(); return false;
         }
         const s = this.sock = net.createConnection(SOCK);
@@ -57,6 +58,30 @@ class XTest {
         try { this.sock.write('stop\n'); } catch (e) { /* gone */ }
         const s = this.sock;
         setTimeout(() => { if (this.sock === s) s.destroy(); }, 3000);
+    }
+    /** 0.10.13: why the helper's socket isn't there, from what an app can see: installed (the Store puts a tool in
+     *  /var/opt/<id>, its unit in /etc/systemd/system), since when against the car's last start, running or not */
+    _why() {
+        const T = '/var/opt/animotion-xstream', U = '/etc/systemd/system/animotion-xstream.service', out = [];
+        const at = (f) => { try { return fs.lstatSync(f); } catch (e) { return null; } };
+        const cur = at(T + '/current'), bin = at(T + '/current/animotion-xstream'), unit = at(U), wants = at('/etc/systemd/system/multi-user.target.wants/animotion-xstream.service');
+        let vers = [];
+        try { vers = fs.readdirSync(T + '/versions'); } catch (e) { /* none */ }
+        let running = false;
+        try { running = fs.readdirSync('/proc').some((d) => /^\d+$/.test(d) && (() => { try { return fs.readFileSync('/proc/' + d + '/comm', 'utf8').trim() === 'animotion-xstre'; } catch (e) { return false; } })()); } catch (e) { /* no /proc */ }
+        let up = 0;
+        try { up = Number(fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0]); } catch (e) { /* none */ }
+        const boot = up ? Date.now() - up * 1000 : 0;
+        const when = (st) => (st ? new Date(st.mtimeMs || st.mtime).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '?');
+        out.push('Check: helper installed ' + (bin ? 'yes (' + (vers.join(', ') || '?') + ', ' + when(cur || bin) + ')' : cur || vers.length ? 'partly (folder there, program missing)' : 'no')
+            + '; service file ' + (unit ? 'yes' : 'no') + ', enabled ' + (wants ? 'yes' : 'no') + '; running ' + (running ? 'yes' : 'no')
+            + '; car last started ' + (boot ? new Date(boot).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '?') + '.');
+        if (!bin && !unit) out.push('So: it is not installed. In the MGU Store, open Tools, install "ANIMOTION Video helper" (from the testing branch), restart the car once, then try again.');
+        else if (bin && boot && cur && (cur.mtimeMs || 0) > boot) out.push('So: it was installed after the car last started. Restart the car once (the head unit starts a new tool\'s service at its next start), then try again.');
+        else if (bin && running) out.push('So: it runs but has no socket at ' + SOCK + ': please send me this text.');
+        else if (bin) out.push('So: it is installed and the car has restarted since, but it is not running: it may stop at start. Please send me this text and the Store\'s log for ANIMOTION Video helper.');
+        else out.push('So: only part of it is there; reinstall "ANIMOTION Video helper" from the Store, restart the car, then try again.');
+        return out;
     }
     _gpu() { const d = this.arcade.ctx.display; return d && d.gpu; }
 
