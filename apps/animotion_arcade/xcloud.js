@@ -177,7 +177,13 @@ class XCloud {
                 : xe === 2148916238 ? 'this is a child account: it needs a parent\'s permission for Xbox Live'
                 : xe === 2148916235 ? 'Xbox Live is not available in this account\'s country' : fail('Xbox Live (XSTS)', x).message);
         }
-        const claims = (x.body.DisplayClaims && x.body.DisplayClaims.xui && x.body.DisplayClaims.xui[0]) || {};
+        let claims = (x.body.DisplayClaims && x.body.DisplayClaims.xui && x.body.DisplayClaims.xui[0]) || {};
+        if (!claims.gtg) {
+            // the gamertag comes with Xbox Live's own token (0.10.19: the gssv one has none: "signed in as undefined")
+            const w = await req('POST', 'xsts.auth.xboxlive.com', '/xsts/authorize', xh, { Properties: { SandboxId: 'RETAIL', UserTokens: [u.body.Token] }, RelyingParty: 'http://xboxlive.com', TokenType: 'JWT' }).catch(() => null);
+            const c2 = w && w.body && w.body.DisplayClaims && w.body.DisplayClaims.xui && w.body.DisplayClaims.xui[0];
+            if (c2 && c2.gtg) claims = c2;
+        }
         if (claims.gtg && claims.gtg !== this.saved.gt) { this.saved.gt = claims.gtg; this._save(); }
         let s = null, offering = '';
         for (const off of ['xgpuweb', 'xgpuwebf2p']) {
@@ -214,7 +220,9 @@ class XCloud {
             const mru = await this._gs('GET', '/v2/titles/mru?mr=25').catch(() => null);
             const recent = new Map();
             ((mru && mru.body && mru.body.results) || []).forEach((t, i) => recent.set(t.titleId, i + 1));
-            const titles = all.body.results.filter((t) => t.details && (t.details.hasEntitlement || t.details.isFreeInStore));
+            // 0.10.19: every cloud game, the account's own (bought or free) first: the car's first sign-in listed 17 of
+            // 2927 with only those, and Game Pass's own games may not be marked as the account's
+            const titles = all.body.results.filter((t) => t.details && t.details.productId).slice(0, 3000);
             const byProduct = new Map();
             titles.forEach((t) => { if (t.details.productId) byProduct.set(t.details.productId, t); });
             const info = {};
@@ -228,11 +236,14 @@ class XCloud {
             this.games = titles.map((t) => {
                 const c = info[t.details.productId] || {};
                 const img = c.Image_Tile && c.Image_Tile.URL ? c.Image_Tile.URL : c.Image_Poster && c.Image_Poster.URL ? c.Image_Poster.URL : '';
-                return { id: t.titleId, n: c.ProductTitle || t.titleId, img: img ? (img.indexOf('//') === 0 ? 'https:' + img : img) : '', mru: recent.get(t.titleId) || 0 };
-            }).sort((a, b) => (a.mru && b.mru ? a.mru - b.mru : a.mru ? -1 : b.mru ? 1 : a.n.localeCompare(b.n)));
+                return { id: t.titleId, n: c.ProductTitle || t.titleId, img: img ? (img.indexOf('//') === 0 ? 'https:' + img : img) : '', mru: recent.get(t.titleId) || 0,
+                    own: !!(t.details.hasEntitlement || t.details.isFreeInStore) };
+            }).filter((g) => g.n !== g.id || g.own)
+              .sort((a, b) => (a.mru && b.mru ? a.mru - b.mru : a.mru ? -1 : b.mru ? 1 : a.own !== b.own ? (a.own ? -1 : 1) : a.n.localeCompare(b.n)));
             this.gamesAt = Date.now();
-            this.log.info('xbox: ' + this.games.length + ' cloud games (' + all.body.results.length + ' listed, ' + recent.size + ' played lately)');
-            this._set({ phase: 'ready', games: this.games.length, note: 'Signed in as ' + this.st.gt + '. ' + this.games.length + ' cloud games. ' + this._region() });
+            const own = this.games.filter((g) => g.own).length;
+            this.log.info('xbox: ' + this.games.length + ' cloud games (' + all.body.results.length + ' listed, ' + own + ' marked the account\'s, ' + recent.size + ' played lately)');
+            this._set({ phase: 'ready', games: this.games.length, note: 'Signed in as ' + this.st.gt + '. ' + this.games.length + ' cloud games (' + own + ' yours, the rest Game Pass or the store\'s). ' + this._region() });
             this._sendGames();
         } catch (e) {
             this.log.warn('xbox: games: ' + e.message);
@@ -266,7 +277,7 @@ class XCloud {
             });
             if (r.status < 200 || r.status > 299 || !r.body || !r.body.sessionPath) throw fail('starting the game', r);
             ses.id = r.body.sessionId; ses.path = '/' + r.body.sessionPath.replace(/^\//, '');
-            this.log.info('xbox: session ' + ses.id + ' for ' + g.n + ' (' + id + ')');
+            this.log.info('xbox: session ' + (ses.id || ses.path) + ' for ' + g.n + ' (' + id + ')');
             let connected = false, waitAsked = 0;
             while (this.session === ses) {
                 const s = await this._gs('GET', ses.path + '/state');

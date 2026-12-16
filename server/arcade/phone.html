@@ -203,9 +203,10 @@
   #xfind { font: inherit; font-size: 15px; padding: 8px 12px; border-radius: 12px; border: 2px solid #1f5a2a; background: #0f2414; color: var(--txt); }
   #xlist { flex: 1; overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; align-content: start; }
   #xlist .g { background: #0f2414; border-radius: 10px; overflow: hidden; font-size: 12px; line-height: 1.2; }
-  #xlist .g img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: #13301a; }
-  #xlist .g div { padding: 5px 6px 7px; }
+  #xlist .g img { width: 100%; height: 66px; object-fit: cover; display: block; background: #13301a; }
+  #xlist .g div { padding: 5px 6px 7px; min-height: 30px; color: var(--txt); display: block; }
   #xlist .g.r div:before { content: '● '; color: #3ccf4e; }
+  #xlist .g.o { opacity: .72; }
 </style>
 </head>
 <body>
@@ -687,8 +688,8 @@
   function xlist() {
     var q = ($('xfind').value || '').toLowerCase(), l = $('xlist'); l.textContent = '';
     xgames.filter(function (g) { return !q || g.n.toLowerCase().indexOf(q) >= 0; }).slice(0, 150).forEach(function (g) {
-      var d = document.createElement('div'); d.className = 'g' + (g.mru ? ' r' : '');
-      if (g.img) { var im = document.createElement('img'); im.loading = 'lazy'; im.alt = ''; im.onerror = function () { this.style.visibility = 'hidden'; }; im.src = g.img + (g.img.indexOf('?') < 0 ? '?w=208&h=208' : ''); d.appendChild(im); }
+      var d = document.createElement('div'); d.className = 'g' + (g.mru ? ' r' : '') + (g.own === false ? ' o' : '');
+      if (g.img) { var im = document.createElement('img'); im.loading = 'lazy'; im.alt = ''; im.onerror = function () { this.style.visibility = 'hidden'; }; im.src = g.img + (g.img.indexOf('?') < 0 ? '?w=240' : ''); d.appendChild(im); }
       var t = document.createElement('div'); t.textContent = g.n; d.appendChild(t);
       d.addEventListener('click', function () { if (confirm('Start ' + g.n + ' on the car? (For now the car only checks that Xbox gives it a console, then ends the session: the picture is the next step.)')) send({ t: 'xbox', a: 'play', id: g.id }); });
       l.appendChild(d);
