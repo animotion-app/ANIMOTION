@@ -185,6 +185,14 @@
   body[data-theme=snes] { --scene: linear-gradient(180deg, #dcdce4, #bdbdcc); --pd: #3b3b46; --pdl: #26262e; --pdt: #8d8da0; --pa: #d23b3b; --pb: #e2bd2f; --px: #3b6fd1; --py: #3ba45b; --pbl: rgba(0,0,0,.35); --pbt: #fff; --psh: #a8a8b8; --pshl: #8b8b9c; --psht: #3b3b46; --pss: #8c8ca0; --pssl: #74748a; --psst: #2c2c38; --ptxt: #2c2c3a; --plw: #4b3f8f; --plwg: none; }
   body[data-theme=sms] { --scene: repeating-linear-gradient(0deg, #171717 0 7px, #1e1e1e 7px 8px); --pd: #2a2a2a; --pdl: #0f0f0f; --pdt: #8a8a8a; --pa: #d62a2a; --pb: #d62a2a; --pbl: #7a1010; --pbt: #fff; --pss: #2a2a2a; --pssl: #0f0f0f; --psst: #ff6a6a; --plwg: linear-gradient(90deg, #ff4d4d, #ffffff); }
   body[data-theme=gg] { --scene: linear-gradient(160deg, #24262c, #111216); --pd: #2c2f36; --pdl: #15171b; --pdt: #8a90a0; --pa: #2f6fd6; --pb: #2f6fd6; --pbl: #173a75; --pbt: #fff; --pss: #2c2f36; --pssl: #15171b; --psst: #7fb0ff; --plwg: linear-gradient(90deg, #4d8dff, #ffffff); }
+  body[data-theme=xbox] { --scene: radial-gradient(120% 80% at 50% 0%, #17321c, #0b0f0c 70%); --pd: #20262a; --pdl: #0e1113; --pdt: #9aa79b; --pa: #107c10; --pb: #107c10; --pbl: #0a4a0a; --pbt: #fff; --pss: #20262a; --pssl: #0e1113; --psst: #9fe8a5; --plwg: linear-gradient(90deg, #3ccf4e, #ffffff); }
+  #joy.xbox #tally, #joy.xbox #gsnd { display: none; }
+  #joy.xbox .ab { color: #fff; border-color: rgba(0,0,0,.35); }
+  #joy.xbox .ba { background: #c42b1c; } #joy.xbox .bb { background: #107c10; } #joy.xbox .bx { background: #d6a000; } #joy.xbox .by { background: #1f6fd1; }
+  #xmenu { display: none; position: absolute; left: 50%; transform: translateX(-50%); top: calc(10px + clamp(12px, calc(var(--u) * 4.2), 18px) * 1.6); z-index: 4; padding: 6px 12px; font-size: 13px; border-radius: 999px; background: #107c10; border-color: #107c10; color: #fff; }
+  #joy.xbox #xmenu { display: block; }
+  #gpnote { display: none; position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--u) * 14); z-index: 4; font-size: 12px; font-weight: 800; color: #9fe8a5; }
+  #gpnote.on { display: block; }
   #rotate { display: none; position: fixed; inset: 0; background: rgba(13,8,32,.92); z-index: 9; align-items: center; justify-content: center; text-align: center; font-weight: 800; font-size: 20px; padding: 30px; }
   @media (orientation: portrait) { body.wide #rotate { display: flex; } }
   /* Xbox Cloud Gaming (Arcade 0.10.15; laid out like a cloud gaming app in 0.10.24: rows of covers to swipe, a game's
@@ -248,7 +256,7 @@
   <div id="xnote">Asking the car…</div>
   <button id="xretry" style="display:none">Try again</button>
   <div id="xcode"><div>Open <a id="xlink" href="https://www.microsoft.com/link" target="_blank" rel="noopener">microsoft.com/link</a> and enter this code, then sign in with the account that has Game Pass Ultimate:</div><div class="c" id="xc"></div><div><button id="xcopy">Copy the code</button> <button id="xcancel">Cancel</button></div></div>
-  <div id="xses"><div class="bg" id="xsbg"></div><div class="in"><img id="xsimg" alt="" onerror="this.style.visibility='hidden'"><div class="t"><div class="k" id="xsk">On the car</div><b id="xst"></b><div id="xss"></div><button id="xclu" style="display:none">Cluster</button> <button id="xstop">Stop</button></div></div></div>
+  <div id="xses"><div class="bg" id="xsbg"></div><div class="in"><img id="xsimg" alt="" onerror="this.style.visibility='hidden'"><div class="t"><div class="k" id="xsk">On the car</div><b id="xst"></b><div id="xss"></div><button id="xpadb" class="x1" style="display:none">Controller</button> <button id="xclu" style="display:none">Cluster</button> <button id="xstop">Stop</button></div></div></div>
   <input id="xfind" type="search" placeholder="Search cloud games" autocomplete="off" style="display:none">
   <div id="xlist"></div>
   <div id="xfoot">Unofficial: it signs in the way the open-source Xbox clients do. The car keeps only its sign-in (Sign out removes it).</div>
@@ -316,7 +324,7 @@
     <div class="trow"><label>Power</label><button data-k="p" data-d="-1">−</button><input id="tp" type="range" min="0" max="100" step="1"><button data-k="p" data-d="1">+</button><span class="v" id="tpv"></span></div>
     <button id="tfire">FIRE</button></div>
 
-  <div class="view" id="joy"><div id="padinfo"></div>
+  <div class="view" id="joy"><div id="padinfo"></div><button id="xmenu">Xbox</button><div id="gpnote">🎮 Controller</div>
     <div id="tally"><button id="tminus" aria-label="Take a win back">−</button><span id="twins">0 wins</span><button id="tplus">WON +1</button></div>
     <button id="gsnd" class="gs here">♪ Game sound here</button>
     <div id="plogo"><i class="mk"></i><b class="word">ANIMOTION</b></div>
@@ -335,6 +343,7 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
+  var $$ = function (q) { return Array.prototype.slice.call(document.querySelectorAll(q)); };
   var room = (location.pathname.match(/\/j\/([^/]+)/) || [])[1] || '';
   var store = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
   var pid = store.get('arcade.pid');
@@ -464,10 +473,18 @@
       return;
     }
     if (m.mode === 'pad') {
-      var k = String(m.kind || m.sys || ''); padTheme = /^(nes|gb|gbc|gba|snes|sms|gg)$/.test(k) ? k : '';
+      var k = String(m.kind || m.sys || ''); padTheme = /^(nes|gb|gbc|gba|snes|sms|gg|xbox)$/.test(k) ? k : '';
       show('joy'); $('padinfo').textContent = (m.text || '') + (m.sub ? '  ·  ' + m.sub : '');
       var extra = String(m.pad || ''); $('joy').classList.toggle('lr', extra.indexOf('lr') >= 0); $('joy').classList.toggle('xy', extra.indexOf('xy') >= 0);
-      showWins(m.wins || 0); gsndShow(m.snd);
+      // 0.10.26: an Xbox game: L and R are the triggers, Select and Start are View and Menu; the Xbox panel steps aside
+      var xb = extra.indexOf('xbox') >= 0, wasXb = joyXbox; joyXbox = xb; $('joy').classList.toggle('xbox', xb);
+      $$('#joy .bl').forEach(function (e) { e.textContent = xb ? 'LT' : 'L'; }); $$('#joy .br').forEach(function (e) { e.textContent = xb ? 'RT' : 'R'; });
+      $$('#joy .sel').forEach(function (e) { e.textContent = xb ? 'VIEW' : 'SELECT'; }); $$('#joy .sta').forEach(function (e) { e.textContent = xb ? 'MENU' : 'START'; });
+      if (xb && !wasXb) { $('xboxp').classList.remove('on'); $('xsheet').classList.remove('on'); }
+      if (!xb && wasXb) gpSent = '';
+      showWins(m.wins || 0); gsndShow(m.snd); if (xb) $('gsnd').style.display = 'none';
+      // Xbox's face buttons where an Xbox controller has them: A bottom, B right, X left, Y top (the car maps them so)
+      [['ba', 'B', 'A'], ['bb', 'A', 'B'], ['bx', 'Y', 'X'], ['by', 'X', 'Y']].forEach(function (q) { $$('#joy .' + q[0]).forEach(function (e) { e.textContent = xb ? q[1] : q[2]; }); });
       layoutPad(); padBits = 0; padPaint(); return;
     }
     if (m.mode === 'golf') { show('golf'); $('gtext').textContent = m.text || ''; $('gsub').textContent = m.sub || ''; golfTurn = !!m.turn; $('gpad').classList.toggle('off', !golfTurn); $('ghint').textContent = golfTurn ? 'Touch, pull back, let go' : ''; setTimeout(sizeGolf, 0); return; }
@@ -719,7 +736,7 @@
       $('xsk').textContent = se.playing ? 'Playing on the car' : se.err ? 'Did not start' : /^(Stopped|Ended)/.test(se.state || '') ? 'Ended' : 'Starting on the car';
       $('xsimg').style.visibility = im ? 'visible' : 'hidden'; if (im) $('xsimg').src = im;
       $('xsbg').style.backgroundImage = im ? 'url("' + im + '")' : 'none';
-      $('xclu').style.display = se.playing ? '' : 'none'; $('xclu').textContent = 'Cluster: ' + (st.cluster ? 'On' : 'Off'); $('xclu').className = st.cluster ? 'x1' : '';
+      $('xpadb').style.display = se.playing ? '' : 'none'; $('xclu').style.display = se.playing ? '' : 'none'; $('xclu').textContent = 'Cluster: ' + (st.cluster ? 'On' : 'Off'); $('xclu').className = st.cluster ? 'x1' : '';
       $('xstop').style.display = (se.ok && !se.playing) || se.err || /^(Stopped|Ended)/.test(se.state || '') ? 'none' : '';
     }
     $('xfind').style.display = st.signed && xgames.length ? '' : 'none';
@@ -792,6 +809,9 @@
   $('xretry').addEventListener('click', function () { $('xretry').style.display = 'none'; $('xnote').textContent = 'Getting your cloud games…'; send({ t: 'xbox', a: 'games' }); });
   $('xsign').addEventListener('click', function () { if (xst.signed) { if (confirm('Sign out of Xbox on this car?')) send({ t: 'xbox', a: 'signout' }); } else send({ t: 'xbox', a: 'signin' }); });
   $('xcancel').addEventListener('click', function () { send({ t: 'xbox', a: 'cancel' }); });
+  $('xpadb').addEventListener('click', function () { $('xboxp').classList.remove('on'); });
+  $('xmenu').addEventListener('click', function (e) { e.stopPropagation(); $('xboxp').classList.add('on'); send({ t: 'xbox', a: 'open' }); });
+  $('xmenu').addEventListener('touchstart', function (e) { e.stopPropagation(); }, { passive: true });
   $('xclu').addEventListener('click', function () { send({ t: 'xbox', a: 'cluster', on: !xst.cluster }); });
   $('xstop').addEventListener('click', function () { send({ t: 'xbox', a: 'stop' }); });
   $('xcopy').addEventListener('click', function () { try { navigator.clipboard.writeText(xst.code || ''); $('xcopy').textContent = 'Copied'; } catch (e) {} });
@@ -852,7 +872,39 @@
   window.addEventListener('orientationchange', function () { setTimeout(function () { if (mode === 'joy') layoutPad(); }, 250); });
 
   /* ---------- retro: the gamepad (every finger counts: slide between buttons) ---------- */
-  var padBits = 0, padSent = -1, padAt = 0;
+  var padBits = 0, padSent = -1, padAt = 0, gpBits = 0, joyXbox = false, gpSent = '', gpAt = 0, gpOn = false;
+  /* 0.10.26: a controller on the phone (Bluetooth: Xbox, PlayStation, Switch Pro, MFi; the browser's Gamepad API, the
+     standard layout): for an Xbox game its buttons, sticks and triggers as they are; for a Retro game its D-pad or left
+     stick and buttons as the touch pad's (A A, B B, X X, Y Y, LB/LT L, RB/RT R, View Select, Menu Start) */
+  function gpPoll() {
+    requestAnimationFrame(gpPoll);
+    var gs = navigator.getGamepads ? navigator.getGamepads() : [], g = null;
+    for (var i = 0; i < (gs ? gs.length : 0); i++) if (gs[i] && gs[i].connected) { g = gs[i]; break; }
+    if (!g) {
+      if (gpOn) { gpOn = false; $('gpnote').classList.remove('on'); gpBits = 0; if (mode === 'joy') { if (joyXbox) send({ t: 'xpad', d: { x: null } }); else padSend(true); } gpSent = ''; }
+      return;
+    }
+    if (!gpOn) { gpOn = true; $('gpnote').classList.add('on'); $('gpnote').textContent = '🎮 ' + String(g.id || 'Controller').replace(/\s*\(.*$/, '').slice(0, 28); }
+    if (mode !== 'joy') return;
+    var B = function (n) { var x = g.buttons[n]; return !!(x && (x.pressed || x.value > 0.5)); };
+    var V = function (n) { var x = g.buttons[n]; return x ? x.value : 0; };
+    var dz = function (a) { a = a || 0; return Math.abs(a) < 0.1 ? 0 : a; };
+    var ax = [dz(g.axes[0]), dz(g.axes[1]), dz(g.axes[2]), dz(g.axes[3])], now = performance.now();
+    if (joyXbox) {
+      var m = 0;
+      [[0, 16], [1, 32], [2, 64], [3, 128], [4, 4096], [5, 8192], [8, 8], [9, 4], [10, 16384], [11, 32768], [12, 256], [13, 512], [14, 1024], [15, 2048], [16, 2]].forEach(function (q) { if (B(q[0])) m |= q[1]; });
+      var x = [m, Math.round(ax[0] * 32767), Math.round(-ax[1] * 32767), Math.round(ax[2] * 32767), Math.round(-ax[3] * 32767), Math.round(V(6) * 65535), Math.round(V(7) * 65535)];
+      var key = x.map(function (q, j) { return j ? Math.round(q / 1024) : q; }).join(',');
+      if ((key !== gpSent && now - gpAt > 15) || now - gpAt > 500) { gpSent = key; gpAt = now; send({ t: 'xpad', d: { x: x } }); }
+    } else {
+      var rb = 0;
+      if (B(12) || ax[1] < -0.5) rb |= 1; if (B(13) || ax[1] > 0.5) rb |= 2; if (B(14) || ax[0] < -0.5) rb |= 4; if (B(15) || ax[0] > 0.5) rb |= 8;
+      if (B(0)) rb |= 16; if (B(1)) rb |= 32; if (B(9)) rb |= 64; if (B(8)) rb |= 128; if (B(2)) rb |= 256; if (B(3)) rb |= 512; if (B(4) || B(6)) rb |= 1024; if (B(5) || B(7)) rb |= 2048;
+      if (rb !== gpBits) { if (rb & ~gpBits) { try { navigator.vibrate && navigator.vibrate(8); } catch (e) {} } gpBits = rb; padSend(true); }
+    }
+  }
+  requestAnimationFrame(gpPoll);
+  window.addEventListener('gamepadconnected', function () { gpSent = ''; });
   var padEls = Array.prototype.slice.call(document.querySelectorAll('#joy [data-b]'));
   function padPaint() { padEls.forEach(function (el) { el.classList.toggle('down', !!(padBits & +el.dataset.b)); }); }
   function padFrom(touches) {
@@ -874,17 +926,19 @@
   }
   function padSend(force) {
     var now = performance.now();
-    if (!force && padBits === padSent && now - padAt < 400) return;
-    padSent = padBits; padAt = now; send({ t: 'in', d: { b: padBits } });
+    var bits = padBits | gpBits;
+    if (!force && bits === padSent && now - padAt < 400) return;
+    padSent = bits; padAt = now; send({ t: 'in', d: { b: bits } });
   }
   function padTouch(e) {
+    if (e.target && e.target.id === 'xmenu') return;     // (its own button: the tap stays a click)
     e.preventDefault();
     var b = padFrom(e.touches);
     if (b !== padBits) { if (b & ~padBits) { try { navigator.vibrate && navigator.vibrate(8); } catch (x) {} } padBits = b; padPaint(); padSend(true); }
   }
   ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(function (ev) { $('joy').addEventListener(ev, padTouch, { passive: false }); });
   // a mouse, for trying it on a computer
-  $('joy').addEventListener('mousedown', function (e) { padBits = padFrom([e]); padPaint(); padSend(true); });
+  $('joy').addEventListener('mousedown', function (e) { if (e.target && e.target.id === 'xmenu') return; padBits = padFrom([e]); padPaint(); padSend(true); });
   window.addEventListener('mouseup', function () { if (mode === 'joy' && padBits) { padBits = 0; padPaint(); padSend(true); } });
   setInterval(function () { if (mode === 'joy') padSend(false); }, 120);
 

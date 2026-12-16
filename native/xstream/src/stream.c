@@ -36,7 +36,8 @@ static struct {
     double hold_at;
     /* our own RTCP (libdatachannel's receiving session learns the console's SSRC only from packets routed to the track,
      * which needs the SSRC in the answer): key frame requests, re-requests for lost packets (NACK), receiver reports */
-    uint32_t in_seq, au_t0, remb_kbps; int mqn;    /* the input channel's reports; the AU's first packet (ms) */
+    uint32_t in_seq, au_t0, remb_kbps; int mqn;
+    uint16_t pad_b; int16_t pad_ax[4]; uint16_t pad_tr[2]; int pad_set; double pad_at; long pads;   /* the controller (0.2.2) */    /* the input channel's reports; the AU's first packet (ms) */
     uint32_t mssrc; uint16_t nack_hi; int nacked_any; long nacks, rtx, lost_all; uint32_t rr_cycles; uint16_t rr_max; long rr_got, rr_got0, rr_exp0; double rr_at;
     /* the decoder and the screen */
     dec d; int dec_ok, dec_hw; vfile v; int v_open; int need_key; double key_at, key_every;
@@ -208,6 +209,43 @@ static void meta_send(void) {
     for (int i = 0; i < S.mqn; i++) { uint32_t v[7] = { mq[i][0], mq[i][1], mq[i][2], mq[i][3], mq[i][3], nw, nw }; memcpy(p + o, v, 28); o += 28; }
     rtcSendMessage(S.dc[2], (const char *)p, (int)o);
     S.mqn = 0; S.reports++;
+}
+/* 0.2.2: the controller, as Xbox's web player sends it on the input channel: a Gamepad report (2): u8 count, then per
+ * frame u8 index, u16 buttons (Nexus 2, Menu 4, View 8, A 16, B 32, X 64, Y 128, D-pad up 256 down 512 left 1024
+ * right 2048, LB 4096, RB 8192, LS 16384, RS 32768), i16 LX LY RX RY (up positive), u16 LT RT, u32 physicality 1
+ * (little-endian), u32 virtual physicality 1 (big-endian) (xbox-xcloud-player, MIT). Sent when it changes and again
+ * every 100 ms while anything is held (a lost or late report then doesn't leave a button down or up). */
+static void pad_send(void) {
+    if (S.dc[2] <= 0 || !rtcIsOpen(S.dc[2])) return;
+    uint8_t p[14 + 1 + 23]; memset(p, 0, sizeof p);
+    uint16_t type = 2; memcpy(p, &type, 2); memcpy(p + 2, &S.in_seq, 4); S.in_seq++;
+    double t = now_s() * 1000; memcpy(p + 6, &t, 8);
+    p[14] = 1;
+    uint8_t *f = p + 15;
+    f[0] = 0; memcpy(f + 1, &S.pad_b, 2); memcpy(f + 3, S.pad_ax, 8); memcpy(f + 11, S.pad_tr, 4);
+    uint32_t one = 1; memcpy(f + 15, &one, 4); f[19] = 0; f[20] = 0; f[21] = 0; f[22] = 1;
+    rtcSendMessage(S.dc[2], (const char *)p, (int)sizeof p);
+    S.pad_at = now_s(); S.pads++;
+}
+static void pad_cmd(const char *a) {
+    long v[7] = { 0 };
+    const char *q = a; int n = 0;                    /* (no sscanf: the car's glibc 2.27 has no __isoc23_sscanf) */
+    while (n < 7 && *q) {
+        while (*q == ' ') q++;
+        if (!*q) break;
+        int neg = *q == '-'; if (neg || *q == '+') q++;
+        if (*q < '0' || *q > '9') break;
+        long x = 0; while (*q >= '0' && *q <= '9' && x < 1000000) x = x * 10 + (*q++ - '0');
+        v[n++] = neg ? -x : x;
+        while (*q >= '0' && *q <= '9') q++;
+    }
+    if (n < 1) return;
+    #define CL(x, lo, hi) ((x) < (lo) ? (lo) : (x) > (hi) ? (hi) : (x))
+    S.pad_b = (uint16_t)CL(v[0], 0, 65535);
+    for (int i = 0; i < 4; i++) S.pad_ax[i] = (int16_t)CL(v[1 + i], -32767, 32767);
+    S.pad_tr[0] = (uint16_t)CL(v[5], 0, 65535); S.pad_tr[1] = (uint16_t)CL(v[6], 0, 65535);
+    S.pad_set = 1;
+    pad_send();
 }
 static void meta_frame(uint32_t key, uint32_t arr, uint32_t sub, uint32_t dec) {
     if (S.mqn < MQ) { mq[S.mqn][0] = key; mq[S.mqn][1] = arr; mq[S.mqn][2] = sub; mq[S.mqn][3] = dec; S.mqn++; }
@@ -489,7 +527,8 @@ static void stream_cmd(char *l) {
         const char *c = (const char *)b; if (!strncmp(c, "a=", 2)) c += 2;
         if (strstr(c, "end-of-candidates")) return;
         if (rtcAddRemoteCandidate(S.pc, c, sp ? sp + 1 : "0") < 0) { char j[400]; jstr(j, sizeof j, c); ev("{\"ev\":\"error\",\"text\":\"a candidate was refused: %s\"}", j); }
-    } else if (!strncmp(l, "key", 3)) key_frame("asked");
+    } else if (!strncmp(l, "pad ", 4)) pad_cmd(l + 4);
+    else if (!strncmp(l, "key", 3)) key_frame("asked");
     else if (!strncmp(l, "stop", 4)) stream_end("stopped");
 }
 static void stream_tick(void) {
@@ -497,14 +536,15 @@ static void stream_tick(void) {
     if (S.key_every && t - S.key_every >= 5) { S.key_every = t; S.key_at = 0; key_frame(NULL); }
     else if (S.need_key && t - S.key_at >= 0.3) key_frame("still no key frame");   /* the last request may have been lost too */
     if (t - S.rr_at >= 1) { S.rr_at = t; rtcp_rr(); rtcp_remb(); }
-    if (S.mqn && ms_now() - mq[0][3] > 100) meta_send();    /* a slow stream's reports don't wait for 6 frames */
+    if (S.mqn && ms_now() - mq[0][3] > 100) meta_send();
+    if (S.pad_set && (S.pad_b || S.pad_ax[0] || S.pad_ax[1] || S.pad_ax[2] || S.pad_ax[3] || S.pad_tr[0] || S.pad_tr[1]) && t - S.pad_at >= 0.1) pad_send();    /* a slow stream's reports don't wait for 6 frames */
     if (t - S.stat_at >= 2) {
         double s = t - S.stat_at;
         pthread_mutex_lock(&ev_mu);
-        ev("{\"ev\":\"stats\",\"any\":%ld,\"pkts\":%ld,\"kbps\":%.0f,\"lost\":%ld,\"aus\":%ld,\"frames\":%ld,\"fps\":%.1f,\"dropped\":%ld,\"ms\":%.2f,\"qdrop\":%d,\"cpu\":%.0f,\"w\":%d,\"h\":%d,\"nacks\":%ld,\"resent\":%ld,\"reports\":%ld}",
-            v_any, S.pkts, S.bytes * 8 / s / 1000, S.lost, S.aus, S.frames, S.frames / s, S.dropped, S.frames ? S.dec_ms / S.frames : 0, S.qdrop, 0.0, S.w, S.h, S.nacks, S.rtx, S.reports);
+        ev("{\"ev\":\"stats\",\"any\":%ld,\"pkts\":%ld,\"kbps\":%.0f,\"lost\":%ld,\"aus\":%ld,\"frames\":%ld,\"fps\":%.1f,\"dropped\":%ld,\"ms\":%.2f,\"qdrop\":%d,\"cpu\":%.0f,\"w\":%d,\"h\":%d,\"nacks\":%ld,\"resent\":%ld,\"reports\":%ld,\"pads\":%ld}",
+            v_any, S.pkts, S.bytes * 8 / s / 1000, S.lost, S.aus, S.frames, S.frames / s, S.dropped, S.frames ? S.dec_ms / S.frames : 0, S.qdrop, 0.0, S.w, S.h, S.nacks, S.rtx, S.reports, S.pads);
         pthread_mutex_unlock(&ev_mu);
-        S.lost_all += S.lost; S.pkts = S.bytes = S.lost = S.aus = S.frames = S.dropped = S.nacks = S.rtx = S.reports = 0; S.dec_ms = 0; S.stat_at = t;
+        S.lost_all += S.lost; S.pkts = S.bytes = S.lost = S.aus = S.frames = S.dropped = S.nacks = S.rtx = S.reports = S.pads = 0; S.dec_ms = 0; S.stat_at = t;
     }
 }
 /* the stream's loop: commands from the client, packets from the network, until it ends or the client goes */

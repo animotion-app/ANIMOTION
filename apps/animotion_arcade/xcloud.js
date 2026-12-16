@@ -455,7 +455,8 @@ class XCloud {
                 R.setVideo(XVID, null);
                 if (gpu && gpu.dropVideo) gpu.dropVideo(XVID);
                 if (st.fd > 0) { try { fs.closeSync(st.fd); } catch (e) { /* gone */ } }
-                st.fd = -1; this.pic = null; this.backOk = false;
+                st.fd = -1; this.pic = null; this.backOk = false; this.pads = {};
+                setImmediate(() => this.arcade._lobbyAll && this.arcade._lobbyAll());
                 const had = !!st.vid;
                 st.vid = null; ses.st = null; ses.finish = null;
                 this._push();
@@ -507,7 +508,8 @@ class XCloud {
             this.log.info('xbox: the picture: ' + m.w + 'x' + m.h + ', ' + m.dec + ' decoder, ' + m.after + ' s after the offer');
             R.setVideo(XVID, m.path);
             this.arcade.view = 'xcloud';
-            this._set({ session: { title: ses.title, state: 'Playing on the car\'s screen (no sound or controls yet).', ok: true, playing: true } });
+            this._set({ session: { title: ses.title, state: 'Playing on the car\'s screen: your phone is the controller (no sound yet).', ok: true, playing: true } });
+            this.arcade._lobbyAll && this.arcade._lobbyAll();
             break;
         case 'stats':
             st.stats = m;
@@ -650,6 +652,39 @@ class XCloud {
         R.setImage(XBACK, bw, bh, out);
         this.backOk = true;
     }
+    /* ---------- 0.10.26: the controllers: the phones' gamepad screens and Bluetooth controllers ---------- */
+    playing() { const st = this.session && this.session.st; return !!(st && st.vid); }
+    /** a phone's controller: d.b its touch buttons (the Retro pad's bits: up 1 down 2 left 4 right 8 A 16 B 32 Start 64
+     *  Select 128 X 256 Y 512 L 1024 R 2048), d.x a controller on it ([buttons as Xbox's, LX, LY, RX, RY, LT, RT]; null
+     *  when it went). All phones together make controller 1; to the helper when it changes. */
+    input(p, d) {
+        const st = this.session && this.session.st;
+        if (!st || !st.sock || !st.vid || !d) return;
+        const pads = this.pads || (this.pads = {}), c = pads[p] || (pads[p] = { t: 0, x: null });
+        if (d.b != null) c.t = d.b | 0;
+        if (d.x !== undefined) c.x = Array.isArray(d.x) && d.x.length === 7 ? d.x.map((v) => Number(v) || 0) : null;
+        this._padOut(st);
+    }
+    padGone(p) { if (this.pads && this.pads[p]) { delete this.pads[p]; const st = this.session && this.session.st; if (st && st.sock) this._padOut(st); } }
+    _padOut(st) {
+        let m = 0; const ax = [0, 0, 0, 0], tr = [0, 0];
+        const big = (a, b) => (Math.abs(b) > Math.abs(a) ? b : a);
+        Object.keys(this.pads || {}).forEach((k) => {
+            const c = this.pads[k], t = c.t;
+            // touch: the D-pad as the D-pad and the left stick (a racing game steers with the stick), the face buttons by
+            // where they are (the phone labels them as an Xbox controller: the Retro pad's A right = B, B bottom = A,
+            // X top = Y, Y left = X), Start =
+            // Menu, Select = View, L and R as the triggers (brake and gas)
+            [[1, 256], [2, 512], [4, 1024], [8, 2048], [16, 32], [32, 16], [64, 4], [128, 8], [256, 128], [512, 64]].forEach((q) => { if (t & q[0]) m |= q[1]; });
+            if (t & 4) ax[0] = -32767; if (t & 8) ax[0] = 32767; if (t & 1) ax[1] = 32767; if (t & 2) ax[1] = -32767;
+            if (t & 1024) tr[0] = 65535; if (t & 2048) tr[1] = 65535;
+            if (c.x) { m |= c.x[0] & 0xffff; for (let i = 0; i < 4; i++) ax[i] = big(ax[i], c.x[1 + i]); tr[0] = Math.max(tr[0], c.x[5]); tr[1] = Math.max(tr[1], c.x[6]); }
+        });
+        const line = 'pad ' + [m].concat(ax.map(Math.round), tr.map(Math.round)).join(' ');
+        if (line === st.padLine) return;
+        st.padLine = line; st.pads = (st.pads || 0) + 1;
+        try { st.sock.write(line + '\n'); } catch (e) { /* gone */ }
+    }
     /** the game on the cluster: on/off from the car's screen or the phone (starts as the "Xbox game on the cluster" setting) */
     toggleCluster(on) {
         this.clusterOn = on == null ? !this.clusterOn : !!on;
@@ -724,7 +759,7 @@ class XCloud {
             ly += 10;
             [s.fps.toFixed(0) + ' fps', (s.kbps / 1000).toFixed(1) + ' Mbit/s', s.lost ? 'lost ' + s.lost : 'no loss'].forEach((t) => { cv.text(t, lx, ly, 18, A.C.dim, A.T({})); ly += 26; });
         }
-        cv.text('No sound or controls yet', lx, box.y + box.h - 16, 15, A.C.dim, A.T({}));
+        cv.text('Your phone is the controller · no sound yet', lx, box.y + box.h - 16, 15, A.C.dim, A.T({}));
         // right: the cluster, Stop
         const rx = x + w + 18, rw = box.x + box.w - 10 - rx, bh = 56;
         const on = !!this.clusterOn;

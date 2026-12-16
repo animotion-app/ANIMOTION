@@ -119,6 +119,7 @@ class Arcade {
             if (m.gone) delete this.players[p]; else { this.players[p].on = false; this.players[p].awayAt = Date.now(); }
             this.log.info('arcade: P' + p + (m.gone ? ' removed' : ' left'));
             if (this.game && this.game.leave) this.game.leave(p);
+            this.xcloud.padGone(p);
             this._lobbyAll(); this.retro.soundCheck();
             return;
         }
@@ -146,6 +147,8 @@ class Arcade {
         if (m.t === 'sndhere') { this.retro.soundHere(p); return; }
         // a Retro win counted from a phone ("WON +1" / "−" over its gamepad): the score on the cluster and the HUD
         if (m.t === 'tally') { if (this.view === 'retro') this.retro.tallyAdd(p, m.d); return; }
+        // 0.10.26: an Xbox game streaming: the phones' gamepads (touch) and controllers (Bluetooth, read by the phone)
+        if ((m.t === 'in' || m.t === 'xpad') && this.view === 'xcloud') { this.xcloud.input(p, m.d); return; }
         if (m.t === 'in') {
             if (this.view === 'retro') { if (this.parked()) this.retro.input(p, m.d); return; }
             if (this.game && this.view === 'game' && this.parked()) this.game.input(p, m.d);
@@ -215,6 +218,7 @@ class Arcade {
         if (!this.parked() && (this.view === 'game' || this.view === 'retro')) m = { mode: 'wait', text: 'Paused', sub: 'The game carries on when the car is parked.' };
         else if (this.view === 'retro') m = this.retro.phoneMode(p) || { mode: 'wait', text: 'Retro', sub: '' };
         else if (this.view === 'game' && this.game) m = this.game.phoneMode(p);
+        else if (this.view === 'xcloud' && this.xcloud.playing()) m = { mode: 'pad', kind: 'xbox', text: 'Xbox · ' + this.xcloud.session.title, sub: 'Controller 1', pad: 'lr xy xbox' };
         else if (this.view === 'results' && this.result) m = { mode: 'results', title: this.result.title, rows: this.result.rows.map((r) => ({ name: r.name, color: r.color, score: String(r.score) })), sub: this.result.sub };
         else {
             const G0 = GAMES.find((g) => g.ID === this.pick);

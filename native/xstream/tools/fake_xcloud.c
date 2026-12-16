@@ -67,6 +67,11 @@ static void on_dc_msg(int id, const char *m, int size, void *u) {
                 last = v[0]; frames++;
             }
             if (reports % 20 == 1) { uint32_t v[7]; memcpy(v, m + 15, 28); fprintf(stderr, "fake: frame report %d: %d frames (all %d), key %u, arrived %u, decoded %u (+%u ms), %d wrong\n", reports, n, frames, v[0], v[1], v[3], v[3] - v[1], bad); }
+        } else if (type == 2 && size == 38 && (unsigned char)m[14] == 1) {   /* a gamepad report, read as the console reads it */
+            static int n; const unsigned char *f = (const unsigned char *)m + 15; int16_t ax[4]; uint16_t tr[2], bt; uint32_t ph, vp;
+            memcpy(&bt, f + 1, 2); memcpy(ax, f + 3, 8); memcpy(tr, f + 11, 4); memcpy(&ph, f + 15, 4); vp = (uint32_t)f[19] << 24 | f[20] << 16 | f[21] << 8 | f[22];
+            static unsigned char was[23]; int changed = memcmp(was, f, 23) != 0; memcpy(was, f, 23);
+            if (n++ < 2 || changed || n % 20 == 0) fprintf(stderr, "fake: gamepad %d: buttons %u, LX %d LY %d RX %d RY %d, LT %u RT %u, physicality %u/%u\n", n, bt, ax[0], ax[1], ax[2], ax[3], tr[0], tr[1], ph, vp);
         } else fprintf(stderr, "fake: %s sends %d bytes, type %d\n", label, size, type);
     }
 }
