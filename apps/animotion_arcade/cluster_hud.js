@@ -227,7 +227,7 @@ class ClusterHud {
         if (!wantHud) this._dropHud();
         if (!wantCluster && !wantHud) {
             if (this.c && !this.closeT) this.closeT = now + CLOSE_MS;
-            if (this.c && now >= this.closeT) { this.c.close(); this.c = null; this.closeT = 0; this.log.info('cluster & HUD: closed'); }
+            if (this.c && now >= this.closeT) { this.c.close(); this.c = null; this.closeT = 0; this.vidShare = false; this.picMode = false; this.log.info('cluster & HUD: closed'); }
             return;
         }
         this.closeT = 0;
@@ -255,7 +255,11 @@ class ClusterHud {
                 // 0.10.18: the display holds 2 videos' buffers (ANIMOTION's own cluster takes them: the car's log); past
                 // that a video only shares one drawn at its frame's size at an even place, so the game goes again that
                 // way, at once (cluster-render PROTOCOL.md, video layers)
-                if (/video buffers/.test(reason) && !this.vidShare) { this.vidShare = true; delete this.failed.video; this.log.info('cluster & HUD: the game again as a video at its own size (it shares the cluster\'s video buffer)'); }
+                if (/video buffers/.test(reason) && !this.vidShare && !this.picMode) { this.vidShare = true; delete this.failed.video; this.log.info('cluster & HUD: the game again as a video at its own size (it shares the cluster\'s video buffer)'); }
+                // 0.10.22: the shared one refused too (the car's log of 0.10.20: a target's videos share a buffer only
+                // where that target already has one, and the panel has none of the display's 2: the other cluster's
+                // videos hold them), so the game goes as a picture layer instead: no video buffer at all
+                else if (/video/.test(reason) && !this.picMode) { this.picMode = true; delete this.failed.video; this.log.info('cluster & HUD: no video buffer for the game: it goes to the cluster as a picture'); }
             }
             if (k === 'hud') { this.hudKey = ''; this.flash1 = null; }
         });
@@ -323,6 +327,7 @@ class ClusterHud {
         px.copy(this.panelPx);
     }
     _video(v, r, now) {
+        if (this.picMode) { this._pic(v, r, now); return; }
         const key = v.w + 'x' + v.h + '@' + r.x + ',' + r.y + ',' + r.w + ',' + r.h + (this.vidShare ? ':share' : '');
         if (this.vid !== key) {
             this._drop('video');
@@ -350,6 +355,23 @@ class ClusterHud {
         this.vidN = v.n; this.vidAt = now;
         if (this.vidK) { const q = this.vidYUV; toI420Scaled(v.rgba, v.w, v.h, this.vidK, this.atlasB, q[0], q[1], q[2]); this.c.frame(this.L.video, this.atlasB, v.n); return; }
         this.c.frame(this.L.video, Buffer.from(toI420(v.rgba, v.w, v.h, this.atlas).buffer), v.n);
+    }
+    /** 0.10.22: the game as an image layer (the console's own pixels, scaled up by the renderer, sharp), written at the
+     *  cluster's rate: where the display has no video buffer to spare */
+    _pic(v, r, now) {
+        const key = 'pic:' + v.w + 'x' + v.h + '@' + r.x + ',' + r.y + ',' + r.w + ',' + r.h;
+        if (this.vid !== key) {
+            this._drop('video');
+            if (v.w > 1920 || v.h > 720) return;
+            this.L.video = this.c.image({ target: 'panel', klass: 'overlay', z: 890, x: r.x, y: r.y, w: r.w, h: r.h, iw: v.w, ih: v.h, sampling: 'nearest' });
+            if (!this.L.video) return;
+            this.vid = key; this.vidK = 0; this.vidN = -1; this.rate = RATE_START; this.keptUp = 0;
+            this.log.info('cluster & HUD: the game on the cluster as a ' + v.w + 'x' + v.h + ' picture, ' + RATES[this.rate] + ' times a second to start');
+        }
+        if (v.n === this.vidN || now - this.vidAt < 1000 / RATES[this.rate] - 4 || !v.rgba) return;
+        this.vidN = v.n; this.vidAt = now;
+        const n = v.w * v.h * 4, px = v.rgba;
+        this.c.pixels(this.L.video, null, Buffer.isBuffer(px) ? px.slice(0, n) : Buffer.from(px.buffer, px.byteOffset, n));
     }
     /** The game's picture shrunk to BLUR_W x BLUR_H (its middle, shaped like the cluster), softened and darkened:
      *  shown 1920x648, scaled up smoothly, it is the blurred picture behind the game. ~8 times a second. */

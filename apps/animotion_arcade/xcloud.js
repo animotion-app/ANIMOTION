@@ -51,8 +51,10 @@ const UA = 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Geck
 // names are looked up at the DNS servers of the car's internet lease, as the room's link does (link.js _lookup)
 let lookupFn = null;
 /** One HTTPS request: resolves { status, body (JSON when it is), headers }; never rejects for a status */
-function req(method, host, p, headers, body) {
+function req(method, host, p, headers, body, idleMs) {
     return new Promise((resolve, reject) => {
+        const t0 = Date.now();
+        let got = 0, answered = false, timedOut = false;
         let mod = https, opts;
         const data = body == null ? null : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
         const h = Object.assign({ 'User-Agent': UA, Accept: 'application/json' }, headers || {});
@@ -68,7 +70,8 @@ function req(method, host, p, headers, body) {
         }
         const r = mod.request(opts, (res) => {
             const parts = [];
-            res.on('data', (c) => parts.push(c));
+            answered = true;
+            res.on('data', (c) => { got += c.length; parts.push(c); });
             res.on('end', () => {
                 const t = Buffer.concat(parts).toString('utf8');
                 let j = t;
@@ -76,20 +79,30 @@ function req(method, host, p, headers, body) {
                 resolve({ status: res.statusCode, body: j, headers: res.headers });
             });
         });
-        r.setTimeout(20000, () => r.abort());
-        r.on('error', reject);
+        // 0.10.22: the error says what happened (the car's log only had "socket hang up": our own 20 s give-up looks the same)
+        r.setTimeout(idleMs || 20000, () => { timedOut = true; r.abort(); });
+        r.on('error', (e) => {
+            const secs = ((Date.now() - t0) / 1000).toFixed(1);
+            reject(new Error(timedOut ? (answered ? 'stalled after ' + Math.round(got / 1024) + ' KB (' + secs + ' s)' : 'no answer in ' + secs + ' s')
+                : e.message + ' after ' + secs + ' s' + (got ? ', ' + Math.round(got / 1024) + ' KB in' : '')));
+        });
         if (data) r.write(data);
         r.end();
     });
 }
 /** 0.10.21: a read (GET, or the catalogue's lookup) tried 3 times when the line drops (the car's log: "Could not get the
  *  games: socket hang up", one of the ~32 requests the list takes cut off on the phone's hotspot); the error names the step */
-async function reqRead(what, method, host, p, headers, body) {
+async function reqRead(what, method, host, p, headers, body, tries, idleMs, log) {
     let last = null;
-    for (let i = 0; i < 3; i++) {
-        try { return await req(method, host, p, headers, body); } catch (e) { last = e; await new Promise((r) => setTimeout(r, 1500 * (i + 1))); }
+    const n = tries || 3;
+    for (let i = 0; i < n; i++) {
+        try { return await req(method, host, p, headers, body, idleMs); } catch (e) {
+            last = e;
+            if (log) log.warn('xbox: ' + what + ': ' + e.message + ' (try ' + (i + 1) + ' of ' + n + ')');
+            if (i < n - 1) await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+        }
     }
-    throw new Error(what + ': ' + last.message + ' (3 tries)');
+    throw new Error(what + ': ' + last.message + ' (' + n + ' tries)');
 }
 const fail = (what, r) => new Error(what + ': HTTP ' + r.status + (r.body && typeof r.body === 'object' ? ' ' + (r.body.error_description || r.body.error || r.body.message || r.body.XErr || JSON.stringify(r.body).slice(0, 160)) : r.body ? ' ' + String(r.body).slice(0, 160) : ''));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -228,7 +241,7 @@ class XCloud {
     async _gs(method, p, body, what) {
         const s = await this._xbox();
         const host = s.base.replace(/^https:\/\//, '');
-        return (method === 'GET' ? (h, pp, hd, b) => reqRead(what || p, method, h, pp, hd, b) : (h, pp, hd, b) => req(method, h, pp, hd, b))(host, p, { Authorization: 'Bearer ' + s.token, 'Content-Type': 'application/json', 'X-Gssv-Client': 'XboxComBrowser', 'X-MS-Device-Info': deviceInfo() }, body);
+        return (method === 'GET' ? (h, pp, hd, b) => reqRead(what || p, method, h, pp, hd, b, 3, 30000, this.log) : (h, pp, hd, b) => req(method, h, pp, hd, b))(host, p, { Authorization: 'Bearer ' + s.token, 'Content-Type': 'application/json', 'X-Gssv-Client': 'XboxComBrowser', 'X-MS-Device-Info': deviceInfo() }, body);
     }
 
     /* ---------------- step 2: the games, a session ---------------- */
@@ -238,6 +251,7 @@ class XCloud {
         this.busy = true;
         try {
             this._set({ note: 'Getting your cloud games…' });
+            const t0 = Date.now();
             const all = await this._gs('GET', '/v2/titles', null, 'the list of cloud games');
             if (all.status !== 200 || !all.body || !all.body.results) throw fail('the games', all);
             const mru = await this._gs('GET', '/v2/titles/mru?mr=25', null, 'the recently played').catch(() => null);
@@ -246,35 +260,50 @@ class XCloud {
             // 0.10.19: every cloud game, the account's own (bought or free) first: the car's first sign-in listed 17 of
             // 2927 with only those, and Game Pass's own games may not be marked as the account's
             const titles = all.body.results.filter((t) => t.details && t.details.productId).slice(0, 3000);
-            const byProduct = new Map();
-            titles.forEach((t) => { if (t.details.productId) byProduct.set(t.details.productId, t); });
-            const info = {};
-            const ids = Array.from(byProduct.keys());
-            const s = this.stream;
-            let missed = 0;
-            for (let i = 0; i < ids.length; i += 100) {
-                // a batch that still fails after 3 tries leaves those games unnamed (not the whole list lost)
-                const r = await reqRead('the catalogue', 'POST', 'catalog.gamepass.com', '/v3/products?market=' + encodeURIComponent(s.market) + '&language=en-GB&hydration=RemoteHighSapphire0', { 'Content-Type': 'application/json', 'ms-cv': '0', 'calling-app-name': 'Xbox Cloud Gaming Web', 'calling-app-version': '26.1.97' }, { Products: ids.slice(i, i + 100) }).catch((e) => ({ status: 0, err: e }));
-                if (r.status === 200 && r.body && r.body.Products) Object.assign(info, r.body.Products);
-                else { missed += Math.min(100, ids.length - i); this.log.warn('xbox: catalogue: ' + (r.err ? r.err.message : 'HTTP ' + r.status)); }
-            }
-            if (missed) this.log.warn('xbox: ' + missed + ' games without their names (the catalogue did not answer for them)');
+            this.log.info('xbox: ' + all.body.results.length + ' cloud games listed (' + ((Date.now() - t0) / 1000).toFixed(1) + ' s); their names next');
+            // 0.10.22: the list goes to the phone now, named from the kept list where it has them; the names and pictures
+            // come from the catalogue in the background, 3 batches of 100 at a time, the phone updated as they come
+            // (the car's log of 0.10.20/21: the list never came, one of its ~30 catalogue requests at a time hanging)
             const prev = new Map(((this._cached() || {}).list || []).map((g) => [g.id, g]));
-            this.games = titles.map((t) => {
+            const info = {};
+            const build = () => titles.map((t) => {
                 const c = info[t.details.productId] || {};
+                const own = !!(t.details.hasEntitlement || t.details.isFreeInStore), mru = recent.get(t.titleId) || 0;
                 const old = prev.get(t.titleId);
-                if (!c.ProductTitle && old && old.n !== t.titleId) return Object.assign({}, old, { mru: recent.get(t.titleId) || 0, own: !!(t.details.hasEntitlement || t.details.isFreeInStore) });
+                if (!c.ProductTitle && old && old.n !== t.titleId) return Object.assign({}, old, { mru, own });
                 const img = c.Image_Tile && c.Image_Tile.URL ? c.Image_Tile.URL : c.Image_Poster && c.Image_Poster.URL ? c.Image_Poster.URL : '';
-                return { id: t.titleId, n: c.ProductTitle || t.titleId, img: img ? (img.indexOf('//') === 0 ? 'https:' + img : img) : '', mru: recent.get(t.titleId) || 0,
-                    own: !!(t.details.hasEntitlement || t.details.isFreeInStore) };
+                return { id: t.titleId, n: c.ProductTitle || t.titleId, img: img ? (img.indexOf('//') === 0 ? 'https:' + img : img) : '', mru, own };
             }).filter((g) => g.n !== g.id || g.own)
-              .sort((a, b) => (a.mru && b.mru ? a.mru - b.mru : a.mru ? -1 : b.mru ? 1 : a.own !== b.own ? (a.own ? -1 : 1) : a.n.localeCompare(b.n)));
-            this.gamesAt = Date.now();
+              .sort((x, y) => (x.mru && y.mru ? x.mru - y.mru : x.mru ? -1 : y.mru ? 1 : x.own !== y.own ? (x.own ? -1 : 1) : x.n.localeCompare(y.n)));
+            const publish = (final) => {
+                this.games = build();
+                this.gamesAt = Date.now();
+                const own = this.games.filter((g) => g.own).length;
+                this._set({ phase: 'ready', games: this.games.length, note: 'Signed in as ' + this.st.gt + '. ' + this.games.length + ' cloud games (' + own + ' yours, the rest Game Pass or the store\'s)' + (final ? '. ' : ', more as their names come… ') + this._region() });
+                this._sendGames();
+            };
+            publish(false);
+            const ids = Array.from(new Set(titles.map((t) => t.details.productId)));
+            const batches = [];
+            for (let i = 0; i < ids.length; i += 100) batches.push(ids.slice(i, i + 100));
+            const s = this.stream, c0 = Date.now();
+            let next = 0, missed = 0, done = 0, lastPub = Date.now();
+            const worker = async () => {
+                while (next < batches.length) {
+                    const b = batches[next++];
+                    const r = await reqRead('the catalogue', 'POST', 'catalog.gamepass.com', '/v3/products?market=' + encodeURIComponent(s.market) + '&language=en-GB&hydration=RemoteHighSapphire0', { 'Content-Type': 'application/json', 'ms-cv': '0', 'calling-app-name': 'Xbox Cloud Gaming Web', 'calling-app-version': '26.1.97' }, { Products: b }, 2, 30000, this.log).catch((e) => ({ status: 0, err: e }));
+                    if (r.status === 200 && r.body && r.body.Products) Object.assign(info, r.body.Products);
+                    else { missed += b.length; this.log.warn('xbox: catalogue: ' + (r.err ? r.err.message : 'HTTP ' + r.status)); }
+                    done++;
+                    if (Date.now() - lastPub > 10000 && done < batches.length) { lastPub = Date.now(); publish(false); }
+                }
+            };
+            await Promise.all([worker(), worker(), worker()]);
+            this.log.info('xbox: names for ' + Object.keys(info).length + ' of ' + ids.length + ' games in ' + ((Date.now() - c0) / 1000).toFixed(1) + ' s (' + batches.length + ' catalogue requests' + (missed ? ', ' + missed + ' games not answered' : '') + ')');
+            publish(true);
             try { fs.writeFileSync(this.gfile, JSON.stringify({ at: this.gamesAt, list: this.games })); } catch (e) { this.log.warn('xbox: could not keep the games list: ' + e.message); }
             const own = this.games.filter((g) => g.own).length;
             this.log.info('xbox: ' + this.games.length + ' cloud games (' + all.body.results.length + ' listed, ' + own + ' marked the account\'s, ' + recent.size + ' played lately)');
-            this._set({ phase: 'ready', games: this.games.length, note: 'Signed in as ' + this.st.gt + '. ' + this.games.length + ' cloud games (' + own + ' yours, the rest Game Pass or the store\'s). ' + this._region() });
-            this._sendGames();
         } catch (e) {
             this.log.warn('xbox: games: ' + e.message);
             const c = !this.games && this._cached();
