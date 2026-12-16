@@ -6,7 +6,7 @@
  * hardware decoder) makes the WebRTC connection. Its offer goes to Xbox (POST .../sdp, then GET .../sdp until the answer
  * is there), then the candidates (POST .../ice, GET .../ice), as Xbox's web player (xbox-xcloud-player, MIT) does; a
  * keepalive every 30 s. The helper decodes the game's video into the renderer's frame file and the car's screen shows
- * it full screen (record.js video(), as the Video test). No sound or controls yet: those come next.
+ * it full screen (record.js video(), as the Video test). Controls (0.10.26) from the phones; the sound (0.10.27) to one.
  *
  * Step 1, signing in. Microsoft's device-code sign-in (as the open-source Xbox clients Greenlight and xal-node do, MIT):
  * the car asks login.microsoftonline.com for a code, the phone and the car's screen show it with microsoft.com/link,
@@ -40,6 +40,7 @@ const R = require('./kit/record');
 const XSOCK = process.env.ARCADE_XSTREAM_SOCK || '/run/animotion-xstream/xstream.sock';
 const XVID = 0x58535431;                 // the game's picture as a video ('XST1')
 const XBACK = 0x58534231;                // 0.10.25: the game again, blurred and dimmed, behind it ('XSB1'), as Retro's
+const HMI_LEFT = 84, HMI_HEAD = 80;       // 0.10.27: the HMI's back arrow column and title strip (kit display.js)
 const PIC_W = 320;                       // the small copy of the picture (backdrop, cluster): 320x180 from 1280x720
 const BACK_H = 40, BACK_MS = 500;
 const STUN = ['stun.l.google.com', 19302];
@@ -133,11 +134,12 @@ class XCloud {
         try { this.saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) || {}; } catch (e) { /* not signed in */ }
         this.st = { signed: !!(this.saved.refresh), gt: this.saved.gt || '', phase: 'idle', note: '' };
         this.clusterOn = arcade.ctx.settings && arcade.ctx.settings.get('xboxCluster') !== false;
+        this.fill = !(arcade.ctx.settings && arcade.ctx.settings.get('xboxFill') === false);       // 0.10.27: the game fills the screens
         this.games = null; this.gamesAt = 0; this.stream = null; this.session = null; this.watchers = new Set(); this.busy = false;
     }
     _save() { try { fs.writeFileSync(this.file, JSON.stringify(this.saved), { mode: 0o600 }); } catch (e) { this.log.warn('xbox: could not keep the sign-in: ' + e.message); } }
     _set(o) { Object.assign(this.st, o); this._push(); }
-    _push() { if (this.session) this.st.sid = this.session.titleId; this.st.cluster = !!this.clusterOn; this.watchers.forEach((p) => this.arcade.api.send(p, { t: 'xbox', st: this.st })); this.arcade.redraw && this.arcade.redraw(); }
+    _push() { if (this.session) this.st.sid = this.session.titleId; this.st.cluster = !!this.clusterOn; this.st.fill = !!this.fill; this.watchers.forEach((p) => this.arcade.api.send(p, { t: 'xbox', st: this.st })); this.arcade.redraw && this.arcade.redraw(); }
     _say(note) { this.log.info('xbox: ' + note); this._set({ note }); }
 
     /** a phone's message */
@@ -153,6 +155,7 @@ class XCloud {
         if (a === 'play') { this.play(String(m.id || '')); return; }
         if (a === 'stop') { this.stop('stopped from the phone'); return; }
         if (a === 'cluster') { this.toggleCluster(m.on); return; }
+        if (a === 'fill') { this.toggleFill(m.on); return; }
     }
 
     /* ---------------- step 1: signing in ---------------- */
@@ -456,6 +459,8 @@ class XCloud {
                 if (gpu && gpu.dropVideo) gpu.dropVideo(XVID);
                 if (st.fd > 0) { try { fs.closeSync(st.fd); } catch (e) { /* gone */ } }
                 st.fd = -1; this.pic = null; this.backOk = false; this.pads = {};
+                if (st.pfd > 0) { try { fs.closeSync(st.pfd); } catch (e) { /* gone */ } }
+                st.pfd = -1; this.cpic = null; this._sndLog(st, true);
                 setImmediate(() => this.arcade._lobbyAll && this.arcade._lobbyAll());
                 const had = !!st.vid;
                 st.vid = null; ses.st = null; ses.finish = null;
@@ -499,6 +504,7 @@ class XCloud {
         case 'state':
             this.log.info('xbox: connection ' + m.state);
             if (m.state === 'connected') this._set({ session: { title: ses.title, state: 'Connected: waiting for the picture…' } });
+            if ((m.state === 'failed' || m.state === 'closed') && !st.vid && st.answer) this.log.warn('xbox: the console\'s answer was: ' + sdpSummary(st.answer));
             if (m.state === 'failed' || m.state === 'closed' || m.state === 'disconnected') finish(new Error('the connection to the console ' + m.state));
             break;
         case 'chan': this.log.info('xbox: channel ' + m.name + ': ' + (m.open ? 'open' : m.server ? 'the console streams ' + m.server : String(m.text || '').slice(0, 200))); break;
@@ -508,15 +514,19 @@ class XCloud {
             this.log.info('xbox: the picture: ' + m.w + 'x' + m.h + ', ' + m.dec + ' decoder, ' + m.after + ' s after the offer');
             R.setVideo(XVID, m.path);
             this.arcade.view = 'xcloud';
-            this._set({ session: { title: ses.title, state: 'Playing on the car\'s screen: your phone is the controller (no sound yet).', ok: true, playing: true } });
+            this._set({ session: { title: ses.title, state: 'Playing on the car\'s screen: your phone is the controller and the speaker.', ok: true, playing: true } });
+            this.ovUntil = Date.now() + 6000;
             this.arcade._lobbyAll && this.arcade._lobbyAll();
             break;
         case 'stats':
             st.stats = m;
-            if (st.n++ % 5 === 0) this.log.info('xbox: stream ' + m.fps + ' fps, ' + m.kbps + ' kbit/s, ' + m.ms + ' ms a frame, lost ' + m.lost + ' (re-sent ' + (m.resent || 0) + '), dropped ' + m.dropped + (m.qdrop ? ', queue full ' + m.qdrop : '') + (m.reports != null ? ', ' + m.reports + ' frame reports to the console' : ''));
+            if (st.n % 5 === 0) this._sndLog(st);
+            if (st.n++ % 5 === 0) this.log.info('xbox: stream ' + m.fps + ' fps, ' + m.kbps + ' kbit/s, ' + m.ms + ' ms a frame, lost ' + m.lost + ' (re-sent ' + (m.resent || 0) + '), dropped ' + m.dropped + (m.qdrop ? ', queue full ' + m.qdrop : '') + (m.reports != null ? ', ' + m.reports + ' frame reports to the console' : '') + (m.apk != null ? ', sound ' + m.apk + ' packets (lost ' + m.alost + ')' : '') + (m.pics ? ', ' + m.pics + ' cluster pictures' : ''));
             if (Date.now() - st.at < 15000 || m.dropped) this.arcade.redraw && this.arcade.redraw();
             break;
         case 'error': this.log.warn('xbox: helper: ' + m.text); break;
+        case 'aud': this._aud(st, m); break;
+        case 'audio': this.log.info('xbox: sound ' + (m.mode === 'opus' ? 'to the phone as it comes (Opus, decoded by the phone)' : m.mode === 'pcm' ? 'decoded on the car, to the phone (24 kHz)' : 'off')); break;
         case 'ended': if (!ses.why) ses.why = m.why || 'the console ended it'; finish(null); break;
         default: break;
         }
@@ -538,7 +548,7 @@ class XCloud {
                 if (!x || !x.sdp) throw new Error('Xbox did not answer the offer: ' + JSON.stringify(x).slice(0, 200));
                 this.log.info('xbox: the console answered the offer');
                 if (!ses.st) return;
-                ses.st.sock.write('answer ' + b64(x.sdp) + '\n');
+                ses.st.sock.write('answer ' + b64(x.sdp) + '\n'); ses.st.answer = x.sdp;
                 ses.st.answered = true;
                 await this._ice(ses);
                 return;
@@ -546,7 +556,7 @@ class XCloud {
             if (a.status !== 204 && a.status !== 200) throw fail('the answer', a);
             await sleep(500);
         }
-        throw new Error('no answer to the offer after 30 s');
+        if (ses.st) throw new Error('no answer to the offer after 30 s');
     }
     /** our candidates to Xbox, its candidates to the helper */
     async _ice(ses) {
@@ -571,7 +581,7 @@ class XCloud {
             if (a.status !== 204 && a.status !== 200) throw fail('the console\'s candidates', a);
             await sleep(500);
         }
-        throw new Error('no candidates from the console after 30 s');
+        if (ses.st) throw new Error('no candidates from the console after 30 s');
     }
 
     /* ---------- 0.10.25: the picture's small copy: the blurred backdrop, and the game on the cluster ---------- */
@@ -581,13 +591,69 @@ class XCloud {
     tick(now) {
         const ses = this.session, st = ses && ses.st;
         if (!st || !st.vid) return null;
+        this._sound(st);
         const cl = this.clusterOn && this.arcade.screens && this.arcade.screens.clusterOn();
-        const ms = cl ? Math.max(40, (this.arcade.screens.picMs && this.arcade.screens.picMs()) || 66) : 250;
-        if (now - (st.grabAt || 0) >= ms) { st.grabAt = now; try { this._grab(st); } catch (e) { this._sayOnce('grab', 'xbox: the picture\'s copy: ' + e.message); } }
-        if (this.pic && now - (st.backAt || 0) >= BACK_MS) { st.backAt = now; this._blurBack(this.pic); }
-        if (!cl || !this.pic) return null;
-        return { board: { title: 'Xbox', note: ses.title, sys: 'Xbox', retro: true, aspect: 16 / 9, foot: 'Xbox Cloud Gaming',
-            rows: [{ name: this.st.gt || 'Player 1', color: '#3ccf4e', big: '', small: 'Playing', on: true }] }, video: this.pic };
+        // the screen's backdrop (Fit): a small copy, 4 times a second
+        if (!this.fill && now - (st.grabAt || 0) >= 250) { st.grabAt = now; try { this._grab(st); } catch (e) { this._sayOnce('grab', 'xbox: the picture\'s copy: ' + e.message); } }
+        if (!this.fill && this.pic && now - (st.backAt || 0) >= BACK_MS) { st.backAt = now; this._blurBack(this.pic); }
+        // 0.10.27: the cluster's picture, made by the helper (cut and averaged down in C: sharper than the app's copy)
+        this._picAsk(st, cl);
+        if (!cl) return null;
+        const ms = Math.max(40, (this.arcade.screens.picMs && this.arcade.screens.picMs()) || 66);
+        if (now - (st.cpAt || 0) >= ms) { st.cpAt = now; try { this._cpic(st); } catch (e) { this._sayOnce('cpic', 'xbox: the cluster\'s picture: ' + e.message); } }
+        // (no picture yet, or Fill/Fit just changed: the cluster stays the game's, its new picture a moment later)
+        return { board: { title: 'Xbox', note: ses.title, sys: 'Xbox', retro: true, aspect: 16 / 9, full: this.fill ? 'fill' : 'fit', foot: 'Xbox Cloud Gaming',
+            rows: [{ name: this.st.gt || 'Player 1', color: '#3ccf4e', big: '', small: 'Playing', on: true }] }, video: this.cpic };
+    }
+    /** the helper's cluster copy: Fill, the band of the frame shaped like the cluster's panel (1920x648), 960 wide;
+     *  Fit, all of it, 640x360 */
+    _picAsk(st, on) {
+        const v = st.vid, want = on && v ? (this.fill ? (() => {
+            const ch = Math.round(v.w * 648 / 1920) & ~1, cy = ((v.h - ch) >> 1) & ~1;
+            return 'pic 960 ' + (Math.round(960 * ch / v.w) & ~1) + ' 0 ' + cy + ' ' + v.w + ' ' + ch + ' ms=50';
+        })() : 'pic 640 360 0 0 ' + v.w + ' ' + v.h + ' ms=50') : 'pic off';
+        if (want === st.picCmd) return;
+        st.picCmd = want; this.cpic = null;
+        try { st.sock.write(want + '\n'); } catch (e) { /* gone */ }
+    }
+    /** <frame file>-pic: a 32-byte header (u32 'XPIC', 1, w, h, seq: odd while written), then w x h RGBA */
+    _cpic(st) {
+        if (!st.pfd) { try { st.pfd = fs.openSync(st.vid.path + '-pic', 'r'); } catch (e) { st.pfd = 0; return; } }
+        if (st.pfd < 0) return;
+        const hd = st.phd || (st.phd = Buffer.alloc(32));
+        if (fs.readSync(st.pfd, hd, 0, 32, 0) < 32 || hd.readUInt32LE(0) !== 0x43495058) return;
+        const w = hd.readUInt32LE(8), h = hd.readUInt32LE(12), seq = hd.readUInt32LE(16);
+        if ((seq & 1) || seq === st.pseq || w < 16 || h < 16 || w > 1920 || h > 1080) return;
+        const n = w * h * 4;
+        let c = this.cpic;
+        if (!c || c.w !== w || c.h !== h) c = this.cpic = { w, h, rgba: Buffer.alloc(n), n: 0, aspect: w / h, pic: true, smooth: true };
+        if (fs.readSync(st.pfd, c.rgba, 0, n, 32) < n) return;
+        if (fs.readSync(st.pfd, hd, 16, 4, 16) < 4 || hd.readUInt32LE(16) !== seq) return;          // written over meanwhile: the next one
+        st.pseq = seq; c.n++;
+    }
+    /* ---------- 0.10.27: the game's sound, to one phone (the same one as a Retro game's: retro.js soundTo) ---------- */
+    _sound(st) {
+        const p = this.arcade.retro && this.arcade.retro.soundTo ? this.arcade.retro.soundTo() : 0;
+        const pl = p ? this.arcade.players[p] : null;
+        const mode = !pl ? 'off' : pl.opus ? 'opus' : 'pcm';
+        if (p === st.sndP && mode === st.sndMode) return;
+        if (p !== st.sndP) this.log.info('xbox: sound ' + (p ? 'to ' + (pl.name || 'P' + p) + '\'s phone' : 'off (no phone with its speaker on)'));
+        const was = st.sndP;
+        st.sndP = p; st.sndMode = mode;
+        [was, p].forEach((x) => { if (x && this.arcade._phoneMode) this.arcade._phoneMode(x); });      // its "Game sound on this phone"
+        try { st.sock.write('audio ' + mode + '\n'); } catch (e) { /* gone */ }
+    }
+    _aud(st, m) {
+        const p = st.sndP;
+        if (!p) return;
+        if (m.o) { this.arcade.link.send({ to: p, t: 'xau', o: m.o, q: m.q }); st.sndB = (st.sndB || 0) + m.o.reduce((a, x) => a + x.length, 0); }
+        else if (m.m) { this.arcade.link.send({ to: p, t: 'aud', d: m.m, n: m.n, r: m.r || 24000 }); st.sndB = (st.sndB || 0) + m.m.length; }
+    }
+    _sndLog(st, end) {
+        if (!st.sndP || !st.sndB) return;
+        const s = (Date.now() - (st.sndAt || st.at)) / 1000;
+        this.log.info('xbox: sound to P' + st.sndP + ' (' + st.sndMode + '): ' + Math.round(st.sndB / 1024 / Math.max(1, s)) + ' KB/s' + (end ? ' (ended)' : ''));
+        st.sndB = 0; st.sndAt = Date.now();
     }
     _sayOnce(k, t) { this.said = this.said || {}; if (!this.said[k]) { this.said[k] = 1; this.log.warn(t); } }
     /** the newest frame of the helper's frame file (mgu-render protocol 4: a 64-byte header, then slots of I420 or
@@ -686,6 +752,13 @@ class XCloud {
         try { st.sock.write(line + '\n'); } catch (e) { /* gone */ }
     }
     /** the game on the cluster: on/off from the car's screen or the phone (starts as the "Xbox game on the cluster" setting) */
+    toggleFill(on) {
+        this.fill = on == null ? !this.fill : !!on;
+        this.log.info('xbox: the game ' + (this.fill ? 'fills the screens (top and bottom cut off)' : 'fits the screens (all of it)'));
+        try { if (this.arcade.ctx.settings && this.arcade.ctx.settings.set) this.arcade.ctx.settings.set('xboxFill', this.fill); } catch (e) { /* kept for now */ }
+        this.ovUntil = Date.now() + 4000;
+        this._push();
+    }
     toggleCluster(on) {
         this.clusterOn = on == null ? !this.clusterOn : !!on;
         this.log.info('xbox: the game on the cluster ' + (this.clusterOn ? 'on' : 'off'));
@@ -731,45 +804,57 @@ class XCloud {
         cv.text(ses && this.session ? 'Stop' : 'Back', bx + 66, by + 29, 18, A.C.txt, A.T({ align: 'center' }));
         cv.target(bx, by, 132, 44, () => { if (this.session) this.stop('Stop pressed on the screen'); else this.arcade.view = 'lobby'; }, 'xcloud:back', 20);
     }
-    /** the game full screen (its shape kept by the renderer); the numbers for the first 15 s or while frames drop; Stop */
+    /** 0.10.27 (the owner: "full screen on the centre screen as well"): the game over the whole screen, in screen
+     *  pixels: Fill, as wide as the screen and its top and bottom cut off (16:9 on 1920x720: a third of its height);
+     *  Fit, all of it, as high as the screen, its own blurred picture either side. A tap anywhere shows the controls
+     *  for 6 s (and the first 6 s): the game, its numbers, Fill/Fit, Cluster, Stop. */
     _renderPlay(cv, box, A, sv) {
-        // 0.10.25: as Retro: the game itself, blurred and dimmed, filling the screen behind it; the game 16:9 in a frame
-        const ax = box.x - 14, ay = box.y - 44, aw = 1600, ah = box.h + 100;
-        this.backAspect = aw / ah;
-        if (this.backOk) { cv.image(XBACK, ax, ay, aw, ah); cv.fillRect(ax, ay, aw, ah, '#04080540'); }
-        else cv.fillRect(ax, ay, aw, ah, '#050806');
-        let h = box.h - 12, w = h * 16 / 9;
-        const maxW = box.w - 300;
-        if (w > maxW) { w = maxW; h = w * 9 / 16; }
-        const x = box.x + (box.w - w) / 2, y = box.y + (box.h - h) / 2;
-        cv.roundRect(x - 8, y - 8, w + 16, h + 16, 14, '#0f1a11');
-        cv.video(XVID, x, y, w, h, 0);
-        // left: the game, its numbers
-        const lx = box.x + 10, lw = x - 18 - lx;
-        cv.roundRect(lx, box.y + 10, 80, 28, 14, '#107c10');
-        cv.text('XBOX', lx + 40, box.y + 30, 17, '#ffffff', A.T({ font: 'bold', align: 'center' }));
-        const words = String(this.session.title || '').split(' ');
-        let line = '', ly = box.y + 76;
-        const lines = [];
-        words.forEach((wd) => { if (cv.textWidth(line ? line + ' ' + wd : wd, 24, A.T({ font: 'bold' })) > lw && line) { lines.push(line); line = wd; } else line = line ? line + ' ' + wd : wd; });
-        if (line) lines.push(line);
-        lines.slice(0, 4).forEach((l) => { cv.text(l, lx, ly, 24, A.C.txt, A.T({ font: 'bold' })); ly += 30; });
-        const s = sv.stats;
-        if (s) {
-            ly += 10;
-            [s.fps.toFixed(0) + ' fps', (s.kbps / 1000).toFixed(1) + ' Mbit/s', s.lost ? 'lost ' + s.lost : 'no loss'].forEach((t) => { cv.text(t, lx, ly, 18, A.C.dim, A.T({})); ly += 26; });
+        const pl = cv.place, now = Date.now();
+        // what of the screen is the app's: below the HMI's title strip, right of its back arrow column (kit
+        // display.js HMI.left, FULL.headH); the canvas's own place on the standard layout
+        const R = !pl ? { x: 0, y: 0, w: 1600, h: box.y + box.h + 6 } : pl.full ? { x: HMI_LEFT, y: HMI_HEAD, w: pl.w - HMI_LEFT, h: pl.h - HMI_HEAD } : { x: pl.x, y: pl.y, w: pl.w, h: pl.h };
+        if (pl) cv.xf(1, 0, 0);
+        cv.fillRect(R.x, R.y, R.w, R.h, '#000000');
+        if (this.fill) {
+            const h = Math.round(R.w * 9 / 16);
+            cv.clip(R.x, R.y, R.w, R.h);
+            cv.video(XVID, R.x, R.y + Math.round((R.h - h) / 2), R.w, h, 0);
+            cv.noclip();
+        } else {
+            this.backAspect = R.w / R.h;
+            if (this.backOk) { cv.image(XBACK, R.x, R.y, R.w, R.h); cv.fillRect(R.x, R.y, R.w, R.h, '#04080540'); }
+            const w = Math.min(R.w, Math.round(R.h * 16 / 9));
+            cv.video(XVID, R.x + Math.round((R.w - w) / 2), R.y, w, R.h, 0);
         }
-        cv.text('Your phone is the controller · no sound yet', lx, box.y + box.h - 16, 15, A.C.dim, A.T({}));
-        // right: the cluster, Stop
-        const rx = x + w + 18, rw = box.x + box.w - 10 - rx, bh = 56;
-        const on = !!this.clusterOn;
-        cv.roundRect(rx, box.y + 10, rw, bh, 18, on ? '#107c10' : '#1a201b');
-        cv.text('Cluster', rx + rw / 2, box.y + 34, 18, '#ffffff', A.T({ font: 'bold', align: 'center' }));
-        cv.text(on ? 'On' : 'Off', rx + rw / 2, box.y + 56, 15, on ? '#d7ffd9' : A.C.dim, A.T({ align: 'center' }));
-        cv.target(rx, box.y + 10, rw, bh, () => this.toggleCluster(), 'xcloud:cluster', 20);
-        cv.roundRect(rx, box.y + box.h - 10 - bh, rw, bh, 18, '#c42b1c');
-        cv.text('Stop', rx + rw / 2, box.y + box.h - 10 - bh / 2 + 7, 20, '#ffffff', A.T({ font: 'bold', align: 'center' }));
-        cv.target(rx, box.y + box.h - 10 - bh, rw, bh, () => this.stop('Stop pressed on the screen'), 'xcloud:stop', 20);
+        if (pl) cv.xf();
+        // the controls (logical pixels)
+        const ov = now < (this.ovUntil || 0);
+        if (ov) {
+            const top = 14, bh = 64;
+            cv.roundRect(10, top, 1580, bh + 16, 22, '#000000b0');
+            cv.roundRect(28, top + 26, 80, 28, 14, '#107c10');
+            cv.text('XBOX', 68, top + 46, 17, '#ffffff', A.T({ font: 'bold', align: 'center' }));
+            let t = String(this.session.title || '');
+            while (t.length > 4 && cv.textWidth(t, 26, A.T({ font: 'bold' })) > 560) t = t.slice(0, -2);
+            if (t !== String(this.session.title || '')) t += '…';
+            cv.text(t, 124, top + 36, 26, '#ffffff', A.T({ font: 'bold' }));
+            const s = sv.stats;
+            cv.text(s ? s.fps.toFixed(0) + ' fps · ' + (s.kbps / 1000).toFixed(1) + ' Mbit/s' + (s.lost ? ' · lost ' + s.lost : '') : 'Starting…', 124, top + 64, 17, A.C.dim, A.T({}));
+            const B = (x, w, label, sub, col, run, key) => {
+                cv.roundRect(x, top + 10, w, bh - 4, 18, col);
+                cv.text(label, x + w / 2, top + (sub ? 36 : 48), 19, '#ffffff', A.T({ font: 'bold', align: 'center' }));
+                if (sub) cv.text(sub, x + w / 2, top + 58, 15, '#d7ffd9', A.T({ align: 'center' }));
+                cv.target(x, top + 10, w, bh - 4, run, key, 18);
+            };
+            B(960, 180, this.fill ? 'Fill' : 'Fit', this.fill ? 'top/bottom cut' : 'all of it', '#1a201b', () => this.toggleFill(), 'xcloud:fill');
+            B(1156, 180, 'Cluster', this.clusterOn ? 'On' : 'Off', this.clusterOn ? '#107c10' : '#1a201b', () => { this.toggleCluster(); this.ovUntil = Date.now() + 4000; }, 'xcloud:cluster');
+            B(1352, 220, 'Stop', '', '#c42b1c', () => this.stop('Stop pressed on the screen'), 'xcloud:stop');
+        }
+        // anywhere else: the controls
+        cv.target(0, 0, 1600, 520 + (cv.extra || 0), () => { this.ovUntil = Date.now() + 6000; this.arcade.redraw && this.arcade.redraw(); }, 'xcloud:show', 0);
     }
+}
+function sdpSummary(sdp) {
+    return String(sdp || '').split(/\r?\n/).filter((l) => /^m=|^a=rtpmap|^a=setup|^a=fingerprint|^a=ice-options/.test(l)).map((l) => l.slice(0, 60)).join('; ').slice(0, 600);
 }
 module.exports = XCloud;

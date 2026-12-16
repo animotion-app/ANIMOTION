@@ -186,7 +186,7 @@
   body[data-theme=sms] { --scene: repeating-linear-gradient(0deg, #171717 0 7px, #1e1e1e 7px 8px); --pd: #2a2a2a; --pdl: #0f0f0f; --pdt: #8a8a8a; --pa: #d62a2a; --pb: #d62a2a; --pbl: #7a1010; --pbt: #fff; --pss: #2a2a2a; --pssl: #0f0f0f; --psst: #ff6a6a; --plwg: linear-gradient(90deg, #ff4d4d, #ffffff); }
   body[data-theme=gg] { --scene: linear-gradient(160deg, #24262c, #111216); --pd: #2c2f36; --pdl: #15171b; --pdt: #8a90a0; --pa: #2f6fd6; --pb: #2f6fd6; --pbl: #173a75; --pbt: #fff; --pss: #2c2f36; --pssl: #15171b; --psst: #7fb0ff; --plwg: linear-gradient(90deg, #4d8dff, #ffffff); }
   body[data-theme=xbox] { --scene: radial-gradient(120% 80% at 50% 0%, #17321c, #0b0f0c 70%); --pd: #20262a; --pdl: #0e1113; --pdt: #9aa79b; --pa: #107c10; --pb: #107c10; --pbl: #0a4a0a; --pbt: #fff; --pss: #20262a; --pssl: #0e1113; --psst: #9fe8a5; --plwg: linear-gradient(90deg, #3ccf4e, #ffffff); }
-  #joy.xbox #tally, #joy.xbox #gsnd { display: none; }
+  #joy.xbox #tally { display: none; }
   #joy.xbox .ab { color: #fff; border-color: rgba(0,0,0,.35); }
   #joy.xbox .ba { background: #c42b1c; } #joy.xbox .bb { background: #107c10; } #joy.xbox .bx { background: #d6a000; } #joy.xbox .by { background: #1f6fd1; }
   #xmenu { display: none; position: absolute; left: 50%; transform: translateX(-50%); top: calc(10px + clamp(12px, calc(var(--u) * 4.2), 18px) * 1.6); z-index: 4; padding: 6px 12px; font-size: 13px; border-radius: 999px; background: #107c10; border-color: #107c10; color: #fff; }
@@ -219,7 +219,7 @@
   #xses .k { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #3ccf4e; text-transform: uppercase; }
   #xses b { display: block; font-size: 17px; margin: 2px 0 4px; }
   #xss { font-size: 13px; color: #d5ddd6; }
-  #xclu { margin-top: 8px; }
+  #xclu, #xfil { margin-top: 8px; }
   #xstop { margin-top: 8px; background: #c42b1c !important; border-color: #c42b1c !important; }
   #xfind { display: block; width: calc(100% - 32px); box-sizing: border-box; margin: 0 16px 12px; font: inherit; font-size: 15px; padding: 10px 16px; border-radius: 999px; border: 1px solid #2f3a31; background: #151b16; color: #f2f5f2; user-select: text; -webkit-user-select: text; }
   #xlist .xr h3 { margin: 6px 16px 8px; font-size: 16px; font-weight: 800; }
@@ -256,7 +256,7 @@
   <div id="xnote">Asking the car…</div>
   <button id="xretry" style="display:none">Try again</button>
   <div id="xcode"><div>Open <a id="xlink" href="https://www.microsoft.com/link" target="_blank" rel="noopener">microsoft.com/link</a> and enter this code, then sign in with the account that has Game Pass Ultimate:</div><div class="c" id="xc"></div><div><button id="xcopy">Copy the code</button> <button id="xcancel">Cancel</button></div></div>
-  <div id="xses"><div class="bg" id="xsbg"></div><div class="in"><img id="xsimg" alt="" onerror="this.style.visibility='hidden'"><div class="t"><div class="k" id="xsk">On the car</div><b id="xst"></b><div id="xss"></div><button id="xpadb" class="x1" style="display:none">Controller</button> <button id="xclu" style="display:none">Cluster</button> <button id="xstop">Stop</button></div></div></div>
+  <div id="xses"><div class="bg" id="xsbg"></div><div class="in"><img id="xsimg" alt="" onerror="this.style.visibility='hidden'"><div class="t"><div class="k" id="xsk">On the car</div><b id="xst"></b><div id="xss"></div><button id="xpadb" class="x1" style="display:none">Controller</button> <button id="xclu" style="display:none">Cluster</button> <button id="xfil" style="display:none">Fill</button> <button id="xstop">Stop</button></div></div></div>
   <input id="xfind" type="search" placeholder="Search cloud games" autocomplete="off" style="display:none">
   <div id="xlist"></div>
   <div id="xfoot">Unofficial: it signs in the way the open-source Xbox clients do. The car keeps only its sign-in (Sign out removes it).</div>
@@ -403,7 +403,7 @@
 
   function onMsg(m) {
     if (m.t === 'pong') { rtt = Math.round(performance.now() - m.c); stat(); return; }
-    if (m.t === 'you') { send({ t: 'snd', on: sndOn }); me.p = m.p; me.color = m.color; me.name = m.name; host = m.host; paint(); stat(); return; }
+    if (m.t === 'you') { send({ t: 'snd', on: sndOn }); opusCheck(); me.p = m.p; me.color = m.color; me.name = m.name; host = m.host; paint(); stat(); return; }
     if (m.t === 'host') { host = m.on; stat(); if (!host && mode !== 'lobby') { show('wait'); $('wmsg').textContent = 'The car went offline'; $('wsub').textContent = 'It comes back by itself.'; } return; }
     if (m.t === 'bye') { gone = true; show('wait'); $('wmsg').textContent = m.removed ? 'You were taken out of the game' : 'You left the game'; $('wsub').textContent = m.removed ? 'Your place was freed on the car. Scan the car\'s code again to join.' : 'Scan the car\'s code again to play.'; return; }
     if (m.t === 'mode') { setMode(m); return; }
@@ -411,6 +411,7 @@
     if (m.t === 'status') { if (mode === 'kart') $('kinfo').textContent = m.text || ''; if (mode === 'sumo') $('sinfo').textContent = m.text || ''; return; }
     if (m.t === 'sfx') { sfx(m.s); return; }
     if (m.t === 'aud') { gameAudio(m); return; }
+    if (m.t === 'xau') { xboxAudio(m); return; }
     if (m.t === 'buzz') { try { navigator.vibrate && navigator.vibrate(m.ms || 40); } catch (e) {} return; }
     if (m.t === 'cool') { coolUntil = performance.now() + (m.ms || 0); return; }
     if (m.t === 'guessed') { addGuess(m.text, m.ok ? 'ok' : m.close ? 'close' : ''); return; }
@@ -482,7 +483,7 @@
       $$('#joy .sel').forEach(function (e) { e.textContent = xb ? 'VIEW' : 'SELECT'; }); $$('#joy .sta').forEach(function (e) { e.textContent = xb ? 'MENU' : 'START'; });
       if (xb && !wasXb) { $('xboxp').classList.remove('on'); $('xsheet').classList.remove('on'); }
       if (!xb && wasXb) gpSent = '';
-      showWins(m.wins || 0); gsndShow(m.snd); if (xb) $('gsnd').style.display = 'none';
+      showWins(m.wins || 0); gsndShow(m.snd);
       // Xbox's face buttons where an Xbox controller has them: A bottom, B right, X left, Y top (the car maps them so)
       [['ba', 'B', 'A'], ['bb', 'A', 'B'], ['bx', 'Y', 'X'], ['by', 'X', 'Y']].forEach(function (q) { $$('#joy .' + q[0]).forEach(function (e) { e.textContent = xb ? q[1] : q[2]; }); });
       layoutPad(); padBits = 0; padPaint(); return;
@@ -737,6 +738,7 @@
       $('xsimg').style.visibility = im ? 'visible' : 'hidden'; if (im) $('xsimg').src = im;
       $('xsbg').style.backgroundImage = im ? 'url("' + im + '")' : 'none';
       $('xpadb').style.display = se.playing ? '' : 'none'; $('xclu').style.display = se.playing ? '' : 'none'; $('xclu').textContent = 'Cluster: ' + (st.cluster ? 'On' : 'Off'); $('xclu').className = st.cluster ? 'x1' : '';
+      $('xfil').style.display = se.playing ? '' : 'none'; $('xfil').textContent = st.fill === false ? 'Picture: Fit' : 'Picture: Fill';
       $('xstop').style.display = (se.ok && !se.playing) || se.err || /^(Stopped|Ended)/.test(se.state || '') ? 'none' : '';
     }
     $('xfind').style.display = st.signed && xgames.length ? '' : 'none';
@@ -813,6 +815,7 @@
   $('xmenu').addEventListener('click', function (e) { e.stopPropagation(); $('xboxp').classList.add('on'); send({ t: 'xbox', a: 'open' }); });
   $('xmenu').addEventListener('touchstart', function (e) { e.stopPropagation(); }, { passive: true });
   $('xclu').addEventListener('click', function () { send({ t: 'xbox', a: 'cluster', on: !xst.cluster }); });
+  $('xfil').addEventListener('click', function () { send({ t: 'xbox', a: 'fill', on: xst.fill === false }); });
   $('xstop').addEventListener('click', function () { send({ t: 'xbox', a: 'stop' }); });
   $('xcopy').addEventListener('click', function () { try { navigator.clipboard.writeText(xst.code || ''); $('xcopy').textContent = 'Copied'; } catch (e) {} });
   // the Xbox test (Arcade 0.10.12): the car's video helper decodes a test clip and shows it; its lines come back as 'probe'
@@ -1028,14 +1031,18 @@
   (function () { for (var b = 0; b < 256; b++) { var q = ((b << 24) >> 24) / 127, a = Math.abs(q); UNMU[b] = (q < 0 ? -1 : 1) * (Math.pow(256, a) - 1) / 255; } })();
   function gameAudio(m) {
     var a = audio(); if (!a || !m.d) return;
-    if (!gGain) { gGain = a.createGain(); gGain.gain.value = 1.5; gGain.connect(mix); }
     var bin; try { bin = atob(m.d); } catch (e) { return; }
     var n = Math.min(m.n | 0, bin.length); if (n < 2) return;
-    var buf, up = gRate === 16000 ? 1 : 2;
-    try { buf = a.createBuffer(1, n * up, gRate); } catch (e) { gRate = 32000; up = 2; buf = a.createBuffer(1, n * 2, 32000); }   // (an older Safari: 22050 at the least)
-    var ch = buf.getChannelData(0), i;
+    var r = +m.r || 16000, buf = gBuf(a, 1, n, r), up = buf.length / n, ch = buf.getChannelData(0), i;   // 0.10.27: r (an Xbox game's: 24 kHz)
     if (up === 1) for (i = 0; i < n; i++) ch[i] = UNMU[bin.charCodeAt(i)];
     else for (i = 0; i < n; i++) { var v = UNMU[bin.charCodeAt(i)], w = i + 1 < n ? UNMU[bin.charCodeAt(i + 1)] : v; ch[2 * i] = v; ch[2 * i + 1] = (v + w) * 0.5; }
+    gPlay(a, buf, n / r, m.sp);
+  }
+  // a buffer at rate r, or twice r where the page's audio takes no buffer that slow (an older Safari: 22050 at the least)
+  function gBuf(a, c, n, r) { try { return a.createBuffer(c, n, r); } catch (e) { return a.createBuffer(c, n * 2, r * 2); } }
+  // one piece of the game's sound (dur seconds), GLEAD ahead, at the game's speed (sp), give or take 3%
+  function gPlay(a, buf, dur, sp) {
+    if (!gGain) { gGain = a.createGain(); gGain.gain.value = 1.5; gGain.connect(mix); }
     var now = a.currentTime, lead = gAt - now;
     if (lead < 0.02) {
       // (not after a pause: a gap). 0.10.18: up to 0.8 s, 0.1 s a gap (the car's log: the line to the phone's hotspot
@@ -1046,14 +1053,53 @@
     else if (lead > 1.5) { gAt = now + GLEAD; lead = GLEAD; gAvg = GLEAD; }      // far behind (the phone was asleep): catch up
     if (now - gDryAt > 20) { GLEAD = Math.max(0.1, GLEAD - 0.01); gDryAt = now; }
     gStats.lead = GLEAD;
-    var dur = n / 16000;                                                         // (smoothing by time: chunks of 0.06 or 0.16 s)
     gAvg += (lead - gAvg) * Math.min(1, dur * 0.5);
-    gSp += (Math.max(0.85, Math.min(1.02, +m.sp || 1)) - gSp) * Math.min(1, dur * 1.9);
+    gSp += (Math.max(0.85, Math.min(1.02, +sp || 1)) - gSp) * Math.min(1, dur * 1.9);
     var rate = Math.max(0.85, Math.min(1.06, gSp * (1 + Math.max(-0.03, Math.min(0.03, (gAvg - GLEAD) * 0.3)))));
     var src = a.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate; src.connect(gGain);
     try { src.start(gAt); } catch (e) { return; }
-    gAt += n / 16000 / rate; gStats.n++;
+    gAt += dur / rate; gStats.n++;
   }
+  /* 0.10.27: an Xbox game's sound: the console's Opus packets as they came (five, 0.1 s, a message), decoded here
+     (WebCodecs: full quality, stereo, less to send); where this page can't, the car decodes it (24 kHz mu-law, 'aud').
+     The car is told which ('acap'). */
+  var opusOk = false, xdec = null, xT = 0;
+  function opusCheck() {
+    if (typeof AudioDecoder === 'undefined' || typeof EncodedAudioChunk === 'undefined' || !AudioDecoder.isConfigSupported) { send({ t: 'acap', opus: false }); return; }
+    try {
+      AudioDecoder.isConfigSupported({ codec: 'opus', sampleRate: 48000, numberOfChannels: 2 }).then(function (r) { opusOk = !!(r && r.supported); send({ t: 'acap', opus: opusOk }); }, function () { send({ t: 'acap', opus: false }); });
+    } catch (e) { send({ t: 'acap', opus: false }); }
+  }
+  function xboxAudio(m) {
+    var a = audio(); if (!a || !m.o || !opusOk) return;
+    if (!xdec) {
+      try {
+        xdec = new AudioDecoder({
+          output: function (ad) {
+            try {
+              var n = ad.numberOfFrames, c = Math.min(2, ad.numberOfChannels), r = ad.sampleRate, buf = a.createBuffer(c, n, r), k;
+              if (/planar/.test(ad.format)) { for (k = 0; k < c; k++) { var d = new Float32Array(n); ad.copyTo(d, { planeIndex: k, format: 'f32-planar' }); buf.copyToChannel(d, k); } }
+              else {
+                var all = new Float32Array(n * ad.numberOfChannels); ad.copyTo(all, { planeIndex: 0, format: 'f32' });
+                for (k = 0; k < c; k++) { var ch = buf.getChannelData(k); for (var i = 0; i < n; i++) ch[i] = all[i * ad.numberOfChannels + k]; }
+              }
+              gPlay(a, buf, n / r, 1);
+            } catch (e) {}
+            ad.close();
+          },
+          error: function () { xdec = null; opusOk = false; send({ t: 'acap', opus: false }); }
+        });
+        xdec.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 2 });
+      } catch (e) { xdec = null; opusOk = false; send({ t: 'acap', opus: false }); return; }
+    }
+    for (var j = 0; j < m.o.length; j++) {
+      var bin; try { bin = atob(m.o[j]); } catch (e) { continue; }
+      var u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      try { xdec.decode(new EncodedAudioChunk({ type: 'key', timestamp: xT, data: u })); } catch (e) {}
+      xT += 20000;
+    }
+  }
+
   var gHere = 0;
   function gsndShow(here) {
     gHere = here;

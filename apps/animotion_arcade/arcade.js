@@ -108,7 +108,7 @@ class Arcade {
         if (!(p >= 1 && p <= 4)) return;
         if (m.t === 'join') {
             const was = this.players[p];
-            this.players[p] = { p, name: m.name, color: m.color, on: true, awayAt: 0, snd: was ? was.snd : undefined };
+            this.players[p] = { p, name: m.name, color: m.color, on: true, awayAt: 0, snd: was ? was.snd : undefined, opus: was ? was.opus : undefined };
             this.log.info('arcade: P' + p + ' ' + m.name + (m.back ? ' back' : ' joined'));
             if (this.game && this.game.join) this.game.join(this.players[p]);
             this._lobbyAll(); this._phoneMode(p); this.retro.soundCheck();
@@ -145,6 +145,8 @@ class Arcade {
         // a Retro game's sound goes to one phone (retro.js soundCheck)
         if (m.t === 'snd') { this.players[p].snd = !!m.on; this.retro.soundCheck(); return; }
         if (m.t === 'sndhere') { this.retro.soundHere(p); return; }
+        // 0.10.27: what the phone's page can play: Opus itself (WebCodecs), for an Xbox game's sound
+        if (m.t === 'acap') { this.players[p].opus = !!m.opus; return; }
         // a Retro win counted from a phone ("WON +1" / "−" over its gamepad): the score on the cluster and the HUD
         if (m.t === 'tally') { if (this.view === 'retro') this.retro.tallyAdd(p, m.d); return; }
         // 0.10.26: an Xbox game streaming: the phones' gamepads (touch) and controllers (Bluetooth, read by the phone)
@@ -218,7 +220,7 @@ class Arcade {
         if (!this.parked() && (this.view === 'game' || this.view === 'retro')) m = { mode: 'wait', text: 'Paused', sub: 'The game carries on when the car is parked.' };
         else if (this.view === 'retro') m = this.retro.phoneMode(p) || { mode: 'wait', text: 'Retro', sub: '' };
         else if (this.view === 'game' && this.game) m = this.game.phoneMode(p);
-        else if (this.view === 'xcloud' && this.xcloud.playing()) m = { mode: 'pad', kind: 'xbox', text: 'Xbox · ' + this.xcloud.session.title, sub: 'Controller 1', pad: 'lr xy xbox' };
+        else if (this.view === 'xcloud' && this.xcloud.playing()) m = { mode: 'pad', kind: 'xbox', text: 'Xbox · ' + this.xcloud.session.title, sub: 'Controller 1', pad: 'lr xy xbox', snd: this.retro.soundTo() === p };
         else if (this.view === 'results' && this.result) m = { mode: 'results', title: this.result.title, rows: this.result.rows.map((r) => ({ name: r.name, color: r.color, score: String(r.score) })), sub: this.result.sub };
         else {
             const G0 = GAMES.find((g) => g.ID === this.pick);
@@ -351,7 +353,8 @@ class Arcade {
         else this._lobby(cv, box);
         if (!this.parked() && (this.view === 'game' || this.view === 'retro')) A.parkedOverlay(cv, box);
         // the header: no tabs, no badge (the activation screen's NOT ACTIVATED goes once the Arcade opens)
-        if (cv.chrome) G.frame(cv, this.ctx.theme(), [], -1, []);
+        // (0.10.27: not over an Xbox game: it fills the screen; its controls come with a tap)
+        if (cv.chrome && !(this.view === 'xcloud' && this.xcloud.playing())) G.frame(cv, this.ctx.theme(), [], -1, []);
     }
 
     _bg(cv) {

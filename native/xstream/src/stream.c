@@ -18,6 +18,8 @@
  *                   answer <base64 of the answer's SDP>
  *                   cand <base64 of a candidate line> <mid>   (one per remote candidate)
  *                   key   (a key frame now)          stop
+ *                   pad <buttons> <lx> <ly> <rx> <ry> <lt> <rt>   (0.2.2: the controller)
+ *                   audio off|opus|pcm   pic W H SX SY SW SH [ms=N] | pic off   (0.2.3: the sound; the cluster's copy)
  * Events: offer, cands, state (the connection's), chan (a data channel opened, or a message on one), video (path,
  * w, h: the first picture, or a new size), stats (every 2 s), ended.
  */
@@ -44,6 +46,9 @@ static struct {
     /* counts (2 s) */
     long pkts, bytes, lost, aus, frames, dropped, reports; double dec_ms, stat_at; int w, h;
     double t0; int first;
+    /* 0.2.3: the game's sound (audio off|opus|pcm) and a small copy of the picture for the cluster (pic) */
+    int amode; rtp_pkt *aq; int aqh, aqt, a_have; uint16_t a_next; long a_pkts, a_lost, a_out;
+    int pic_w, pic_h, pic_sx, pic_sy, pic_sw, pic_sh, pic_ms; double pic_at; long pics;
 } S;
 static void on_video(int id, const char *m, int size, void *u);
 static const char *DC_NAMES[4] = { "chat", "control", "input", "message" };
@@ -159,7 +164,8 @@ static void on_gathering(int pc, rtcGatheringState g, void *u) {
  * packets whose SSRC the answer names, or whose mid header says so: the bench's stand-in console sends neither, and
  * Xbox's console may not): the video's by its payload types, from the answer */
 static long v_any;
-static int vpt[8] = { 102, 104 }, nvpt = 2;
+static int vpt[8] = { 102, 104 }, nvpt = 2, apt = 111;
+#define AQ 256
 /* (it returns NULL: libdatachannel 0.22.6's interceptor then leaves every packet as it was, going on to the tracks;
  * returning the packet itself would move it into a list that is then thrown away: the connection stalled) */
 static void *on_media(int pc, const char *m, int size, void *u) {
@@ -170,6 +176,13 @@ static void *on_media(int pc, const char *m, int size, void *u) {
     int pt = b1 & 0x7f, is = 0;
     for (int i = 0; i < nvpt; i++) if (vpt[i] == pt) is = 1;
     if (is) on_video(0, m, size, NULL);
+    else if (pt == apt && S.amode && S.aq) {          /* 0.2.3: the sound, to the stream's own thread */
+        pthread_mutex_lock(&S.mu);
+        int nt = (S.aqt + 1) % AQ, was = S.aqh == S.aqt && S.qh == S.qt;
+        if (nt != S.aqh) { S.aq[S.aqt].len = (uint16_t)size; memcpy(S.aq[S.aqt].d, m, (size_t)size); S.aqt = nt; }
+        pthread_mutex_unlock(&S.mu);
+        if (was) { char c = 1; if (write(S.wake[1], &c, 1) < 0) { /* awake */ } }
+    }
     return NULL;
 }
 static long drop_every = -1, drop_n;               /* XS_DROP=n: every n-th video packet lost (the bench's test) */
@@ -291,6 +304,166 @@ static int au_has(int type) {
     for (size_t i = 0; i + 4 < S.au_n; i++) if (S.au[i] == 0 && S.au[i + 1] == 0 && S.au[i + 2] == 1 && (S.au[i + 3] & 0x1f) == type) return 1;
     return 0;
 }
+/* ---- 0.2.3: a small copy of the picture for the cluster ----
+ * "pic W H SX SY SW SH [ms=N]": the rectangle SX,SY,SW,SH of each frame, averaged down to W x H RGBA (BT.601, the
+ * decoder's limited range), at most every N ms, into <frame file>-pic: a 32-byte header (u32 'XPIC', 1, w, h, seq: odd
+ * while it is being written) and the pixels. The Arcade sends it to the cluster as a picture (the cluster's display
+ * has no video buffer to spare), a sharper one than the app could make in JavaScript. "pic off" stops it. */
+static int pic_fd = -1; static uint8_t *pic_px; static size_t pic_cap; static uint32_t pic_seq;
+static int *pic_x0, *pic_x1; static int pic_xw;
+static void pic_cmd(const char *a) {
+    if (!strncmp(a, "off", 3)) { S.pic_w = 0; return; }
+    long v[6] = { 0 }; int n = 0; const char *q = a;
+    while (n < 6 && *q) { while (*q == ' ') q++; if (*q < '0' || *q > '9') break; long x = 0; while (*q >= '0' && *q <= '9' && x < 100000) x = x * 10 + (*q++ - '0'); v[n++] = x; }
+    if (n < 6 || v[0] < 16 || v[1] < 16 || v[0] > 1920 || v[1] > 1080 || v[4] < 16 || v[5] < 16) { ev_error("pic: W H SX SY SW SH"); return; }
+    const char *m = strstr(a, "ms="); S.pic_ms = m ? atoi(m + 3) : 50;
+    S.pic_w = (int)v[0]; S.pic_h = (int)v[1]; S.pic_sx = (int)v[2]; S.pic_sy = (int)v[3]; S.pic_sw = (int)v[4]; S.pic_sh = (int)v[5]; S.pic_at = 0;
+}
+static inline uint8_t clamp8(int x) { return x < 0 ? 0 : x > 255 ? 255 : (uint8_t)x; }
+static void pic_make(vfile *v) {
+    double t = now_s();
+    if (t - S.pic_at < S.pic_ms / 1000.0 || !v->buf) return;
+    S.pic_at = t;
+    int W = S.pic_w, H = S.pic_h, vw = v->w, vh = v->h;
+    int sx = S.pic_sx, sy = S.pic_sy, sw = S.pic_sw, sh = S.pic_sh;
+    if (sx + sw > vw) sw = vw - sx;
+    if (sy + sh > vh) sh = vh - sy;
+    if (sw < W || sh < H || sx < 0 || sy < 0) { sx = 0; sy = 0; sw = vw; sh = vh; }
+    size_t need = (size_t)W * H * 4;
+    if (pic_fd < 0) {
+        char path[160]; snprintf(path, sizeof path, "%s-pic", frames_path);
+        pic_fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0644);
+        if (pic_fd < 0) { S.pic_w = 0; pthread_mutex_lock(&ev_mu); ev_error("pic: the file"); pthread_mutex_unlock(&ev_mu); return; }
+        if (fchmod(pic_fd, 0644) < 0) { /* (as made) */ }
+    }
+    if (pic_cap < need) { free(pic_px); pic_px = malloc(need); pic_cap = pic_px ? need : 0; if (!pic_px) return; if (ftruncate(pic_fd, (off_t)(32 + need)) < 0) return; }
+    if (pic_xw != W || !pic_x0) { free(pic_x0); free(pic_x1); pic_x0 = malloc(sizeof(int) * W); pic_x1 = malloc(sizeof(int) * W); pic_xw = W; }
+    for (int x = 0; x < W; x++) { pic_x0[x] = sx + (int)((long)x * sw / W); pic_x1[x] = sx + (int)((long)(x + 1) * sw / W); if (pic_x1[x] <= pic_x0[x]) pic_x1[x] = pic_x0[x] + 1; }
+    const uint8_t *Y = v->buf, *C = v->buf + (size_t)vw * vh;
+    const uint8_t *U = C, *V = C + (size_t)(vw / 2) * (vh / 2);
+    uint8_t *o = pic_px;
+    for (int y = 0; y < H; y++) {
+        int y0 = sy + (int)((long)y * sh / H), y1 = sy + (int)((long)(y + 1) * sh / H); if (y1 <= y0) y1 = y0 + 1;
+        int cy = ((y0 + y1) / 2) >> 1;
+        for (int x = 0; x < W; x++, o += 4) {
+            int x0 = pic_x0[x], x1 = pic_x1[x], acc = 0, k = 0;
+            for (int yy = y0; yy < y1; yy++) { const uint8_t *r = Y + (size_t)yy * vw; for (int xx = x0; xx < x1; xx++) { acc += r[xx]; k++; } }
+            int cx = ((x0 + x1) / 2) >> 1, u, w;
+            if (v->nv12) { const uint8_t *c = C + (size_t)cy * vw + cx * 2; u = c[0]; w = c[1]; }
+            else { u = U[(size_t)cy * (vw / 2) + cx]; w = V[(size_t)cy * (vw / 2) + cx]; }
+            int c = 298 * (acc / k - 16), d = u - 128, e = w - 128;
+            o[0] = clamp8((c + 409 * e + 128) >> 8); o[1] = clamp8((c - 100 * d - 208 * e + 128) >> 8); o[2] = clamp8((c + 516 * d + 128) >> 8); o[3] = 255;
+        }
+    }
+    uint32_t hd[8] = { 0x43495058, 1, (uint32_t)W, (uint32_t)H, ++pic_seq | 1, 0, 0, 0 };
+    pic_seq = hd[4];
+    if (pwrite(pic_fd, hd, 32, 0) != 32) return;                       /* odd: being written */
+    if (pwrite(pic_fd, pic_px, need, 32) != (ssize_t)need) return;
+    pic_seq++; if (pwrite(pic_fd, &pic_seq, 4, 16) != 4) return;        /* even: done */
+    S.pics++;
+}
+
+/* ---- 0.2.3: the game's sound ----
+ * "audio opus": the console's Opus packets as they come (in order, late ones dropped), five at a time (0.1 s) in an
+ * {"ev":"aud","o":[base64,...],"q":seq} event, for a phone that decodes Opus itself (WebCodecs). "audio pcm": decoded
+ * here (the car's libopus.so.0, opened when first asked), left and right mixed, 24000 a second, mu-law (as Retro's
+ * sound: apps/animotion_arcade/retro_sound.js), 0.1 s an event {"ev":"aud","m":base64,"n":2400,"r":24000}; a lost
+ * packet is filled in by the decoder. "audio off": none (the default). */
+typedef struct OpusDecoder OpusDecoder;
+static void *opus_h; static OpusDecoder *opus_d;
+static OpusDecoder *(*o_create)(int32_t, int, int *); static int (*o_decode)(OpusDecoder *, const unsigned char *, int32_t, int16_t *, int, int);
+static void (*o_destroy)(OpusDecoder *);
+static char opus_note[200];
+static int opus_open(void) {
+    if (opus_d) return 0;
+    if (!opus_h) {
+        static const char *const names[] = { "libopus.so.0", "libopus.so", NULL };
+        char f[64]; opus_h = lib(names, f, sizeof f);
+        if (!opus_h) { snprintf(opus_note, sizeof opus_note, "no libopus.so.0"); return -1; }
+        *(void **)&o_create = dlsym(opus_h, "opus_decoder_create"); *(void **)&o_decode = dlsym(opus_h, "opus_decode"); *(void **)&o_destroy = dlsym(opus_h, "opus_decoder_destroy");
+        if (!o_create || !o_decode || !o_destroy) { snprintf(opus_note, sizeof opus_note, "libopus.so.0 has no decoder"); return -1; }
+    }
+    int err = 0; opus_d = o_create(48000, 2, &err);
+    if (!opus_d) { snprintf(opus_note, sizeof opus_note, "opus_decoder_create: %d", err); return -1; }
+    return 0;
+}
+static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+static size_t b64enc(const uint8_t *s, size_t n, char *o) {
+    size_t k = 0;
+    for (size_t i = 0; i < n; i += 3) {
+        uint32_t v = (uint32_t)s[i] << 16 | (i + 1 < n ? (uint32_t)s[i + 1] << 8 : 0) | (i + 2 < n ? s[i + 2] : 0);
+        o[k++] = B64[v >> 18 & 63]; o[k++] = B64[v >> 12 & 63]; o[k++] = i + 1 < n ? B64[v >> 6 & 63] : '='; o[k++] = i + 2 < n ? B64[v & 63] : '=';
+    }
+    o[k] = 0; return k;
+}
+static char a_js[16384]; static size_t a_jn; static int a_np; static uint16_t a_q0;
+static uint8_t a_mu[2400]; static int a_mn;
+static int16_t a_pcm[5760 * 2];
+static uint8_t mulaw(int v) {                     /* -32768..32767 -> a byte (as retro_sound.js encode) */
+    static float tab_init; static uint8_t T[4096];
+    if (!tab_init) { for (int i = 0; i < 4096; i++) { double x = i / 4095.0, q = log1p(255 * x) / log(256.0); T[i] = (uint8_t)(int)lround(q * 127); } tab_init = 1; }
+    int a = v < 0 ? -v : v; if (a > 32767) a = 32767;
+    int q = T[a >> 3];
+    return (uint8_t)(v < 0 ? (uint8_t)(-q) : (uint8_t)q);
+}
+static void a_flush(void) {
+    if (S.amode == 1 && a_np) {
+        a_js[a_jn] = 0;
+        pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"aud\",\"o\":[%s],\"q\":%u}", a_js, a_q0); pthread_mutex_unlock(&ev_mu);
+        a_jn = 0; a_np = 0; S.a_out++;
+    }
+    if (S.amode == 2 && a_mn) {
+        static char b[3300]; b64enc(a_mu, (size_t)a_mn, b);
+        pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"aud\",\"m\":\"%s\",\"n\":%d,\"r\":24000}", b, a_mn); pthread_mutex_unlock(&ev_mu);
+        a_mn = 0; S.a_out++;
+    }
+}
+static void a_pcm_out(int frames) {             /* 48 kHz stereo -> 24 kHz mono mu-law */
+    for (int i = 0; i + 1 < frames; i += 2) {
+        int s = (a_pcm[2 * i] + a_pcm[2 * i + 1] + a_pcm[2 * i + 2] + a_pcm[2 * i + 3]) / 4;
+        a_mu[a_mn++] = mulaw(s);
+        if (a_mn >= (int)sizeof a_mu) a_flush();
+    }
+}
+static void audio_cmd(const char *a) {
+    int m = !strncmp(a, "opus", 4) ? 1 : !strncmp(a, "pcm", 3) ? 2 : 0;
+    if (m == 2 && opus_open() < 0) {
+        char j[300]; jstr(j, sizeof j, opus_note);
+        ev("{\"ev\":\"error\",\"text\":\"sound: %s\"}", j); m = 0;
+    }
+    if (m != S.amode) { a_flush(); a_jn = 0; a_np = 0; a_mn = 0; S.a_have = 0; }
+    S.amode = m;
+    ev("{\"ev\":\"audio\",\"mode\":\"%s\"}", m == 1 ? "opus" : m == 2 ? "pcm" : "off");
+}
+static void audio_pkt(const rtp_pkt *k) {
+    const uint8_t *d = k->d; int n = k->len;
+    if (n < 13) return;
+    int cc = d[0] & 0x0f, h = 12 + 4 * cc;
+    if ((d[0] & 0x10) && n >= h + 4) h += 4 + ((d[h + 2] << 8) | d[h + 3]) * 4;
+    if (d[0] & 0x20) n -= d[n - 1];
+    if (n <= h) return;
+    uint16_t sq = (uint16_t)((d[2] << 8) | d[3]);
+    int miss = 0;
+    if (S.a_have) {
+        int16_t df = (int16_t)(sq - S.a_next);
+        if (df < 0) return;                       /* late or twice */
+        miss = df;
+    }
+    S.a_have = 1; S.a_next = (uint16_t)(sq + 1); S.a_pkts++; S.a_lost += miss;
+    const uint8_t *p = d + h; int pn = n - h;
+    if (S.amode == 1) {
+        if (!a_np) a_q0 = sq;
+        if (a_jn + 4 + (size_t)pn * 4 / 3 + 8 >= sizeof a_js) a_flush();
+        if (a_np) a_js[a_jn++] = ',';
+        a_js[a_jn++] = '"'; a_jn += b64enc(p, (size_t)pn, a_js + a_jn); a_js[a_jn++] = '"';
+        if (++a_np >= 5) a_flush();
+    } else if (S.amode == 2 && opus_d) {
+        for (int i = 0; i < miss && i < 3; i++) { int f = o_decode(opus_d, NULL, 0, a_pcm, 960, 0); if (f > 0) a_pcm_out(f); }
+        int f = o_decode(opus_d, p, pn, a_pcm, 5760, 0);
+        if (f > 0) a_pcm_out(f);
+    }
+}
+
 static void show_frame(void) {
     if (!S.d.w || !S.d.h) return;
     if (!S.v_open || S.w != (S.d.w & ~1) || S.h != (S.d.h & ~1)) {
@@ -301,6 +474,7 @@ static void show_frame(void) {
     }
     S.d.show(&S.d, &S.v);
     S.frames++;
+    if (S.pic_w) pic_make(&S.v);
 }
 /* the hardware decoder, fed one access unit at a time */
 static void hw_au(void) {
@@ -436,6 +610,14 @@ static void drain(void) {
         rtp_in(&k);
     }
     rtp_late();
+    for (;;) {                                    /* 0.2.3: the sound */
+        rtp_pkt k;
+        pthread_mutex_lock(&S.mu);
+        if (!S.aq || S.aqh == S.aqt) { pthread_mutex_unlock(&S.mu); break; }
+        k.len = S.aq[S.aqh].len; memcpy(k.d, S.aq[S.aqh].d, k.len); S.aqh = (S.aqh + 1) % AQ;
+        pthread_mutex_unlock(&S.mu);
+        audio_pkt(&k);
+    }
 }
 
 /* ---- the stream ---- */
@@ -446,6 +628,8 @@ static void stream_end(const char *why) {
     if (S.dec_ok && S.d.close) S.d.close(&S.d);
     if (S.v_open) vf_close(&S.v);
     for (int i = 0; i < HOLDN; i++) if (S.hold[i]) { free(S.hold[i]); S.hold[i] = NULL; }
+    a_flush(); S.amode = 0; S.pic_w = 0;
+    pthread_mutex_lock(&S.mu); free(S.aq); S.aq = NULL; pthread_mutex_unlock(&S.mu);
     free(S.q); free(S.au);
     close(S.wake[0]); close(S.wake[1]);
     pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"ended\",\"why\":\"%s\"}", why); pthread_mutex_unlock(&ev_mu);
@@ -455,7 +639,9 @@ static int stream_start(const char *line) {
     pthread_mutex_init(&S.mu, NULL);
     S.nv12 = strstr(line, "nv12") != NULL;
     { const char *k = strstr(line, "kbps="); if (k) S.remb_kbps = (uint32_t)atoi(k + 5); }
-    S.q = calloc(RQ, sizeof *S.q); S.au_cap = 1 << 20; S.au = malloc(S.au_cap);
+    S.q = calloc(RQ, sizeof *S.q); S.au_cap = 1 << 20; S.au = malloc(S.au_cap); S.aq = calloc(AQ, sizeof *S.aq);
+    a_jn = 0; a_np = 0; a_mn = 0;
+    if (opus_d) { o_destroy(opus_d); opus_d = NULL; }
     if (!S.q || !S.au || pipe2(S.wake, O_NONBLOCK | O_CLOEXEC) < 0) { ev_error("out of memory"); return -1; }
     S.t0 = now_s(); S.stat_at = S.t0; S.on = 1;
     /* the decoder: hardware, GPU copy (the car); else libavcodec (a bench) */
@@ -520,7 +706,18 @@ static void stream_cmd(char *l) {
             while (q && *q == ' ' && k < 8) { int v = atoi(q + 1); if (v <= 0) break; vpt[k++] = v; q = strchr(q + 1, ' '); const char *e = strchr(mv, '\n'); if (q && e && q > e) break; }
             if (k) nvpt = k;
         }
-        if (rtcSetRemoteDescription(S.pc, (const char *)b, "answer") < 0) ev_error("the answer was refused");
+        const char *ma = strstr((const char *)b, "m=audio ");      /* 0.2.3: the sound's payload type, as the answer keeps it */
+        if (ma) { const char *q = strstr(ma, "SAVPF"); if (q && atoi(q + 5) > 0) apt = atoi(q + 5); }
+        if (rtcSetRemoteDescription(S.pc, (const char *)b, "answer") < 0) {
+            /* 0.2.3: what the answer had (Assassin's Creed IV's connection closed as it came: the car's log of Dec 16) */
+            char sm[600] = ""; size_t k = 0;
+            for (const char *l = (const char *)b; l && *l && k < sizeof sm - 80; ) {
+                const char *e = strchr(l, '\n'); size_t ln = e ? (size_t)(e - l) : strlen(l);
+                if (!strncmp(l, "m=", 2) || !strncmp(l, "a=rtpmap", 8) || !strncmp(l, "a=fingerprint", 13)) { size_t c = ln > 70 ? 70 : ln; while (c && (l[c - 1] == '\r')) c--; memcpy(sm + k, l, c); k += c; sm[k++] = ';'; sm[k++] = ' '; sm[k] = 0; }
+                l = e ? e + 1 : NULL;
+            }
+            char j[900]; jstr(j, sizeof j, sm); ev("{\"ev\":\"error\",\"text\":\"the answer was refused: %s\"}", j);
+        }
     } else if (!strncmp(l, "cand ", 5)) {
         char *sp = strchr(l + 5, ' ');
         int n = b64dec(l + 5, b, sizeof b - 1); b[n] = 0;
@@ -528,6 +725,8 @@ static void stream_cmd(char *l) {
         if (strstr(c, "end-of-candidates")) return;
         if (rtcAddRemoteCandidate(S.pc, c, sp ? sp + 1 : "0") < 0) { char j[400]; jstr(j, sizeof j, c); ev("{\"ev\":\"error\",\"text\":\"a candidate was refused: %s\"}", j); }
     } else if (!strncmp(l, "pad ", 4)) pad_cmd(l + 4);
+    else if (!strncmp(l, "audio ", 6)) audio_cmd(l + 6);
+    else if (!strncmp(l, "pic ", 4)) pic_cmd(l + 4);
     else if (!strncmp(l, "key", 3)) key_frame("asked");
     else if (!strncmp(l, "stop", 4)) stream_end("stopped");
 }
@@ -541,10 +740,10 @@ static void stream_tick(void) {
     if (t - S.stat_at >= 2) {
         double s = t - S.stat_at;
         pthread_mutex_lock(&ev_mu);
-        ev("{\"ev\":\"stats\",\"any\":%ld,\"pkts\":%ld,\"kbps\":%.0f,\"lost\":%ld,\"aus\":%ld,\"frames\":%ld,\"fps\":%.1f,\"dropped\":%ld,\"ms\":%.2f,\"qdrop\":%d,\"cpu\":%.0f,\"w\":%d,\"h\":%d,\"nacks\":%ld,\"resent\":%ld,\"reports\":%ld,\"pads\":%ld}",
-            v_any, S.pkts, S.bytes * 8 / s / 1000, S.lost, S.aus, S.frames, S.frames / s, S.dropped, S.frames ? S.dec_ms / S.frames : 0, S.qdrop, 0.0, S.w, S.h, S.nacks, S.rtx, S.reports, S.pads);
+        ev("{\"ev\":\"stats\",\"any\":%ld,\"pkts\":%ld,\"kbps\":%.0f,\"lost\":%ld,\"aus\":%ld,\"frames\":%ld,\"fps\":%.1f,\"dropped\":%ld,\"ms\":%.2f,\"qdrop\":%d,\"cpu\":%.0f,\"w\":%d,\"h\":%d,\"nacks\":%ld,\"resent\":%ld,\"reports\":%ld,\"pads\":%ld,\"apk\":%ld,\"alost\":%ld,\"aout\":%ld,\"pics\":%ld}",
+            v_any, S.pkts, S.bytes * 8 / s / 1000, S.lost, S.aus, S.frames, S.frames / s, S.dropped, S.frames ? S.dec_ms / S.frames : 0, S.qdrop, 0.0, S.w, S.h, S.nacks, S.rtx, S.reports, S.pads, S.a_pkts, S.a_lost, S.a_out, S.pics);
         pthread_mutex_unlock(&ev_mu);
-        S.lost_all += S.lost; S.pkts = S.bytes = S.lost = S.aus = S.frames = S.dropped = S.nacks = S.rtx = S.reports = S.pads = 0; S.dec_ms = 0; S.stat_at = t;
+        S.lost_all += S.lost; S.pkts = S.bytes = S.lost = S.aus = S.frames = S.dropped = S.nacks = S.rtx = S.reports = S.pads = S.a_pkts = S.a_lost = S.a_out = S.pics = 0; S.dec_ms = 0; S.stat_at = t;
     }
 }
 /* the stream's loop: commands from the client, packets from the network, until it ends or the client goes */

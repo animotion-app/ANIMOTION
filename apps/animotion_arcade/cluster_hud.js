@@ -39,7 +39,9 @@ const PANEL_H = 648;                                       // above BMW's bottom
 const GAME_BOX = { x: 470, y: 40, w: 980, h: 600 };        // centred on x 960; the hood line is above y 20 there
 const SIDE = { x: 1474, y: 196, w: 352, h: 410 };          // Retro's score, right of the game (the hood: y 37-150 there)
 const BLUR_W = 48, BLUR_H = 16, BLUR_MS = 2000;            // the blurred picture behind (1920x648, scaled up smoothly): a backdrop, every 2 s (0.10.4)
-const CENTRE = { x: 580, y: 160, w: 760, h: 360 };         // the party games' and the results' scoreboard
+const CENTRE = { x: 580, y: 160, w: 760, h: 360 };
+const FILL = { x: 0, y: 0, w: 1920, h: PANEL_H };           // 0.10.27: an Xbox game over the whole panel, cut to its shape
+const FIT = { x: 402, y: 20, w: 1116, h: 628 };             // ... or all of it, 16:9, from under the hood line down         // the party games' and the results' scoreboard
 const HUD_STD = { x: 150, y: 108, w: 500, h: 124 };        // 800x480: inside the window seen through the windscreen
 const HUD_SMALL = { x: 20, y: 16, w: 440, h: 104 };        // 480x240 (the F Series HUD)
 const FLASH_MS = 3500, WIN_MS = 5000, QUEUE = 2;
@@ -280,7 +282,9 @@ class ClusterHud {
         if (!this._can('panel', 'bg')) return;
         const v = info.video && info.video.w ? info.video : null;
         const mode = v || (info.board && info.board.retro) ? 'retro' : 'board';
-        const frame = mode === 'retro' ? fitGame(v ? v.aspect : info.board.aspect) : CENTRE;
+        // 0.10.27: an Xbox game over the whole panel: Fill (cut to the panel's shape) or Fit (16:9, as high as it goes)
+        const full = mode === 'retro' && info.board && info.board.full;
+        const frame = full === 'fill' ? FILL : full ? FIT : mode === 'retro' ? fitGame(v ? v.aspect : info.board.aspect) : CENTRE;
         if (mode !== this.mode) {
             this._drop('panel'); this.panelKey = '';
             if (mode !== 'retro') { this._drop('video'); this.vid = null; this._drop('blur'); }
@@ -289,7 +293,8 @@ class ClusterHud {
             this.log.info('cluster & HUD: the cluster shows ' + (mode === 'retro' ? 'the game (at ' + frame.w + 'x' + frame.h + ') and its score' : 'the scoreboard'));
         }
         // Retro: the game's picture blurred behind it (the neon background where that is refused or not there yet)
-        if (mode === 'retro' && v && v.rgba && !this.failed.blur) this._blur(v, now);
+        if (mode === 'retro' && v && v.rgba && !this.failed.blur && full !== 'fill') this._blur(v, now);
+        else if (full === 'fill' && this.L.blur) this._drop('blur');
         // the party games: the neon background (once), its frame round the scoreboard
         if ((mode !== 'retro' || !this.L.blur) && !this.L.bg && !this.failed.bg) {
             this.L.bg = this.c.effect({ target: 'panel', klass: 'overlay', z: 880, x: 0, y: 0, w: 1920, h: PANEL_H, exclusive: 1, time: true, fs: BG_FS });
@@ -301,7 +306,8 @@ class ClusterHud {
         if (v && this._can('panel', 'video')) this._video(v, frame, now);
         // the score: beside the game, or the big board in the middle
         const b = info.board;
-        if (b && this._can('panel', 'panel')) {
+        if (full && this.L.panel) { this._drop('panel'); this.panelKey = ''; }
+        if (b && !full && this._can('panel', 'panel')) {
             const key = JSON.stringify(b);
             if (key !== this.panelKey && now - this.panelAt >= DRAW_MS) {
                 this.panelKey = key; this.panelAt = now;
@@ -327,7 +333,7 @@ class ClusterHud {
         px.copy(this.panelPx);
     }
     _video(v, r, now) {
-        if (this.picMode) { this._pic(v, r, now); return; }
+        if (this.picMode || v.pic) { this._pic(v, r, now); return; }      // (an Xbox game's: a picture the video helper makes)
         const key = v.w + 'x' + v.h + '@' + r.x + ',' + r.y + ',' + r.w + ',' + r.h + (this.vidShare ? ':share' : '');
         if (this.vid !== key) {
             this._drop('video');
@@ -359,11 +365,12 @@ class ClusterHud {
     /** 0.10.22: the game as an image layer (the console's own pixels, scaled up by the renderer, sharp), written at the
      *  cluster's rate: where the display has no video buffer to spare */
     _pic(v, r, now) {
-        const key = 'pic:' + v.w + 'x' + v.h + '@' + r.x + ',' + r.y + ',' + r.w + ',' + r.h;
+        const smp = v.smooth ? 'bilinear' : 'nearest';
+        const key = 'pic:' + v.w + 'x' + v.h + '@' + r.x + ',' + r.y + ',' + r.w + ',' + r.h + ':' + smp;
         if (this.vid !== key) {
             this._drop('video');
             if (v.w > 1920 || v.h > 720) return;
-            this.L.video = this.c.image({ target: 'panel', klass: 'overlay', z: 890, x: r.x, y: r.y, w: r.w, h: r.h, iw: v.w, ih: v.h, sampling: 'nearest' });
+            this.L.video = this.c.image({ target: 'panel', klass: 'overlay', z: 890, x: r.x, y: r.y, w: r.w, h: r.h, iw: v.w, ih: v.h, sampling: smp });
             if (!this.L.video) return;
             this.vid = key; this.vidK = 0; this.vidN = -1; this.rate = RATE_START; this.keptUp = 0;
             this.log.info('cluster & HUD: the game on the cluster as a ' + v.w + 'x' + v.h + ' picture, ' + RATES[this.rate] + ' times a second to start');

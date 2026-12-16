@@ -9,6 +9,8 @@
  *   gcc -O2 -o fake_xcloud fake_xcloud.c -I<libdatachannel>/include <its static libraries> -lssl -lcrypto -lstdc++ -lpthread -lm
  */
 #define _GNU_SOURCE
+#include <dlfcn.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,9 +46,10 @@ static void on_gather(int p, rtcGatheringState g, void *u) {
     printf("cands %s\n", list); fflush(stdout);
 }
 static void *sender(void *u);
+static void *asender(void *u);
 static void on_state(int p, rtcState s, void *u) {
     fprintf(stderr, "fake: state %d\n", s);
-    if (s == RTC_CONNECTED && !sending) { connected = 1; sending = 1; pthread_t th; pthread_create(&th, NULL, sender, NULL); }
+    if (s == RTC_CONNECTED && !sending) { connected = 1; sending = 1; pthread_t th; pthread_create(&th, NULL, sender, NULL); pthread_t th2; pthread_create(&th2, NULL, asender, NULL); }
 }
 static void on_dc_msg(int id, const char *m, int size, void *u) {
     char label[32] = ""; rtcGetDataChannelLabel(id, label, sizeof label);
@@ -122,6 +125,34 @@ static size_t au_next(size_t at, size_t *end) {
         i = n;
     }
 }
+/* 0.2.3: the console's sound: a tone (440 Hz left, 660 Hz right, a beep every second) as Opus, 20 ms a packet, on the
+ * audio track (mid 0, payload type 111), encoded with libopus (opened at run time) */
+static int ta = -1;
+static void *asender(void *u) {
+    void *h = dlopen("libopus.so.0", RTLD_NOW);
+    if (!h) { fprintf(stderr, "fake: no libopus: no sound\n"); return NULL; }
+    void *(*create)(int, int, int, int *) = (void *(*)(int, int, int, int *))dlsym(h, "opus_encoder_create");
+    int (*enc)(void *, const short *, int, unsigned char *, int) = (int (*)(void *, const short *, int, unsigned char *, int))dlsym(h, "opus_encode");
+    int err = 0; void *e = create(48000, 2, 2049, &err);
+    if (!e) { fprintf(stderr, "fake: opus encoder %d\n", err); return NULL; }
+    short pcm[960 * 2]; unsigned char out[1500]; uint32_t ts = 0; long n = 0, sent = 0;
+    long lose = getenv("FAKE_ALOSS") ? atol(getenv("FAKE_ALOSS")) : 0;
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+    for (;;) {
+        for (int i = 0; i < 960; i++) {
+            double tt = (ts + i) / 48000.0, on = fmod(tt, 1.0) < 0.5 ? 0.3 : 0.08;
+            pcm[2 * i] = (short)(32767 * on * sin(2 * M_PI * 440 * tt)); pcm[2 * i + 1] = (short)(32767 * on * sin(2 * M_PI * 660 * tt));
+        }
+        int k = enc(e, pcm, 960, out, sizeof out);
+        n++;
+        if (k > 0 && ta >= 0 && rtcIsOpen(ta) && !(lose && n % lose == 0)) { rtcSetTrackRtpTimestamp(ta, ts); if (rtcSendMessage(ta, (const char *)out, k) >= 0) sent++; }
+        if (n % 500 == 0) fprintf(stderr, "fake: %ld of %ld sound packets sent\n", sent, n);
+        ts += 960;
+        t.tv_nsec += 20000000; if (t.tv_nsec >= 1000000000) { t.tv_nsec -= 1000000000; t.tv_sec++; }
+        clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, NULL);
+    }
+    return NULL;
+}
 static void *sender(void *u) {
     size_t at = 0; uint32_t ts = 0; struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
     long drop = getenv("DROP") ? atol(getenv("DROP")) : 0, k = 0; (void)drop; (void)k;
@@ -155,6 +186,12 @@ int main(int argc, char **argv) {
                 ti.direction = RTC_DIRECTION_SENDONLY; ti.codec = RTC_CODEC_H264; ti.payloadType = 102; ti.ssrc = 4242;
                 ti.mid = "1"; ti.name = "xcloud"; ti.msid = "xcloud"; ti.trackId = "video"; ti.profile = "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=4d001f";
                 int tr = rtcAddTrackEx(pc, &ti); if (tr >= 0) video_setup(tr, 102); else fprintf(stderr, "fake: could not make the video track\n");
+                rtcTrackInit ai; memset(&ai, 0, sizeof ai);
+                ai.direction = RTC_DIRECTION_SENDRECV; ai.codec = RTC_CODEC_OPUS; ai.payloadType = 111; ai.ssrc = 4243;
+                ai.mid = "0"; ai.name = "xcloud"; ai.msid = "xcloud"; ai.trackId = "audio"; ai.profile = "minptime=10;useinbandfec=1;stereo=1";
+                ta = rtcAddTrackEx(pc, &ai);
+                if (ta >= 0) { rtcPacketizerInit pa; memset(&pa, 0, sizeof pa); pa.ssrc = 4243; pa.cname = "xcloud"; pa.payloadType = 111; pa.clockRate = 48000; pa.sequenceNumber = 7; rtcSetOpusPacketizer(ta, &pa); rtcChainRtcpSrReporter(ta); }
+                else fprintf(stderr, "fake: could not make the audio track\n");
             }
             if (rtcSetRemoteDescription(pc, (char *)b, "offer") < 0) fprintf(stderr, "fake: the offer was refused\n");
         } else if (!strncmp(line, "cand ", 5) && pc >= 0) {
