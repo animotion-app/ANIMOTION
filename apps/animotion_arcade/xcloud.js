@@ -1,0 +1,352 @@
+'use strict';
+/**
+ * xcloud.js - Xbox Cloud Gaming for the Arcade, steps 1 and 2 (0.10.15): signing in, the games, starting a session.
+ *
+ * Step 1, signing in. Microsoft's device-code sign-in (as the open-source Xbox clients Greenlight and xal-node do, MIT):
+ * the car asks login.microsoftonline.com for a code, the phone and the car's screen show it with microsoft.com/link,
+ * the owner signs in there on the phone, and the car, asking every few seconds, gets a Microsoft token (and a refresh
+ * token, kept in the app's own data: xcloud.json, so it signs in once). Then Xbox Live: the user token
+ * (user.auth.xboxlive.com), an XSTS token for Xbox Cloud Gaming (relying party http://gssv.xboxlive.com/), and the
+ * streaming token (xgpuweb.gssv-play-prod.xboxlive.com /v2/login/user, offering xgpuweb, else xgpuwebf2p: the free
+ * games): its regions (the nearest is the default) and market.
+ *
+ * Step 2, a game. The cloud games (the region's /v2/titles: the account's own, Game Pass Ultimate's) with their names
+ * and pictures from catalog.gamepass.com, the recently played first (/v2/titles/mru); the phone lists and searches them.
+ * Playing one: POST /v5/sessions/cloud/play (720p: the car's decoder test was at 720p), then its state every second:
+ * Provisioning, WaitingForResources (the queue: /v1/waittime/<title>), ReadyToConnect (the session then needs the
+ * account's Xbox transfer token: POST .../connect), Provisioned: a console is ready to stream. Step 3 (the picture,
+ * sound and controls over WebRTC, in the video helper) starts from there; until it exists the session is ended at once
+ * (DELETE), so no console waits for nothing.
+ *
+ * Phone -> car: { t:'xbox', a:'open'|'signin'|'cancel'|'signout'|'games'|'play'|'stop', id } ; car -> phone:
+ * { t:'xbox', st } (the state below) and { t:'xboxgames', part, of, list:[{ id, n, img, mru }] }.
+ * ARCADE_XCLOUD_MOCK=http://host:port sends every request there instead (path /<host><path>: the bench's stand-in).
+ */
+const fs = require('fs');
+const path = require('path');
+const https = require('https');
+const http = require('http');
+const qs = require('querystring');
+const qr = require('./qr');
+
+const CLIENT = '1f907974-e22b-4810-a9de-d9647380c97e';      // the Xbox web sign-in client (xal-node, Greenlight)
+const SCOPE = 'xboxlive.signin openid profile offline_access';
+const MOCK = process.env.ARCADE_XCLOUD_MOCK || '';
+const UA = 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+
+/** One HTTPS request: resolves { status, body (JSON when it is), headers }; never rejects for a status */
+function req(method, host, p, headers, body) {
+    return new Promise((resolve, reject) => {
+        let mod = https, opts;
+        const data = body == null ? null : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
+        const h = Object.assign({ 'User-Agent': UA, Accept: 'application/json' }, headers || {});
+        if (data) h['Content-Length'] = data.length;
+        if (MOCK) {
+            const m = /^(https?):\/\/([^/:]+)(?::(\d+))?/.exec(MOCK);
+            mod = m[1] === 'http' ? http : https;
+            opts = { method, host: m[2], port: Number(m[3]) || (m[1] === 'http' ? 80 : 443), path: '/' + host + p, headers: h };
+        } else opts = { method, host, port: 443, path: p, headers: h, servername: host };
+        const r = mod.request(opts, (res) => {
+            const parts = [];
+            res.on('data', (c) => parts.push(c));
+            res.on('end', () => {
+                const t = Buffer.concat(parts).toString('utf8');
+                let j = t;
+                try { j = t ? JSON.parse(t) : null; } catch (e) { /* not JSON */ }
+                resolve({ status: res.statusCode, body: j, headers: res.headers });
+            });
+        });
+        r.setTimeout(20000, () => r.abort());
+        r.on('error', reject);
+        if (data) r.write(data);
+        r.end();
+    });
+}
+const fail = (what, r) => new Error(what + ': HTTP ' + r.status + (r.body && typeof r.body === 'object' ? ' ' + (r.body.error_description || r.body.error || r.body.message || r.body.XErr || JSON.stringify(r.body).slice(0, 160)) : r.body ? ' ' + String(r.body).slice(0, 160) : ''));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** The device info Xbox Cloud Gaming's web client sends; Android asks for 720p (windows: 1080p) */
+function deviceInfo() {
+    return JSON.stringify({
+        appInfo: { env: { clientAppId: 'www.xbox.com', clientAppType: 'browser', clientAppVersion: '26.1.97', clientSdkVersion: '10.3.7', httpEnvironment: 'prod', sdkInstallId: '' } },
+        dev: {
+            hw: { make: 'Microsoft', model: 'unknown', sdktype: 'web' },
+            os: { name: 'android', ver: '12', platform: 'mobile' },
+            displayInfo: { dimensions: { widthInPixels: 1280, heightInPixels: 720 }, pixelDensity: { dpiX: 1, dpiY: 1 } },
+            browser: { browserName: 'chrome', browserVersion: '131.0' }
+        }
+    });
+}
+
+class XCloud {
+    constructor(arcade) {
+        this.arcade = arcade; this.log = arcade.log;
+        this.file = path.join(arcade.ctx.dataDir || '.', 'xcloud.json');
+        this.saved = {};
+        try { this.saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) || {}; } catch (e) { /* not signed in */ }
+        this.st = { signed: !!(this.saved.refresh), gt: this.saved.gt || '', phase: 'idle', note: '' };
+        this.games = null; this.gamesAt = 0; this.stream = null; this.session = null; this.watchers = new Set(); this.busy = false;
+    }
+    _save() { try { fs.writeFileSync(this.file, JSON.stringify(this.saved), { mode: 0o600 }); } catch (e) { this.log.warn('xbox: could not keep the sign-in: ' + e.message); } }
+    _set(o) { Object.assign(this.st, o); this._push(); }
+    _push() { this.watchers.forEach((p) => this.arcade.api.send(p, { t: 'xbox', st: this.st })); this.arcade.redraw && this.arcade.redraw(); }
+    _say(note) { this.log.info('xbox: ' + note); this._set({ note }); }
+
+    /** a phone's message */
+    on(p, m) {
+        this.watchers.add(p);
+        const a = m.a;
+        if (a === 'open') { this._push(); if (this.st.signed && !this.games && !this.busy) this._games(); return; }
+        if (a === 'close') { this.watchers.delete(p); return; }
+        if (a === 'signin') { this.signIn(); return; }
+        if (a === 'cancel') { this.cancelled = true; this._set({ phase: this.st.signed ? 'ready' : 'idle', code: '', link: '', note: 'Sign-in cancelled.' }); return; }
+        if (a === 'signout') { this.saved = {}; this._save(); try { fs.unlinkSync(this.file); } catch (e) { /* gone */ } this.games = null; this.stream = null; this._set({ signed: false, gt: '', phase: 'idle', code: '', link: '', note: 'Signed out: the car keeps nothing of the account.', session: null }); return; }
+        if (a === 'games') { this._games(true); return; }
+        if (a === 'play') { this.play(String(m.id || '')); return; }
+        if (a === 'stop') { this.stop('stopped from the phone'); return; }
+    }
+
+    /* ---------------- step 1: signing in ---------------- */
+    async signIn() {
+        if (this.st.phase === 'code') return;
+        this.cancelled = false;
+        try {
+            this._set({ phase: 'code', note: 'Asking Microsoft for a sign-in code…', code: '', link: '' });
+            const r = await req('POST', 'login.microsoftonline.com', '/consumers/oauth2/v2.0/devicecode', { 'Content-Type': 'application/x-www-form-urlencoded' }, qs.stringify({ client_id: CLIENT, scope: SCOPE }));
+            if (r.status !== 200 || !r.body || !r.body.device_code) throw fail('the sign-in code', r);
+            const c = r.body, until = Date.now() + (c.expires_in || 900) * 1000;
+            this._set({ code: c.user_code, link: c.verification_uri || 'https://www.microsoft.com/link', codeUntil: until, note: 'On your phone, open ' + (c.verification_uri || 'microsoft.com/link') + ' and enter ' + c.user_code + ', then sign in with the Microsoft account that has Game Pass Ultimate.' });
+            this.log.info('xbox: sign-in code ' + c.user_code + ' at ' + c.verification_uri);
+            let wait = Math.max(2, c.interval || 5) * 1000;
+            for (;;) {
+                await sleep(wait);
+                if (this.cancelled) return;
+                if (Date.now() > until) { this._set({ phase: 'idle', code: '', note: 'The code ran out (15 minutes). Tap Sign in again.' }); return; }
+                const t = await req('POST', 'login.microsoftonline.com', '/consumers/oauth2/v2.0/token', { 'Content-Type': 'application/x-www-form-urlencoded' }, qs.stringify({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', client_id: CLIENT, device_code: c.device_code }));
+                if (t.status === 200 && t.body && t.body.access_token) { this._keep(t.body); break; }
+                const e = t.body && t.body.error;
+                if (e === 'authorization_pending') continue;
+                if (e === 'slow_down') { wait += 5000; continue; }
+                throw fail('signing in', t);
+            }
+            this._set({ phase: 'xbox', code: '', link: '', note: 'Signed in to Microsoft. Now Xbox…' });
+            await this._xbox(true);
+            this._set({ phase: 'ready', note: 'Signed in as ' + this.st.gt + '. ' + this._region() });
+            this._games();
+        } catch (e) {
+            this.log.warn('xbox: sign-in: ' + e.message);
+            this._set({ phase: this.st.signed ? 'ready' : 'idle', code: '', link: '', note: 'Sign-in did not work: ' + e.message });
+        }
+    }
+    _keep(tok) {
+        this.saved.access = tok.access_token; this.saved.refresh = tok.refresh_token || this.saved.refresh;
+        this.saved.accessUntil = Date.now() + ((tok.expires_in || 3600) - 120) * 1000;
+        this._save();
+    }
+    /** a Microsoft access token, refreshed when it is near its end */
+    async _access() {
+        if (this.saved.access && Date.now() < this.saved.accessUntil) return this.saved.access;
+        if (!this.saved.refresh) throw new Error('not signed in');
+        const r = await req('POST', 'login.microsoftonline.com', '/consumers/oauth2/v2.0/token', { 'Content-Type': 'application/x-www-form-urlencoded' }, qs.stringify({ client_id: CLIENT, grant_type: 'refresh_token', refresh_token: this.saved.refresh, scope: SCOPE }));
+        if (r.status !== 200 || !r.body || !r.body.access_token) {
+            if (r.status === 400) { this.saved = {}; this._save(); this._set({ signed: false, gt: '' }); throw new Error('the sign-in has ended: sign in again'); }
+            throw fail('refreshing the sign-in', r);
+        }
+        this._keep(r.body);
+        return this.saved.access;
+    }
+    /** Xbox Live: user token, XSTS for Xbox Cloud Gaming, the streaming token (gsToken, regions) */
+    async _xbox(force) {
+        if (!force && this.stream && Date.now() < this.stream.until) return this.stream;
+        const access = await this._access();
+        const xh = { 'x-xbl-contract-version': '1', 'Content-Type': 'application/json', Origin: 'https://www.xbox.com', Referer: 'https://www.xbox.com/' };
+        const u = await req('POST', 'user.auth.xboxlive.com', '/user/authenticate', xh, { Properties: { AuthMethod: 'RPS', RpsTicket: 'd=' + access, SiteName: 'user.auth.xboxlive.com' }, RelyingParty: 'http://auth.xboxlive.com', TokenType: 'JWT' });
+        if (u.status !== 200 || !u.body || !u.body.Token) throw fail('Xbox Live (user)', u);
+        const x = await req('POST', 'xsts.auth.xboxlive.com', '/xsts/authorize', xh, { Properties: { SandboxId: 'RETAIL', UserTokens: [u.body.Token] }, RelyingParty: 'http://gssv.xboxlive.com/', TokenType: 'JWT' });
+        if (x.status !== 200 || !x.body || !x.body.Token) {
+            const xe = x.body && x.body.XErr;
+            throw new Error(xe === 2148916233 ? 'this Microsoft account has no Xbox profile yet: sign in once at xbox.com to make one'
+                : xe === 2148916238 ? 'this is a child account: it needs a parent\'s permission for Xbox Live'
+                : xe === 2148916235 ? 'Xbox Live is not available in this account\'s country' : fail('Xbox Live (XSTS)', x).message);
+        }
+        const claims = (x.body.DisplayClaims && x.body.DisplayClaims.xui && x.body.DisplayClaims.xui[0]) || {};
+        if (claims.gtg && claims.gtg !== this.saved.gt) { this.saved.gt = claims.gtg; this._save(); }
+        let s = null, offering = '';
+        for (const off of ['xgpuweb', 'xgpuwebf2p']) {
+            const r = await req('POST', off + '.gssv-play-prod.xboxlive.com', '/v2/login/user', { 'Content-Type': 'application/json', 'x-gssv-client': 'XboxComBrowser', 'Cache-Control': 'no-store, must-revalidate, no-cache' }, { token: x.body.Token, offeringId: off });
+            if (r.status === 200 && r.body && r.body.gsToken) { s = r.body; offering = off; break; }
+            this.log.info('xbox: ' + off + ': HTTP ' + r.status);
+        }
+        if (!s) throw new Error('Xbox Cloud Gaming said no to this account (it needs Game Pass Ultimate, in a country with cloud gaming)');
+        const regions = (s.offeringSettings && s.offeringSettings.regions) || [];
+        const reg = regions.find((g) => g.isDefault) || regions[0];
+        if (!reg) throw new Error('Xbox Cloud Gaming gave no region');
+        this.stream = { token: s.gsToken, base: reg.baseUri.replace(/\/$/, ''), region: reg.name, market: s.market || 'US', offering, until: Date.now() + ((s.durationInSeconds || 3600) - 300) * 1000, regions: regions.map((g) => g.name) };
+        this._set({ signed: true, gt: this.saved.gt || claims.gtg || 'your account', region: reg.name, offering });
+        this.log.info('xbox: signed in as ' + this.saved.gt + ', offering ' + offering + ', region ' + reg.name + ' (' + reg.baseUri + '), market ' + this.stream.market + '; regions: ' + this.stream.regions.join(', '));
+        return this.stream;
+    }
+    _region() { return this.stream ? 'Region: ' + this.stream.region + (this.stream.offering === 'xgpuwebf2p' ? ' (free games only: no Game Pass Ultimate on this account?)' : '') + '.' : ''; }
+    /** a request to the region's Xbox Cloud Gaming server */
+    async _gs(method, p, body) {
+        const s = await this._xbox();
+        const host = s.base.replace(/^https:\/\//, '');
+        return req(method, host, p, { Authorization: 'Bearer ' + s.token, 'Content-Type': 'application/json', 'X-Gssv-Client': 'XboxComBrowser', 'X-MS-Device-Info': deviceInfo() }, body);
+    }
+
+    /* ---------------- step 2: the games, a session ---------------- */
+    async _games(force) {
+        if (this.busy) return;
+        if (this.games && !force && Date.now() - this.gamesAt < 30 * 60000) { this._sendGames(); return; }
+        this.busy = true;
+        try {
+            this._set({ note: 'Getting your cloud games…' });
+            const all = await this._gs('GET', '/v2/titles');
+            if (all.status !== 200 || !all.body || !all.body.results) throw fail('the games', all);
+            const mru = await this._gs('GET', '/v2/titles/mru?mr=25').catch(() => null);
+            const recent = new Map();
+            ((mru && mru.body && mru.body.results) || []).forEach((t, i) => recent.set(t.titleId, i + 1));
+            const titles = all.body.results.filter((t) => t.details && (t.details.hasEntitlement || t.details.isFreeInStore));
+            const byProduct = new Map();
+            titles.forEach((t) => { if (t.details.productId) byProduct.set(t.details.productId, t); });
+            const info = {};
+            const ids = Array.from(byProduct.keys());
+            const s = this.stream;
+            for (let i = 0; i < ids.length; i += 100) {
+                const r = await req('POST', 'catalog.gamepass.com', '/v3/products?market=' + encodeURIComponent(s.market) + '&language=en-GB&hydration=RemoteHighSapphire0', { 'Content-Type': 'application/json', 'ms-cv': '0', 'calling-app-name': 'Xbox Cloud Gaming Web', 'calling-app-version': '26.1.97' }, { Products: ids.slice(i, i + 100) });
+                if (r.status === 200 && r.body && r.body.Products) Object.assign(info, r.body.Products);
+                else this.log.warn('xbox: catalogue: HTTP ' + r.status);
+            }
+            this.games = titles.map((t) => {
+                const c = info[t.details.productId] || {};
+                const img = c.Image_Tile && c.Image_Tile.URL ? c.Image_Tile.URL : c.Image_Poster && c.Image_Poster.URL ? c.Image_Poster.URL : '';
+                return { id: t.titleId, n: c.ProductTitle || t.titleId, img: img ? (img.indexOf('//') === 0 ? 'https:' + img : img) : '', mru: recent.get(t.titleId) || 0 };
+            }).sort((a, b) => (a.mru && b.mru ? a.mru - b.mru : a.mru ? -1 : b.mru ? 1 : a.n.localeCompare(b.n)));
+            this.gamesAt = Date.now();
+            this.log.info('xbox: ' + this.games.length + ' cloud games (' + all.body.results.length + ' listed, ' + recent.size + ' played lately)');
+            this._set({ phase: 'ready', games: this.games.length, note: 'Signed in as ' + this.st.gt + '. ' + this.games.length + ' cloud games. ' + this._region() });
+            this._sendGames();
+        } catch (e) {
+            this.log.warn('xbox: games: ' + e.message);
+            this._set({ note: 'Could not get the games: ' + e.message });
+        } finally { this.busy = false; }
+    }
+    _sendGames() {
+        const g = this.games || [], N = 40, of = Math.max(1, Math.ceil(g.length / N));
+        this.watchers.forEach((p) => { for (let i = 0; i < of; i++) this.arcade.api.send(p, { t: 'xboxgames', part: i, of, list: g.slice(i * N, i * N + N) }); });
+    }
+    /** the Xbox transfer token a session's /connect needs (login.live.com, from the same refresh token) */
+    async _transfer() {
+        await this._access();
+        const r = await req('POST', 'login.live.com', '/oauth20_token.srf', { 'Content-Type': 'application/x-www-form-urlencoded' }, qs.stringify({ client_id: CLIENT, scope: 'service::http://Passport.NET/purpose::PURPOSE_XBOX_CLOUD_CONSOLE_TRANSFER_TOKEN', grant_type: 'refresh_token', refresh_token: this.saved.refresh }));
+        if (r.status !== 200 || !r.body || !r.body.access_token) throw fail('the Xbox transfer token', r);
+        if (r.body.refresh_token) { this.saved.refresh = r.body.refresh_token; this._save(); }
+        return r.body.access_token;
+    }
+    async play(id) {
+        if (!id) return;
+        if (this.session) { this._say('A game is already starting: Stop it first.'); return; }
+        if (!this.arcade.parked()) { this._say('Park the car first.'); return; }
+        const g = (this.games || []).find((x) => x.id === id) || { id, n: id };
+        const ses = this.session = { id: '', path: '', title: g.n, titleId: id, state: 'Asking', at: Date.now() };
+        this.arcade.view = 'xcloud';
+        this._set({ session: { title: g.n, state: 'Asking Xbox for a console…' } });
+        try {
+            const r = await this._gs('POST', '/v5/sessions/cloud/play', {
+                clientSessionId: '', titleId: id, systemUpdateGroup: '', fallbackRegionNames: [], serverId: '',
+                settings: { nanoVersion: 'V3;WebrtcTransport.dll', enableOptionalDataCollection: false, enableTextToSpeech: false, highContrast: 0, locale: 'en-GB', useIceConnection: false, timezoneOffsetMinutes: -new Date().getTimezoneOffset(), sdkType: 'web', osName: 'android' }
+            });
+            if (r.status < 200 || r.status > 299 || !r.body || !r.body.sessionPath) throw fail('starting the game', r);
+            ses.id = r.body.sessionId; ses.path = '/' + r.body.sessionPath.replace(/^\//, '');
+            this.log.info('xbox: session ' + ses.id + ' for ' + g.n + ' (' + id + ')');
+            let connected = false, waitAsked = 0;
+            while (this.session === ses) {
+                const s = await this._gs('GET', ses.path + '/state');
+                if (s.status === 404) throw new Error('Xbox ended the session');
+                const state = s.body && s.body.state;
+                if (state !== ses.state) { ses.state = state; this.log.info('xbox: ' + g.n + ': ' + state); }
+                if (state === 'Provisioning') this._set({ session: { title: g.n, state: 'Getting a console ready…', secs: Math.round((Date.now() - ses.at) / 1000) } });
+                else if (state === 'WaitingForResources') {
+                    if (Date.now() - waitAsked > 30000) {
+                        waitAsked = Date.now();
+                        const w = await this._gs('GET', '/v1/waittime/' + encodeURIComponent(id)).catch(() => null);
+                        ses.wait = w && w.body && w.body.estimatedTotalWaitTimeInSeconds;
+                    }
+                    this._set({ session: { title: g.n, state: 'In the queue for a console' + (ses.wait ? ': about ' + Math.ceil(ses.wait / 60) + ' min' : '') + '…', secs: Math.round((Date.now() - ses.at) / 1000) } });
+                } else if (state === 'ReadyToConnect' && !connected) {
+                    connected = true;
+                    this._set({ session: { title: g.n, state: 'Signing the console in…' } });
+                    const tt = await this._transfer();
+                    const c = await this._gs('POST', ses.path + '/connect', { userToken: tt });
+                    if (c.status < 200 || c.status > 299) throw fail('the console sign-in', c);
+                } else if (state === 'Provisioned') {
+                    const secs = Math.round((Date.now() - ses.at) / 1000);
+                    this.log.info('xbox: ' + g.n + ' ready to stream after ' + secs + ' s');
+                    this._set({ session: { title: g.n, state: 'Ready: a console is running ' + g.n + ' for you (after ' + secs + ' s). The picture, sound and controls are the next step, so the car ends this session now.', ok: true } });
+                    await this._end(ses, 'step 2 done');
+                    return;
+                } else if (state === 'Failed') {
+                    const d = s.body.errorDetails || {};
+                    throw new Error('Xbox could not start it: ' + (d.code || '') + ' ' + (d.message || ''));
+                }
+                await sleep(1000);
+            }
+        } catch (e) {
+            this.log.warn('xbox: ' + g.n + ': ' + e.message);
+            this._set({ session: { title: g.n, state: 'Did not start: ' + e.message, err: true } });
+            await this._end(ses, 'failed');
+        }
+    }
+    async stop(why) {
+        const ses = this.session;
+        if (!ses) return;
+        this._set({ session: { title: ses.title, state: 'Stopping…' } });
+        await this._end(ses, why);
+        this._set({ session: { title: ses.title, state: 'Stopped (' + why + ').' } });
+    }
+    async _end(ses, why) {
+        if (this.session === ses) this.session = null;
+        if (ses.path) {
+            try { const r = await this._gs('DELETE', ses.path); this.log.info('xbox: session ended (' + why + '): HTTP ' + r.status); } catch (e) { this.log.warn('xbox: ending the session: ' + e.message); }
+        }
+    }
+
+    _qr(cv, x, y, side, url) {
+        if (!this.qrM || this.qrM.url !== url) { try { const m = qr.encode(url); this.qrM = { url, m, runs: qr.runs(m) }; } catch (e) { this.qrM = { url, m: null }; } }
+        cv.roundRect(x, y, side, side, 14, '#ffffff');
+        const m = this.qrM.m;
+        if (!m) return;
+        const s = (side - 24) / m.size;
+        this.qrM.runs.forEach((r) => cv.fillRect(x + 12 + r[0] * s, y + 12 + r[1] * s, r[2] * s + 0.6, s + 0.6, '#000000'));
+    }
+    /** the car's screen while signing in or starting a game */
+    render(cv, box, A) {
+        cv.fillRect(box.x, box.y, box.w, box.h, '#0b0b10');
+        const cx = box.x + box.w / 2, green = '#3ccf4e';
+        cv.text('XBOX CLOUD GAMING', box.x + 40, box.y + 70, 34, green, A.T({ font: 'bold' }));
+        const st = this.st, ses = st.session;
+        let y = box.y + 130;
+        const line = (t, size, col) => { cv.text(t, box.x + 40, y, size, col || A.C.txt, A.T({})); y += size + 14; };
+        if (st.phase === 'code' && st.code) {
+            line('On your phone, open microsoft.com/link and enter:', 24);
+            cv.text(st.code, box.x + 40, y + 46, 64, '#ffffff', A.T({ font: 'bold' })); y += 90;
+            line('then sign in with the account that has Game Pass Ultimate.', 22, A.C.dim);
+            this._qr(cv, box.x + box.w - 300, box.y + 70, 240, st.link || 'https://www.microsoft.com/link');
+        } else if (ses) {
+            line(ses.title, 34, '#ffffff');
+            const words = String(ses.state || '').split(' '); let l = '';
+            words.forEach((w) => { if ((l + ' ' + w).length > 70) { line(l, 24, ses.err ? A.C.red : ses.ok ? green : A.C.txt); l = w; } else l = l ? l + ' ' + w : w; });
+            if (l) line(l, 24, ses.err ? A.C.red : ses.ok ? green : A.C.txt);
+            if (ses.secs) line(ses.secs + ' s', 20, A.C.dim);
+        } else {
+            line(st.signed ? 'Signed in as ' + st.gt : 'Not signed in', 28, '#ffffff');
+            if (st.note) line(st.note.slice(0, 110), 20, A.C.dim);
+            line('Use your phone: Retro, then Xbox.', 20, A.C.dim);
+        }
+        const bx = box.x + box.w - 152, by = box.y + box.h - 64;
+        cv.roundRect(bx, by, 132, 44, 22, '#2a2050');
+        cv.text(ses && this.session ? 'Stop' : 'Back', bx + 66, by + 29, 18, A.C.txt, A.T({ align: 'center' }));
+        cv.target(bx, by, 132, 44, () => { if (this.session) this.stop('Stop pressed on the screen'); else this.arcade.view = 'lobby'; }, 'xcloud:back', 20);
+    }
+}
+module.exports = XCloud;

@@ -187,10 +187,37 @@
   body[data-theme=gg] { --scene: linear-gradient(160deg, #24262c, #111216); --pd: #2c2f36; --pdl: #15171b; --pdt: #8a90a0; --pa: #2f6fd6; --pb: #2f6fd6; --pbl: #173a75; --pbt: #fff; --pss: #2c2f36; --pssl: #15171b; --psst: #7fb0ff; --plwg: linear-gradient(90deg, #4d8dff, #ffffff); }
   #rotate { display: none; position: fixed; inset: 0; background: rgba(13,8,32,.92); z-index: 9; align-items: center; justify-content: center; text-align: center; font-weight: 800; font-size: 20px; padding: 30px; }
   @media (orientation: portrait) { body.wide #rotate { display: flex; } }
+  /* Xbox Cloud Gaming (Arcade 0.10.15): sign-in, the cloud games, starting one */
+  #xboxp { display: none; position: fixed; inset: 0; z-index: 50; background: #07120a; color: var(--txt); flex-direction: column; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); gap: 8px; }
+  #xboxp.on { display: flex; }
+  #xboxp .xh { display: flex; align-items: center; gap: 10px; }
+  #xboxp .xh b { flex: 1; color: #3ccf4e; font-size: 20px; letter-spacing: .5px; }
+  #xboxp button { padding: 8px 14px; font-size: 15px; border-color: #1f5a2a; background: #0f2414; }
+  #xboxp button.x1 { background: #107c10; border-color: #107c10; color: #fff; }
+  #xnote { font-size: 14px; opacity: .9; }
+  #xcode { display: none; flex-direction: column; gap: 6px; align-items: flex-start; }
+  #xcode .c { font-size: 34px; font-weight: 900; letter-spacing: 4px; color: #fff; }
+  #xcode a { color: #3ccf4e; font-weight: 800; }
+  #xses { display: none; border: 2px solid #1f5a2a; border-radius: 12px; padding: 8px 10px; font-size: 14px; }
+  #xses b { display: block; font-size: 16px; }
+  #xfind { font: inherit; font-size: 15px; padding: 8px 12px; border-radius: 12px; border: 2px solid #1f5a2a; background: #0f2414; color: var(--txt); }
+  #xlist { flex: 1; overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; align-content: start; }
+  #xlist .g { background: #0f2414; border-radius: 10px; overflow: hidden; font-size: 12px; line-height: 1.2; }
+  #xlist .g img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: #13301a; }
+  #xlist .g div { padding: 5px 6px 7px; }
+  #xlist .g.r div:before { content: '● '; color: #3ccf4e; }
 </style>
 </head>
 <body>
 <div id="top"><i class="mk"></i><div id="dot"></div><div id="who">ANIMOTION Arcade</div><div id="stat">connecting…</div><button id="snd" aria-label="Sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M17 9l5 6M22 9l-5 6"/></svg></button></div>
+<div id="xboxp"><div class="xh"><b>XBOX CLOUD GAMING</b><button id="xsign" class="x1">Sign in</button><button id="xclose">Close</button></div>
+  <div id="xnote">Asking the car…</div>
+  <div id="xcode"><div>Open <a id="xlink" href="https://www.microsoft.com/link" target="_blank" rel="noopener">microsoft.com/link</a> and enter this code, then sign in with the account that has Game Pass Ultimate:</div><div class="c" id="xc"></div><div><button id="xcopy">Copy the code</button> <button id="xcancel">Cancel</button></div></div>
+  <div id="xses"><b id="xst"></b><span id="xss"></span> <button id="xstop" style="margin-top:6px">Stop</button></div>
+  <input id="xfind" type="search" placeholder="Search your cloud games" autocomplete="off" style="display:none">
+  <div id="xlist"></div>
+  <div style="font-size:11px;opacity:.6">Unofficial: it signs in the way the open-source Xbox clients do. The car keeps only its sign-in (Sign out removes it).</div>
+</div>
 <div id="main">
   <div class="view on" id="lobby"><div class="center">
     <h1>ANIMOTION ARCADE</h1>
@@ -206,7 +233,7 @@
         Or a .zip with one of those inside. Up to 32 MB each.<br>
         <span style="opacity:.75">Not yet: Nintendo DS, Genesis / Mega Drive, PlayStation, N64. Sound plays on your phone (the speaker button, top right): party games on each player's phone, a retro game's on one phone (tap "Play game sound here" to have it on yours).</span>
       </div><div id="storeline" style="font-size:13px;opacity:.8"></div>
-      <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button> <button id="xtestbtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Video test</button><pre id="probeout" class="scrollbox" style="display:none"></pre></div>
+      <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button> <button id="xboxbtn" style="margin-top:6px;background:#107c10;border:2px solid #107c10;color:#fff;font-size:13px;padding:6px 14px">Xbox</button> <button id="xtestbtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Video test</button><pre id="probeout" class="scrollbox" style="display:none"></pre></div>
     <div id="dev"><b>For the developer</b><button id="logbtn">Download the Arcade's log</button><div id="logmsg"></div></div>
   </div></div>
 
@@ -341,6 +368,8 @@
     if (m.t === 'cool') { coolUntil = performance.now() + (m.ms || 0); return; }
     if (m.t === 'guessed') { addGuess(m.text, m.ok ? 'ok' : m.close ? 'close' : ''); return; }
     if (m.t === 'romprog') { $('addbar').style.display = 'block'; $('addbar').firstChild.style.width = (m.pct || 0) + '%'; return; }
+    if (m.t === 'xbox') { xboxState(m.st || {}); return; }
+    if (m.t === 'xboxgames') { xboxGames(m); return; }
     if (m.t === 'probe') {
       var po = $('probeout'); po.style.display = 'block'; po.textContent = m.text || '';
       // 0.10.7: links to the car's own network (the Wi-Fi test): plain http, opened as a new page, not fetched
@@ -631,6 +660,47 @@
     clearTimeout(logT); logT = setTimeout(function () { if (logBits || $('logmsg').textContent === 'Asking the car…') logMsg('The car did not answer. Try again in a moment.'); }, 15000);
   });
   $('probebtn').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car…'; send({ t: 'probe' }); });
+  // Xbox Cloud Gaming (Arcade 0.10.15): the car signs in and starts games; this panel shows its state and the games
+  var xst = {}, xgames = [], xparts = {};
+  function xboxState(st) {
+    xst = st;
+    $('xnote').textContent = st.note || (st.signed ? 'Signed in as ' + st.gt : 'Not signed in');
+    var code = st.phase === 'code' && st.code;
+    $('xcode').style.display = code ? 'flex' : 'none';
+    if (code) { $('xc').textContent = st.code; if (st.link) { $('xlink').href = st.link; $('xlink').textContent = st.link.replace(/^https?:\/\/(www\.)?/, ''); } }
+    $('xsign').textContent = st.signed ? 'Sign out' : 'Sign in';
+    $('xsign').style.display = st.phase === 'code' || st.phase === 'xbox' ? 'none' : '';
+    var se = st.session;
+    $('xses').style.display = se ? 'block' : 'none';
+    if (se) { $('xst').textContent = se.title || ''; $('xss').textContent = (se.state || '') + (se.secs ? ' (' + se.secs + ' s)' : ''); $('xstop').style.display = se.ok || se.err || /^Stopped/.test(se.state || '') ? 'none' : ''; }
+    $('xfind').style.display = st.signed && xgames.length ? '' : 'none';
+    if (!st.signed) { xgames = []; xlist(); }
+  }
+  function xboxGames(m) {
+    if (m.part === 0) xparts = {};
+    xparts[m.part] = m.list || [];
+    if (Object.keys(xparts).length < m.of) return;
+    xgames = []; for (var i = 0; i < m.of; i++) xgames = xgames.concat(xparts[i] || []);
+    $('xfind').style.display = xgames.length ? '' : 'none';
+    xlist();
+  }
+  function xlist() {
+    var q = ($('xfind').value || '').toLowerCase(), l = $('xlist'); l.textContent = '';
+    xgames.filter(function (g) { return !q || g.n.toLowerCase().indexOf(q) >= 0; }).slice(0, 150).forEach(function (g) {
+      var d = document.createElement('div'); d.className = 'g' + (g.mru ? ' r' : '');
+      if (g.img) { var im = document.createElement('img'); im.loading = 'lazy'; im.alt = ''; im.onerror = function () { this.style.visibility = 'hidden'; }; im.src = g.img + (g.img.indexOf('?') < 0 ? '?w=208&h=208' : ''); d.appendChild(im); }
+      var t = document.createElement('div'); t.textContent = g.n; d.appendChild(t);
+      d.addEventListener('click', function () { if (confirm('Start ' + g.n + ' on the car? (For now the car only checks that Xbox gives it a console, then ends the session: the picture is the next step.)')) send({ t: 'xbox', a: 'play', id: g.id }); });
+      l.appendChild(d);
+    });
+  }
+  $('xfind').addEventListener('input', xlist);
+  $('xboxbtn').addEventListener('click', function () { $('xboxp').classList.add('on'); send({ t: 'xbox', a: 'open' }); });
+  $('xclose').addEventListener('click', function () { $('xboxp').classList.remove('on'); send({ t: 'xbox', a: 'close' }); });
+  $('xsign').addEventListener('click', function () { if (xst.signed) { if (confirm('Sign out of Xbox on this car?')) send({ t: 'xbox', a: 'signout' }); } else send({ t: 'xbox', a: 'signin' }); });
+  $('xcancel').addEventListener('click', function () { send({ t: 'xbox', a: 'cancel' }); });
+  $('xstop').addEventListener('click', function () { send({ t: 'xbox', a: 'stop' }); });
+  $('xcopy').addEventListener('click', function () { try { navigator.clipboard.writeText(xst.code || ''); $('xcopy').textContent = 'Copied'; } catch (e) {} });
   // the Xbox test (Arcade 0.10.12): the car's video helper decodes a test clip and shows it; its lines come back as 'probe'
   $('xtestbtn').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car for the video test…'; send({ t: 'xtest' }); });
   $('addfile').addEventListener('change', function () {

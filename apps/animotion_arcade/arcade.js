@@ -23,6 +23,7 @@ const Four = require('./four');
 const Tank = require('./tank');
 const Retro = require('./retro');
 const XTest = require('./xtest');
+const XCloud = require('./xcloud');
 const { ClusterHud } = require('./cluster_hud');
 
 const GAMES = [Kart, Sumo, Draw, Golf, Four, Tank];
@@ -43,6 +44,7 @@ class Arcade {
         const host = process.env.MGU_ARCADE_HOST || cfg.host;
         this.link = new Link({ dataDir: ctx.dataDir, log: ctx.log, host, insecure: !!process.env.MGU_ARCADE_HOST, on: (m) => this._event(m) });
         this.retro = new Retro(this);
+        this.xcloud = new XCloud(this);        // Xbox Cloud Gaming (0.10.15): sign-in, the games, a session
         this.xtest = new XTest(this);          // the Xbox test (0.10.12): the video helper decodes a test clip, shown full screen
         this.screens = new ClusterHud(ctx, this.car);       // the game and its score on the cluster, the score and big moments on the HUD
         this.link.start();
@@ -71,7 +73,7 @@ class Arcade {
         };
     }
 
-    stop() { try { this.xtest.stop(); } catch (e) { /* closing */ } try { this.retro.stop(); } catch (e) { /* closing */ } try { this.screens.stop(); } catch (e) { /* closing */ } this.link.stop(); }
+    stop() { try { this.xtest.stop(); this.xcloud.stop('the app closing'); } catch (e) { /* closing */ } try { this.retro.stop(); } catch (e) { /* closing */ } try { this.screens.stop(); } catch (e) { /* closing */ } this.link.stop(); }
     /** Frames a second the screen is drawn at: the Retro games want every frame of theirs. */
     drawFps() { return this.view === 'retro' ? 60 : 30; }
 
@@ -151,6 +153,13 @@ class Arcade {
             if (Date.now() - (this.probedAt || 0) < 5000) return;
             this.probedAt = Date.now();
             require('./probe').check(this.ctx.dataDir, (text, links) => { this.log.info('car check:\n' + text); this.api.send(p, { t: 'probe', text, links: links || [] }); }, (l) => this.log.info(l), this.link && this.link._lookup ? this.link._lookup() : undefined);
+            return;
+        }
+        // Xbox Cloud Gaming (0.10.15): sign-in, games and sessions (xcloud.js); a game starts only parked, from the lobby
+        if (m.t === 'xbox') {
+            if (m.a === 'play' && this.view !== 'lobby' && this.view !== 'xcloud') { this.api.send(p, { t: 'xbox', st: Object.assign({}, this.xcloud.st, { note: 'Go back to the Arcade\'s lobby first (a game is on).' }) }); return; }
+            if (m.a === 'signin' && (this.view === 'lobby' || this.view === 'xcloud')) this.view = 'xcloud';
+            this.xcloud.on(p, m);
             return;
         }
         // the Xbox test (0.10.12): parked, from the lobby; { stop: 1 } ends it
@@ -274,6 +283,7 @@ class Arcade {
             Object.keys(this.players).forEach((p) => this._phoneMode(Number(p)));
         }
         if (this.view === 'xtest' && moving) this.xtest.stop('the car moved');
+        if (moving && this.xcloud.session) this.xcloud.stop('the car moved');
         if (this.view === 'results' && now - this.resultAt > RESULTS_HOLD * 1000) { this.view = 'lobby'; this._lobbyAll(); }
         // a phone away for 2 minutes while the lobby shows gives its place back (it scans again to come back)
         if (this.view === 'lobby' && now - (this.awayCheck || 0) > 5000) {
@@ -317,6 +327,7 @@ class Arcade {
             cv.target(qx, qy, 100, 40, () => this.quit(), 'arc:quit', 20);
         } else if (this.view === 'retro') this.retro.render(cv, box);
         else if (this.view === 'xtest') this.xtest.render(cv, box);
+        else if (this.view === 'xcloud') this.xcloud.render(cv, box, A);
         else if (this.view === 'results' && this.result) this._results(cv, box);
         else this._lobby(cv, box);
         if (!this.parked() && (this.view === 'game' || this.view === 'retro')) A.parkedOverlay(cv, box);
