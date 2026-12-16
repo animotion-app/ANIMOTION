@@ -2,7 +2,7 @@
 /**
  * previews.js - the theme pictures the settings page shows (page.js). Made on the bench by
  * tools/previews.py into hud/previews/<layout>.json ({ big, small }: w, h, z = base64 of the deflated
- * RGBA rows), packed with the rest of hud/ by the build. Each one is inflated on first use and handed to
+ * RGBA rows, or of palette indices with "pal" its colours: rgba()), packed with the rest of hud/ by the build. Each one is inflated on first use and handed to
  * the kit as a pixel image (record.js setImage): the renderer gets it once as a pixmap (renderd.js).
  */
 const zlib = require('zlib');
@@ -17,6 +17,22 @@ const BASE = 0x48500000 + (global.MGU_HUD_DATA ? 0x8000 : 0);
 const cache = Object.create(null);
 let next = 0;
 
+/** A picture's RGBA rows: "z" the deflated RGBA rows, or (with "pal", Dec 16 2026) the deflated rows of palette indices and
+ *  "pal" its colours (base64 of up to 256 RGB triples): a fifth of the size, so the Store's on-car build stays under its
+ *  200 MiB of writes (the owner's photo, 1.9.90: "Failed: the build wrote more than 209715200 bytes"). Null if malformed. */
+function rgba(p) {
+    const raw = zlib.inflateSync(Buffer.from(p.z, 'base64'));
+    if (!p.pal) return raw.length === p.w * p.h * 4 ? raw : null;
+    const pal = Buffer.from(p.pal, 'base64'), n = p.w * p.h;
+    if (raw.length !== n) return null;
+    const px = Buffer.alloc(n * 4);
+    for (let i = 0; i < n; i++) {
+        const k = raw[i] * 3, o = i * 4;
+        px[o] = pal[k] || 0; px[o + 1] = pal[k + 1] || 0; px[o + 2] = pal[k + 2] || 0; px[o + 3] = 255;
+    }
+    return px;
+}
+
 /** { id, w, h } of layout `name`'s picture ('big' or 'small'), or null when there is none. */
 function get(name, size) {
     const key = name + ':' + size;
@@ -25,8 +41,8 @@ function get(name, size) {
     try {
         const p = (data.json('previews/' + name + '.json') || {})[size];
         if (p && p.z) {
-            const px = zlib.inflateSync(Buffer.from(p.z, 'base64'));
-            if (px.length === p.w * p.h * 4) {
+            const px = rgba(p);
+            if (px) {
                 const id = BASE + next++;
                 rec.setImage(id, p.w, p.h, px);
                 out = { id, w: p.w, h: p.h };
@@ -56,8 +72,8 @@ function crop(name, rect) {
             fullPx = null;
             const p = (data.json('previews/' + name + '.json') || {}).full;
             if (p && p.z) {
-                const px = zlib.inflateSync(Buffer.from(p.z, 'base64'));
-                if (px.length === p.w * p.h * 4) fullPx = { name, w: p.w, h: p.h, px };
+                const px = rgba(p);
+                if (px) fullPx = { name, w: p.w, h: p.h, px };
             }
         }
         if (fullPx) {
