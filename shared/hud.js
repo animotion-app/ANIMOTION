@@ -4297,6 +4297,8 @@ class HudApp {
         } else if (w.type === 'gbswarm' || w.type === 'gbroam') {
             // Game Boi Batman's swoop into Sport (shown only while the flock crosses) and the HUD's roaming bats (setting gbkBats)
             c.uniform(ref, 'u_size', [w.w, w.h, w.seed || 0, 0], { type: 'vec4' });
+            // "keep": [x, y, w, h] in target px, a box the bats stay out of (the Batman HUD: BMW's own speed readout)
+            c.uniform(ref, 'u_keep', Array.isArray(w.keep) ? [w.keep[0] - w.x, w.keep[1] - w.y, w.keep[2], w.keep[3]] : [0, 0, 0, 0], { type: 'vec4' });
             if (w.type === 'gbswarm') { c.uniform(ref, 'u_sw', [0, w.hud ? 1 : 0, w.px || 4, 0], { type: 'vec4' }); c.set(ref, { visible: 0 }); x.shown = false; }
             else { c.uniform(ref, 'u_r', [w.n || 2, w.px || 2, 0, 0], { type: 'vec4' }); x.shown = true; }
             x.last = null;
