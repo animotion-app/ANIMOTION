@@ -51,7 +51,7 @@
 #include <dlfcn.h>
 #include "xs_mfx.h"
 
-#define VERSION "0.2.6"
+#define VERSION "0.2.7"
 
 /* ---- the head unit's glibc 2.27: the start of the program and dlopen as that glibc has them ---- */
 #ifndef XS_NATIVE_START

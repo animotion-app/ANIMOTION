@@ -134,7 +134,7 @@ class Arcade {
         if (m.t === 'cping') {
             this.link.send({ to: p, t: 'cpong', k: m.k }, true);
             const r = Number(m.rtt);
-            if (r > 0 && r < 10000) { const st = this.lat[p] || (this.lat[p] = { n: 0, sum: 0, max: 0 }); st.n++; st.sum += r; if (r > st.max) st.max = r; }
+            if (r > 0 && r < 10000) { const st = this.lat[p] || (this.lat[p] = { n: 0, sum: 0, max: 0 }); st.n++; st.sum += r; if (r > st.max) st.max = r; if (m.via) st.via = m.via; }
             return;
         }
         // the Arcade's log, for the developer: player 1's phone asks, the car sends the last ~240 KB in pieces
@@ -156,7 +156,7 @@ class Arcade {
         // a Retro win counted from a phone ("WON +1" / "−" over its gamepad): the score on the cluster and the HUD
         if (m.t === 'tally') { if (this.view === 'retro') this.retro.tallyAdd(p, m.d); return; }
         // 0.10.26: an Xbox game streaming: the phones' gamepads (touch) and controllers (Bluetooth, read by the phone)
-        if ((m.t === 'in' || m.t === 'xpad') && this.view === 'xcloud') { this.xcloud.input(p, m.d); return; }
+        if ((m.t === 'in' || m.t === 'xpad') && this.view === 'xcloud') { this.xcloud.inputMsg(p, m, 'room'); return; }
         if (m.t === 'in') {
             if (this.view === 'retro') { if (this.parked()) this.retro.input(p, m.d); return; }
             if (this.game && this.view === 'game' && this.parked()) this.game.input(p, m.d);
@@ -179,7 +179,8 @@ class Arcade {
             return;
         }
         // the Direct link test (0.10.35): the phone's WebRTC offer, through the video helper
-        if (m.t === 'dl') { this.dltest.on(p, m); return; }
+        // 0.10.36: { use: true }: the phone's link for the controls during an Xbox game (xcloud.js, the helper's dpeer)
+        if (m.t === 'dl') { if (m.use) this.xcloud.dlOn(p, m); else this.dltest.on(p, m); return; }
         // the Xbox test (0.10.12): parked, from the lobby; { stop: 1 } ends it
         if (m.t === 'xtest') {
             if (m.stop) { this.xtest.stop('stopped from the phone'); return; }
@@ -202,7 +203,7 @@ class Arcade {
         try { text = fs.readFileSync(file, 'utf8'); } catch (e) { /* none yet */ }
         if (text.length < KEEP) { try { text = fs.readFileSync(file + '.1', 'utf8') + text; } catch (e) { /* none */ } }
         if (text.length > KEEP) { text = text.slice(text.length - KEEP); text = text.slice(text.indexOf('\n') + 1); }
-        const latest = Object.keys(this.lat).map((k) => 'P' + k + ' ' + Math.round(this.lat[k].sum / Math.max(1, this.lat[k].n)) + ' ms (max ' + Math.round(this.lat[k].max) + ')').join(', ');
+        const latest = Object.keys(this.lat).map((k) => 'P' + k + ' ' + Math.round(this.lat[k].sum / Math.max(1, this.lat[k].n)) + ' ms (max ' + Math.round(this.lat[k].max) + ')' + (this.lat[k].via === 'direct' ? ' on the direct link' : '')).join(', ');
         text = 'ANIMOTION Arcade ' + (spec.version || '') + ' log, sent ' + new Date().toISOString() + (latest ? '\nlink round trip since the last report: ' + latest : '') + '\n\n' + text;
         const n = Math.max(1, Math.ceil(text.length / PIECE));
         for (let i = 0; i < n; i++) this.api.send(p, { t: 'logpart', i, n, text: text.slice(i * PIECE, (i + 1) * PIECE) });

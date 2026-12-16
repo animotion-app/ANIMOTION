@@ -575,9 +575,17 @@ class XCloud {
         case 'stats':
             st.stats = m;
             if (st.n % 5 === 0) this._sndLog(st);
-            if (st.n++ % 5 === 0) this.log.info('xbox: stream ' + m.fps + ' fps, ' + m.kbps + ' kbit/s, ' + m.ms + ' ms a frame, lost ' + m.lost + ' (re-sent ' + (m.resent || 0) + '), dropped ' + m.dropped + (m.qdrop ? ', queue full ' + m.qdrop : '') + (m.reports != null ? ', ' + m.reports + ' frame reports to the console' : '') + (m.apk != null ? ', sound ' + m.apk + ' packets (lost ' + m.alost + ')' : '') + (m.pics ? ', ' + m.pics + ' cluster pictures' : ''));
+            if (st.n++ % 5 === 0) this.log.info('xbox: stream ' + m.fps + ' fps, ' + m.kbps + ' kbit/s, ' + m.ms + ' ms a frame, lost ' + m.lost + ' (re-sent ' + (m.resent || 0) + '), dropped ' + m.dropped + (m.qdrop ? ', queue full ' + m.qdrop : '') + (m.reports != null ? ', ' + m.reports + ' frame reports to the console' : '') + (m.apk != null ? ', sound ' + m.apk + ' packets (lost ' + m.alost + ')' : '') + (m.pics ? ', ' + m.pics + ' cluster pictures' : '') + (st.via ? ', controls ' + st.via.direct + ' direct / ' + st.via.room + ' through the room' + (st.stale ? ' (' + st.stale + ' late ones left out)' : '') : ''));
+            if (st.n % 5 === 1) { st.via = null; st.stale = 0; }
             if (Date.now() - st.at < 15000 || m.dropped) this.arcade.redraw && this.arcade.redraw();
             break;
+        // 0.10.36: the phones' direct links (helper 0.2.7)
+        case 'peer_answer': this.arcade.api.send(m.p, { t: 'dl', a: 'answer', sdp: Buffer.from(m.sdp, 'base64').toString('utf8'), use: true }); break;
+        case 'peer_guess': break;
+        case 'peer_state': if (m.state === 'failed') this.log.info('xbox: P' + m.p + '\'s direct link failed after ' + m.after.toFixed(1) + ' s: the controls stay on the game room'); break;
+        case 'peer_open': this.log.info('xbox: P' + m.p + '\'s controls on a direct link (' + String(m.local).split(' ').slice(4, 6).join(':') + ' <-> ' + String(m.remote).split(' ').slice(4, 6).join(':') + ', ' + m.after.toFixed(1) + ' s)'); break;
+        case 'peer_end': this.log.info('xbox: P' + m.p + '\'s direct link ended (' + m.why + '; ' + m.fwd + ' controller messages on it)'); break;
+        case 'din': { let o = null; try { o = JSON.parse(m.m); } catch (e) { /* not ours */ } if (o && (o.t === 'xpad' || o.t === 'in')) this.inputMsg(m.p, o, 'direct'); break; }
         case 'error': this.log.warn('xbox: helper: ' + m.text); break;
         case 'aud': this._aud(st, m); break;
         case 'wide': break;
@@ -789,6 +797,30 @@ class XCloud {
         if (d.b != null) c.t = d.b | 0;
         if (d.x !== undefined) c.x = Array.isArray(d.x) && d.x.length === 7 ? d.x.map((v) => Number(v) || 0) : null;
         this._padOut(st);
+    }
+    /** 0.10.36: a controller message from a phone, through the game room ('room') or its direct link ('direct'):
+     *  q is the phone's count, so an older one arriving after a newer (the room is slower) is left out */
+    inputMsg(p, m, via) {
+        const st = this.session && this.session.st;
+        if (!st || !m) return;
+        const seq = st.seq || (st.seq = {}), now = Date.now();
+        if (typeof m.q === 'number') {
+            const l = seq[p];
+            if (l && m.q <= l.q && now - l.at < 1500) { st.stale = (st.stale || 0) + 1; return; }
+            seq[p] = { q: m.q, at: now };
+        }
+        const c = st.via || (st.via = { direct: 0, room: 0 });
+        c[via] = (c[via] || 0) + 1;
+        this.input(p, m.d);
+    }
+    /** 0.10.36: a phone's direct link for the controls (its offer, or stop), to the helper while a game streams */
+    dlOn(p, m) {
+        const st = this.session && this.session.st;
+        if (m.a === 'stop') { if (st && st.sock) try { st.sock.write('dpeer_stop ' + p + '\n'); } catch (e) { /* gone */ } return; }
+        if (m.a !== 'offer') return;
+        if (!st || !st.sock || typeof m.sdp !== 'string' || m.sdp.length > 30000) { this.arcade.api.send(p, { t: 'dl', a: 'none', use: true }); return; }
+        try { st.sock.write('dpeer ' + p + ' ' + Buffer.from(m.sdp, 'utf8').toString('base64') + '\n'); } catch (e) { /* gone */ }
+        this.log.info('xbox: P' + p + '\'s phone asks for a direct link (' + ((m.sdp.match(/ typ (host|srflx|relay)/g) || []).map((x) => x.slice(5)).join(', ') || 'no addresses') + ')');
     }
     padGone(p) { if (this.pads && this.pads[p]) { delete this.pads[p]; const st = this.session && this.session.st; if (st && st.sock) this._padOut(st); } }
     _padOut(st) {

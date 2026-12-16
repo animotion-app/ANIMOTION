@@ -378,14 +378,15 @@
    * corner, and goes back to the car with the next ping, for the car's log ---------- */
   var pings = {}, pk = 0, carRtt = 0;      // (the top bar's figure is only phone <-> game room; this one goes to the car and back)
   function showLat() {
-    var e = $('lat'); e.textContent = 'Delay ' + carRtt + ' ms';
-    e.className = carRtt < 90 ? '' : carRtt < 160 ? 'mid' : 'slow';
+    var d = xlLive() && xl.rtt > 0 && performance.now() - xl.rttAt < 4000, v = d ? xl.rtt : carRtt;
+    var e = $('lat'); e.textContent = 'Delay ' + v + ' ms' + (d ? ' · direct' : '');
+    e.className = v < 90 ? '' : v < 160 ? 'mid' : 'slow';
   }
   setInterval(function () {
     if (!document.body.classList.contains('playing')) return;
     var now = performance.now();
     Object.keys(pings).forEach(function (k) { if (now - pings[k] > 10000) delete pings[k]; });
-    pings[++pk] = now; send({ t: 'cping', k: pk, rtt: carRtt });
+    pings[++pk] = now; send({ t: 'cping', k: pk, rtt: xlLive() && xl.rtt > 0 ? xl.rtt : carRtt, via: xlLive() ? 'direct' : 'room' });
   }, 2000);
 
   /* ---------- the Arcade's log, for the developer: player 1 asks, the car sends it in pieces, saved as a file ---------- */
@@ -428,7 +429,7 @@
     if (m.t === 'romprog') { $('addbar').style.display = 'block'; $('addbar').firstChild.style.width = (m.pct || 0) + '%'; return; }
     if (m.t === 'xbox') { xboxState(m.st || {}); return; }
     if (m.t === 'xboxgames') { xboxGames(m); return; }
-    if (m.t === 'dl') { dlMsg(m); return; }
+    if (m.t === 'dl') { if (m.use) xlMsg(m); else dlMsg(m); return; }
     if (m.t === 'probe') {
       var po = $('probeout'); po.style.display = 'block'; po.textContent = m.text || '';
       // 0.10.7: links to the car's own network (the Wi-Fi test): plain http, opened as a new page, not fetched
@@ -453,6 +454,7 @@
     ['lobby', 'wait', 'kart', 'sumo', 'draw', 'guess', 'results', 'golf', 'four', 'tank', 'joy'].forEach(function (v) { $(v).classList.toggle('on', v === id); });
     document.body.classList.toggle('wide', id === 'kart' || id === 'sumo' || id === 'joy');
     mode = id;
+    if (id !== 'joy') xlStop();
     document.body.classList.toggle('playing', /^(joy|kart|sumo)$/.test(id));
     theme(id === 'draw' || id === 'guess' ? 'sketch' : id === 'joy' ? padTheme : /^(kart|sumo|golf|four|tank)$/.test(id) ? id : '');
   }
@@ -489,7 +491,7 @@
       show('joy'); $('padinfo').textContent = (m.text || '') + (m.sub ? '  ·  ' + m.sub : '');
       var extra = String(m.pad || ''); $('joy').classList.toggle('lr', extra.indexOf('lr') >= 0); $('joy').classList.toggle('xy', extra.indexOf('xy') >= 0);
       // 0.10.26: an Xbox game: L and R are the triggers, Select and Start are View and Menu; the Xbox panel steps aside
-      var xb = extra.indexOf('xbox') >= 0, wasXb = joyXbox; joyXbox = xb; $('joy').classList.toggle('xbox', xb);
+      var xb = extra.indexOf('xbox') >= 0, wasXb = joyXbox; joyXbox = xb; $('joy').classList.toggle('xbox', xb); if (xb) xlStart(); else xlStop();
       $$('#joy .bl').forEach(function (e) { e.textContent = xb ? 'LT' : 'L'; }); $$('#joy .br').forEach(function (e) { e.textContent = xb ? 'RT' : 'R'; });
       $$('#joy .sel').forEach(function (e) { e.textContent = xb ? 'VIEW' : 'SELECT'; }); $$('#joy .sta').forEach(function (e) { e.textContent = xb ? 'MENU' : 'START'; });
       if (xb && !wasXb) { $('xboxp').classList.remove('on'); $('xsheet').classList.remove('on'); }
@@ -830,6 +832,65 @@
   $('xfil').addEventListener('click', function () { send({ t: 'xbox', a: 'picture' }); });
   $('xstop').addEventListener('click', function () { send({ t: 'xbox', a: 'stop' }); });
   $('xcopy').addEventListener('click', function () { try { navigator.clipboard.writeText(xst.code || ''); $('xcopy').textContent = 'Copied'; } catch (e) {} });
+  /* 0.10.36: the controls over a direct link while an Xbox game streams (the owner's car, Dec 16: 27 ms there and back
+     on the direct link, 190 ms through the game room). The phone makes it as the Xbox gamepad opens; the car's video
+     helper answers; while it is open every controller message goes on it (numbered, so a late one through the room
+     is left out), else through the room as before. Tried again (up to 5 times a game) if it drops. */
+  var xl = null, xlTries = 0, inQ = 0;
+  function xlLive() { return !!(xl && xl.ch && xl.ch.readyState === 'open'); }
+  function sendIn(o) {
+    o.q = ++inQ;
+    if (xlLive()) { try { xl.ch.send(JSON.stringify(o)); return; } catch (e) {} }
+    send(o);
+  }
+  function xlStart() {
+    if (xl || !window.RTCPeerConnection || !joyXbox) return;
+    if (xlTries >= 5) return;
+    xlTries++;
+    var pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    var ch = pc.createDataChannel('in', { ordered: false, maxRetransmits: 2 });
+    var me = xl = { pc: pc, ch: ch, rtt: 0, rttAt: 0, t: null };
+    ch.onopen = function () {
+      if (xl !== me) return;
+      padSend(true); gpSent = '';                         // the state now, on the link
+      me.t = setInterval(function () { if (xlLive() && xl === me) { try { ch.send('p' + performance.now().toFixed(1)); } catch (e) {} } }, 1000);
+      showLat();
+    };
+    ch.onmessage = function (e) { var d = String(e.data); if (d[0] === 'q') { var t = parseFloat(d.slice(1)); if (t > 0) { me.rtt = Math.round(performance.now() - t); me.rttAt = performance.now(); showLat(); } } };
+    var gone = function () { if (xl !== me) return; xlDrop(); if (joyXbox && mode === 'joy' && !document.hidden) setTimeout(xlStart, 3000); };
+    ch.onclose = gone;
+    pc.oniceconnectionstatechange = function () { if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') gone(); };
+    pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () {
+      return new Promise(function (res) {
+        if (pc.iceGatheringState === 'complete') { res(); return; }
+        var to = setTimeout(res, 2500);
+        pc.onicegatheringstatechange = function () { if (pc.iceGatheringState === 'complete') { clearTimeout(to); res(); } };
+      });
+    }).then(function () {
+      if (xl !== me) return;
+      send({ t: 'dl', a: 'offer', use: true, sdp: pc.localDescription.sdp });
+      me.guard = setTimeout(function () { if (xl === me && !xlLive()) gone(); }, 15000);
+    }).catch(function () { gone(); });
+  }
+  function xlDrop() {
+    var me = xl; xl = null;
+    if (!me) return;
+    clearInterval(me.t); clearTimeout(me.guard);
+    try { me.ch.close(); } catch (e) {}
+    try { me.pc.close(); } catch (e) {}
+    showLat();
+  }
+  function xlStop() {
+    if (xl) { send({ t: 'dl', a: 'stop', use: true }); xlDrop(); }
+    xlTries = 0;
+  }
+  function xlMsg(m) {
+    if (!xl) return;
+    if (m.a === 'answer') xl.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }).catch(function () { xlDrop(); });
+    else if (m.a === 'none') { xlDrop(); xlTries = 5; }       // (no game streaming: nothing to link to)
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && joyXbox && mode === 'joy' && !xlLive()) { xlDrop(); xlStart(); } });
+
   /* 0.10.35: the Direct link test: a WebRTC data channel from this page to the car's video helper, on the car's own
      network (the phone's hotspot) rather than through the game room on the internet; 40 pings timed both ways */
   var dl = null;
@@ -967,7 +1028,7 @@
     var gs = navigator.getGamepads ? navigator.getGamepads() : [], g = null;
     for (var i = 0; i < (gs ? gs.length : 0); i++) if (gs[i] && gs[i].connected) { g = gs[i]; break; }
     if (!g) {
-      if (gpOn) { gpOn = false; $('gpnote').classList.remove('on'); gpBits = 0; if (mode === 'joy') { if (joyXbox) send({ t: 'xpad', d: { x: null } }); else padSend(true); } gpSent = ''; }
+      if (gpOn) { gpOn = false; $('gpnote').classList.remove('on'); gpBits = 0; if (mode === 'joy') { if (joyXbox) sendIn({ t: 'xpad', d: { x: null } }); else padSend(true); } gpSent = ''; }
       return;
     }
     if (!gpOn) { gpOn = true; $('gpnote').classList.add('on'); $('gpnote').textContent = '🎮 ' + String(g.id || 'Controller').replace(/\s*\(.*$/, '').slice(0, 28); }
@@ -985,7 +1046,7 @@
       [[0, 16], [1, 32], [2, 64], [3, 128], [4, 4096], [5, 8192], [8, 8], [9, 4], [10, 16384], [11, 32768], [12, 256], [13, 512], [14, 1024], [15, 2048], [16, 2]].forEach(function (q) { if (B(q[0])) m |= q[1]; });
       var x = [m, Math.round(ax[0] * 32767), Math.round(-ax[1] * 32767), Math.round(ax[2] * 32767), Math.round(-ax[3] * 32767), Math.round(V(6) * 65535), Math.round(V(7) * 65535)];
       var key = x.map(function (q, j) { return j ? Math.round(q / 1024) : q; }).join(',');
-      if ((key !== gpSent && now - gpAt > 8) || now - gpAt > 500) { gpSent = key; gpAt = now; send({ t: 'xpad', d: { x: x } }); }
+      if ((key !== gpSent && now - gpAt > 8) || now - gpAt > 500) { gpSent = key; gpAt = now; sendIn({ t: 'xpad', d: { x: x } }); }
     } else {
       var rb = 0;
       if (B(12) || ax[1] < -0.5) rb |= 1; if (B(13) || ax[1] > 0.5) rb |= 2; if (B(14) || ax[0] < -0.5) rb |= 4; if (B(15) || ax[0] > 0.5) rb |= 8;
@@ -1018,7 +1079,7 @@
     var now = performance.now();
     var bits = padBits | gpBits;
     if (!force && bits === padSent && now - padAt < 400) return;
-    padSent = bits; padAt = now; send({ t: 'in', d: { b: bits } });
+    padSent = bits; padAt = now; sendIn({ t: 'in', d: { b: bits } });
   }
   function padTouch(e) {
     if (e.target && (e.target.id === 'xmenu' || e.target.id === 'pocketb')) return;     // (their own buttons: the tap stays a click)

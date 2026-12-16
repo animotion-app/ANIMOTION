@@ -57,6 +57,8 @@ static void on_video(int id, const char *m, int size, void *u);
 static const char *DC_NAMES[4] = { "chat", "control", "input", "message" };
 static const char *DC_PROTO[4] = { "chatV1", "controlV1", "1.0", "messageV1" };
 static pthread_mutex_t ev_mu = PTHREAD_MUTEX_INITIALIZER;
+/* 0.2.7: the phones' direct links in a stream (peer.c) */
+static void peers_cmd(const char *l); static void peers_tick(void); static void peers_close(void); static char peers_stun[80];
 
 /* ---- small things ---- */
 static int b64dec(const char *s, uint8_t *o, int max) {
@@ -711,6 +713,7 @@ static void drain(void) {
 static void stream_end(const char *why) {
     if (!S.on) return;
     S.on = 0;
+    peers_close();
     if (S.pc > 0) { rtcClosePeerConnection(S.pc); rtcDeletePeerConnection(S.pc); }
     if (S.dec_ok && S.d.close) S.d.close(&S.d);
     if (S.v_open) vf_close(&S.v);
@@ -751,7 +754,7 @@ static int stream_start(const char *line) {
     const char *su = strstr(line, "stun=");
     if (su) {
         size_t k = strcspn(su + 5, " \r\n"); if (k > 60) k = 60;
-        snprintf(stun, sizeof stun, "stun:%.*s", (int)k, su + 5); ice[0] = stun; cfg.iceServers = ice; cfg.iceServersCount = 1;
+        snprintf(stun, sizeof stun, "stun:%.*s", (int)k, su + 5); snprintf(peers_stun, sizeof peers_stun, "%.*s", (int)k, su + 5); ice[0] = stun; cfg.iceServers = ice; cfg.iceServersCount = 1;
     }
     S.pc = rtcCreatePeerConnection(&cfg);
     if (S.pc < 0) { ev_error("could not make the connection"); stream_end("no connection"); return -1; }
@@ -813,6 +816,7 @@ static void stream_cmd(char *l) {
         if (strstr(c, "end-of-candidates")) return;
         if (rtcAddRemoteCandidate(S.pc, c, sp ? sp + 1 : "0") < 0) { char j[400]; jstr(j, sizeof j, c); ev("{\"ev\":\"error\",\"text\":\"a candidate was refused: %s\"}", j); }
     } else if (!strncmp(l, "pad ", 4)) pad_cmd(l + 4);
+    else if (!strncmp(l, "dpeer", 5)) peers_cmd(l);
     else if (!strncmp(l, "audio ", 6)) audio_cmd(l + 6);
     else if (!strncmp(l, "pic ", 4)) pic_cmd(l + 4);
     else if (!strncmp(l, "wide ", 5)) wide_cmd(l + 5);
@@ -823,7 +827,7 @@ static void stream_tick(void) {
     double t = now_s();
     if (S.key_every && t - S.key_every >= 5) { S.key_every = t; S.key_at = 0; key_frame(NULL); }
     else if (S.need_key && t - S.key_at >= 0.3) key_frame("still no key frame");   /* the last request may have been lost too */
-    if (t - S.rr_at >= 1) { S.rr_at = t; rtcp_rr(); rtcp_remb(); }
+    if (t - S.rr_at >= 1) { S.rr_at = t; rtcp_rr(); rtcp_remb(); peers_tick(); }
     if (S.mqn && ms_now() - mq[0][3] > 100) meta_send();
     if (S.pad_set && (S.pad_b || S.pad_ax[0] || S.pad_ax[1] || S.pad_ax[2] || S.pad_ax[3] || S.pad_tr[0] || S.pad_tr[1]) && t - S.pad_at >= 0.1) pad_send();    /* a slow stream's reports don't wait for 6 frames */
     if (t - S.stat_at >= 2) {

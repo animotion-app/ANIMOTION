@@ -38,7 +38,9 @@ class DlTest {
         const s = this.sock = net.createConnection(SOCK);
         let buf = '';
         s.setEncoding('utf8');
-        s.on('connect', () => { s.write('peer\n'); s.write('offer ' + Buffer.from(sdp, 'utf8').toString('base64') + '\n'); });
+        // the offer once the helper is in its peer mode (sent with 'peer', the helper's first read could take part of it)
+        this.offer = Buffer.from(sdp, 'utf8').toString('base64');
+        s.on('connect', () => { s.write('peer\n'); });
         s.on('data', (d) => {
             buf += d;
             let i;
@@ -51,7 +53,7 @@ class DlTest {
     _ev(e) {
         const p = this.p;
         switch (e.ev) {
-        case 'peer_ready': this._car(p, 'The car\'s helper ' + e.version + ' is listening.'); break;
+        case 'peer_ready': this._car(p, 'The car\'s helper ' + e.version + ' is listening.'); if (this.sock && this.offer) { this.sock.write('offer ' + this.offer + '\n'); this.offer = null; } break;
         case 'unknown': case 'error':
             this._car(p, 'Helper: ' + (e.text || 'error') + (/unknown/.test(e.text || '') ? ' (it is older than 0.2.6: update ANIMOTION Video helper in the Store and restart the car)' : ''), true);
             if (/unknown/.test(e.text || '')) this._stop();
