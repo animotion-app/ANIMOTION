@@ -13,7 +13,7 @@
  *   POST /v1/rooms/<id>/send?key=      { m: [messages] } from the car to the phones
  *   POST /v1/rooms/<id>/drop?key=      { p } a player out (0: everyone)
  *   GET  /v1/rooms/<id>/cws?key=       the car's WebSocket (Arcade 0.10.7): the event stream's lines in, and
- *                                      { m: [messages] } / { drop: p } out, on one kept-open connection: no request a
+ *                                      { m: [messages] } / { drop: p } / { ping: 1 } (answered with a keepalive) out, on one kept-open connection: no request a
  *                                      message (each was one: a wait for the last one's answer, and Cloudflare's count)
  *   GET  /v1/rooms/<id>/ws?pid=&name=  a phone's WebSocket
  *   GET  /j/<id>                       the controller page (phone.html)
@@ -136,6 +136,7 @@ export class ArcadeRoom {
                 if (!b) return;
                 if (Array.isArray(b.m)) this.core.carSend(b.m);
                 else if (b.drop !== undefined) this.core.carDrop(Number(b.drop) || 0);
+                else if (b.ping) this.core.keepalive();          // the car's ping (Arcade 0.10.10): its keepalive back at once
             });
             const gone = () => this.core.carGone(id);
             server.addEventListener('close', gone);

@@ -28,6 +28,9 @@ const crypto = require('crypto');
 
 const RETRY_MS = [1000, 2000, 5000, 10000, 20000];
 const QUIET_MS = 40000;          // the room sends a keepalive every 15 s: nothing for 40 s is a dead line
+const WS_QUIET_MS = 30000;       // on the WebSocket the car asks for one every WS_PING_MS: nothing for 30 s, a dead line
+const WS_PING_MS = 10000;        // (0.10.10: the room's own timer didn't reach the car on the WebSocket: "the room said
+                                 // nothing for 40 s" a minute after each open, then a 30-40 s wait for it to come back)
 const BATCH_MS = 25;             // messages to the phones go out together, this often at most
 const WS_BACKLOG = 96 * 1024;    // bytes waiting on the WebSocket: past this, game sound waiting to go is dropped (a
                                  // stalled line: the phone plays on from what it has and catches up)
@@ -117,7 +120,10 @@ class Link {
     _req(method, p, body, onData, cb, lenient) {
         const mod = this.insecure ? http : https;
         const hp = this.host.split(':');
-        const o = { method, host: hp[0], port: hp[1] ? +hp[1] : undefined, path: p, agent: onData ? undefined : this.agent, lookup: this._lookup(), timeout: onData ? QUIET_MS : 15000,
+        // opening the room: a fresh connection (0.10.10: one kept from a minute before can be dead on a phone's hotspot,
+        // and the request then waited out its timeout before the room came back)
+        const fresh = onData || p === '/v1/rooms';
+        const o = { method, host: hp[0], port: hp[1] ? +hp[1] : undefined, path: p, agent: fresh ? undefined : this.agent, lookup: this._lookup(), timeout: onData ? QUIET_MS : p === '/v1/rooms' ? 8000 : 15000,
             headers: { 'User-Agent': 'animotion-arcade', 'Content-Type': 'application/json' } };
         if (lenient) o.rejectUnauthorized = false;
         let req, done = false;
@@ -206,12 +212,14 @@ class Link {
             const want = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
             if (res.headers['sec-websocket-accept'] !== want) { sock.destroy(); notOpened('a bad handshake'); return; }
             done = true; this.req = null; this.wsFails = 0;
-            try { sock.setNoDelay(true); sock.setTimeout(0); } catch (e) { /* fine */ }
+            try { sock.setNoDelay(true); sock.setTimeout(0); sock.setKeepAlive(true, 10000); } catch (e) { /* fine */ }
             const ws = this.ws = { sock, open: true };
             this.state = 'on'; this.tries = 0; this.lineBuf = '';
             this.log.info('arcade: room ' + this.room + ' open (kept-open connection)');
             let buf = head && head.length ? Buffer.from(head) : Buffer.alloc(0), frag = null, quiet = null;
-            const alive = () => { clearTimeout(quiet); quiet = setTimeout(() => { this.log.info('arcade: the room said nothing for 40 s'); try { sock.destroy(); } catch (e) { /* gone */ } }, QUIET_MS); };
+            const alive = () => { clearTimeout(quiet); quiet = setTimeout(() => { this.log.info('arcade: the room said nothing for 30 s'); try { sock.destroy(); } catch (e) { /* gone */ } }, WS_QUIET_MS); };
+            // the car asks the room for its keepalive ('ka' back at once): traffic both ways, whatever the room's timers do
+            const ping = setInterval(() => { if (ws.open) this._wsSend('{"ping":1}'); }, WS_PING_MS);
             const read = () => {
                 for (;;) {
                     if (buf.length < 2) return;
@@ -237,7 +245,7 @@ class Link {
             sock.on('data', (d) => { alive(); buf = buf.length ? Buffer.concat([buf, d]) : d; read(); });
             const gone = () => {
                 if (!ws.open) return;
-                ws.open = false; clearTimeout(quiet);
+                ws.open = false; clearTimeout(quiet); clearInterval(ping);
                 if (this.ws === ws) this.ws = null;
                 if (this.stopped) return;
                 this._fail('room connection closed');
