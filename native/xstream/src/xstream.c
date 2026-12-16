@@ -25,7 +25,8 @@
  *   animotion-xstream [--socket PATH] [--group NAME] [--clip FILE] [--frames FILE] [--user NAME] [--once [ARGS]] [-v]
  *   --once "test secs=5": run one test with its lines on stdout, then exit (the bench, and a check by hand)
  *
- * Built to run on the head unit's glibc 2.27 (tools/build.sh): its own _start, and dlopen pinned to GLIBC_2.2.5.
+ * Built to run on the head unit's glibc 2.27 (tools/build.sh): its own _start, dlopen pinned to GLIBC_2.2.5, and the
+ * head unit's program loader, /lib/ld-linux-x86-64.so.2 (0.1.1: 0.1.0 asked for /lib64's, which the car hasn't).
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -49,7 +50,7 @@
 #include <dlfcn.h>
 #include "xs_mfx.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 
 /* ---- the head unit's glibc 2.27: the start of the program and dlopen as that glibc has them ---- */
 #ifndef XS_NATIVE_START
