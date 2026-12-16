@@ -33,6 +33,10 @@ centred('fuel_v', SPOT.fuel, 104, 'nt_val', '{{fuelPct}}%', { lamp: 'fuel', conn
 centred('fuel_l', SPOT.fuelL, 80, 'nt_label', 'FUEL', { lamp: 'fuel', conn: 1, chars: LABEL });
 centred('oil_v', SPOT.oil, 104, 'nt_val', '{{oil}}°', { lamp: 'oil', conn: 1, chars: VAL });
 centred('oil_l', SPOT.oilL, 80, 'nt_label', 'OIL', { lamp: 'oil', conn: 1, chars: LABEL });
+// the cruise control as BMW's HUD shows it (hud.js "cruise", shared/cruise_paint.js): SET, the set speed in a round sign, the
+// distance bars; over the sea under the Waze window, nothing there while the cruise control is off. In plain figures (the
+// owner's traced font is too ornate at this size); an image layer of its own on the second connection
+W.push({ id: 'cruise', type: 'cruise', class: 'content', z: 12, x: 836, y: 550, w: 248, h: 72, font: 'badge', labelFont: 'head', conn: 1 });
 // the Waze window (BC button): over the sea between the man and the ship; red leaves swirl round it as it opens
 const mapWin = { rect: MAP_RECT, conn: 0, shift: 1, extMs: 1200, winMs: 500, radius: 18, ring: 'ntSpot', glow: true };
 const out = {

@@ -690,6 +690,7 @@ const renderServer = net.createServer((sock) => {
 let child = null;
 let signals = { t: 'signals', mode: 'demo', values: {} };
 let drive = { t: 'drive', value: null };
+let fakeCruise = null;                     // the fake cruise control (POST /cruise), replayed to a restarted app
 let fakeNav = null;                         // the fake route (POST /nav, fake-nav.js), replayed to a restarted app   // the drive mode buttons (FES actualValueModeDrivingExperience), null = car hasn't said
 let restartTimer = null;
 let stopping = false;
@@ -722,6 +723,7 @@ function startApp() {
     const c = child;
     if (drive.value !== null) c.send(drive);
     if (fakeNav) c.send(fakeNav);
+    if (fakeCruise) c.send(fakeCruise);
     const pipe = (stream, level) => {
         let rest = '';
         stream.on('data', (d) => {
@@ -816,6 +818,15 @@ const web = http.createServer(async (req, res) => {
         const b = await body(req);
         signals = { t: 'signals', mode: b.mode === 'manual' ? 'manual' : 'demo', values: b.values || {} };
         if (child) child.send(signals);
+        res.writeHead(204); return res.end();
+    }
+    if (req.method === 'POST' && url === '/cruise') {
+        // the cruise control as the car's display data server sends it (shared/cruise.js): {"look": "active" | "standby" |
+        // "override" | "critical" | "off", "set": 30, "bars": 2, "limit": 30}; replayed to a restarted app
+        const b = await body(req);
+        fakeCruise = { t: 'cruise', v: b || {} };
+        if (child) child.send(fakeCruise);
+        log('info', 'bench: cruise ' + JSON.stringify(fakeCruise.v));
         res.writeHead(204); return res.end();
     }
     if (req.method === 'POST' && url === '/drive') {

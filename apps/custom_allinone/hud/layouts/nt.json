@@ -168,6 +168,19 @@
       "conn": 1,
       "lamp": "oil",
       "chars": "MPHK/FUELOI"
+    },
+    {
+      "id": "cruise",
+      "type": "cruise",
+      "class": "content",
+      "z": 12,
+      "x": 836,
+      "y": 550,
+      "w": 248,
+      "h": 72,
+      "font": "badge",
+      "labelFont": "head",
+      "conn": 1
     }
   ]
 }

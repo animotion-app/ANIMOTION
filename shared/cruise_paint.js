@@ -1,0 +1,111 @@
+'use strict';
+/**
+ * cruise_paint.js - the cluster's cruise control readout, drawn on the CPU (hud.js "cruise" widget, an image widget:
+ * repainted only when what it shows changes, cruise.js). After BMW's own HUD (the owner's photos, Dec 16 2026):
+ *
+ *   SET  ( 30 )  ≡
+ *
+ * "SET" between two thin lines in the state's colour (green while the cruise control holds the speed, grey on standby,
+ * white while the accelerator overrides it, red when critical); the set speed in a round sign, a road sign (cream, red
+ * ring, dark figures) while it is the speed limit the car has read, else a dark disc ringed in the state's colour; the
+ * distance setting as up to four bars, lit from the bottom (BMW's bars ahead of the car). "--" in the sign while no
+ * speed is set. Nothing at all while the cruise control is off.
+ *
+ * paint(W, H, state, opts) -> straight RGBA Buffer (W*H*4). opts: { font (the figures), labelFont ("SET"), fg (rgba,
+ * the text on a dark disc), bars: false (no distance bars) }. state: cruise.js get().
+ */
+const textRaster = require('./hud_text');
+
+const COLORS = {
+    active: [118, 222, 88, 255], standby: [150, 156, 160, 255], override: [235, 235, 228, 255],
+    critical: [238, 62, 48, 255], off: [110, 110, 110, 255],
+};
+const SIGN = { fill: [246, 240, 224, 255], ring: [214, 38, 34, 255], ink: [28, 26, 24, 255] };
+const DISC = [6, 8, 10, 170];
+const WHITE = [240, 240, 236, 255];
+
+/** Source-over of one colour at coverage a (0..1) onto pixel o. */
+function over(buf, o, c, a) {
+    a *= c[3] / 255;
+    if (a <= 0) return;
+    const ba = buf[o + 3] / 255, outA = a + ba * (1 - a);
+    for (let k = 0; k < 3; k++) buf[o + k] = Math.round((c[k] * a + buf[o + k] * ba * (1 - a)) / outA);
+    buf[o + 3] = Math.round(outA * 255);
+}
+
+/** A filled disc (cx, cy, r) and a ring inside its edge (width rw), antialiased. */
+function disc(buf, W, H, cx, cy, r, fill, ring, rw) {
+    const x0 = Math.max(0, Math.floor(cx - r - 1)), x1 = Math.min(W - 1, Math.ceil(cx + r + 1));
+    const y0 = Math.max(0, Math.floor(cy - r - 1)), y1 = Math.min(H - 1, Math.ceil(cy + r + 1));
+    for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+            const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+            const cov = Math.min(1, Math.max(0, r - d + 0.5));
+            if (cov <= 0) continue;
+            const o = (y * W + x) * 4;
+            over(buf, o, fill, cov);
+            if (ring && rw > 0) over(buf, o, ring, cov * Math.min(1, Math.max(0, d - (r - rw) + 0.5)));
+        }
+    }
+}
+
+/** A filled rectangle, x and widths may be fractional (soft edges). */
+function rect(buf, W, H, x, y, w, h, c) {
+    for (let py = Math.max(0, Math.floor(y)); py < Math.min(H, Math.ceil(y + h)); py++) {
+        const cy = Math.min(py + 1, y + h) - Math.max(py, y);
+        for (let px = Math.max(0, Math.floor(x)); px < Math.min(W, Math.ceil(x + w)); px++) {
+            const cx = Math.min(px + 1, x + w) - Math.max(px, x);
+            if (cx > 0 && cy > 0) over(buf, (py * W + px) * 4, c, cx * cy);
+        }
+    }
+}
+
+/** Text in colour c, its cell centred on cy, horizontally centred on cx (or left at cx with align 'left'). */
+function text(buf, W, H, s, font, cx, cy, c, align) {
+    const f = textRaster.loadFont(font);
+    const tw = Math.ceil(textRaster.measure(s, font, 0));
+    const x = Math.round(align === 'left' ? cx : cx - tw / 2), y = Math.round(cy - f.metrics.cellHeight / 2);
+    const m = textRaster.mask(W, H, s, { font, align: 'left', offsetY: y, x, spacing: 0 });
+    for (let i = 0; i < m.length; i++) if (m[i]) over(buf, i * 4, c, m[i] / 255);
+    return tw;
+}
+
+function paint(W, H, st, opts) {
+    const o = opts || {}, buf = Buffer.alloc(W * H * 4, 0);
+    if (!st || !st.on) return buf;
+    const col = COLORS[st.look] || COLORS.off, fg = o.fg || WHITE;
+    const font = o.font || 'badge', labelFont = o.labelFont || 'head';
+    const bars = o.bars !== false;
+    // the parts, left to right: "SET", the sign, the bars; the sign as big as the height allows
+    const R = Math.floor(H / 2) - 2, cy = H / 2;
+    const lw = Math.ceil(textRaster.measure('SET', labelFont, 0));
+    const gap = Math.round(H * 0.14), bw = bars ? Math.round(H * 0.42) : 0;
+    const total = lw + gap + 2 * R + (bars ? gap + bw : 0);
+    let x = Math.max(0, Math.round((W - total) / 2));
+    // SET between two lines
+    const lh = Math.max(2, Math.round(H * 0.035)), cell = textRaster.loadFont(labelFont).metrics.cellHeight;
+    text(buf, W, H, 'SET', labelFont, x, cy, fg, 'left');
+    rect(buf, W, H, x, cy - cell / 2 - lh - 2, lw, lh, col);
+    rect(buf, W, H, x, cy + cell / 2 + 2, lw, lh, col);
+    x += lw + gap;
+    // the sign
+    const scx = x + R, sign = st.atLimit;
+    if (sign) disc(buf, W, H, scx, cy, R, SIGN.fill, SIGN.ring, Math.max(3, R * 0.2));
+    else disc(buf, W, H, scx, cy, R, DISC, col, Math.max(2, R * 0.12));
+    const s = st.set !== null && st.set !== undefined ? String(st.set) : '--';
+    text(buf, W, H, s, font, scx, cy, sign ? SIGN.ink : fg);
+    x += 2 * R;
+    // the distance bars: four, widest at the bottom, lit from the bottom up to the setting
+    if (bars) {
+        x += gap;
+        const bh = Math.max(3, Math.round(H * 0.09)), step = bh + Math.max(3, Math.round(H * 0.07));
+        const bcol = COLORS[st.barsLook] || col, dim = [bcol[0], bcol[1], bcol[2], 60];
+        for (let i = 0; i < 4; i++) {
+            const by = cy + 1.5 * step - i * step - bh / 2, inset = i * bw * 0.09;
+            rect(buf, W, H, x + inset, by, bw - 2 * inset, bh, i < st.bars ? bcol : dim);
+        }
+    }
+    return buf;
+}
+
+module.exports = { paint, COLORS, WHITE };

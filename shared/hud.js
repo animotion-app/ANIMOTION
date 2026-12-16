@@ -99,6 +99,11 @@
  *             window is cut see-through while "holeWhen" is on ("hole", "holeInset", "holeRadius" as fill)
  *   segbar    effect layer; "max" segments, the first round(signal) lit (e.g. "setupLevel:engine"), "slant" px
  *   icon      image layer; a line icon from icons.js ("icon": gauge, shock, wheel, cog, stack, therm, oilcan, fuel)
+ *   cruise    image layer; the cruise control as BMW's own HUD shows it (cruise.js, cruise_paint.js): SET between two lines,
+ *             the set speed in a round sign (a road sign while it is the speed limit the car has read), the distance bars;
+ *             green while it holds the speed, grey on standby; nothing while the cruise control is off. Repainted only when
+ *             that changes. "font" the figures, "labelFont" SET (both need their characters), "color" a theme role for
+ *             the text (BMW's white without it: a theme's fg can be dark ink), "bars": false leaves the distance bars out. About 3.3:1 wide (220x66).
  *   arc also takes "start" and "sweep" in degrees (clockwise from 12 o'clock; negative = anticlockwise)
  *   grid      calibration: effect layer of lines every "step" px (brighter every "major" steps)
  *   gridlabels  calibration: image layer, "x/y" at every "step" px (only the labels are uploaded)
@@ -298,6 +303,8 @@ const ShiftScore = require('./shift_score');
 const visible = require('./visible');
 const sun = require('./sun');
 const textRaster = require('./hud_text');
+const cruise = require('./cruise');               // the cruise control as BMW's HUD shows it ("cruise" widget)
+const cruisePaint = require('./cruise_paint');
 const { paintIcon } = require('./icons');
 const shaders = require('./shaders');
 const calibration = require('./calibration');
@@ -346,7 +353,7 @@ const CLAIM_MS = 1000;
 
 const BOOST_SCALE = { factor: 0.01, offset: 0, invalid: 255 }; // see header comment
 // the widget types drawn as pixels (image layers, packed into sheets unless "own": true); the rest are shaders
-const IMAGE_TYPES = { text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true, scpic: true };
+const IMAGE_TYPES = { cruise: true, text: true, scale: true, stripe: true, badge: true, gridlabels: true, icon: true, swatchimg: true, nav: true, garland: true, artimg: true, scpic: true };
 const TIME_TYPES = { mariosky: true, mariogl: true, mariogr: true };   // effects that take u_time from the renderer's clock
 // Room for the car's messages ("msgRoom", on by default, cluster only): BMW shows its pop-ups (seatbelt, doors, Check Control)
 // at the bottom centre of the cluster, over the top of its strip. The app gets no signal when one shows, so every layer
@@ -4176,6 +4183,7 @@ class HudApp {
         else if (w.type === 'nav') this._navCreate(x);
         else if (w.type === 'garland') { x.tw = new Garland.Twinkle(w); this._blit(x, null, Garland.paint(w, x.tw.lvl, null)); }
         else if (w.type === 'icon') this._blit(x, null, paintIcon(w.icon, w.w, w.h, color(t, w.color || 'fg')));
+        else if (w.type === 'cruise') { x.last = null; this._cruisePaint(x, true); }
         else if (w.type === 'scpic') this._scPicPaint(x);
         else if (w.type === 'scframe') {
             c.uniform(ref, 'u_scsize', [w.w, w.h]);
@@ -5204,6 +5212,7 @@ class HudApp {
             x.c.uniform(x.ref, 'u_gc', g.gc, { type: 'vec4' });
             x.c.uniform(x.ref, 'u_gl', g.gl, { type: 'vec4' });
         } else if (w.type === 'nav') this._navUpdate(x, now, force);
+        else if (w.type === 'cruise') this._cruisePaint(x, force);
         else if (w.type === 'garland') this._garlandTick(x, now);
         else if (w.type === 'text') {
             if (!force && now - x.lastPaint < (w.rate || TEXT_MS)) return;
@@ -5839,6 +5848,15 @@ class HudApp {
     }
 
     /** A rounded tag: fill in the tone colour (bright for a fresh grade), text centred on it. Empty text: nothing. */
+    /** The cruise control readout ("cruise" widget, cruise_paint.js): painted again only when what it shows changes. */
+    _cruisePaint(x, force) {
+        const w = x.w, st = cruise.get(), fg = w.color ? color(this.theme, w.color) : cruisePaint.WHITE;   // BMW's white unless the layout says
+        const k = (st.on ? [st.look, st.set, st.bars, st.barsLook, st.atLimit].join('|') : 'off') + '|' + fg.join(',');
+        if (!force && k === x.last) return;
+        x.last = k;
+        this._blitDiff(x, cruisePaint.paint(w.w, w.h, st, { font: w.font, labelFont: w.labelFont, fg, bars: w.bars }));
+    }
+
     _paintBadge(w, s, tone, fresh) {
         const W = w.w, H = w.h, buf = Buffer.alloc(W * H * 4, 0);
         if (!s) return buf;

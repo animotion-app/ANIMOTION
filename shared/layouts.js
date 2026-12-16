@@ -15,6 +15,7 @@ const sensors = require('./sensors');
 
 const TYPES = {
     text: ['text', 'font'],
+    cruise: [],                              // the cruise control readout (cruise_paint.js): "font" the figures, "labelFont" SET
     scale: ['font'],
     stripe: [],
     shiftbar: [],
