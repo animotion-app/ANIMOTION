@@ -890,7 +890,9 @@
     else for (i = 0; i < n; i++) { var v = UNMU[bin.charCodeAt(i)], w = i + 1 < n ? UNMU[bin.charCodeAt(i + 1)] : v; ch[2 * i] = v; ch[2 * i + 1] = (v + w) * 0.5; }
     var now = a.currentTime, lead = gAt - now;
     if (lead < 0.02) {
-      if (gStats.n && now - gAt < 2) { gStats.dry++; GLEAD = Math.min(0.35, GLEAD + 0.05); }   // (not after a pause: a gap)
+      // (not after a pause: a gap). 0.10.18: up to 0.8 s, 0.1 s a gap (the car's log: the line to the phone's hotspot
+      // stalled 1-4 s at times, and 0.35 s ran dry: the sound cut out)
+      if (gStats.n && now - gAt < 2) { gStats.dry++; GLEAD = Math.min(0.8, GLEAD + 0.1); }
       gDryAt = now; gAt = now + GLEAD; lead = GLEAD;
     }
     else if (lead > 1.5) { gAt = now + GLEAD; lead = GLEAD; gAvg = GLEAD; }      // far behind (the phone was asleep): catch up

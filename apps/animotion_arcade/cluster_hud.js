@@ -129,6 +129,30 @@ function toI420(src, w, h, out) {
     return out;
 }
 
+/** 0.10.18: the picture made k times bigger (each console pixel k x k) as I420, for a video drawn at its frame's size:
+ *  colours from each console pixel (per 2 x 2 block, its top-left's), so k even keeps them exact */
+function toI420Scaled(src, w, h, k, out, yN, uN, vN) {
+    const n = w * h;
+    for (let i = 0, j = 0; i < n; i++, j += 4) {
+        const r = src[j], g = src[j + 1], b = src[j + 2];
+        yN[i] = (77 * r + 150 * g + 29 * b) >> 8;
+        const u = ((-43 * r - 85 * g + 128 * b) >> 8) + 128, v = ((128 * r - 107 * g - 21 * b) >> 8) + 128;
+        uN[i] = u < 0 ? 0 : u > 255 ? 255 : u; vN[i] = v < 0 ? 0 : v > 255 ? 255 : v;
+    }
+    const W = w * k, H = h * k, cw = W >> 1, ub = W * H, vb = ub + cw * (H >> 1);
+    for (let y = 0; y < h; y++) {
+        const d = y * k * W, s = y * w;
+        for (let x = 0; x < w; x++) { const c = yN[s + x]; for (let i = 0, o = d + x * k; i < k; i++) out[o + i] = c; }
+        for (let i = 1; i < k; i++) out.copyWithin(d + i * W, d, d + W);
+    }
+    for (let cy = 0; cy < (H >> 1); cy++) {
+        const s = ((cy * 2 / k) | 0) * w, d = cy * cw;
+        for (let cx = 0; cx < cw; cx++) { const m = s + ((cx * 2 / k) | 0); out[ub + d + cx] = uN[m]; out[vb + d + cx] = vN[m]; }
+    }
+    return out;
+}
+const SHARE_MAX = 260000;            // the shared video's pixels at most (the app makes each frame k times bigger itself)
+
 class ClusterHud {
     /** car: the kit's Car (speed and gear), for the parked check. */
     constructor(ctx, car) {
@@ -226,7 +250,13 @@ class ClusterHud {
             this.log.warn('cluster & HUD: ' + k + ' refused: ' + reason + ' (not asked again for a minute)');
             if (this.L[k]) this.L[k] = 0;
             if (k === 'panel') this.panelKey = '';
-            if (k === 'video') this.vid = null;
+            if (k === 'video') {
+                this.vid = null;
+                // 0.10.18: the display holds 2 videos' buffers (ANIMOTION's own cluster takes them: the car's log); past
+                // that a video only shares one drawn at its frame's size at an even place, so the game goes again that
+                // way, at once (cluster-render PROTOCOL.md, video layers)
+                if (/video buffers/.test(reason) && !this.vidShare) { this.vidShare = true; delete this.failed.video; this.log.info('cluster & HUD: the game again as a video at its own size (it shares the cluster\'s video buffer)'); }
+            }
             if (k === 'hud') { this.hudKey = ''; this.flash1 = null; }
         });
         this.c.connect();
@@ -293,18 +323,32 @@ class ClusterHud {
         px.copy(this.panelPx);
     }
     _video(v, r, now) {
-        const key = v.w + 'x' + v.h + '@' + r.x + ',' + r.y + ',' + r.w + ',' + r.h;
+        const key = v.w + 'x' + v.h + '@' + r.x + ',' + r.y + ',' + r.w + ',' + r.h + (this.vidShare ? ':share' : '');
         if (this.vid !== key) {
             this._drop('video');
-            if (v.w % 4 || v.h % 2) { this._say('vsize', 'cluster & HUD: a ' + v.w + 'x' + v.h + ' picture can\'t be a video (width a multiple of 4, height even)', 'warn'); return; }
+            let L;
+            if (this.vidShare) {
+                // its own size: the biggest whole k that fits the rect (and the pixel cap), width a multiple of 4,
+                // height even, at an even place in the middle of the rect
+                let k = Math.max(1, Math.floor(Math.min(r.w / v.w, r.h / v.h)));
+                while (k > 1 && (v.w * k * v.h * k > SHARE_MAX || (v.w * k) % 4 || (v.h * k) % 2)) k--;
+                const W = v.w * k, H = v.h * k;
+                if (W % 4 || H % 2) { this._say('vsize', 'cluster & HUD: a ' + v.w + 'x' + v.h + ' picture can\'t be a shared video', 'warn'); return; }
+                L = { x: Math.round((r.x + (r.w - W) / 2) / 2) * 2, y: Math.round((r.y + (r.h - H) / 2) / 2) * 2, w: W, h: H, vw: W, vh: H, k };
+            } else {
+                if (v.w % 4 || v.h % 2) { this._say('vsize', 'cluster & HUD: a ' + v.w + 'x' + v.h + ' picture can\'t be a video (width a multiple of 4, height even)', 'warn'); return; }
+                L = { x: r.x, y: r.y, w: r.w, h: r.h, vw: v.w, vh: v.h, k: 0 };
+            }
             // stall_ms: the service's longest (600 s, it refuses 0: the car's log of 0.10.1), so a game standing still keeps its picture
-            this.L.video = this.c.video({ target: 'panel', klass: 'overlay', z: 890, x: r.x, y: r.y, w: r.w, h: r.h, vw: v.w, vh: v.h, fps: 20, stall_ms: 600000 });
+            this.L.video = this.c.video({ target: 'panel', klass: 'overlay', z: 890, x: L.x, y: L.y, w: L.w, h: L.h, vw: L.vw, vh: L.vh, fps: 20, stall_ms: 600000 });
             if (!this.L.video) return;
-            this.vid = key; this.vidN = -1; this.atlas = new Uint8Array(v.w * v.h * 3 / 2); this.rate = RATE_START; this.keptUp = 0;
-            this.log.info('cluster & HUD: the game on the cluster ' + RATES[this.rate] + ' times a second to start');
+            this.vid = key; this.vidK = L.k; this.vidN = -1; this.atlas = new Uint8Array(L.vw * L.vh * 3 / 2); this.rate = RATE_START; this.keptUp = 0;
+            if (L.k) { const n = v.w * v.h; this.vidYUV = [new Uint8Array(n), new Uint8Array(n), new Uint8Array(n)]; this.atlasB = Buffer.from(this.atlas.buffer); }
+            this.log.info('cluster & HUD: the game on the cluster ' + RATES[this.rate] + ' times a second to start' + (L.k ? ' (' + L.vw + 'x' + L.vh + ', ' + L.k + ' times its size, sharing the video buffer)' : ''));
         }
         if (v.n === this.vidN || now - this.vidAt < 1000 / RATES[this.rate] - 4 || !v.rgba) return;
         this.vidN = v.n; this.vidAt = now;
+        if (this.vidK) { const q = this.vidYUV; toI420Scaled(v.rgba, v.w, v.h, this.vidK, this.atlasB, q[0], q[1], q[2]); this.c.frame(this.L.video, this.atlasB, v.n); return; }
         this.c.frame(this.L.video, Buffer.from(toI420(v.rgba, v.w, v.h, this.atlas).buffer), v.n);
     }
     /** The game's picture shrunk to BLUR_W x BLUR_H (its middle, shaped like the cluster), softened and darkened:
@@ -489,4 +533,4 @@ function drawFlash(cv, f, small) {
     if (f.sub) cv.text(fit(cv, f.sub, W - 36, small ? 18 : 22), W / 2, ty + (small ? 30 : 36), small ? 18 : 22, '#ffffff', T({ align: 'center' }));
 }
 
-module.exports = { ClusterHud, sizeOf, fitGame, toI420, drawBoard, drawSide, drawHudScore, drawFlash, GAME_BOX, SIDE, CENTRE, HUD_STD, HUD_SMALL, PANEL_H };
+module.exports = { ClusterHud, sizeOf, fitGame, toI420, toI420Scaled, drawBoard, drawSide, drawHudScore, drawFlash, GAME_BOX, SIDE, CENTRE, HUD_STD, HUD_SMALL, PANEL_H };
