@@ -217,10 +217,7 @@ class Page {
         for (let sy = 0; sy < h; sy += 6) cv.fillRect(0, sy, W, 2, '#ffffff05');
         const on = this.hud.activeName && this.hud.activeName !== 'off';
         const dd = this.hud.car && this.hud.car.data(), demo = dd && dd.demo;
-        G.frame(cv, this.theme(), [], -1, [
-            demo ? { text: dd.demoShow ? 'DEMO' : 'DEMO DATA', color: '#ffb020' } : null,
-            { text: on ? 'ON THE ' + this.cfg.what.toUpperCase() : this.cfg.what.toUpperCase() + ' OFF', color: on ? '#3ddc84' : C.dim },
-        ]);
+        G.frame(cv, this.theme(), [], -1, []);      // the badges are on the page, beside Play demo (demoButton)
         this.safetyNotes();
         // the page under an open list takes no taps: the list (and a tap beside it to close) does
         const target = cv.target;
@@ -228,7 +225,8 @@ class Page {
         this.rail(cv, bottom);
         const body = { look: this.lookTab, readouts: this.readoutsTab, position: this.positionTab, map: this.mapTab, colours: this.coloursTab, bmw: this.bmwTab, badge: this.badgeTab, alerts: this.alertsTab, gmeter: this.gmeterTab, settings: this.settingsTab, phone: this.phoneTab, screens: this.screensTab }[this.tab];
         if (body) body.call(this, cv, bottom);
-        this.demoButton(cv);
+        this.demoButton(cv, [demo ? { text: dd.demoShow ? 'DEMO' : 'DEMO DATA', color: '#ffb020' } : null,
+            { text: on ? 'ON THE ' + this.cfg.what.toUpperCase() : this.cfg.what.toUpperCase() + ' OFF', color: on ? '#3ddc84' : C.dim }]);
         cv.target = target;
         if (this.picker) this.drawPicker(cv, bottom);
         if (this.confirm) this.drawConfirm(cv, bottom);
@@ -275,12 +273,31 @@ class Page {
      * "Play demo", top right on every tab: about a minute of a scripted drive on the real HUD / cluster
      * (hud.playDemo, demo_script.js), only while the car stands; "Stop demo" while it plays.
      */
-    demoButton(cv) {
+    demoButton(cv, badges) {
         const hud = this.hud;
-        if (!hud.playDemo) return;
-        const playing = hud.demoPlaying(), why = playing ? null : hud.demoBlocked();
+        const playing = hud.playDemo ? hud.demoPlaying() : false, why = playing || !hud.playDemo ? null : hud.demoBlocked();
         const text = playing ? 'Stop demo' : 'Play demo', h = 36, y = 44;
-        const w = cv.textWidth(text, 16, { font: 'bold', literal: true }) + 62, x = CR - w;
+        const w = hud.playDemo ? cv.textWidth(text, 16, { font: 'bold', literal: true }) + 62 : 0, x = CR - w;
+        // left of it, the "Settings" button and the badges (ON THE CLUSTER, DEMO DATA), once in BMW's title bar (the owner, Dec 16
+        // 2026: "move settings and on the cluster next to play demo"; the kit leaves BMW's bar clear: app.json "header": "bmw")
+        let lx = x - (w ? 12 : 0);
+        const sw = cv.textWidth('Settings', 15, { font: 'bold', literal: true }) + 54, onSettings = !this.cfg.host && this.tab === 'settings';
+        lx -= sw;
+        cv.roundRect(lx, y, sw, h, h / 2, onSettings ? C.blue : '#ffffff14');
+        cv.strokeRoundRect(lx, y, sw, h, h / 2, 1, A(C.blueHi, 0.45));
+        const gx = lx + 20, gy = y + h / 2;
+        cv.circle(gx, gy, 7, '#ffffff'); cv.circle(gx, gy, 3, onSettings ? C.blue : '#2a1f5c');
+        for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; cv.circle(gx + Math.cos(a) * 8, gy + Math.sin(a) * 8, 2.2, '#ffffff'); }
+        cv.text('Settings', lx + 34 + (sw - 34) / 2 - 6, y + 24, 15, '#ffffff', { align: 'center', font: 'bold', literal: true });
+        cv.target(lx, y, sw, h, () => this.openSettings(), 'page:settings', h / 2);
+        (badges || []).filter(Boolean).forEach((b) => {
+            const bw = cv.textWidth(b.text, 13, { font: 'bold', literal: true }) + 24, bh = 26;
+            lx -= bw + 10;
+            cv.roundRect(lx, y + (h - bh) / 2, bw, bh, 6, A(b.color, 0.16));
+            cv.strokeRoundRect(lx, y + (h - bh) / 2, bw, bh, 6, 1, A(b.color, 0.5));
+            cv.text(b.text, lx + bw / 2, y + (h - bh) / 2 + 18, 13, b.color, { align: 'center', font: 'bold', literal: true });
+        });
+        if (!hud.playDemo) return;
         cv.roundRect(x, y, w, h, h / 2, playing ? '#ffffff14' : why ? '#ffffff12' : C.blue);
         if (playing) cv.strokeRoundRect(x, y, w, h, h / 2, 1, A(C.blueHi, 0.6));
         const ic = why ? C.dim : '#ffffff', ix = x + 22, iy = y + h / 2;
@@ -291,8 +308,16 @@ class Page {
         const info = playing ? 'Playing on the ' + what + ' · ' + Math.ceil(hud.demoLeft() / 1000) + ' s'
             : why === 'moving' ? 'Stop the car to play the demo' : why === 'off' ? 'Pick a ' + (what === 'HUD' ? 'layout' : 'theme') + ' to play the demo'
                 : why ? 'The ' + what + ' is not drawing yet' : '';
-        if (info) cv.text(info, x - 16, y + 24, 15, playing ? C.blueHi : C.dim, { align: 'right', literal: true });
+        if (info) cv.text(info, CR, y + h + 18, 13, playing ? C.blueHi : C.dim, { align: 'right', literal: true });      // under the row
         if (!why) cv.target(x, y, w, h, () => { if (hud.demoPlaying()) hud.stopDemo(); else hud.playDemo(); this.kick(); }, 'demo:play', h / 2);
+    }
+
+    /** The page's own Settings tab (General / Cluster / HUD): on the cluster's page, also from the HUD's (its host). */
+    openSettings() {
+        const p = this.cfg.host || this;
+        if (p.cfg.screens && p.cfg.screens.open) p.cfg.screens.close();
+        if (this.cfg.host) this.cfg.host.guestOn = false;
+        p.guestOn = false; p.picker = null; p.tab = 'settings'; p.kick();
     }
 
     rail(cv, bottom) {
@@ -754,8 +779,9 @@ class Page {
             this.qrM.runs.forEach(([x, y, n]) => cv.fillRect(ox + x * s, oy + y * s, n * s + 0.6, s + 0.6, '#000000'));
         }
         const rx = x0 + side + 40, rw = CR - rx;
-        label(cv, rx, 82, 'Send from your phone to');
-        if (links.length > 1) { let cx = rx + cv.textWidth('SEND FROM YOUR PHONE TO', 14, { literal: true }) + 20; links.forEach((l) => { cx += miniChip(cv, cx, 82 - 19, l.name, l === L, () => { this.phoneT = l.id; this.kick(); }, 'phone:t:' + l.id) + 8; }); }
+        // "Send to" (was "Send from your phone to"): its chips end clear of the badges and Settings beside Play demo (1.9.97)
+        label(cv, rx, 82, 'Send to');
+        if (links.length > 1) { let cx = rx + cv.textWidth('SEND TO', 14, { literal: true }) + 20; links.forEach((l) => { cx += miniChip(cv, cx, 82 - 19, l.name, l === L, () => { this.phoneT = l.id; this.kick(); }, 'phone:t:' + l.id) + 8; }); }
         cv.text('Scan the code with your phone\'s camera', rx, 124, 24, C.text, { font: 'bold', literal: true });
         const st = relay.state === 'on' ? ['The car is online: ready', C.live] : relay.state === 'offline' ? ['The car is offline: Store, Settings, Wi-Fi', '#e0a340']
             : relay.state === 'error' ? ['Not connected: ' + relay.why, '#e0a340'] : ['Connecting...', C.dim];

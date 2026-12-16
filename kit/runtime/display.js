@@ -19,7 +19,8 @@
  *             letters, its status: radio station, phone signal, clock, mic, profile); the app's
  *             page tabs and badges (G.frame), if any, sit at its right, just before the status
  *             icons ("header": "own" in the screen's app.json entry: the kit's old compact header
- *             with the app's name over the HMI's title). At the bottom a slim 48 px button bar drawn by the kit in
+ *             with the app's name over the HMI's title; "header": "bmw": BMW's strip alone, no tabs or
+ *             badges in it: the app draws its own on its page, ANIMOTION beside its Play demo). At the bottom a slim 48 px button bar drawn by the kit in
  *             place of the HMI's 120 px one: each label sits over the HMI button under it, so
  *             taps and controller presses land on the right one, and the HMI's focus events
  *             (Focusable=3 bar buttons) light up the button the iDrive controller is on. The
@@ -289,6 +290,8 @@ class Display {
     hasSettings() { return !!(this.screen && (this.screen.buttons || []).some((b) => b[0] === 'BTN_SETTINGS')); }
     /** The header's tabs: the app's, then Settings. { tabs, sel, badges, settings: index or -1 } */
     _tabList() {
+        // "header": "bmw": BMW's title strip alone: no tabs, no Settings, no badges there (the app's page has its own)
+        if (this.screen && this.screen.header === 'bmw') return { tabs: [], sel: -1, badges: [], settings: -1 };
         const base = this.tabInfo || { tabs: [], sel: -1, badges: [] };
         const tabs = (base.tabs || []).slice();
         const settings = this.own() && this.hasSettings() ? tabs.push('Settings') - 1 : -1;
@@ -869,7 +872,7 @@ class Display {
         const pl = this.place, t = this.theme(), W = pl.w, H = pl.h;
         const c = this.chromeRec || (this.chromeRec = new Recorder(W, H));
         c.reset();
-        const tb = this.own() ? this._tabList() : r.chrome.tabs || { tabs: [], sel: -1, badges: [] };
+        const tb = this.own() || this.screen.header === 'bmw' ? this._tabList() : r.chrome.tabs || { tabs: [], sel: -1, badges: [] };
         const hx = HMI.left - pl.x, right = HMI.status.x - pl.x - 24;
         // the HMI's own title, in its bigger letters (about 26 px a character from x 200 or so), in the strip under ours
         const nm = Math.max(String(this.spec.title || '').length, String(this.screen.title || '').length);
