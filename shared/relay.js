@@ -61,6 +61,9 @@ class Relay {
             this.topic = j.topic; this.key = Buffer.from(j.key, 'base64'); this.since = j.since || '';
         } else this._new();
     }
+    /** The app's log, the one before it first (kit: <dataDir>/<id>.log, rolled over to .log.1): what the phone's "Download the
+     *  app's log" gets, from any of the car's codes (cluster, HUD, centre screen). */
+    static appLog(dataDir, id) { return [path.join(dataDir || '.', id + '.log.1'), path.join(dataDir || '.', id + '.log')]; }
     _new() {
         this.topic = 'cc' + crypto.randomBytes(12).toString('hex');
         this.key = crypto.randomBytes(32);

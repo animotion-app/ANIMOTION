@@ -53,8 +53,10 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 'use strict';
 // keep in step with the car: shared/relay.js and shared/showcase.js in ANIMOTION (this repo)
 var RELAY = 'https://ntfy.sh', AAD = new TextEncoder().encode('cc-relay/1');
-var SIZES = { cluster: { pic: [720, 404], vid: [640, 360], name: 'cluster', files: [['log', 'Download the app\'s log', 'animotion-log.txt'], ['catalog', 'Download the car\'s signal list', 'someip-interfaces.json']] },
-  hud: { pic: [320, 180], vid: [320, 180], name: 'HUD' }, screen: { pic: [1600, 560], vid: [640, 360], name: 'centre screen' },
+// the log and the signal list from any of the car's three codes (ANIMOTION 1.9.96 sends them from each; an older one only from the cluster's)
+var FILES = [['log', 'Download the app\'s log', 'animotion-log.txt'], ['catalog', 'Download the car\'s signal list', 'someip-interfaces.json']];
+var SIZES = { cluster: { pic: [720, 404], vid: [640, 360], name: 'cluster', files: FILES },
+  hud: { pic: [320, 180], vid: [320, 180], name: 'HUD', files: FILES }, screen: { pic: [1600, 560], vid: [640, 360], name: 'centre screen', files: FILES },
   // apps that take no pictures: only their developer card (what the car recorded)
   track: { name: 'Track', data: true, files: [['probe', 'Download the sensor check', 'track-sensor-check.json'], ['laps', 'Download your laps', 'track-laps.json']] } };
 var FPS = 12, MAXS = 10, PART = 12 * 1024 * 1024, PIC, VID, TARGET;
@@ -73,16 +75,20 @@ function parse(h) {
 function readLink() {
   var all = links(), h = location.hash.replace(/^#/, ''), l = parse(h), cur = null;
   try { var old = localStorage.getItem('cclink'); if (old && parse(old)) { all[parse(old).target] = old; localStorage.removeItem('cclink'); } } catch (e) {}
-  if (l) { all[l.target] = h; cur = l.target; history.replaceState(null, '', location.pathname); }
+  if (l) { all[l.target] = h; cur = l.target; }
   else { try { cur = localStorage.getItem('cctarget'); } catch (e) {} }
   if (!cur || !all[cur]) cur = Object.keys(all)[0];
   try { localStorage.setItem('cclinks', JSON.stringify(all)); if (cur) localStorage.setItem('cctarget', cur); } catch (e) {}
+  // the link stays in the page's address (Dec 16 2026, the owner: "my phone isn't connected"): it was taken out of it, so a
+  // bookmark, a home-screen icon (its own storage on an iPhone), another browser, or Safari clearing a site's storage after
+  // a week opened the page with no link: "Scan the code in the car first"
+  if (cur && all[cur] && location.hash.replace(/^#/, '') !== all[cur]) { try { history.replaceState(null, '', location.pathname + '#' + all[cur]); } catch (e) {} }
   // a chip for each screen this phone is linked to
   var names = Object.keys(all);
   if (names.length > 1) {
     var box = $('targets'); box.classList.remove('hide');
     ['cluster', 'hud', 'screen'].forEach(function (t) { if (!all[t]) return; var b = document.createElement('button'); b.textContent = t === 'cluster' ? 'Cluster' : t === 'hud' ? 'HUD' : 'Centre screen';
-      if (t === cur) b.className = 'on'; b.onclick = function () { try { localStorage.setItem('cctarget', t); } catch (e) {} location.reload(); }; box.appendChild(b); });
+      if (t === cur) b.className = 'on'; b.onclick = function () { try { localStorage.setItem('cctarget', t); } catch (e) {} location.replace(location.pathname + '#' + all[t]); location.reload(); }; box.appendChild(b); });
   }
   return cur ? parse(all[cur]) : null;
 }
@@ -245,6 +251,7 @@ function getCatalog(file, saveAs, btn) {
     prog(1); say('Saved ' + saveAs + ' (' + Math.round(blob.size / 1024) + ' KB). Send it to Claude.', 'ok'); },
     function (e) { prog(null); var m = e.message || String(e);
       if (/admin key|Wrong code|Locked/.test(m)) { $('devcode').classList.remove('hide'); m += ': this car has an older ANIMOTION. Update it, or type the admin code above'; }
+      else if (/has no "/.test(m)) m += ': this car has an older ANIMOTION. Update it, or scan the cluster\'s code (Phone tab, Cluster)';
       say(m, 'bad'); }).then(function () { busy(false); btn.disabled = false; });
 }
 (SIZES[TARGET] && SIZES[TARGET].files || []).forEach(function (f) {
