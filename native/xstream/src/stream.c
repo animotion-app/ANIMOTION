@@ -36,11 +36,12 @@ static struct {
     double hold_at;
     /* our own RTCP (libdatachannel's receiving session learns the console's SSRC only from packets routed to the track,
      * which needs the SSRC in the answer): key frame requests, re-requests for lost packets (NACK), receiver reports */
+    uint32_t in_seq, au_t0, remb_kbps; int mqn;    /* the input channel's reports; the AU's first packet (ms) */
     uint32_t mssrc; uint16_t nack_hi; int nacked_any; long nacks, rtx, lost_all; uint32_t rr_cycles; uint16_t rr_max; long rr_got, rr_got0, rr_exp0; double rr_at;
     /* the decoder and the screen */
     dec d; int dec_ok, dec_hw; vfile v; int v_open; int need_key; double key_at, key_every;
     /* counts (2 s) */
-    long pkts, bytes, lost, aus, frames, dropped; double dec_ms, stat_at; int w, h;
+    long pkts, bytes, lost, aus, frames, dropped, reports; double dec_ms, stat_at; int w, h;
     double t0; int first;
 } S;
 static void on_video(int id, const char *m, int size, void *u);
@@ -114,6 +115,18 @@ static void rtcp_rr(void) {
     put32(b + 16, ext);            /* jitter, last SR and delay since it: 0 */
     rtcp_send(b, 32);
 }
+/* REMB (PSFB 15, "goog-remb" in the offer): the rate this end takes, so the console's rate control needn't guess */
+static void rtcp_remb(void) {
+    if (!S.mssrc) return;
+    uint64_t br = (uint64_t)(S.remb_kbps ? S.remb_kbps : 10000) * 1000; int e = 0;
+    while (br >> e > 0x3ffff) e++;
+    uint32_t m = (uint32_t)(br >> e);
+    uint8_t b[24] = { 0x8f, 206, 0, 5 }; put32(b + 4, OUR_SSRC); put32(b + 8, 0);
+    b[12] = 'R'; b[13] = 'E'; b[14] = 'M'; b[15] = 'B';
+    b[16] = 1; b[17] = (uint8_t)((e << 2) | (m >> 16)); b[18] = (uint8_t)(m >> 8); b[19] = (uint8_t)m;
+    put32(b + 20, S.mssrc);
+    rtcp_send(b, 24);
+}
 static void key_frame(const char *why) {
     double t = now_s();
     if (t - S.key_at < 0.25) return;                 /* one request is on its way (a round trip is well under this) */
@@ -170,11 +183,35 @@ static void on_video(int id, const char *m, int size, void *u) {
     pthread_mutex_unlock(&S.mu);
     if (was) { char c = 1; if (write(S.wake[1], &c, 1) < 0) { /* full: it is awake */ } }
 }
+static uint32_t ms_now(void) { return (uint32_t)((now_s() - S.t0) * 1000); }
 static void client_meta(void) {
     /* input: a ClientMetadata report (8): u16 type, u32 seq, f64 time, u8 max touch points */
     uint8_t p[15]; memset(p, 0, sizeof p);
-    p[0] = 8; double t = now_s() * 1000; memcpy(p + 6, &t, 8); p[14] = 1;
+    p[0] = 8; memcpy(p + 2, &S.in_seq, 4); S.in_seq++; double t = now_s() * 1000; memcpy(p + 6, &t, 8); p[14] = 1;
     if (S.dc[2] > 0 && rtcIsOpen(S.dc[2])) rtcSendMessage(S.dc[2], (const char *)p, sizeof p);
+}
+/* 0.2.1: every frame shown is reported on the input channel, as Xbox's web player does (requestVideoFrameCallback):
+ * a Metadata report (1): u8 count, then per frame u32 serverDataKey (the frame's RTP timestamp), first packet's
+ * arrival, submitted, decoded, rendered, the report's time and now (ms, little-endian), sent once more than 5 are
+ * waiting (xbox-xcloud-player, MIT). Without them the console streamed a still picture at 21-690 kbit/s (the car's
+ * first stream, Dec 16): it paces its encoder by them. */
+#define MQ 32
+static uint32_t mq[MQ][4];
+static void meta_send(void) {
+    if (!S.mqn) return;
+    if (S.dc[2] <= 0 || !rtcIsOpen(S.dc[2])) { S.mqn = 0; return; }
+    uint8_t p[15 + 28 * MQ]; size_t o = 14;
+    uint16_t type = 1; memcpy(p, &type, 2); memcpy(p + 2, &S.in_seq, 4); S.in_seq++;
+    double t = now_s() * 1000; memcpy(p + 6, &t, 8);
+    p[o++] = (uint8_t)S.mqn;
+    uint32_t nw = ms_now();
+    for (int i = 0; i < S.mqn; i++) { uint32_t v[7] = { mq[i][0], mq[i][1], mq[i][2], mq[i][3], mq[i][3], nw, nw }; memcpy(p + o, v, 28); o += 28; }
+    rtcSendMessage(S.dc[2], (const char *)p, (int)o);
+    S.mqn = 0; S.reports++;
+}
+static void meta_frame(uint32_t key, uint32_t arr, uint32_t sub, uint32_t dec) {
+    if (S.mqn < MQ) { mq[S.mqn][0] = key; mq[S.mqn][1] = arr; mq[S.mqn][2] = sub; mq[S.mqn][3] = dec; S.mqn++; }
+    if (S.mqn > 5) meta_send();
 }
 static void on_dc_open(int id, void *u) {
     int i = (int)(intptr_t)u;
@@ -207,6 +244,7 @@ static void on_dc_msg(int id, const char *m, int size, void *u) {
 
 /* ---- this thread: packets in order, access units, pictures ---- */
 static void au_add(const uint8_t *nal, size_t n, int start) {
+    if (!S.au_n) S.au_t0 = ms_now();
     if (S.au_n + n + 4 > S.au_cap) { S.au_cap = (S.au_n + n + 4) * 2; S.au = realloc(S.au, S.au_cap); }
     if (start) { S.au[S.au_n++] = 0; S.au[S.au_n++] = 0; S.au[S.au_n++] = 0; S.au[S.au_n++] = 1; }
     memcpy(S.au + S.au_n, nal, n); S.au_n += n;
@@ -273,7 +311,9 @@ static void au_done(void) {
     else {
         if (au_has(5) || au_has(7)) S.need_key = 0;
         S.aus++;
+        uint32_t sub = ms_now(); long f0 = S.frames;
         if (S.dec_ok) { if (S.dec_hw) hw_au(); else sw_au(); }
+        if (S.frames > f0) meta_frame(S.ts, S.au_t0, sub, ms_now());
     }
     S.au_n = 0; S.au_bad = 0;
 }
@@ -376,6 +416,7 @@ static int stream_start(const char *line) {
     memset(&S, 0, sizeof S);
     pthread_mutex_init(&S.mu, NULL);
     S.nv12 = strstr(line, "nv12") != NULL;
+    { const char *k = strstr(line, "kbps="); if (k) S.remb_kbps = (uint32_t)atoi(k + 5); }
     S.q = calloc(RQ, sizeof *S.q); S.au_cap = 1 << 20; S.au = malloc(S.au_cap);
     if (!S.q || !S.au || pipe2(S.wake, O_NONBLOCK | O_CLOEXEC) < 0) { ev_error("out of memory"); return -1; }
     S.t0 = now_s(); S.stat_at = S.t0; S.on = 1;
@@ -407,8 +448,8 @@ static int stream_start(const char *line) {
     /* as Xbox's web player offers: audio both ways (opus), video to here (H.264: Main, then Constrained Baseline) */
     S.ta = rtcAddTrack(S.pc, "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=sendrecv\r\na=rtpmap:111 opus/48000/2\r\na=rtcp-fb:111 transport-cc\r\na=fmtp:111 minptime=10;useinbandfec=1;stereo=1\r\n");
     S.tv = rtcAddTrack(S.pc, "m=video 9 UDP/TLS/RTP/SAVPF 102 104\r\na=mid:1\r\na=recvonly\r\n"
-        "a=rtpmap:102 H264/90000\r\na=rtcp-fb:102 nack\r\na=rtcp-fb:102 nack pli\r\na=rtcp-fb:102 ccm fir\r\na=fmtp:102 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=4d001f\r\n"
-        "a=rtpmap:104 H264/90000\r\na=rtcp-fb:104 nack\r\na=rtcp-fb:104 nack pli\r\na=rtcp-fb:104 ccm fir\r\na=fmtp:104 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f\r\n");
+        "a=rtpmap:102 H264/90000\r\na=rtcp-fb:102 nack\r\na=rtcp-fb:102 nack pli\r\na=rtcp-fb:102 ccm fir\r\na=rtcp-fb:102 goog-remb\r\na=fmtp:102 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=4d001f\r\n"
+        "a=rtpmap:104 H264/90000\r\na=rtcp-fb:104 nack\r\na=rtcp-fb:104 nack pli\r\na=rtcp-fb:104 ccm fir\r\na=rtcp-fb:104 goog-remb\r\na=fmtp:104 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f\r\n");
     if (S.ta < 0 || S.tv < 0) { ev_error("could not add the tracks"); stream_end("no tracks"); return -1; }
     rtcSetMessageCallback(S.tv, on_track_msg);    /* when the answer names the SSRC the packets reach the track too: they were taken already */
     { const char *e = getenv("XS_HOLD_MS"); if (e && atoi(e) > 0) hold_s = atoi(e) / 1000.0; }
@@ -455,14 +496,15 @@ static void stream_tick(void) {
     double t = now_s();
     if (S.key_every && t - S.key_every >= 5) { S.key_every = t; S.key_at = 0; key_frame(NULL); }
     else if (S.need_key && t - S.key_at >= 0.3) key_frame("still no key frame");   /* the last request may have been lost too */
-    if (t - S.rr_at >= 1) { S.rr_at = t; rtcp_rr(); }
+    if (t - S.rr_at >= 1) { S.rr_at = t; rtcp_rr(); rtcp_remb(); }
+    if (S.mqn && ms_now() - mq[0][3] > 100) meta_send();    /* a slow stream's reports don't wait for 6 frames */
     if (t - S.stat_at >= 2) {
         double s = t - S.stat_at;
         pthread_mutex_lock(&ev_mu);
-        ev("{\"ev\":\"stats\",\"any\":%ld,\"pkts\":%ld,\"kbps\":%.0f,\"lost\":%ld,\"aus\":%ld,\"frames\":%ld,\"fps\":%.1f,\"dropped\":%ld,\"ms\":%.2f,\"qdrop\":%d,\"cpu\":%.0f,\"w\":%d,\"h\":%d,\"nacks\":%ld,\"resent\":%ld}",
-            v_any, S.pkts, S.bytes * 8 / s / 1000, S.lost, S.aus, S.frames, S.frames / s, S.dropped, S.frames ? S.dec_ms / S.frames : 0, S.qdrop, 0.0, S.w, S.h, S.nacks, S.rtx);
+        ev("{\"ev\":\"stats\",\"any\":%ld,\"pkts\":%ld,\"kbps\":%.0f,\"lost\":%ld,\"aus\":%ld,\"frames\":%ld,\"fps\":%.1f,\"dropped\":%ld,\"ms\":%.2f,\"qdrop\":%d,\"cpu\":%.0f,\"w\":%d,\"h\":%d,\"nacks\":%ld,\"resent\":%ld,\"reports\":%ld}",
+            v_any, S.pkts, S.bytes * 8 / s / 1000, S.lost, S.aus, S.frames, S.frames / s, S.dropped, S.frames ? S.dec_ms / S.frames : 0, S.qdrop, 0.0, S.w, S.h, S.nacks, S.rtx, S.reports);
         pthread_mutex_unlock(&ev_mu);
-        S.lost_all += S.lost; S.pkts = S.bytes = S.lost = S.aus = S.frames = S.dropped = S.nacks = S.rtx = 0; S.dec_ms = 0; S.stat_at = t;
+        S.lost_all += S.lost; S.pkts = S.bytes = S.lost = S.aus = S.frames = S.dropped = S.nacks = S.rtx = S.reports = 0; S.dec_ms = 0; S.stat_at = t;
     }
 }
 /* the stream's loop: commands from the client, packets from the network, until it ends or the client goes */

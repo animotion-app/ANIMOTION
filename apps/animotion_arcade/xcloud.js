@@ -262,7 +262,7 @@ class XCloud {
             const titles = all.body.results.filter((t) => t.details && t.details.productId).slice(0, 3000);
             this.log.info('xbox: ' + all.body.results.length + ' cloud games listed (' + ((Date.now() - t0) / 1000).toFixed(1) + ' s); their names next');
             // 0.10.22: the list goes to the phone now, named from the kept list where it has them; the names and pictures
-            // come from the catalogue in the background, 3 batches of 100 at a time, the phone updated as they come
+            // come from the catalogue in the background, 2 requests of 50 at a time, the phone updated as they come
             // (the car's log of 0.10.20/21: the list never came, one of its ~30 catalogue requests at a time hanging)
             const prev = new Map(((this._cached() || {}).list || []).map((g) => [g.id, g]));
             const info = {};
@@ -285,20 +285,27 @@ class XCloud {
             publish(false);
             const ids = Array.from(new Set(titles.map((t) => t.details.productId)));
             const batches = [];
-            for (let i = 0; i < ids.length; i += 100) batches.push(ids.slice(i, i + 100));
+            // 0.10.23: 50 a request, a 5xx answer tried twice more (the car's log of 0.10.22: 30 requests of 100, most
+            // answered "HTTP 504" by the catalogue's gateway, 1226 names of 2927 in 179 s)
+            for (let i = 0; i < ids.length; i += 50) batches.push(ids.slice(i, i + 50));
             const s = this.stream, c0 = Date.now();
             let next = 0, missed = 0, done = 0, lastPub = Date.now();
             const worker = async () => {
                 while (next < batches.length) {
                     const b = batches[next++];
-                    const r = await reqRead('the catalogue', 'POST', 'catalog.gamepass.com', '/v3/products?market=' + encodeURIComponent(s.market) + '&language=en-GB&hydration=RemoteHighSapphire0', { 'Content-Type': 'application/json', 'ms-cv': '0', 'calling-app-name': 'Xbox Cloud Gaming Web', 'calling-app-version': '26.1.97' }, { Products: b }, 2, 30000, this.log).catch((e) => ({ status: 0, err: e }));
+                    let r;
+                    for (let k = 0; k < 3; k++) {
+                        if (k) await sleep(2000 * k);
+                        r = await reqRead('the catalogue', 'POST', 'catalog.gamepass.com', '/v3/products?market=' + encodeURIComponent(s.market) + '&language=en-GB&hydration=RemoteHighSapphire0', { 'Content-Type': 'application/json', 'ms-cv': '0', 'calling-app-name': 'Xbox Cloud Gaming Web', 'calling-app-version': '26.1.97' }, { Products: b }, 2, 30000, this.log).catch((e) => ({ status: 0, err: e }));
+                        if (!(r.status >= 500)) break;
+                    }
                     if (r.status === 200 && r.body && r.body.Products) Object.assign(info, r.body.Products);
                     else { missed += b.length; this.log.warn('xbox: catalogue: ' + (r.err ? r.err.message : 'HTTP ' + r.status)); }
                     done++;
                     if (Date.now() - lastPub > 10000 && done < batches.length) { lastPub = Date.now(); publish(false); }
                 }
             };
-            await Promise.all([worker(), worker(), worker()]);
+            await Promise.all([worker(), worker()]);
             this.log.info('xbox: names for ' + Object.keys(info).length + ' of ' + ids.length + ' games in ' + ((Date.now() - c0) / 1000).toFixed(1) + ' s (' + batches.length + ' catalogue requests' + (missed ? ', ' + missed + ' games not answered' : '') + ')');
             publish(true);
             try { fs.writeFileSync(this.gfile, JSON.stringify({ at: this.gamesAt, list: this.games })); } catch (e) { this.log.warn('xbox: could not keep the games list: ' + e.message); }
@@ -486,7 +493,7 @@ class XCloud {
             break;
         case 'stats':
             st.stats = m;
-            if (st.n++ % 5 === 0) this.log.info('xbox: stream ' + m.fps + ' fps, ' + m.kbps + ' kbit/s, ' + m.ms + ' ms a frame, lost ' + m.lost + ' (re-sent ' + (m.resent || 0) + '), dropped ' + m.dropped + (m.qdrop ? ', queue full ' + m.qdrop : ''));
+            if (st.n++ % 5 === 0) this.log.info('xbox: stream ' + m.fps + ' fps, ' + m.kbps + ' kbit/s, ' + m.ms + ' ms a frame, lost ' + m.lost + ' (re-sent ' + (m.resent || 0) + '), dropped ' + m.dropped + (m.qdrop ? ', queue full ' + m.qdrop : '') + (m.reports != null ? ', ' + m.reports + ' frame reports to the console' : ''));
             if (Date.now() - st.at < 15000 || m.dropped) this.arcade.redraw && this.arcade.redraw();
             break;
         case 'error': this.log.warn('xbox: helper: ' + m.text); break;

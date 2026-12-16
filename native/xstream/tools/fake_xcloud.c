@@ -54,7 +54,28 @@ static void on_dc_msg(int id, const char *m, int size, void *u) {
         size = (int)strlen(m);
         fprintf(stderr, "fake: %s says %.*s\n", label, size > 300 ? 300 : size, m);
         if (!strcmp(label, "message") && strstr(m, "\"Handshake\"")) rtcSendMessage(id, "{\"type\":\"HandshakeAck\",\"version\":\"messageV1\",\"id\":\"x\",\"cv\":\"0\"}", -1);
-    } else fprintf(stderr, "fake: %s sends %d bytes, type %d\n", label, size, (unsigned char)m[0] | (unsigned char)m[1] << 8);
+    } else {
+        int type = (unsigned char)m[0] | (unsigned char)m[1] << 8;
+        if (type == 1 && size >= 15) {               /* frame reports: check them as the console would read them */
+            static int reports, frames, bad; static uint32_t last;
+            int n = (unsigned char)m[14]; reports++;
+            if (size != 15 + 28 * n) bad++;
+            for (int i = 0; i < n && 15 + 28 * i + 28 <= size; i++) {
+                uint32_t v[7]; memcpy(v, m + 15 + 28 * i, 28);
+                if (last && v[0] != last + 1500 && v[0] - last > 1500 * 120) bad++;
+                if (v[3] < v[1] || v[3] < v[2]) bad++;
+                last = v[0]; frames++;
+            }
+            if (reports % 20 == 1) { uint32_t v[7]; memcpy(v, m + 15, 28); fprintf(stderr, "fake: frame report %d: %d frames (all %d), key %u, arrived %u, decoded %u (+%u ms), %d wrong\n", reports, n, frames, v[0], v[1], v[3], v[3] - v[1], bad); }
+        } else fprintf(stderr, "fake: %s sends %d bytes, type %d\n", label, size, type);
+    }
+}
+static void *on_media(int pc, const char *m, int size, void *u) {
+    if (size >= 24 && (unsigned char)m[1] == 206 && ((unsigned char)m[0] & 0x1f) == 15 && !memcmp(m + 12, "REMB", 4)) {
+        static int n; int e = (unsigned char)m[17] >> 2; uint32_t ma = ((uint32_t)((unsigned char)m[17] & 3) << 16) | ((unsigned char)m[18] << 8) | (unsigned char)m[19];
+        if (n++ % 5 == 0) fprintf(stderr, "fake: REMB %llu kbit/s\n", (unsigned long long)ma << e >> 10);
+    }
+    return NULL;
 }
 static void on_dc(int p, int dc, void *u) {
     char label[32] = "", proto[32] = ""; rtcGetDataChannelLabel(dc, label, sizeof label); rtcGetDataChannelProtocol(dc, proto, sizeof proto);
@@ -123,6 +144,7 @@ int main(int argc, char **argv) {
             pc = rtcCreatePeerConnection(&c);
             rtcSetGatheringStateChangeCallback(pc, on_gather); rtcSetStateChangeCallback(pc, on_state);
             rtcSetTrackCallback(pc, on_track); rtcSetDataChannelCallback(pc, on_dc);
+            rtcSetUserPointer(pc, NULL); rtcSetMediaInterceptorCallback(pc, on_media);
             if (!getenv("FAKE_NO_SSRC")) {
                 rtcTrackInit ti; memset(&ti, 0, sizeof ti);
                 ti.direction = RTC_DIRECTION_SENDONLY; ti.codec = RTC_CODEC_H264; ti.payloadType = 102; ti.ssrc = 4242;
