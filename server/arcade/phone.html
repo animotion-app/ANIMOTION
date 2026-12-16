@@ -187,38 +187,73 @@
   body[data-theme=gg] { --scene: linear-gradient(160deg, #24262c, #111216); --pd: #2c2f36; --pdl: #15171b; --pdt: #8a90a0; --pa: #2f6fd6; --pb: #2f6fd6; --pbl: #173a75; --pbt: #fff; --pss: #2c2f36; --pssl: #15171b; --psst: #7fb0ff; --plwg: linear-gradient(90deg, #4d8dff, #ffffff); }
   #rotate { display: none; position: fixed; inset: 0; background: rgba(13,8,32,.92); z-index: 9; align-items: center; justify-content: center; text-align: center; font-weight: 800; font-size: 20px; padding: 30px; }
   @media (orientation: portrait) { body.wide #rotate { display: flex; } }
-  /* Xbox Cloud Gaming (Arcade 0.10.15): sign-in, the cloud games, starting one */
-  #xboxp { display: none; position: fixed; inset: 0; z-index: 50; background: #07120a; color: var(--txt); flex-direction: column; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); gap: 8px; }
+  /* Xbox Cloud Gaming (Arcade 0.10.15; laid out like a cloud gaming app in 0.10.24: rows of covers to swipe, a game's
+     sheet with Play, the game on the car as a card at the top) */
+  #xboxp { display: none; position: fixed; inset: 0; z-index: 50; background: radial-gradient(120% 60% at 50% 0%, #17321c 0%, #0c0f0d 55%, #080908 100%); color: #f2f5f2; flex-direction: column; padding: 0 0 env(safe-area-inset-bottom); }
   #xboxp.on { display: flex; }
-  #xboxp .xh { display: flex; align-items: center; gap: 10px; }
-  #xboxp .xh b { flex: 1; color: #3ccf4e; font-size: 20px; letter-spacing: .5px; }
-  #xboxp button { padding: 8px 14px; font-size: 15px; border-color: #1f5a2a; background: #0f2414; }
-  #xboxp button.x1 { background: #107c10; border-color: #107c10; color: #fff; }
-  #xnote { font-size: 14px; opacity: .9; }
-  #xcode { display: none; flex-direction: column; gap: 6px; align-items: flex-start; }
+  #xboxp button { font-weight: 700; padding: 8px 14px; font-size: 14px; border-radius: 999px; border: 1px solid #2f3a31; background: #1a201b; color: #f2f5f2; }
+  #xboxp button.x1, #xsheet button.xgo { background: #107c10; border-color: #107c10; color: #fff; }
+  #xboxp .xh { display: flex; align-items: center; gap: 8px; padding: 12px 16px 6px; }
+  #xboxp .xh b { flex: 1; font-size: 19px; font-weight: 800; letter-spacing: .2px; }
+  #xboxp .xh b i { display: inline-block; width: 22px; height: 22px; margin-right: 8px; vertical-align: -4px; border-radius: 50%; background: radial-gradient(circle at 50% 50%, #0c0f0d 0 34%, #3ccf4e 35% 100%); }
+  #xme { width: 32px; height: 32px; border-radius: 50%; background: #107c10; display: none; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; }
+  #xscroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding-bottom: 14px; }
+  #xnote { font-size: 13px; color: #b9c4ba; padding: 0 16px 8px; }
+  #xretry { margin: 0 16px 8px; }
+  #xcode { display: none; flex-direction: column; gap: 8px; align-items: flex-start; margin: 4px 16px 12px; padding: 14px; border-radius: 14px; background: #151b16; font-size: 14px; }
   #xcode .c { font-size: 34px; font-weight: 900; letter-spacing: 4px; color: #fff; }
   #xcode a { color: #3ccf4e; font-weight: 800; }
-  #xses { display: none; border: 2px solid #1f5a2a; border-radius: 12px; padding: 8px 10px; font-size: 14px; }
-  #xses b { display: block; font-size: 16px; }
-  #xfind { font: inherit; font-size: 15px; padding: 8px 12px; border-radius: 12px; border: 2px solid #1f5a2a; background: #0f2414; color: var(--txt); }
-  #xlist { flex: 1; overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; align-content: start; }
-  #xlist .g { background: #0f2414; border-radius: 10px; overflow: hidden; font-size: 12px; line-height: 1.2; }
-  #xlist .g img { width: 100%; height: 66px; object-fit: cover; display: block; background: #13301a; }
-  #xlist .g div { padding: 5px 6px 7px; min-height: 30px; color: var(--txt); display: block; }
-  #xlist .g.r div:before { content: '● '; color: #3ccf4e; }
-  #xlist .g.o { opacity: .72; }
+  #xses { display: none; margin: 4px 16px 14px; border-radius: 16px; overflow: hidden; position: relative; background: #151b16; min-height: 112px; }
+  #xses .bg { position: absolute; inset: 0; background-size: cover; background-position: center; filter: blur(18px) brightness(.45); transform: scale(1.2); }
+  #xses .in { position: relative; display: flex; gap: 12px; padding: 12px; align-items: center; }
+  #xses img { width: 64px; height: 96px; object-fit: cover; border-radius: 8px; flex: none; background: #222; }
+  #xses .t { flex: 1; min-width: 0; }
+  #xses .k { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #3ccf4e; text-transform: uppercase; }
+  #xses b { display: block; font-size: 17px; margin: 2px 0 4px; }
+  #xss { font-size: 13px; color: #d5ddd6; }
+  #xstop { margin-top: 8px; background: #c42b1c !important; border-color: #c42b1c !important; }
+  #xfind { display: block; width: calc(100% - 32px); box-sizing: border-box; margin: 0 16px 12px; font: inherit; font-size: 15px; padding: 10px 16px; border-radius: 999px; border: 1px solid #2f3a31; background: #151b16; color: #f2f5f2; user-select: text; -webkit-user-select: text; }
+  #xlist .xr h3 { margin: 6px 16px 8px; font-size: 16px; font-weight: 800; }
+  #xlist .xr h3 span { color: #9aa79b; font-weight: 600; font-size: 13px; margin-left: 6px; }
+  #xlist .xs { display: flex; gap: 10px; overflow-x: auto; padding: 0 16px 12px; scroll-snap-type: x proximity; scroll-padding: 0 16px; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; scrollbar-width: none; }
+  #xlist .xs::-webkit-scrollbar { display: none; }
+  #xlist .xgr { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); grid-auto-rows: max-content; gap: 12px 10px; padding: 0 16px 12px; }
+  #xlist .xg { flex: none; width: 108px; scroll-snap-align: start; cursor: pointer; }
+  #xlist .xgr .xg { width: auto; }
+  #xlist .xg .xp { position: relative; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden; background: linear-gradient(160deg, #1d2a1f, #101411); }
+  #xlist .xg .xp img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #xlist .xg .xp .xn0 { position: absolute; inset: 0; display: flex; align-items: flex-end; padding: 8px; font-size: 12px; font-weight: 800; }
+  #xlist .xg .xp .xgp { position: absolute; left: 6px; top: 6px; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,.7); color: #3ccf4e; }
+  #xlist .xg .xnm { font-size: 12px; line-height: 1.25; margin-top: 6px; color: #e3e9e3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #xlist .xg:active .xp { outline: 3px solid #3ccf4e; }
+  #xlist .xmo { margin: 0 16px 14px; font-size: 13px; color: #9aa79b; }
+  #xsheet { display: none; position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.6); align-items: flex-end; }
+  #xsheet.on { display: flex; }
+  #xsheet .s { width: 100%; background: #151b16; border-radius: 20px 20px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); display: flex; gap: 14px; }
+  #xsheet img { width: 110px; height: 165px; object-fit: cover; border-radius: 10px; flex: none; background: #222; }
+  #xsheet .t { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  #xsheet b { font-size: 19px; }
+  #xsheet .tag { font-size: 12px; color: #9aa79b; }
+  #xsheet .bt { display: flex; gap: 8px; margin-top: auto; }
+  #xsheet .bt button { flex: 1; padding: 12px 10px; font-size: 16px; font-weight: 800; border-radius: 999px; border: 1px solid #2f3a31; background: #1a201b; color: #f2f5f2; }
+  #xsheet .bt button.xgo { background: #107c10; border-color: #107c10; color: #fff; }
+  #xfoot { font-size: 11px; opacity: .55; padding: 4px 16px 10px; }
 </style>
 </head>
 <body>
 <div id="top"><i class="mk"></i><div id="dot"></div><div id="who">ANIMOTION Arcade</div><div id="stat">connecting…</div><button id="snd" aria-label="Sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M17 9l5 6M22 9l-5 6"/></svg></button></div>
-<div id="xboxp"><div class="xh"><b>XBOX CLOUD GAMING</b><button id="xsign" class="x1">Sign in</button><button id="xclose">Close</button></div>
+<div id="xboxp"><div class="xh"><b><i></i>Xbox Cloud Gaming</b><div id="xme"></div><button id="xsign" class="x1">Sign in</button><button id="xclose">Close</button></div>
+  <div id="xscroll">
   <div id="xnote">Asking the car…</div>
-  <button id="xretry" style="display:none;margin:6px 0">Try again</button>
+  <button id="xretry" style="display:none">Try again</button>
   <div id="xcode"><div>Open <a id="xlink" href="https://www.microsoft.com/link" target="_blank" rel="noopener">microsoft.com/link</a> and enter this code, then sign in with the account that has Game Pass Ultimate:</div><div class="c" id="xc"></div><div><button id="xcopy">Copy the code</button> <button id="xcancel">Cancel</button></div></div>
-  <div id="xses"><b id="xst"></b><span id="xss"></span> <button id="xstop" style="margin-top:6px">Stop</button></div>
-  <input id="xfind" type="search" placeholder="Search your cloud games" autocomplete="off" style="display:none">
+  <div id="xses"><div class="bg" id="xsbg"></div><div class="in"><img id="xsimg" alt=""><div class="t"><div class="k" id="xsk">On the car</div><b id="xst"></b><div id="xss"></div><button id="xstop">Stop</button></div></div></div>
+  <input id="xfind" type="search" placeholder="Search cloud games" autocomplete="off" style="display:none">
   <div id="xlist"></div>
-  <div style="font-size:11px;opacity:.6">Unofficial: it signs in the way the open-source Xbox clients do. The car keeps only its sign-in (Sign out removes it).</div>
+  <div id="xfoot">Unofficial: it signs in the way the open-source Xbox clients do. The car keeps only its sign-in (Sign out removes it).</div>
+  </div>
+</div>
+<div id="xsheet"><div class="s"><img id="xshimg" alt=""><div class="t"><b id="xshn"></b><div class="tag" id="xsht"></div><div class="tag">On the car's screen; sound and controls come next.</div><div class="bt"><button id="xshno">Back</button><button id="xshgo" class="xgo">Play</button></div></div></div></div>
 </div>
 <div id="main">
   <div class="view on" id="lobby"><div class="center">
@@ -672,10 +707,19 @@
     if (code) { $('xc').textContent = st.code; if (st.link) { $('xlink').href = st.link; $('xlink').textContent = st.link.replace(/^https?:\/\/(www\.)?/, ''); } }
     $('xsign').textContent = st.signed ? 'Sign out' : 'Sign in';
     $('xsign').style.display = st.phase === 'code' || st.phase === 'xbox' ? 'none' : '';
+    $('xme').style.display = st.signed && st.gt ? 'flex' : 'none'; $('xme').textContent = (st.gt || '?').charAt(0).toUpperCase(); $('xme').title = st.gt || '';
     $('xretry').style.display = st.signed && /^Could not/.test(st.note || '') && !st.session ? '' : 'none';
     var se = st.session;
     $('xses').style.display = se ? 'block' : 'none';
-    if (se) { $('xst').textContent = se.title || ''; $('xss').textContent = (se.state || '') + (se.secs ? ' (' + se.secs + ' s)' : ''); $('xstop').style.display = (se.ok && !se.playing) || se.err || /^(Stopped|Ended)/.test(se.state || '') ? 'none' : ''; }
+    if (se) {
+      var g = xgames.filter(function (x) { return x.id === st.sid; })[0], im = g && g.img ? xpic(g.img, 200) : '';
+      $('xst').textContent = (g && g.n !== g.id ? g.n : se.title) || '';
+      $('xss').textContent = (se.state || '') + (se.secs ? ' (' + se.secs + ' s)' : '');
+      $('xsk').textContent = se.playing ? 'Playing on the car' : se.err ? 'Did not start' : /^(Stopped|Ended)/.test(se.state || '') ? 'Ended' : 'Starting on the car';
+      $('xsimg').style.visibility = im ? 'visible' : 'hidden'; if (im) $('xsimg').src = im;
+      $('xsbg').style.backgroundImage = im ? 'url("' + im + '")' : 'none';
+      $('xstop').style.display = (se.ok && !se.playing) || se.err || /^(Stopped|Ended)/.test(se.state || '') ? 'none' : '';
+    }
     $('xfind').style.display = st.signed && xgames.length ? '' : 'none';
     if (!st.signed) { xgames = []; xlist(); }
   }
@@ -686,17 +730,60 @@
     xgames = []; for (var i = 0; i < m.of; i++) xgames = xgames.concat(xparts[i] || []);
     $('xfind').style.display = xgames.length ? '' : 'none';
     xlist();
+    if (xst.session) xboxState(xst);                 // (the card's cover, once the games are here)
   }
+  function xpic(u, w) { return u + (u.indexOf('?') < 0 ? '?w=' + w : ''); }
+  function xtile(g) {
+    var d = document.createElement('div'); d.className = 'xg';
+    var p = document.createElement('div'); p.className = 'xp';
+    if (g.img) { var im = document.createElement('img'); im.loading = 'lazy'; im.alt = ''; im.onerror = function () { this.remove(); }; im.src = xpic(g.img, 220); p.appendChild(im); }
+    else { var n0 = document.createElement('div'); n0.className = 'xn0'; n0.textContent = g.n; p.appendChild(n0); }
+    if (!g.own) { var gp = document.createElement('div'); gp.className = 'xgp'; gp.textContent = 'GAME PASS'; p.appendChild(gp); }
+    d.appendChild(p);
+    var t = document.createElement('div'); t.className = 'xnm'; t.textContent = g.n; d.appendChild(t);
+    d.addEventListener('click', function () { xopen(g); });
+    return d;
+  }
+  function xrow(l, title, list, max) {
+    if (!list.length) return;
+    var r = document.createElement('div'); r.className = 'xr';
+    var h = document.createElement('h3'); h.textContent = title; var c = document.createElement('span'); c.textContent = list.length; h.appendChild(c); r.appendChild(h);
+    var st = document.createElement('div'); st.className = 'xs';
+    list.slice(0, max || 60).forEach(function (g) { st.appendChild(xtile(g)); });
+    r.appendChild(st); l.appendChild(r);
+  }
+  // 0.10.24: rows to swipe (as a cloud gaming app lays them out), a search makes one grid of results
   function xlist() {
-    var q = ($('xfind').value || '').toLowerCase(), l = $('xlist'); l.textContent = '';
-    xgames.filter(function (g) { return !q || g.n.toLowerCase().indexOf(q) >= 0; }).slice(0, 150).forEach(function (g) {
-      var d = document.createElement('div'); d.className = 'g' + (g.mru ? ' r' : '') + (g.own === false ? ' o' : '');
-      if (g.img) { var im = document.createElement('img'); im.loading = 'lazy'; im.alt = ''; im.onerror = function () { this.style.visibility = 'hidden'; }; im.src = g.img + (g.img.indexOf('?') < 0 ? '?w=240' : ''); d.appendChild(im); }
-      var t = document.createElement('div'); t.textContent = g.n; d.appendChild(t);
-      d.addEventListener('click', function () { if (confirm('Start ' + g.n + ' on the car? (For now the car only checks that Xbox gives it a console, then ends the session: the picture is the next step.)')) send({ t: 'xbox', a: 'play', id: g.id }); });
-      l.appendChild(d);
-    });
+    var q = ($('xfind').value || '').toLowerCase().trim(), l = $('xlist'), box = $('xscroll'), top = box.scrollTop; l.textContent = '';
+    if (q) {
+      var hits = xgames.filter(function (g) { return g.n.toLowerCase().indexOf(q) >= 0; });
+      var gr = document.createElement('div'); gr.className = 'xgr';
+      hits.slice(0, 120).forEach(function (g) { gr.appendChild(xtile(g)); });
+      l.appendChild(gr);
+      var mo = document.createElement('div'); mo.className = 'xmo'; mo.textContent = hits.length ? (hits.length > 120 ? hits.length + ' found: the first 120 shown, type more to narrow it' : hits.length + ' found') : 'Nothing found for "' + q + '"';
+      l.appendChild(mo);
+    } else if (xgames.length) {
+      var byName = function (a, b) { return a.n.localeCompare(b.n); };
+      xrow(l, 'Jump back in', xgames.filter(function (g) { return g.mru; }).sort(function (a, b) { return a.mru - b.mru; }), 25);
+      xrow(l, 'Your games', xgames.filter(function (g) { return g.own; }).sort(byName), 100);
+      xrow(l, 'More to play', xgames.filter(function (g) { return !g.own && !g.mru; }), 80);
+      var mo2 = document.createElement('div'); mo2.className = 'xmo'; mo2.textContent = xgames.length + ' cloud games in all: search to find any of them.';
+      l.appendChild(mo2);
+    }
+    box.scrollTop = top;
   }
+  var xsel = null;
+  function xopen(g) {
+    if (xst.session && !/^(Stopped|Ended|Did not)/.test(xst.session.state || '')) { alert('A game is on the car: Stop it first.'); return; }
+    xsel = g;
+    $('xshn').textContent = g.n;
+    $('xsht').textContent = g.own ? 'In your library' : 'Game Pass (or to buy in the store: Xbox says if it can\'t start it)';
+    $('xshimg').style.visibility = g.img ? 'visible' : 'hidden'; if (g.img) $('xshimg').src = xpic(g.img, 300);
+    $('xsheet').classList.add('on');
+  }
+  $('xshno').addEventListener('click', function () { $('xsheet').classList.remove('on'); });
+  $('xsheet').addEventListener('click', function (e) { if (e.target === this) this.classList.remove('on'); });
+  $('xshgo').addEventListener('click', function () { $('xsheet').classList.remove('on'); if (xsel) send({ t: 'xbox', a: 'play', id: xsel.id }); });
   $('xfind').addEventListener('input', xlist);
   $('xboxbtn').addEventListener('click', function () { $('xboxp').classList.add('on'); send({ t: 'xbox', a: 'open' }); });
   $('xclose').addEventListener('click', function () { $('xboxp').classList.remove('on'); send({ t: 'xbox', a: 'close' }); });

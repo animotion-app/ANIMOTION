@@ -133,7 +133,7 @@ class XCloud {
     }
     _save() { try { fs.writeFileSync(this.file, JSON.stringify(this.saved), { mode: 0o600 }); } catch (e) { this.log.warn('xbox: could not keep the sign-in: ' + e.message); } }
     _set(o) { Object.assign(this.st, o); this._push(); }
-    _push() { this.watchers.forEach((p) => this.arcade.api.send(p, { t: 'xbox', st: this.st })); this.arcade.redraw && this.arcade.redraw(); }
+    _push() { if (this.session) this.st.sid = this.session.titleId; this.watchers.forEach((p) => this.arcade.api.send(p, { t: 'xbox', st: this.st })); this.arcade.redraw && this.arcade.redraw(); }
     _say(note) { this.log.info('xbox: ' + note); this._set({ note }); }
 
     /** a phone's message */
@@ -271,12 +271,15 @@ class XCloud {
                 const own = !!(t.details.hasEntitlement || t.details.isFreeInStore), mru = recent.get(t.titleId) || 0;
                 const old = prev.get(t.titleId);
                 if (!c.ProductTitle && old && old.n !== t.titleId) return Object.assign({}, old, { mru, own });
-                const img = c.Image_Tile && c.Image_Tile.URL ? c.Image_Tile.URL : c.Image_Poster && c.Image_Poster.URL ? c.Image_Poster.URL : '';
+                // 0.10.24: the portrait cover first (the phone lays games out as rows of covers)
+                const img = c.Image_Poster && c.Image_Poster.URL ? c.Image_Poster.URL : c.Image_Tile && c.Image_Tile.URL ? c.Image_Tile.URL : '';
                 return { id: t.titleId, n: c.ProductTitle || t.titleId, img: img ? (img.indexOf('//') === 0 ? 'https:' + img : img) : '', mru, own };
             }).filter((g) => g.n !== g.id || g.own)
               .sort((x, y) => (x.mru && y.mru ? x.mru - y.mru : x.mru ? -1 : y.mru ? 1 : x.own !== y.own ? (x.own ? -1 : 1) : x.n.localeCompare(y.n)));
             const publish = (final) => {
                 this.games = build();
+                const ses = this.session, named = ses && this.games.find((x) => x.id === ses.titleId);
+                if (named && named.n !== ses.title && named.n !== ses.titleId) { ses.title = named.n; if (this.st.session) this.st.session.title = named.n; }
                 this.gamesAt = Date.now();
                 const own = this.games.filter((g) => g.own).length;
                 this._set({ phase: 'ready', games: this.games.length, note: 'Signed in as ' + this.st.gt + '. ' + this.games.length + ' cloud games (' + own + ' yours, the rest Game Pass or the store\'s)' + (final ? '. ' : ', more as their names come… ') + this._region() });
@@ -321,6 +324,13 @@ class XCloud {
             } else this._set({ note: 'Could not get the games: ' + e.message + '. Try again, or check the car\'s internet.' });
         } finally { this.busy = false; }
     }
+    /** 0.10.24: a game's name where its catalogue entry hasn't come yet (the phone showed "FORZAHORIZON5"): the kept
+     *  list's, else the title id made readable ("FORZAHORIZON5" -> "Forzahorizon5") */
+    _name(id) {
+        const c = ((this._cached() || {}).list || []).find((x) => x.id === id);
+        if (c && c.n && c.n !== id) return c.n;
+        return String(id).charAt(0) + String(id).slice(1).toLowerCase();
+    }
     _cached() { try { return JSON.parse(fs.readFileSync(this.gfile, 'utf8')); } catch (e) { return null; } }
     _sendGames() {
         const g = this.games || [], N = 40, of = Math.max(1, Math.ceil(g.length / N));
@@ -338,10 +348,11 @@ class XCloud {
         if (!id) return;
         if (this.session) { this._say('A game is already starting: Stop it first.'); return; }
         if (!this.arcade.parked()) { this._say('Park the car first.'); return; }
-        const g = (this.games || []).find((x) => x.id === id) || { id, n: id };
+        const g = Object.assign({}, (this.games || []).find((x) => x.id === id) || { id, n: id });
+        if (g.n === id) g.n = this._name(id);
         const ses = this.session = { id: '', path: '', title: g.n, titleId: id, state: 'Asking', at: Date.now() };
         this.arcade.view = 'xcloud';
-        this._set({ session: { title: g.n, state: 'Asking Xbox for a console…' } });
+        this._set({ session: { title: ses.title, state: 'Asking Xbox for a console…' } });
         try {
             const r = await this._gs('POST', '/v5/sessions/cloud/play', {
                 clientSessionId: '', titleId: id, systemUpdateGroup: '', fallbackRegionNames: [], serverId: '',
@@ -356,27 +367,27 @@ class XCloud {
                 if (s.status === 404) throw new Error('Xbox ended the session');
                 const state = s.body && s.body.state;
                 if (state !== ses.state) { ses.state = state; this.log.info('xbox: ' + g.n + ': ' + state); }
-                if (state === 'Provisioning') this._set({ session: { title: g.n, state: 'Getting a console ready…', secs: Math.round((Date.now() - ses.at) / 1000) } });
+                if (state === 'Provisioning') this._set({ session: { title: ses.title, state: 'Getting a console ready…', secs: Math.round((Date.now() - ses.at) / 1000) } });
                 else if (state === 'WaitingForResources') {
                     if (Date.now() - waitAsked > 30000) {
                         waitAsked = Date.now();
                         const w = await this._gs('GET', '/v1/waittime/' + encodeURIComponent(id)).catch(() => null);
                         ses.wait = w && w.body && w.body.estimatedTotalWaitTimeInSeconds;
                     }
-                    this._set({ session: { title: g.n, state: 'In the queue for a console' + (ses.wait ? ': about ' + Math.ceil(ses.wait / 60) + ' min' : '') + '…', secs: Math.round((Date.now() - ses.at) / 1000) } });
+                    this._set({ session: { title: ses.title, state: 'In the queue for a console' + (ses.wait ? ': about ' + Math.ceil(ses.wait / 60) + ' min' : '') + '…', secs: Math.round((Date.now() - ses.at) / 1000) } });
                 } else if (state === 'ReadyToConnect' && !connected) {
                     connected = true;
-                    this._set({ session: { title: g.n, state: 'Signing the console in…' } });
+                    this._set({ session: { title: ses.title, state: 'Signing the console in…' } });
                     const tt = await this._transfer();
                     const c = await this._gs('POST', ses.path + '/connect', { userToken: tt });
                     if (c.status < 200 || c.status > 299) throw fail('the console sign-in', c);
                 } else if (state === 'Provisioned') {
                     const secs = Math.round((Date.now() - ses.at) / 1000);
                     this.log.info('xbox: ' + g.n + ' ready to stream after ' + secs + ' s');
-                    this._set({ session: { title: g.n, state: 'A console is running ' + g.n + ' (after ' + secs + ' s): connecting the picture…' } });
+                    this._set({ session: { title: ses.title, state: 'A console is running ' + g.n + ' (after ' + secs + ' s): connecting the picture…' } });
                     await this._stream(ses, g);
                     const mins = Math.round((Date.now() - ses.at) / 60000);
-                    this._set({ session: { title: g.n, state: 'Ended' + (ses.why ? ' (' + ses.why + ')' : '') + '.' + (mins ? ' Played ' + mins + ' min.' : '') } });
+                    this._set({ session: { title: ses.title, state: 'Ended' + (ses.why ? ' (' + ses.why + ')' : '') + '.' + (mins ? ' Played ' + mins + ' min.' : '') } });
                     await this._end(ses, ses.why || 'the stream ended');
                     return;
                 } else if (state === 'Failed') {
@@ -387,7 +398,7 @@ class XCloud {
             }
         } catch (e) {
             this.log.warn('xbox: ' + g.n + ': ' + e.message);
-            this._set({ session: { title: g.n, state: 'Did not start: ' + e.message, err: true } });
+            this._set({ session: { title: ses.title, state: 'Did not start: ' + e.message, err: true } });
             await this._end(ses, 'failed');
         }
     }
@@ -479,7 +490,7 @@ class XCloud {
         case 'cands': st.cands = st.cands.concat(m.list || []); if (st.answered) this._ice(ses).catch(fault); break;
         case 'state':
             this.log.info('xbox: connection ' + m.state);
-            if (m.state === 'connected') this._set({ session: { title: g.n, state: 'Connected: waiting for the picture…' } });
+            if (m.state === 'connected') this._set({ session: { title: ses.title, state: 'Connected: waiting for the picture…' } });
             if (m.state === 'failed' || m.state === 'closed' || m.state === 'disconnected') finish(new Error('the connection to the console ' + m.state));
             break;
         case 'chan': this.log.info('xbox: channel ' + m.name + ': ' + (m.open ? 'open' : m.server ? 'the console streams ' + m.server : String(m.text || '').slice(0, 200))); break;
@@ -489,7 +500,7 @@ class XCloud {
             this.log.info('xbox: the picture: ' + m.w + 'x' + m.h + ', ' + m.dec + ' decoder, ' + m.after + ' s after the offer');
             R.setVideo(XVID, m.path);
             this.arcade.view = 'xcloud';
-            this._set({ session: { title: g.n, state: 'Playing on the car\'s screen (no sound or controls yet).', ok: true, playing: true } });
+            this._set({ session: { title: ses.title, state: 'Playing on the car\'s screen (no sound or controls yet).', ok: true, playing: true } });
             break;
         case 'stats':
             st.stats = m;
