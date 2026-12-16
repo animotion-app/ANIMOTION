@@ -875,7 +875,12 @@ class Display {
         // the HMI's own title is in the strip under the header: a narrower header (a sheet: no tabs) stays
         // as wide as the app's widest, so none of that title shows beside it
         if (!this.sheet) this.headMax = Math.max(this.headMax || 0, end);
-        const sx = this.headEnd = Math.min(HMI.status.x - pl.x, Math.ceil(Math.max(end, this.headMax || 0)));
+        // Dec 16 2026 (the owner's photo: "ANIMOTION Arcade" then "\rcade" cut off beside it): the HMI's own title, in its
+        // bigger letters (about 26 px a character at x 200+), reaches past a header as wide as our name: the header
+        // covers it too (on the car: "ANIMOTION Arcade" to about x 490)
+        const nm = Math.max(String(this.spec.title || '').length, String(this.screen.title || '').length);
+        const hmiTitle = Math.round(hx + 140 + nm * 26);
+        const sx = this.headEnd = Math.min(HMI.status.x - pl.x - 24, Math.ceil(Math.max(end, this.headMax || 0, hmiTitle)));
         if (sx > end) { c.fillRect(end, 0, sx - end, FULL.headH - 2, HMI.headBg); c.fillRect(end, FULL.headH - 2, sx - end, 2, G.withAlpha('#ffffff', 0.22)); }
         // the tab the controller is on (the kit holds it: Display._ccu)
         const ft = this.focusTab != null && (!this.sheet || this.sheetHead) && (c.tabRects || []).find((q) => q.i === this.focusTab);

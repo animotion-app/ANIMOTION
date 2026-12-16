@@ -503,7 +503,12 @@ class XCloud {
                 this._stun().then((stun) => {
                     if (done) return;
                     this.log.info('xbox: asking the video helper for the stream' + (stun ? ' (STUN ' + stun + ')' : ' (no STUN address)'));
-                    s.write('stream' + (nv12 ? ' nv12' : '') + (stun ? ' stun=' + stun : '') + '\n');
+                    // 0.10.29: the rate asked of the console (REMB): Smooth 6 Mbit/s (fewer packets lost on a phone's
+                    // hotspot, where the car's log of Dec 16 lost 300-460 in bursts), else 10
+                    const smooth = !(this.arcade.ctx.settings && this.arcade.ctx.settings.get('xboxSmooth') === false);
+                    st.kbps = smooth ? 6000 : 10000;
+                    this.log.info('xbox: asking for ' + st.kbps / 1000 + ' Mbit/s at most (' + (smooth ? 'Smooth' : 'Sharp') + ')');
+                    s.write('stream' + (nv12 ? ' nv12' : '') + (stun ? ' stun=' + stun : '') + ' kbps=' + st.kbps + '\n');
                 });
             });
             s.on('data', (d) => {
@@ -631,16 +636,15 @@ class XCloud {
         const ms = Math.max(40, (this.arcade.screens.picMs && this.arcade.screens.picMs()) || 66);
         if (now - (st.cpAt || 0) >= ms) { st.cpAt = now; try { this._cpic(st); } catch (e) { this._sayOnce('cpic', 'xbox: the cluster\'s picture: ' + e.message); } }
         // (no picture yet, or Fill/Fit just changed: the cluster stays the game's, its new picture a moment later)
-        return { board: { title: 'Xbox', note: ses.title, sys: 'Xbox', retro: true, aspect: 16 / 9, full: this.fill ? 'fill' : 'fit', foot: 'Xbox Cloud Gaming',
+        return { board: { title: 'Xbox', note: ses.title, sys: 'Xbox', retro: true, aspect: 16 / 9, foot: 'Xbox Cloud Gaming',
             rows: [{ name: this.st.gt || 'Player 1', color: '#3ccf4e', big: '', small: 'Playing', on: true }] }, video: this.cpic };
     }
     /** the helper's cluster copy: Fill, the band of the frame shaped like the cluster's panel (1920x648), 960 wide;
      *  Fit, all of it, 640x360 */
     _picAsk(st, on) {
-        const v = st.vid, want = on && v ? (this.fill ? (() => {
-            const ch = Math.round(v.w * 648 / 1920) & ~1, cy = ((v.h - ch) >> 1) & ~1;
-            return 'pic 960 ' + (Math.round(960 * ch / v.w) & ~1) + ' 0 ' + cy + ' ' + v.w + ' ' + ch + ' ms=50';
-        })() : 'pic 640 360 0 0 ' + v.w + ' ' + v.h + ' ms=50') : 'pic off';
+        // 0.10.29 (the owner: "on the cluster can we turn off full screen and have the normal small screen"): the cluster
+        // shows the game as it did (beside its panel), all of it, whatever the centre screen does
+        const v = st.vid, want = on && v ? 'pic 640 360 0 0 ' + v.w + ' ' + v.h + ' ms=50' : 'pic off';
         if (want === st.picCmd) return;
         st.picCmd = want; this.cpic = null;
         try { st.sock.write(want + '\n'); } catch (e) { /* gone */ }
@@ -783,7 +787,7 @@ class XCloud {
     /** the game on the cluster: on/off from the car's screen or the phone (starts as the "Xbox game on the cluster" setting) */
     toggleFill(on) {
         this.fill = on == null ? !this.fill : !!on;
-        this.log.info('xbox: the game ' + (this.fill ? 'fills the screens (top and bottom cut off)' : 'fits the screens (all of it)'));
+        this.log.info('xbox: the game ' + (this.fill ? 'fills the centre screen (top and bottom cut off)' : 'fits the centre screen (all of it)'));
         try { if (this.arcade.ctx.settings && this.arcade.ctx.settings.set) this.arcade.ctx.settings.set('xboxFill', this.fill); } catch (e) { /* kept for now */ }
         this.ovUntil = Date.now() + 4000;
         this._push();
@@ -852,11 +856,16 @@ class XCloud {
         } else {
             this.backAspect = R.w / R.h;
             if (this.backOk) { cv.image(XBACK, R.x, R.y, R.w, R.h); cv.fillRect(R.x, R.y, R.w, R.h, '#04080540'); }
-            const w = Math.min(R.w, Math.round(R.h * 16 / 9));
-            cv.video(XVID, R.x + Math.round((R.w - w) / 2), R.y, w, R.h, 0);
+            const w = Math.min(R.w, Math.round(R.h * 16 / 9)), vx = R.x + Math.round((R.w - w) / 2);
+            cv.video(XVID, vx, R.y, w, R.h, 0);
+            // 0.10.29: the sides, in the page's pixels: the controls go there, never over the game
+            const s = pl ? pl.scale : 1, ox = pl ? pl.ox : 0;
+            this.sides = { l: (R.x - ox) / s, r: (vx - ox) / s, r2: (vx + w - ox) / s, end: (R.x + R.w - ox) / s };
         }
         if (pl) cv.xf();
-        // the controls (logical pixels)
+        // the controls (logical pixels). 0.10.29: Fit: always, either side of the game (the owner's photo: the bar
+        // across the top hid the top of the picture, "the fit cropped a lot off"); Fill: a bar over the top on a tap
+        if (!this.fill && this.sides && this.sides.r - this.sides.l > 180) { this._sideControls(cv, A, sv, box); return; }
         const ov = now < (this.ovUntil || 0);
         if (ov) {
             const top = 14, bh = 64;
@@ -875,7 +884,7 @@ class XCloud {
                 if (sub) cv.text(sub, x + w / 2, top + 58, 15, '#d7ffd9', A.T({ align: 'center' }));
                 cv.target(x, top + 10, w, bh - 4, run, key, 18);
             };
-            B(960, 180, this.fill ? 'Fill' : 'Fit', this.fill ? 'top/bottom cut' : 'all of it', '#1a201b', () => this.toggleFill(), 'xcloud:fill');
+            B(960, 180, 'Picture: Fill', 'tap: whole picture', '#1a201b', () => this.toggleFill(), 'xcloud:fill');
             B(1156, 180, 'Cluster', this.clusterOn ? 'On' : 'Off', this.clusterOn ? '#107c10' : '#1a201b', () => { this.toggleCluster(); this.ovUntil = Date.now() + 4000; }, 'xcloud:cluster');
             B(1352, 220, 'Stop', '', '#c42b1c', () => this.stop('Stop pressed on the screen'), 'xcloud:stop');
         }
@@ -883,7 +892,35 @@ class XCloud {
         cv.target(0, 0, 1600, 520 + (cv.extra || 0), () => { this.ovUntil = Date.now() + 6000; this.arcade.redraw && this.arcade.redraw(); }, 'xcloud:show', 0);
     }
 }
+/* (a method, put on the class below: the Fit view's controls, left and right of the game) */
+function sideControls(cv, A, sv) {
+    const sd = this.sides, top = 24, bottom = 520 + (cv.extra || 0) - 14;
+    const lx = sd.l + 12, lw = sd.r - sd.l - 24, rx = sd.r2 + 12, rw = sd.end - sd.r2 - 24;
+    // left: the game
+    cv.roundRect(lx, top + 6, 80, 28, 14, '#107c10');
+    cv.text('XBOX', lx + 40, top + 26, 17, '#ffffff', A.T({ font: 'bold', align: 'center' }));
+    const words = String(this.session.title || '').split(' '), lines = [];
+    let line = '';
+    words.forEach((wd) => { if (cv.textWidth(line ? line + ' ' + wd : wd, 24, A.T({ font: 'bold' })) > lw && line) { lines.push(line); line = wd; } else line = line ? line + ' ' + wd : wd; });
+    if (line) lines.push(line);
+    let ly = top + 72;
+    lines.slice(0, 4).forEach((l) => { cv.text(A.fit(cv, l, lw, 24, 'bold'), lx, ly, 24, '#ffffff', A.T({ font: 'bold' })); ly += 30; });
+    const s = sv.stats;
+    if (s) { ly += 8; [s.fps.toFixed(0) + ' fps', (s.kbps / 1000).toFixed(1) + ' Mbit/s', s.lost ? 'lost ' + s.lost : 'no loss'].forEach((t) => { cv.text(t, lx, ly, 18, '#c9d6ca', A.T({})); ly += 25; }); }
+    // right: the picture, the cluster, Stop
+    const bh = 64, gap = 14;
+    const B = (y, label, sub, col, run, key) => {
+        cv.roundRect(rx, y, rw, bh, 20, col);
+        cv.text(label, rx + rw / 2, y + (sub ? 28 : 40), 19, '#ffffff', A.T({ font: 'bold', align: 'center' }));
+        if (sub) cv.text(sub, rx + rw / 2, y + 50, 15, '#d7ffd9', A.T({ align: 'center' }));
+        cv.target(rx, y, rw, bh, run, key, 20);
+    };
+    B(top + 6, 'Picture: Fit', 'tap: fill the screen', '#000000a0', () => this.toggleFill(), 'xcloud:fill');
+    B(top + 6 + bh + gap, 'Cluster', this.clusterOn ? 'On' : 'Off', this.clusterOn ? '#107c10' : '#000000a0', () => this.toggleCluster(), 'xcloud:cluster');
+    B(bottom - bh, 'Stop', '', '#c42b1c', () => this.stop('Stop pressed on the screen'), 'xcloud:stop');
+}
 function sdpSummary(sdp) {
     return String(sdp || '').split(/\r?\n/).filter((l) => /^m=|^a=rtpmap|^a=setup|^a=fingerprint|^a=ice-options/.test(l)).map((l) => l.slice(0, 60)).join('; ').slice(0, 600);
 }
+XCloud.prototype._sideControls = sideControls;
 module.exports = XCloud;
