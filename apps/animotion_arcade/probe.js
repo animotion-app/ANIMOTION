@@ -63,6 +63,91 @@ function wifiTest(log, done) {
     } catch (e) { lines.push('Wi-Fi test: ' + e.message); done(lines, []); }
 }
 
+/** 0.10.8 (the owner, Dec 16 2026: Xbox Cloud Gaming, then "can we get this same setup natively on the arcade", a PS
+ *  Remote Play client): can a game be streamed to this car? Three things, read only:
+ *  - the hardware video decoder (Maps on cluster decodes CarPlay's H.264 with Intel's on /dev/dri/renderD128, as root):
+ *    may this app open it, and which VA-API / Media SDK drivers and libraries are there;
+ *  - what draws the main screen (a compositor's sockets, its processes), to see whether a program could show video on it;
+ *  - the car's browser (mgu-browser): which engine and version, for xbox.com/play. */
+function procs() {
+    const out = [];
+    try {
+        fs.readdirSync('/proc').forEach((d) => {
+            if (!/^\d+$/.test(d)) return;
+            let c = '';
+            try { c = fs.readFileSync('/proc/' + d + '/cmdline', 'utf8').split('\0').filter(Boolean).join(' '); } catch (e) { return; }
+            if (!c) { try { c = '[' + fs.readFileSync('/proc/' + d + '/comm', 'utf8').trim() + ']'; } catch (e) { return; } }
+            out.push(c);
+        });
+    } catch (e) { /* none */ }
+    return out;
+}
+// names matching re under dirs (3 folders deep, 4000 folders at most), each file once (/lib and /usr/lib can be one)
+function findFiles(dirs, re, max, dirsOnly) {
+    const hit = [], seen = new Set();
+    let visits = 0;
+    const walk = (d, depth) => {
+        if (hit.length >= max || depth > 3 || ++visits > 4000) return;
+        let real; try { real = fs.realpathSync(d); } catch (e) { return; }
+        if (seen.has(real)) return; seen.add(real);
+        let names; try { names = fs.readdirSync(d); } catch (e) { return; }
+        names.forEach((n) => {
+            if (hit.length >= max) return;
+            const f = path.join(d, n);
+            let st; try { st = fs.lstatSync(f); } catch (e) { return; }
+            const dir = st.isDirectory() && !st.isSymbolicLink();
+            if (re.test(n) && (!dirsOnly || dir)) { let r = f; try { r = fs.realpathSync(f); } catch (e) { /* as is */ } if (!seen.has('f:' + r)) { seen.add('f:' + r); hit.push(f); } }
+            if (dir) walk(f, depth + 1);
+        });
+    };
+    dirs.forEach((d) => walk(d, 0));
+    return hit;
+}
+function streamCheck(L) {
+    // 1. the hardware video decoder
+    L.push('--- streaming: the video decoder');
+    L.push('/dev/dri: ' + list('/dev/dri'));
+    ['/dev/dri/renderD128', '/dev/dri/card0'].forEach((f) => {
+        if (!exists(f)) return;
+        let st = null; try { st = fs.statSync(f); } catch (e) { /* none */ }
+        let open = 'no';
+        try { const fd = fs.openSync(f, 'r+'); fs.closeSync(fd); open = 'yes'; } catch (e) { open = 'no (' + (e.code || e.message) + ')'; }
+        L.push(path.basename(f) + ': uid ' + (st && st.uid) + ' gid ' + (st && st.gid) + ' mode ' + (st ? (st.mode & 0o777).toString(8) : '?') + ', this app can open it: ' + open);
+    });
+    const libs = findFiles(['/usr/lib', '/usr/lib64', '/opt'], /^(libva(-drm|-wayland)?\.so\.\d+$|iHD_drv_video\.so|i965_drv_video\.so|libmfx\.so\.\d+$|libmfxhw64\.so\.\d+$|libvpl\.so\.\d+$|libavcodec\.so\.\d+$|libgstvaapi\.so|libgstmsdk\.so|libopus\.so\.\d+$)/, 20);
+    L.push('Video libraries: ' + (libs.map((f) => f.replace(/^\/usr\/lib(64)?\/(x86_64-linux-gnu\/)?/, '')).join(' ') || 'none found'));
+    try { L.push('This app\'s groups: ' + (process.getgroups ? process.getgroups().join(',') : '?')); } catch (e) { /* none */ }
+
+    // 2. what draws the main screen
+    L.push('--- streaming: the main screen');
+    ['WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DISPLAY', 'QT_QPA_PLATFORM'].forEach((k) => { if (process.env[k]) L.push(k + '=' + process.env[k]); });
+    const socks = [];
+    ['/run', '/tmp', '/run/user', '/run/platform', '/var/run'].forEach((d) => { try { fs.readdirSync(d).forEach((n) => { if (/wayland|weston|layermanager|ilm|compositor|screen|display/i.test(n)) socks.push(path.join(d, n)); }); } catch (e) { /* none */ } });
+    try { fs.readdirSync('/run/user').forEach((u) => { try { fs.readdirSync('/run/user/' + u).forEach((n) => { if (/wayland/i.test(n)) socks.push('/run/user/' + u + '/' + n); }); } catch (e) { /* none */ } }); } catch (e) { /* none */ }
+    socks.slice(0, 12).forEach((f) => {
+        let st = null; try { st = fs.statSync(f); } catch (e) { /* none */ }
+        L.push('Socket ' + f + (st ? ': uid ' + st.uid + ' gid ' + st.gid + ' mode ' + (st.mode & 0o777).toString(8) + ', this app may write: ' + can(f, fs.constants ? fs.constants.W_OK : 2) : ''));
+    });
+    if (!socks.length) L.push('No compositor sockets found in /run, /tmp, /run/user');
+    L.push('/dev/fb: ' + (list('/dev').split(' ').filter((n) => /^fb\d/.test(n)).join(' ') || 'none'));
+    const ps = procs();
+    const gfx = ps.filter((c) => /wayland|weston|layermanager|ilm|compositor|kanzi|hmi|mainapp|qtwebengine|chrom|webkit|wpe|cog|browser|carplay|aapd|surface|display|gfx|graphics/i.test(c));
+    L.push('Processes that draw or show video (' + gfx.length + ' of ' + ps.length + '):');
+    gfx.slice(0, 25).forEach((c) => L.push('  ' + c.slice(0, 160)));
+
+    // 3. the car's browser
+    L.push('--- streaming: the browser');
+    const here = path.resolve(__dirname), appsDir = path.dirname(path.dirname(here));
+    L.push('This app: ' + here + ' | apps beside it: ' + list(path.dirname(here)).slice(0, 300));
+    const bdirs = findFiles([path.dirname(here), appsDir, '/opt', '/usr/share', '/run/mgu-browser'], /browser/i, 8, true);
+    L.push('Browser folders: ' + (bdirs.join(' ') || 'none found'));
+    const engines = findFiles(bdirs.concat(['/usr/lib', '/usr/lib64', '/opt']), /^(libQt5WebEngineCore\.so.*|libQt6WebEngineCore\.so.*|QtWebEngineProcess|libWPEWebKit.*\.so.*|libwebkit2gtk.*\.so.*|libcef\.so|chrome|chromium|cog|libEGL\.so)$/, 15);
+    L.push('Browser engines: ' + (engines.join(' ') || 'none found'));
+    bdirs.forEach((d) => ['app.json', 'package.json', 'manifest.json', 'VERSION', 'version.txt'].forEach((n) => { const f = path.join(d, n); if (exists(f)) L.push(f + ': ' + read(f, 300).replace(/\s+/g, ' ')); }));
+    const qtw = engines.filter((f) => /WebEngineCore/.test(f))[0];
+    if (qtw) L.push('Qt WebEngine: ' + path.basename(fs.realpathSync(qtw)));
+}
+
 function check(dataDir, done, log) {
     const L = [];
     const cpus = os.cpus() || [];
@@ -102,7 +187,7 @@ function check(dataDir, done, log) {
     L.push('App folder: ' + (dataDir || '?') + ' (writable ' + can(dataDir || '.', fs.constants.W_OK) + ')');
     run('uname', ['-a'], (u) => {
         L.push('Run a program (uname): ' + u);
-        run('id', [], (i) => { L.push('Runs as: ' + i); wifiTest(log, (lines, links) => { lines.forEach((l) => L.push(l)); done(L.join('\n'), links); }); });
+        run('id', [], (i) => { L.push('Runs as: ' + i); try { streamCheck(L); } catch (e) { L.push('streaming checks: ' + e.message); } wifiTest(log, (lines, links) => { lines.forEach((l) => L.push(l)); done(L.join('\n'), links); }); });
     });
 }
 
