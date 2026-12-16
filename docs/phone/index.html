@@ -186,24 +186,44 @@ function put(blob, onp) { return new Promise(function (ok, no) {
   var x = new XMLHttpRequest(); x.open('PUT', RELAY + '/' + link.topic + '?filename=part.bin');
   x.upload.onprogress = function (e) { if (e.lengthComputable && onp) onp(e.loaded / e.total); };
   x.onload = function () { x.status === 200 ? ok() : no(new Error(x.status === 413 ? 'Too big for the relay' : x.status === 429 ? 'The relay is busy: try again in a few minutes' : 'The relay said ' + x.status)); };
-  x.onerror = function () { no(new Error('No internet on this phone?')); };
+  x.onerror = function () { unreachable(no); };
   x.send(blob);
 }); }
 function waitDone(key, id, since) {
-  var end = Date.now() + 4 * 60000;
-  return new Promise(function (ok, no) { (function poll() {
-    if (Date.now() > end) { no(new Error('The car did not answer. Is it on and online (Store, Settings, Wi-Fi)?')); return; }
-    fetch(RELAY + '/' + link.topic + '/json?poll=1&since=' + since).then(function (r) { return r.text(); }).then(function (t) {
-      var lines = t.split('\n').filter(function (l) { return l.trim(); }), done = null, got = 0;
-      return Promise.all(lines.map(function (l) { var m; try { m = JSON.parse(l); } catch (e) { return null; }
-        if (m.event !== 'message' || m.attachment || !m.message) return null;
-        return openMsg(key, m.message).then(function (a) { if (!a || a.id !== id) return; if (a.t === 'got') got++; if (a.t === 'done') done = a; }); })).then(function () {
-        if (done) { done.ok ? ok(done) : no(new Error(done.msg || 'The car could not keep it')); return; }
-        if (got) say('The car is receiving it...', 'dim');
-        setTimeout(poll, 2500);
+  // the car's answer, over one open line to the relay (server-sent events) instead of asking every 2.5 s: ntfy.sh allows
+  // about one request in 5 s and blocks an address that keeps going over (Dec 16 2026, the owner: "no internet on this
+  // phone" on the log, after a day of tries); if the line drops, a slow poll (every 8 s) instead
+  return new Promise(function (ok, no) {
+    var finished = false, es = null, timer = null, slow = null, polling = false;
+    function finish(fn, v) { if (finished) return; finished = true; if (es) es.close(); clearTimeout(timer); clearTimeout(slow); fn(v); }
+    function handle(m) {
+      if (!m || m.event !== 'message' || m.attachment || !m.message) return;
+      openMsg(key, m.message).then(function (a) {
+        if (!a || a.id !== id) return;
+        if (a.t === 'got') say('The car is receiving it...', 'dim');
+        if (a.t === 'done') { if (a.ok) finish(ok, a); else finish(no, new Error(a.msg || 'The car could not keep it')); }
       });
-    }).catch(function () { setTimeout(poll, 4000); });
-  })(); });
+    }
+    function poll() {
+      if (finished) return;
+      fetch(RELAY + '/' + link.topic + '/json?poll=1&since=' + since).then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); }).then(function (t) {
+        t.split('\n').forEach(function (l) { try { handle(JSON.parse(l)); } catch (e) {} }); slow = setTimeout(poll, 8000);
+      }).catch(function () { slow = setTimeout(poll, 12000); });
+    }
+    function toPolling() { if (es) { es.close(); es = null; } if (!polling && !finished) { polling = true; slow = setTimeout(poll, 4000); } }
+    timer = setTimeout(function () { finish(no, new Error('The car did not answer. Is it on and online (Store, Settings, Wi-Fi)?')); }, 4 * 60000);
+    if (window.EventSource) {
+      try { es = new EventSource(RELAY + '/' + link.topic + '/sse?since=' + since); } catch (e) { es = null; }
+      if (es) { es.onmessage = function (e) { try { handle(JSON.parse(e.data)); } catch (x) {} }; es.onerror = toPolling; } else toPolling();
+    } else toPolling();
+  });
+}
+// what to say when the relay took nothing from this phone: it may be out of reach (blocked for a while after many tries)
+function unreachable(no) {
+  fetch(RELAY + '/v1/health', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status);
+    no(new Error('The relay did not take it this time: try again in a minute')); }, function () {
+    no(new Error('This phone cannot reach the relay (ntfy.sh) right now. After many tries it can block a phone for a while: wait an hour, or switch between Wi-Fi and mobile data, then try again'));
+  });
 }
 function send(kind, bytes, extra) {
   busy(true); var since = Math.floor(Date.now() / 1000) - 5, id = Math.random().toString(36).slice(2, 10);
