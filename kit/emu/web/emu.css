@@ -44,6 +44,9 @@ body[data-dock="bottom"] #log { flex: 1 1 0px; min-height: 260px; max-height: no
    y 78..80, where the app's own header line covers it in the full layout; the standard layout and the picker show it */
 #hmi-strip { left: 0; top: 0; width: 100%; height: calc(var(--u) * 80); background: linear-gradient(#ffffff30, #ffffff30) bottom / 100% calc(var(--u) * 2) no-repeat, #000; position: absolute; }
 /* everything in the strip is centred on y 39, as the app's own header text (display.js: 78 px over its line at 78) */
+/* the HMI's own title in its strip (the car: BMW's letters, about 22-26 px a character from x 150 or so) */
+.hmi-title { position: absolute; left: calc(var(--u) * 150); top: 0; height: calc(var(--u) * 78); display: flex; align-items: center; color: #f2f2f2; font-size: calc(var(--u) * 40); font-weight: 500; white-space: nowrap; }
+#stage.pk .hmi-title { display: none; }
 .hmi-home { position: absolute; left: calc(var(--u) * 23); top: calc(var(--u) * 20); width: calc(var(--u) * 38); height: calc(var(--u) * 38); color: #fff; }
 /* over a running app (the car's Warm-Up photo): the home icon in a lighter cell with a light underline, and a plain
    white back arrow at mid height in the app's black (display.js HMI.left 84, colEnd 530) */
