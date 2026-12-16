@@ -188,7 +188,91 @@ const SKY_FS = [
     '}',
 ].join('\n');
 
+// --- the One Piece Gear 5 HUD (hudw/layouts/g5, tools/gen_g5_hud.js) --------------------------------------------------------
+// g5hud, one layer: Comfort and Sport the setting sun over the sea as the cluster's, its ring round the speed, its crown of
+// rays the revs (lit from the left over the top, red at the top end), glints on the water under it, embers in Sport; Sport
+// Plus Gear 5's ring of clouds round the speed, a neon crown for the revs (cyan to violet, the last two red), the drums of
+// liberation beating out from it. Between them the same sweep as the cluster's: a band of Gear 5 clouds (or the sunset's
+// fire, going back) crossing from the left. u_size: w, h, the sun's centre (layer px). u_h: the picture shown (0 sunset,
+// 1 Gear 5), the revs 0..1 of the redline, Sport's heat 0..1, the sweep's front (layer px; < -9000 none). u_w.x: the
+// picture the sweep brings. Premultiplied colour on the HUD's black (clear). No loops, no textures.
+const HUD_R = 64, HUD_RAYS = [76, 104, 24];      // the ring's radius; the crown: inner and outer radius, rays (a third of the HUD's height)
+const HUD_FS = [
+    'precision highp float;',
+    'uniform float u_clock;', 'uniform vec4 u_size;', 'uniform vec4 u_h;', 'uniform vec4 u_w;',
+    'varying vec2 v_uv;',
+    'float hs(float v) { return fract(sin(v * 12.9898) * 43758.5453); }',
+    'vec4 over(vec4 o, vec3 c, float a) { return vec4(c * a, a) + o * (1.0 - a); }',
+    'void main() {',
+    '    vec2 S = u_size.xy, p = v_uv * S, q = p - u_size.zw;',
+    '    float t = u_clock, revs = u_h.y, heat = u_h.z, front = u_h.w;',
+    // the band's rolling centre line (also where one look gives way to the other, under its thickest part)
+    '    float bn = sin(p.y * 0.06 + t * 2.0) * 0.5 + sin(p.y * 0.15 - t * 3.1) * 0.3 + sin(p.y * 0.29 + t * 5.0) * 0.2;',
+    '    float bd = p.x - front + 22.0 * bn;',
+    '    float sc = front > -9000.0 ? (bd < 0.0 ? u_w.x : 1.0 - u_w.x) : u_h.x;',
+    '    float r = length(q), an = atan(q.x, -q.y), u = (an + 2.0944) / 4.1888;',
+    '    float R = ' + f(HUD_R) + ', r0 = ' + f(HUD_RAYS[0]) + ', r1 = ' + f(HUD_RAYS[1]) + ', N = ' + f(HUD_RAYS[2]) + ';',
+    '    float k = floor(u * N), fk = fract(u * N), lit = step(k + 0.5, revs * N + 0.5);',
+    '    float inRays = step(0.0, u) * step(u, 1.0) * smoothstep(r0 - 2.0, r0 + 1.0, r) * smoothstep(r1 + 2.0, r1 - 1.0, r);',
+    '    vec4 o = vec4(0.0);',
+    '    if (sc < 0.5) {',
+    '        vec3 sunc = mix(vec3(1.0, 0.72, 0.3), vec3(1.0, 0.4, 0.14), heat);',
+    // the sun: a ring of light, its halo, a faint warm wash inside (the speed reads over it)
+    '        float halo = exp(-pow((r - R) / 10.0, 2.0)) * (0.32 + 0.06 * sin(t * 0.8)) + step(r, R) * exp(-(R - r) / 26.0) * 0.12;',
+    '        o = over(o, sunc, halo);',
+    '        o = over(o, mix(sunc, vec3(1.0, 0.92, 0.7), 0.45), smoothstep(3.4, 1.2, abs(r - R)) * 0.95);',
+    // its crown of rays: the revs
+    '        if (inRays > 0.0) {',
+    '            float ray = smoothstep(0.5, 0.3, abs(fk - 0.5)) * inRays;',
+    '            vec3 rc = mix(vec3(1.0, 0.84, 0.4), vec3(1.0, 0.24, 0.1), smoothstep(0.62, 1.0, u));',
+    '            o = over(o, rc * (0.94 + 0.06 * sin(t * 6.0 + k)), ray * mix(0.14 + 0.08 * heat, 0.95, lit));',
+    '        }',
+    // the sun's road on the sea under it: glints that come and go
+    '        float sy = q.y - R - 8.0;',
+    '        if (sy > 0.0 && sy < 26.0) {',
+    '            float wdt = 64.0 - sy * 1.6, gc = floor(p.x / 9.0) + floor(sy / 4.0) * 17.0;',
+    '            float g = step(0.55, hs(gc + floor(t * 3.0 + hs(gc) * 3.0))) * smoothstep(wdt, wdt - 10.0, abs(q.x)) * step(fract(sy / 4.0), 0.5);',
+    '            o = over(o, sunc, g * (0.75 - sy / 40.0));',
+    '        }',
+    // Sport: embers rising round the sun
+    '        if (heat > 0.0) {',
+    '            vec2 eq = p + vec2(10.0 * sin(t * 0.7 + p.y * 0.02), 30.0 * t);',
+    '            vec2 ec = floor(eq / 44.0), er = eq - ec * 44.0 - 22.0 - 12.0 * vec2(hs(ec.x + ec.y * 7.0) - 0.5, hs(ec.y + ec.x * 3.0) - 0.5);',
+    '            float e = step(0.8, hs(ec.x * 5.3 + ec.y * 1.9)) * smoothstep(2.0, 0.5, length(er)) * step(R + 4.0, r);',
+    '            o = over(o, vec3(1.0, 0.5, 0.16), e * heat * (0.6 + 0.4 * sin(t * 5.0 + ec.x)));',
+    '        }',
+    '    } else {',
+    // Gear 5: a ring of clouds round the speed, rolling; violet light about it
+    '        o = over(o, vec3(0.62, 0.42, 1.0), exp(-pow((r - R) / 16.0, 2.0)) * 0.3);',
+    '        float bt = fract(t * 0.55), pr = R + 14.0 + bt * 96.0;',
+    '        o = over(o, vec3(0.78, 0.56, 1.0), exp(-pow((r - pr) / 3.5, 2.0)) * (1.0 - bt) * 0.4 * step(R + 10.0, r));',
+    '        float bump = 6.5 + 5.0 * abs(sin(an * 6.0 + t * 0.5)) + 2.5 * sin(an * 15.0 - t * 1.3);',
+    '        float dd = r - R - 1.0, cl = smoothstep(bump, bump - 3.5, abs(dd));',
+    '        vec3 cc = mix(vec3(0.7, 0.56, 1.0), vec3(1.0, 0.98, 1.0), smoothstep(-bump, bump * 0.4, dd + 2.0 * sin(an * 9.0 + t)));',
+    '        o = over(o, cc, cl * 0.85);',
+    // the neon crown: the revs
+    '        if (inRays > 0.0) {',
+    '            float seg = smoothstep(0.5, 0.36, abs(fk - 0.5)) * smoothstep(r0 + 4.0, r0 + 7.0, r) * smoothstep(r1 - 4.0, r1 - 7.0, r);',
+    '            vec3 rc = mix(vec3(0.25, 0.95, 1.0), vec3(0.85, 0.35, 1.0), u);',
+    '            rc = mix(rc, vec3(1.0, 0.2, 0.25), step(N - 2.0, k));',
+    '            o = over(o, rc * (0.9 + 0.1 * sin(t * 7.0)), seg * mix(0.18, 0.95, lit));',
+    '            o = over(o, rc, lit * inRays * exp(-pow((r - (r0 + r1) * 0.5) / 8.0, 2.0)) * 0.16);',
+    '        }',
+    '    }',
+    // the sweep: the clouds of Gear 5 (white and violet), or the sunset's fire, from the left
+    '    if (front > -9000.0) {',
+    '        float n = bn, d = bd;',
+    '        float fade = smoothstep(0.0, 46.0, p.x) * smoothstep(S.x, S.x - 46.0, p.x) * exp(-pow((p.y - u_size.w) / 150.0, 2.0));',
+    '        float body = smoothstep(62.0, 18.0, abs(d)) * fade, rim = (smoothstep(62.0, 46.0, abs(d)) - smoothstep(62.0, 18.0, abs(d))) * fade;',
+    '        vec3 bc = u_w.x > 0.5 ? mix(vec3(0.74, 0.58, 1.0), vec3(1.0, 0.98, 1.0), smoothstep(-0.4, 0.6, n)) : mix(vec3(0.95, 0.25, 0.06), vec3(1.0, 0.8, 0.35), smoothstep(-0.4, 0.6, n));',
+    '        o = over(o, bc, body * 0.9);',
+    '        o = over(o, bc, rim * 0.4);',
+    '    }',
+    '    gl_FragColor = o;',
+    '}',
+].join('\n');
+
 // the sweep into / out of Sport Plus: how long it takes (env ANIMOTION_G5_S slows it for screenshots)
 const WIPE_S = Number(process.env.ANIMOTION_G5_S) || 1.6;
 
-module.exports = { g5sky: SKY_FS, WIPE_S, layout: { LW, LH, AT_H, SUN, RAYS, FUEL, OIL, SIGN, RING, BARS, HEART, MAP_RECT, SPOT } };
+module.exports = { g5sky: SKY_FS, g5hud: HUD_FS, WIPE_S, HUD_BAND: 70, layout: { LW, LH, AT_H, SUN, RAYS, FUEL, OIL, SIGN, RING, BARS, HEART, MAP_RECT, SPOT, HUD_R, HUD_RAYS } };

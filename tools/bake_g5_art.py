@@ -43,9 +43,9 @@ CH = 242                 # the colour and the codes are stored 242 rows high (an
 AT_H = 1320 + 3 * CH
 
 
-def save_art(name, w, h, buf):
+def save_art(name, w, h, buf, folder=None):
     d = {'w': w, 'h': h, 'z': base64.b64encode(zlib.compress(bytes(buf), 9)).decode('ascii'), 'fmt': 'r8'}
-    with open(os.path.join(HUD, 'art', name + '.json'), 'w') as f:
+    with open(os.path.join(folder or os.path.join(HUD, 'art'), name + '.json'), 'w') as f:
         json.dump(d, f, separators=(',', ':'))
     print('art %s %dx%d' % (name, w, h))
 
@@ -205,6 +205,56 @@ def two_tone(name, file, size, chars, stroke, folder):
     print('font %-10s %3dpx cell %3d' % (name, size, cell))
 
 
+def one_tone(name, file, size, chars, folder):
+    """A plain font for the HUD (hudw/fonts, as tools/bake_nt_art.py's nt_h_*): "alpha" only; the HUD lights it and glows it."""
+    font = ImageFont.truetype(os.path.join(FONTS, file), size)
+    ink = [c for c in chars if c != ' ']
+    boxes = {c: font.getbbox(c, anchor='ls') for c in ink}
+    top = min(b[1] for b in boxes.values()); bottom = max(b[3] for b in boxes.values())
+    cell = bottom - top + 2 * 2
+    digits = [c for c in ink if c.isdigit()]
+    tab = max(font.getlength(c) for c in digits) if digits else 0
+    pieces, glyphs, x, y, Wa = [], {}, 0, 0, 1024
+    for c in chars:
+        if c == ' ':
+            glyphs[' '] = {'x': 0, 'y': 0, 'w': 0, 'h': 0, 'ox': 0, 'advance': int(round(size * 0.3))}
+            continue
+        l, _, r, _ = boxes[c]
+        w = r - l + 4
+        a1 = Image.new('L', (w, cell), 0)
+        ImageDraw.Draw(a1).text((2 - l, 2 - top), c, font=font, fill=255, anchor='ls')
+        if x + w > Wa: x, y = 0, y + cell
+        pieces.append((x, y, np.asarray(a1)))
+        adv = font.getlength(c)
+        glyphs[c] = {'x': x, 'y': y, 'w': w, 'h': cell, 'ox': int(round(l - 2 + ((tab - adv) / 2 if c.isdigit() else 0))), 'advance': int(round(tab if c.isdigit() else adv))}
+        x += w + 1
+    Ha = y + cell
+    A1 = np.zeros((Ha, Wa), np.uint8)
+    for px, py, a1 in pieces:
+        A1[py:py + cell, px:px + a1.shape[1]] = a1
+    d = {'source': file + ' (SIL OFL)', 'size': size, 'cellHeight': cell, 'baseline': 2 - top, 'glyphs': glyphs,
+         'width': Wa, 'height': Ha, 'alpha': base64.b64encode(A1.tobytes()).decode('ascii')}
+    with open(os.path.join(folder, name + '.json'), 'w') as f:
+        json.dump(d, f, separators=(',', ':'))
+    print('font %-10s %3dpx cell %3d (one tone)' % (name, size, cell))
+
+
+SCR_K, SCR_Y0 = 1600 / 1920, 30      # panel px -> centre screen px: x * K, y * K - Y0 (shared/g5_screen.js)
+
+
+def bake_screen(rgb, tag, folder):
+    """The centre screen's picture (shared/g5_screen.js): the panel at 1600 wide, rows 30..549 of it, as brightness (1600 x 520)
+    and half-size colour (Cb | Cr, 800 wide each, 260 high), as One Piece Luffy's screen."""
+    im = cv2.resize(rgb, (1600, 550), interpolation=cv2.INTER_AREA)[SCR_Y0:SCR_Y0 + 520]
+    ycc_ = cv2.cvtColor(im, cv2.COLOR_RGB2YCrCb)
+    save_art('g5-screen-%s-y' % tag, 1600, 520, ycc_[..., 0].tobytes(), folder)
+    half = cv2.resize(ycc_, (800, 260), interpolation=cv2.INTER_AREA)
+    C = np.zeros((260, 1600), np.uint8)
+    C[:, :800] = half[..., 2]; C[:, 800:] = half[..., 1]
+    save_art('g5-screen-%s-c' % tag, 1600, 260, C.tobytes(), folder)
+    return im
+
+
 def main():
     c = panel('comfort.png')
     s = panel('sport.png')
@@ -246,6 +296,26 @@ def main():
     two_tone('g5s_val', 'Tektur-Medium.ttf', 24, '0123456789-%°', 2, F)
     two_tone('g5s_label', 'Tektur-Medium.ttf', 15, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ+/ 0123456789-%°', 2, F)   # its digits: fuel and oil beside the bars
     two_tone('g5s_gear', 'Tektur-Medium.ttf', 54, '0123456789PRNDMS-', 3, F)
+    # the HUD (hudw/fonts, tools/gen_g5_hud.js): plain, lit and glowing by the HUD; the sunset's Erica One, Sport Plus's Tektur
+    HF = os.path.join(HUD, '..', 'hudw', 'fonts')
+    one_tone('g5h_speed', 'EricaOne-Regular.ttf', 46, '0123456789-', HF)
+    one_tone('g5h_label', 'EricaOne-Regular.ttf', 16, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ/ ', HF)
+    one_tone('g5h_gear', 'EricaOne-Regular.ttf', 42, '0123456789PRNDMS-', HF)
+    one_tone('g5hs_speed', 'Tektur-Medium.ttf', 46, '0123456789-', HF)
+    one_tone('g5hs_label', 'Tektur-Medium.ttf', 16, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ/ ', HF)
+    one_tone('g5hs_gear', 'Tektur-Medium.ttf', 42, '0123456789PRNDMS-', HF)
+    # the centre screen (art/, shared/g5_screen.js): its two pictures, and the cluster's two-tone fonts at its scale
+    A = os.path.join(HUD, '..', 'art')
+    bake_screen(c, 'comfort', A)
+    bake_screen(s, 'plus', A)
+    two_tone('g5sc_speed', 'EricaOne-Regular.ttf', 54, '0123456789-', 3, A)
+    two_tone('g5sc_val', 'EricaOne-Regular.ttf', 26, '0123456789-%°', 2, A)
+    two_tone('g5sc_label', 'EricaOne-Regular.ttf', 16, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ+/ ', 2, A)
+    two_tone('g5sc_gear', 'EricaOne-Regular.ttf', 48, '0123456789PRNDMS-', 3, A)
+    two_tone('g5ss_speed', 'Tektur-Medium.ttf', 44, '0123456789-', 3, A)
+    two_tone('g5ss_val', 'Tektur-Medium.ttf', 21, '0123456789-%°', 2, A)
+    two_tone('g5ss_label', 'Tektur-Medium.ttf', 14, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ+/ 0123456789-%°', 2, A)
+    two_tone('g5ss_gear', 'Tektur-Medium.ttf', 45, '0123456789PRNDMS-', 3, A)
 
 
 if __name__ == '__main__':

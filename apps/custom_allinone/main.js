@@ -179,7 +179,7 @@ function openPage(ctx, e, host) {
     // the HUD's page: drawn by the cluster page's loop while open; its Cluster tab goes back
     const hudPage = e.hud ? new H.Page(Object.assign(Object.create(ctx), { settings: e.hctx.settings }), e.hud, {
         title: ctx.spec.title, what: 'HUD', host: page,
-        look: { name: 'HUD layouts', style: 'cards', cats: CATS, tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', gbb: 'silver · rpm bar in Sport', gbk: 'yellow · rpm bar in Sport', gbs: 'gold · violet in Sport', bs: 'space · rpm bar in Sport', city: 'emblem · speed and gear', spider: 'spider logo · speed and gear', dark: 'Joker card · speed and gear', nt: 'paper lantern · lantern revs in Sport', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
+        look: { name: 'HUD layouts', style: 'cards', cats: CATS, tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', gbb: 'silver · rpm bar in Sport', gbk: 'yellow · rpm bar in Sport', gbs: 'gold · violet in Sport', bs: 'space · rpm bar in Sport', city: 'emblem · speed and gear', spider: 'spider logo · speed and gear', dark: 'Joker card · speed and gear', nt: 'paper lantern · lantern revs in Sport', g5: 'setting sun · Gear 5 clouds in Sport Plus', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
         tabs: ['cluster', 'look', 'position', 'colours', 'phone'],     // its settings: the app's Settings tab, HUD
         settings: ['on', 'follow', 'gbkBats', 'wazeShow', 'wazeOnHud', 'navDirections', 'lyricShift'],
         modeCheck: ['HMI', 'MDrive', 'Sport2'],

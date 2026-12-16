@@ -471,7 +471,7 @@ const PROVE_MS = Number(process.env.ANIMOTION_PROVE_MS) || 10 * 60000;   // caut
 // choppy at 30), fire, heat shimmer, the pictures' sparks, the ghosts (cheap), the HUDs, the needles or the readouts.
 const SLOW_TYPES = { gbcdash: true, bssky: true, bsplanet: true };
 const SLOW_LOW = { gbcdash: true, bsplanet: true };
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true, nthud: true, g5sky: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true, nthud: true, g5sky: true, g5hud: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const SWOOP_WAIT_MS = 2000;            // Game Boi Batman's swoop waits at most this long for the cluster back from BMW's pop-up
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
@@ -506,7 +506,7 @@ const BC_CLICK_MS = 450;         // after a short press, this long for another: 
 const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbb: 'gbb_sport', gbk: 'gbk_sport', gbs: 'gbs_sport', gbc: 'gbc_sport', bs: 'bs_sport', city: 'city_sport', spider: 'spider_sport', dark: 'dark_sport', nt: 'nt_sport' };
 // Custom Clusters' own HUD (config.mergedHud, Dec 5 2026): with "HUD matches the cluster" on, the HUD layout that goes
 // with the cluster theme picked now (its Sport twin swaps in by itself)
-const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbb: 'gbb', gbk: 'gbk', gbs: 'gbs', gbc: 'gbc', bs: 'bs', city: 'city', spider: 'spider', dark: 'dark', nt: 'nt' };
+const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbb: 'gbb', gbk: 'gbk', gbs: 'gbs', gbc: 'gbc', bs: 'bs', city: 'city', spider: 'spider', dark: 'dark', nt: 'nt', g5: 'g5' };
 // the all-in-one app (config.merged: the cluster and the HUD in one app) says what it draws here about every second,
 // one file per target; Custom Clusters and Custom HUDs (config.yieldToMerged) step aside on that target while it is
 // fresh and on, so two apps never draw on the cluster or the HUD at once
@@ -2416,6 +2416,7 @@ class HudApp {
             if (v) { if (!sent.has(key)) { sent.add(key); x.c.setValue(v, [t]); } } else x.c.uniform(x.ref, 'u_clock', [t]);
             if (x.w.type === 'ntsky' || x.w.type === 'nthud') this._ntTick(x);
             if (x.w.type === 'g5sky') this._g5Tick(x);
+            if (x.w.type === 'g5hud') this._g5Hud(x, false);
         });
         if (this.fx && lvl < 2) this.fx.frame();          // the weather in the same frame as the theme (cluster_fx.js frame)
     }
@@ -2853,13 +2854,15 @@ class HudApp {
     }
     /** One Piece Gear 5 (shared/g5dash.js): Sport Plus shows its Gear 5 picture, every other mode the sunset at Enies Lobby. */
     _g5Plus() { return this.driveMode === 'sport' && this.driveVariant === 'plus'; }
-    _g5Live() { let yes = false; if (this.widgets) this.widgets.forEach((x) => { if (x && x.w && x.w.type === 'g5sky') yes = true; }); return yes; }
+    _g5Live() { let yes = false; if (this.widgets) this.widgets.forEach((x) => { if (x && x.w && (x.w.type === 'g5sky' || x.w.type === 'g5hud')) yes = true; }); return yes; }
     /** The sweep's front (panel x) while the clouds of Gear 5 cross, else null (and the picture it brought is the one shown). */
     _g5Front() {
         if (!this.g5WipeAt) return null;
         const pr = (Date.now() - this.g5WipeAt) / 1000 / G5.WIPE_S;
         if (pr < 0) return -10000;
         if (pr >= 1) { this.g5Scene = this.g5WipeTo; this.g5WipeAt = null; return null; }
+        // the HUD: across its sun's layer (g5Box: its x and w), the band coming in from beyond its left edge to beyond its right
+        if (this.target === 'hud' && this.g5Box) return Math.round(this.g5Box[0] - G5.HUD_BAND + pr * (this.g5Box[1] + 2 * G5.HUD_BAND));
         return Math.round(-300 + pr * 2520);
     }
     /** Which picture is under a widget's middle now: 0 Comfort's, 1 Sport Plus's ("showWhen": "g5c" / "g5s"). */
@@ -2869,8 +2872,9 @@ class HudApp {
         if (f === null) return this.g5Scene;
         // the band of clouds is about 150 px either side of the front (+ its 55 px roll): a number goes under as its leading
         // edge reaches it and comes back once its trailing edge has passed, so none floats over the clouds (-1: under them)
-        if (w.x > f + G5_BAND) return 1 - this.g5WipeTo;
-        if (w.x + w.w < f - G5_BAND) return this.g5WipeTo;
+        const band = this.target === 'hud' ? G5.HUD_BAND : G5_BAND;
+        if (w.x > f + band) return 1 - this.g5WipeTo;
+        if (w.x + w.w < f - band) return this.g5WipeTo;
         return -1;
     }
     /** Into or out of Sport Plus: the clouds of Gear 5 (or the sunset's fire) sweep across from Luffy, once the cluster is
@@ -2888,7 +2892,7 @@ class HudApp {
         };
         if (this.targetState && this.targetState.state !== 'shown') {
             this.g5Wait = go;
-            this.log.info('One Piece Gear 5: the sweep waits for the cluster back from BMW\'s pop-up');
+            this.log.info('One Piece Gear 5: the sweep waits for the ' + (this.target === 'hud' ? 'HUD' : 'cluster') + ' back from BMW\'s pop-up');
             this.g5T = setTimeout(() => this._guard('gear 5 sweep', go), SWOOP_WAIT_MS);
             return;
         }
@@ -2904,6 +2908,23 @@ class HudApp {
         x.g5 = k;
         x.c.uniform(x.ref, 'u_g5', u, { type: 'vec4' });
         if (was && (f !== null || (was.split('|')[1] !== '-10000'))) this._g5Texts();
+    }
+    /** One Piece Gear 5's HUD layer: u_h (the picture shown, the revs 0..1 of the redline, Sport's heat, the sweep's front in
+     *  the layer's px) and u_w (the picture the sweep brings); the numbers either side of the sweep follow (_g5Texts). */
+    _g5Hud(x, force) {
+        const f = this._g5Front();
+        if (this.g5Scene === undefined) this.g5Scene = this._g5Plus() ? 1 : 0;
+        const rpm = this._raw('rpm'), red = Math.max(this.setting('redline') || 7000, 3000);
+        const revs = Math.round(Math.min(1, Math.max(0, (isNum(rpm) ? rpm : 0) / red)) * 200) / 200;
+        const u = [this.g5Scene, revs, this.driveMode === 'sport' ? 1 : 0, f === null ? -10000 : f - x.w.x], k = u.join('|');
+        const sweep = u[3] + '|' + (this.g5WipeTo || 0);
+        if (force || k !== x.last) { x.last = k; x.c.uniform(x.ref, 'u_h', u, { type: 'vec4' }); }
+        if (force || sweep !== x.g5) {
+            const was = x.g5;
+            x.g5 = sweep;
+            x.c.uniform(x.ref, 'u_w', [this.g5WipeTo || 0, 0, 0, 0], { type: 'vec4' });
+            if (was && !force) this._g5Texts();
+        }
     }
     /** The numbers of either picture, shown or emptied as the sweep passes them. */
     _g5Texts() {
@@ -4486,6 +4507,17 @@ class HudApp {
                 this._clkLink(c, ref, x);
             }
             if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
+        } else if (w.type === 'g5hud') {
+            // One Piece Gear 5's HUD: the sun (or Gear 5's clouds) round the speed (shared/g5dash.js); "sun": its centre in the layer
+            const sun = Array.isArray(w.sun) ? w.sun : [w.w / 2, w.h / 2];
+            c.uniform(ref, 'u_size', [w.w, w.h, sun[0], sun[1]], { type: 'vec4' });
+            c.uniform(ref, 'u_h', [this._g5Plus() ? 1 : 0, 0, 0, -10000], { type: 'vec4' });
+            c.uniform(ref, 'u_w', [0, 0, 0, 0], { type: 'vec4' });
+            x.last = null; x.g5 = null;
+            this.g5Box = [w.x, w.w];
+            c.uniform(ref, 'u_clock', [0]);
+            if (c.values) this._clkLink(c, ref, x);
+            if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
         } else if (w.type === 'nthud') {
             // One Piece Luffy's HUD: its lantern (part lamp) and, in Sport, the string of lanterns that counts the revs (shared/ntdash.js)
             c.uniform(ref, 'u_size', [w.w, w.h, w.part === 'revs' ? 1 : 0, 0], { type: 'vec4' });
@@ -5632,6 +5664,8 @@ class HudApp {
             x.c.uniform(x.ref, 'u_sw', u, { type: 'vec4' });
         } else if (w.type === 'nthud') {
             this._ntHud(x, force);
+        } else if (w.type === 'g5hud') {
+            this._g5Hud(x, force);
         } else if (w.type === 'gbroam') {
             const on = this.setting('gbkBats') !== false;
             if (x.shown !== on || force) { x.shown = on; x.c.set(x.ref, { visible: on ? 1 : 0 }); }
