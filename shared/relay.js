@@ -25,7 +25,6 @@ const https = require('https');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const dns = require('dns');
-const DevKey = require('./dev_key');
 
 const HOST = 'ntfy.sh';
 const PAGE_URL = 'https://animotion-app.github.io/ANIMOTION/phone/';   // docs/phone/index.html, on GitHub Pages
@@ -61,14 +60,6 @@ class Relay {
         if (j && /^cc[0-9a-f]{24}$/.test(j.topic) && typeof j.key === 'string' && Buffer.from(j.key, 'base64').length === 32) {
             this.topic = j.topic; this.key = Buffer.from(j.key, 'base64'); this.since = j.since || '';
         } else this._new();
-        this.devTries = []; this.devLockUntil = 0;
-    }
-    /** Is this the owner's admin key (shared/dev_key.js holds only its PBKDF2 check)? */
-    _isAdminKey(key) {
-        if (typeof key !== 'string' || key.trim().length < 6 || key.length > 64 || !DevKey.HASH) return false;
-        const want = Buffer.from(DevKey.HASH, 'hex');
-        const got = crypto.pbkdf2Sync(key.trim().toUpperCase(), Buffer.from(DevKey.SALT, 'hex'), DevKey.ITER, want.length, 'sha256');
-        return crypto.timingSafeEqual(got, want);
     }
     _new() {
         this.topic = 'cc' + crypto.randomBytes(12).toString('hex');
@@ -228,18 +219,9 @@ class Relay {
      */
     _catalog(id, code, which) {
         const no = (msg) => { this.log.warn('relay: catalog: ' + msg); this._answer({ t: 'done', id, ok: false, msg }); };
-        // the owner's admin key (shared/dev_key.js, the same on every car, known only to the owner): 5 wrong ones in 15 minutes
-        // lock it for an hour
-        const now = Date.now();
-        if (now < this.devLockUntil) { no('Locked after too many wrong keys: try again in ' + Math.ceil((this.devLockUntil - now) / 60000) + ' min'); return; }
-        const ok = this._isAdminKey(code);
-        if (!ok) {
-            this.devTries = this.devTries.filter((t) => now - t < 15 * 60000).concat(now);
-            if (this.devTries.length >= 5) { this.devLockUntil = now + 3600000; this.devTries = []; no('Wrong code. Locked for an hour'); return; }
-            no('Wrong admin key');
-            return;
-        }
-        this.devTries = [];
+        // no admin code any more (the owner, Dec 16 2026: "remove the admin code from the developer file for animotion"): the
+        // phone that scanned this car's QR code holds the channel's key, and only it can ask; a code it still sends is ignored
+        void code;
         // which file: the signal list (default), or one the app offers by name (opts.files: { probe: path }, Track)
         const files = this.o.files || {};
         const file = which && which !== 'catalog' ? files[which] : (process.env.MGU_SOMEIP_CATALOG || CATALOG);
