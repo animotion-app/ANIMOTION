@@ -48,6 +48,13 @@ function hoodY(x) {
 function overlaps(w, box) {
     return w.x < box[2] && w.x + w.w > box[0] && w.y < box[3] && w.y + w.h > box[1];
 }
+/** Whether the widget's "keep" box ([x, y, w, h]: nothing drawn there) covers all of it inside box ([x0, y0, x1, y1]). */
+function keepsOut(w, box) {
+    const k = w.keep;
+    if (!Array.isArray(k) || k.length < 4) return false;
+    const x0 = Math.max(w.x, box[0]), y0 = Math.max(w.y, box[1]), x1 = Math.min(w.x + w.w, box[2]), y1 = Math.min(w.y + w.h, box[3]);
+    return k[0] <= x0 && k[1] <= y0 && k[0] + k[2] >= x1 && k[1] + k[3] >= y1;
+}
 
 /**
  * Warnings (strings, one per problem) for the widgets ({ id, x, y, w, h }) of a layout on
@@ -92,7 +99,8 @@ function check(widgets, target) {
             if (d > 0) {
                 out.push(id + ': ' + Math.ceil(d) + ' px outside the visible HUD window ' + win.x + ',' + win.y + ' ' + win.w + 'x' + win.h);
             }
-            if (overlaps(w, HUD_BMW)) {
+            // (a widget whose "keep" box, [x, y, w, h], covers its part of that area draws nothing there: Game Boi Batman's bats)
+            if (overlaps(w, HUD_BMW) && !keepsOut(w, HUD_BMW)) {
                 out.push(id + ': under BMW\'s own speed / Sport rev band x' + HUD_BMW[0] + '-' + HUD_BMW[2] + ' y' + HUD_BMW[1] + '-' + HUD_BMW[3]);
             }
         }

@@ -153,7 +153,7 @@ const SPRITE = [
     '}',
 ];
 const SWARM_FS = HEAD.concat(FLYROWS[0], FLYROWS[1], FLYROWS[2], FLYROWS[3], SPRITE, [
-    'uniform vec4 u_sw;',
+    'uniform vec4 u_sw;', 'uniform vec4 u_keep;',
     'void main() {',
     '    vec2 p = v_uv * u_size.xy;',
     '    float t = u_clock, px = u_sw.z, W = u_size.x, BW = W * 0.7 + 120.0;',
@@ -169,13 +169,15 @@ const SWARM_FS = HEAD.concat(FLYROWS[0], FLYROWS[1], FLYROWS[2], FLYROWS[3], SPR
     '            o = batCol(batAt(c, step(0.5, fract(t * 5.0 + h)), 1.0), u_sw.y);',
     '        }',
     '    }',
+    '    o *= 1.0 - step(0.5, u_keep.z) * step(u_keep.x, p.x) * step(p.x, u_keep.x + u_keep.z) * step(u_keep.y, p.y) * step(p.y, u_keep.y + u_keep.w);',
     '    gl_FragColor = o;',
     '}',
 ]).join('\n');
 // gbroam: a few small bats flitting round the layer (the Batman HUD, setting "HUD: Bats flying round the Batman HUD")
-// u_r: how many (1..3), their cell px
+// u_r: how many (1..3), their cell px. Both: u_keep, a box in layer px the bats stay out of ("keep" in target px: BMW's own
+// speed readout on the HUD), w 0 for none
 const ROAM_FS = HEAD.concat(FLYROWS[0], FLYROWS[1], FLYROWS[2], FLYROWS[3], SPRITE, [
-    'uniform vec4 u_r;',
+    'uniform vec4 u_r;', 'uniform vec4 u_keep;',
     'void main() {',
     '    vec2 p = v_uv * u_size.xy;',
     '    float t = u_clock, px = u_r.y;',
@@ -189,6 +191,7 @@ const ROAM_FS = HEAD.concat(FLYROWS[0], FLYROWS[1], FLYROWS[2], FLYROWS[3], SPRI
     '        vec2 ke = batAt(floor((p - pos) / px), step(0.5, fract(t * 4.5 + hsh(fi))), step(cos(t * sp + ph), 0.0));',
     '        o = max(o, batCol(ke, 1.0));',
     '    }',
+    '    o *= 1.0 - step(0.5, u_keep.z) * step(u_keep.x, p.x) * step(p.x, u_keep.x + u_keep.z) * step(u_keep.y, p.y) * step(p.y, u_keep.y + u_keep.w);',
     '    gl_FragColor = o;',
     '}',
 ]).join('\n');
