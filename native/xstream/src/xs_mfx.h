@@ -92,4 +92,15 @@ typedef struct {
     mfxU16 Type, NumFrameMin, NumFrameSuggested, reserved2;
 } mfxFrameAllocRequest;
 
+/* MFXInitEx's parameters (API 1.14): GPUCopy on makes the library copy decoded frames to system memory on the GPU */
+typedef struct {
+    mfxIMPL Implementation;
+    mfxVersion Version;
+    mfxU16 ExternalThreads;
+    union { struct { mfxExtBuffer **ExtParam; mfxU16 NumExtParam; }; mfxU16 reserved2[5]; };
+    mfxU16 GPUCopy;
+    mfxU16 reserved[21];
+} mfxInitParam;
+enum { MFX_GPUCOPY_DEFAULT = 0, MFX_GPUCOPY_ON = 1, MFX_GPUCOPY_OFF = 2 };
+
 #endif

@@ -50,7 +50,7 @@
 #include <dlfcn.h>
 #include "xs_mfx.h"
 
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 
 /* ---- the head unit's glibc 2.27: the start of the program and dlopen as that glibc has them ---- */
 #ifndef XS_NATIVE_START
@@ -202,6 +202,7 @@ struct dec {
     void (*show)(dec *d, vfile *v);      /* the last frame into the file */
     void (*close)(dec *d);
     char err[256], what[512];            /* what went wrong; what it is (libraries, versions) */
+    double fps;                          /* as fast as it went (bench) */
     void *p;
 };
 
@@ -212,7 +213,7 @@ typedef struct {
     mfxFrameSurface1 *surf; int nsurf; uint8_t *mem; mfxBitstream bs; size_t at; mfxFrameSurface1 *last;
     VADisplay (*vaGetDisplayDRM)(int); int (*vaInitialize)(VADisplay, int *, int *); int (*vaTerminate)(VADisplay);
     const char *(*vaQueryVendorString)(VADisplay); const char *(*vaErrorStr)(int);
-    mfxStatus (*Init)(mfxIMPL, mfxVersion *, mfxSession *); mfxStatus (*Close)(mfxSession);
+    mfxStatus (*Init)(mfxIMPL, mfxVersion *, mfxSession *); mfxStatus (*InitEx)(mfxInitParam, mfxSession *); mfxStatus (*Close)(mfxSession);
     mfxStatus (*QueryIMPL)(mfxSession, mfxIMPL *); mfxStatus (*QueryVersion)(mfxSession, mfxVersion *);
     mfxStatus (*SetHandle)(mfxSession, int, mfxHDL); mfxStatus (*Sync)(mfxSession, mfxSyncPoint, mfxU32);
     mfxStatus (*Header)(mfxSession, mfxBitstream *, mfxVideoParam *); mfxStatus (*IOSurf)(mfxSession, mfxVideoParam *, mfxFrameAllocRequest *);
@@ -272,10 +273,11 @@ static void hw_close(dec *d) {
     free(h); d->p = NULL;
 }
 #define SYM(lib, var, name) do { *(void **)&(var) = dlsym(lib, name); if (!(var)) { snprintf(d->err, sizeof d->err, "%s has no %s", #lib, name); return -1; } } while (0)
-static int hw_open(dec *d, int verbose_) {
-    (void)verbose_;
+/* gpu: the frames copied to system memory by the GPU (MFXInitEx GPUCopy), else by the library on the CPU (0.1.1 on the
+ * car: 41.8 frames a second as fast as it goes, 77% of a core: the copy out of video memory on the CPU, presumably) */
+static int hw_open(dec *d, int gpu) {
     hw_t *h = calloc(1, sizeof *h); if (!h) return -1;
-    h->drm = -1; d->p = h; d->name = "hardware"; d->next = hw_next; d->show = hw_show; d->close = hw_close;
+    h->drm = -1; d->p = h; d->name = gpu ? "hardware, GPU copy" : "hardware, CPU copy"; d->next = hw_next; d->show = hw_show; d->close = hw_close;
     static const char *const VA[] = { "libva.so.1", "libva.so.2", "libva.so", NULL };
     static const char *const VADRM[] = { "libva-drm.so.1", "libva-drm.so.2", "libva-drm.so", NULL };
     static const char *const MFX[] = { "libmfxhw64.so", "libmfxhw64-p.so.1.24", "/usr/lib/libmfxhw64-p.so.1.24", "libmfxhw64.so.1", "libmfx.so.1", NULL };
@@ -286,7 +288,8 @@ static int hw_open(dec *d, int verbose_) {
     void *va = h->va, *vadrm = h->vadrm, *mfx = h->mfx;
     SYM(vadrm, h->vaGetDisplayDRM, "vaGetDisplayDRM"); SYM(va, h->vaInitialize, "vaInitialize"); SYM(va, h->vaTerminate, "vaTerminate");
     SYM(va, h->vaQueryVendorString, "vaQueryVendorString"); SYM(va, h->vaErrorStr, "vaErrorStr");
-    SYM(mfx, h->Init, "MFXInit"); SYM(mfx, h->Close, "MFXClose"); SYM(mfx, h->QueryIMPL, "MFXQueryIMPL"); SYM(mfx, h->QueryVersion, "MFXQueryVersion");
+    SYM(mfx, h->Init, "MFXInit"); SYM(mfx, h->Close, "MFXClose");
+    if (gpu) SYM(mfx, h->InitEx, "MFXInitEx"); SYM(mfx, h->QueryIMPL, "MFXQueryIMPL"); SYM(mfx, h->QueryVersion, "MFXQueryVersion");
     SYM(mfx, h->SetHandle, "MFXVideoCORE_SetHandle"); SYM(mfx, h->Sync, "MFXVideoCORE_SyncOperation");
     SYM(mfx, h->Header, "MFXVideoDECODE_DecodeHeader"); SYM(mfx, h->IOSurf, "MFXVideoDECODE_QueryIOSurf");
     SYM(mfx, h->DInit, "MFXVideoDECODE_Init"); SYM(mfx, h->DClose, "MFXVideoDECODE_Close"); SYM(mfx, h->Decode, "MFXVideoDECODE_DecodeFrameAsync");
@@ -300,8 +303,13 @@ static int hw_open(dec *d, int verbose_) {
     if (vs) { snprintf(d->err, sizeof d->err, "vaInitialize: %s", h->vaErrorStr(vs)); h->dpy = NULL; return -1; }
     const char *vendor = h->vaQueryVendorString(h->dpy);
     mfxVersion ver = { { 0, 1 } };
-    mfxStatus st = h->Init(MFX_IMPL_HARDWARE, &ver, &h->s);
-    if (st < 0) { snprintf(d->err, sizeof d->err, "MFXInit %d", st); h->s = NULL; return -1; }
+    mfxStatus st;
+    if (gpu) {
+        mfxInitParam ip; memset(&ip, 0, sizeof ip);
+        ip.Implementation = MFX_IMPL_HARDWARE; ip.Version = ver; ip.GPUCopy = MFX_GPUCOPY_ON;
+        st = h->InitEx(ip, &h->s);
+    } else st = h->Init(MFX_IMPL_HARDWARE, &ver, &h->s);
+    if (st < 0) { snprintf(d->err, sizeof d->err, "%s %d", gpu ? "MFXInitEx (GPU copy)" : "MFXInit", st); h->s = NULL; return -1; }
     mfxIMPL impl = 0; mfxVersion got = { { 0, 0 } };
     h->QueryIMPL(h->s, &impl); h->QueryVersion(h->s, &got);
     st = h->SetHandle(h->s, MFX_HANDLE_VA_DISPLAY, h->dpy);
@@ -455,6 +463,7 @@ static void bench(dec *d) {
     }
     double t = now_s() - t0, c = cpu_s() - c0;
     ev("{\"ev\":\"bench\",\"dec\":\"%s\",\"ok\":true,\"frames\":%d,\"fps\":%.1f,\"cpu\":%.0f,\"w\":%d,\"h\":%d}", d->name, n, n / t, 100 * c / t, d->w, d->h);
+    d->fps = n / t;
 }
 /* on screen at the clip's rate (60) for secs, a stats line every 2 s */
 static void play(dec *d, const test_opts *o, double rate) {
@@ -488,23 +497,43 @@ static void run_test(const test_opts *o) {
     stop_now = 0;
     ev("{\"ev\":\"info\",\"version\":\"" VERSION "\",\"clip\":%zu,\"uid\":%d,\"gid\":%d}", clip_len, (int)getuid(), (int)getgid());
     if (!clip) { ev_error("no test clip beside the program"); ev("{\"ev\":\"done\",\"ok\":false}"); return; }
-    dec hw, sw; memset(&hw, 0, sizeof hw); memset(&sw, 0, sizeof sw);
-    int hok = -1, sok = -1;
+    dec hw, hg, sw; memset(&hw, 0, sizeof hw); memset(&hg, 0, sizeof hg); memset(&sw, 0, sizeof sw);
+    int hok = -1, gok = -1, sok = -1;
     char j[1100];
     if (o->only != 2) {
-        hok = hw_open(&hw, verbose);
-        if (hok == 0) { jstr(j, sizeof j, hw.what); ev("{\"ev\":\"decoder\",\"dec\":\"hardware\",\"ok\":true,\"what\":\"%s\",\"w\":%d,\"h\":%d}", j, hw.w, hw.h); bench(&hw); }
-        else { jstr(j, sizeof j, hw.err); ev("{\"ev\":\"decoder\",\"dec\":\"hardware\",\"ok\":false,\"err\":\"%s\"}", j); }
+        /* the library's own CPU copy, then the GPU's: each as fast as it goes; the faster plays */
+        hok = hw_open(&hw, 0);
+        if (hok == 0) { jstr(j, sizeof j, hw.what); ev("{\"ev\":\"decoder\",\"dec\":\"%s\",\"ok\":true,\"what\":\"%s\",\"w\":%d,\"h\":%d}", hw.name, j, hw.w, hw.h); bench(&hw); }
+        else { jstr(j, sizeof j, hw.err); ev("{\"ev\":\"decoder\",\"dec\":\"%s\",\"ok\":false,\"err\":\"%s\"}", hw.name ? hw.name : "hardware", j); }
+        if (hw.close) hw.close(&hw);                 /* (one session at a time: closed here, opened again to play) */
+        if (!stop_now) {
+            gok = hw_open(&hg, 1);
+            if (gok == 0) { ev("{\"ev\":\"decoder\",\"dec\":\"%s\",\"ok\":true,\"what\":\"the same, frames copied by the GPU\",\"w\":%d,\"h\":%d}", hg.name, hg.w, hg.h); bench(&hg); }
+            else { jstr(j, sizeof j, hg.err); ev("{\"ev\":\"decoder\",\"dec\":\"%s\",\"ok\":false,\"err\":\"%s\"}", hg.name ? hg.name : "hardware, GPU copy", j); }
+            if (hg.close) hg.close(&hg);
+        }
+        /* the faster one again, to play */
+        int g = gok == 0 && !hg.err[0] && (hok != 0 || hw.err[0] || hg.fps > hw.fps);
+        int any = g || (hok == 0 && !hw.err[0]);
+        if (any && !stop_now) {
+            dec *pick = g ? &hg : &hw; double f = pick->fps;
+            memset(pick, 0, sizeof *pick);
+            if (hw_open(pick, g) == 0) { pick->fps = f; if (g) gok = 0; else hok = 0; }
+            else { jstr(j, sizeof j, pick->err); ev("{\"ev\":\"error\",\"text\":\"%s again: %s\"}", pick->name, j); if (g) gok = -1; else hok = -1; }
+            if (g) hok = -1; else gok = -1;
+        } else { hok = -1; gok = -1; }
     }
     if (o->only != 1 && !stop_now) {
         sok = sw_open(&sw);
         if (sok == 0) { jstr(j, sizeof j, sw.what); ev("{\"ev\":\"decoder\",\"dec\":\"software\",\"ok\":true,\"what\":\"%s\"}", j); bench(&sw); }
         else { jstr(j, sizeof j, sw.err); ev("{\"ev\":\"decoder\",\"dec\":\"software\",\"ok\":false,\"err\":\"%s\"}", j); }
     }
-    dec *use = hok == 0 && !hw.err[0] ? &hw : sok == 0 && !sw.err[0] ? &sw : NULL;
+    dec *use = gok == 0 ? &hg : hok == 0 ? &hw : NULL;
+    if (sok == 0 && !sw.err[0] && (!use || sw.fps > use->fps)) use = &sw;
     if (use && !stop_now) play(use, o, 60);
-    if (hw.close) hw.close(&hw);
-    if (sw.close) sw.close(&sw);
+    if (hw.close && hw.p) hw.close(&hw);
+    if (hg.close && hg.p) hg.close(&hg);
+    if (sw.close && sw.p) sw.close(&sw);
     ev("{\"ev\":\"done\",\"ok\":%s,\"dec\":\"%s\"}", use ? "true" : "false", use ? use->name : "none");
 }
 static void parse_test(const char *line, test_opts *o) {

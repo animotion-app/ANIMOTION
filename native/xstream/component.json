@@ -1,7 +1,7 @@
 {
   "id": "animotion-xstream",
   "kind": "tool",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "title": "ANIMOTION Video helper",
   "description": "For ANIMOTION Arcade's Video test (the first step towards Xbox Cloud Gaming): decodes a 720p, 60 frames a second H.264 test clip with the head unit's hardware video decoder (Intel Media SDK, as the car's own map uses) and with FFmpeg's software decoder, and shows it on the centre screen through the Store's renderer. A service that waits for the Arcade on a socket; runs as nobody with the video group once started. Takes effect after the next start of the car. No internet.",
   "optional": true,

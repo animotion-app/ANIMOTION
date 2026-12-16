@@ -90,15 +90,17 @@ class XTest {
         const k = (v, n) => (typeof v === 'number' ? v.toFixed(n || 0) : '?');
         switch (m.ev) {
         case 'info': this._line('Helper ' + m.version + ' (as uid ' + m.uid + '), clip ' + Math.round(m.clip / 1024) + ' KB'); break;
-        case 'decoder': this.found[m.dec] = m.ok; this._line(m.ok ? 'The ' + m.dec + ' decoder: ' + m.what : 'No ' + m.dec + ' decoder: ' + m.err); break;
-        case 'bench':
-            this._line(m.ok ? 'The ' + m.dec + ' decoder, as fast as it goes: ' + k(m.fps, 1) + ' frames a second (' + m.w + 'x' + m.h + '; CPU ' + k(m.cpu) + '% of one core). Xbox needs 60.'
-                : 'The ' + m.dec + ' decoder stopped after ' + m.frames + ' frames: ' + m.err);
-            if (m.ok) this.found[m.dec + 'Fps'] = m.fps;
+        case 'decoder': this.found[m.dec] = m.ok; this._line(m.ok ? 'Decoder (' + m.dec + '): ' + m.what : 'No decoder (' + m.dec + '): ' + m.err); break;
+        case 'bench': {
+            this._line(m.ok ? 'Decoder (' + m.dec + '), as fast as it goes: ' + k(m.fps, 1) + ' frames a second, ' + k(1000 / m.fps, 1) + ' ms a frame (' + m.w + 'x' + m.h + '; CPU ' + k(m.cpu) + '% of one core). Xbox needs 60.'
+                : 'Decoder (' + m.dec + ') stopped after ' + m.frames + ' frames: ' + m.err);
+            const key = /^hardware/.test(m.dec) ? 'hardwareFps' : 'softwareFps';
+            if (m.ok && !(this.found[key] >= m.fps)) this.found[key] = m.fps;
             break;
+        }
         case 'video':
             this.vid = m;
-            this._line('On the screen: the ' + m.dec + ' decoder at 60 a second for ' + SECS + ' s (' + m.w + 'x' + m.h + (m.nv12 ? ', NV12' : ', I420') + ').');
+            this._line('On the screen: decoder (' + m.dec + ') at 60 a second for ' + SECS + ' s (' + m.w + 'x' + m.h + (m.nv12 ? ', NV12' : ', I420') + ').');
             if (this.can) { R.setVideo(XVID, m.path); this.arcade.view = 'xtest'; }
             break;
         case 'stats': this.stats = m; this.log.info('xbox test: ' + m.dec + ' ' + k(m.fps, 1) + ' frames a second, ' + m.late + ' late, ' + k(m.ms, 2) + ' ms a frame (longest ' + k(m.max, 1) + '), CPU ' + k(m.cpu) + '%'); return;
