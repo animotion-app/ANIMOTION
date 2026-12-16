@@ -793,6 +793,7 @@ class HudApp {
         this.pixelBytes = 0;             // what the layout's image layers and glyph atlases cost of cluster-render's pixel memory
         this.atlases = new Map();        // "<conn>:<font>" -> { ref, c, ci, cols, rows, cellW, cellH, chars, bytes }: R8 assets, kept across rebuilds
         this.targetState = null;         // { state, holder, reason } of our target
+        this.guardPrev = null;           // the target's last state on the first connection (theme guard: a repeated 'shown')
         this.rpmF = null; this.rpmShown = null; this.lastTickT = 0;
         this.themeName = null;
         this.flash = false;
@@ -1218,9 +1219,13 @@ class HudApp {
      * service went away; 'disconnected': cluster-render itself). Gone within GUARD_MS of a theme showing counts against
      * that theme, twice turns it off. Not while the car is switching off.
      */
-    _guardTarget(state) {
+    _guardTarget(state, was) {
         const now = Date.now(), name = this.activeName;
         if (state === 'shown') {
+            // shown again while it already was shown (cluster-render says so again, as when the car's renderer is going
+            // away: Dec 16 2026, the renderer restarting four and a half minutes into Game Boi Batman read as "the cluster
+            // went down 0.0 s after gbk showed", a strike against a theme that had been fine): the theme's clock goes on
+            if (was === 'shown' && this.guardShown && this.guardShown.name === name) return;
             if (name && name !== 'off') {
                 if (this.guardShown && this.guardShown.name === name && now - this.guardShown.at > GUARD_CALM_MS) this.guardStrikes[name] = 0;
                 this.guardShown = { name, at: now };
@@ -1738,9 +1743,11 @@ class HudApp {
         c.on('target', (name, state, holder, reason) => {
             if (name !== this.target) return;
             this.targetState = { state, holder, reason };
+            const was = ci === 0 ? this.guardPrev : null;   // the first connection's last state, for the theme guard
+            if (ci === 0) this.guardPrev = state;
             if (state === 'shown' && this.swoopGo) { if (this.swoopT) clearTimeout(this.swoopT); this.swoopT = null; this._guard('bat swoop', this.swoopGo); }
             if (state === 'shown' && this.ntGustWait) this._guard('leaf gust', this.ntGustWait);
-            if (ci === 0) this._guardTarget(state);
+            if (ci === 0) this._guardTarget(state, was);
             this.log.info('target ' + name + tag + ' ' + state + (holder ? ' (holder ' + holder + ')' : '') + (reason ? ': ' + reason : ''));
             this._statusSoon();
         });
