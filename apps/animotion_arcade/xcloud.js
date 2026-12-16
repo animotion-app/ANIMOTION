@@ -34,6 +34,9 @@ const SCOPE = 'xboxlive.signin openid profile offline_access';
 const MOCK = process.env.ARCADE_XCLOUD_MOCK || '';
 const UA = 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 
+// 0.10.17: the car's own name lookup gives apps nothing (the car's log: "getaddrinfo ENOTFOUND login.microsoftonline.com"):
+// names are looked up at the DNS servers of the car's internet lease, as the room's link does (link.js _lookup)
+let lookupFn = null;
 /** One HTTPS request: resolves { status, body (JSON when it is), headers }; never rejects for a status */
 function req(method, host, p, headers, body) {
     return new Promise((resolve, reject) => {
@@ -45,7 +48,11 @@ function req(method, host, p, headers, body) {
             const m = /^(https?):\/\/([^/:]+)(?::(\d+))?/.exec(MOCK);
             mod = m[1] === 'http' ? http : https;
             opts = { method, host: m[2], port: Number(m[3]) || (m[1] === 'http' ? 80 : 443), path: '/' + host + p, headers: h };
-        } else opts = { method, host, port: 443, path: p, headers: h, servername: host };
+        } else {
+            opts = { method, host, port: 443, path: p, headers: h, servername: host };
+            const lk = lookupFn && lookupFn();
+            if (lk) opts.lookup = lk;
+        }
         const r = mod.request(opts, (res) => {
             const parts = [];
             res.on('data', (c) => parts.push(c));
@@ -81,6 +88,7 @@ function deviceInfo() {
 class XCloud {
     constructor(arcade) {
         this.arcade = arcade; this.log = arcade.log;
+        lookupFn = () => (arcade.link && arcade.link._lookup ? arcade.link._lookup() : undefined);
         this.file = path.join(arcade.ctx.dataDir || '.', 'xcloud.json');
         this.saved = {};
         try { this.saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) || {}; } catch (e) { /* not signed in */ }
