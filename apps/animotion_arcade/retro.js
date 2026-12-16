@@ -44,6 +44,10 @@ const GAME_EXTS = ['nes', 'gb', 'gbc', 'gba', 'agb', 'sfc', 'smc', 'sms', 'gg'];
 const MAX_ROM = 32 * 1024 * 1024, MAX_LIB = 256 * 1024 * 1024;
 const IMG = 0x52545230;                  // the pixel image id of the game's picture ('RTR0')
 const BACK = 0x52545231;                 // the game again, blurred and dimmed, filling the screen behind it ('RTR1')
+// 0.10.11: the game's picture as a video ('RTR2'): its process writes each frame to this file (retro_video.js) and the
+// Store's renderer shows the newest at every refresh, without the app; pictures still come to the app, as few as the
+// backdrop and the cluster need. Only on a renderer with video (mgu-render 1.2), and a game in its own process.
+const VID = 0x52545232, VID_PATH = '/dev/shm/mgu-video-animotion-arcade';
 const BACK_H = 40, BACK_MS = 1000;        // its height in pixels (the width follows the screen's shape); redone once a second (0.10.4: 8 a second, but it is only a backdrop)
 const SYS = RetroCore.SYS;
 const SYS_NAME = {}, SYS_COL = {};
@@ -300,6 +304,7 @@ class Retro {
     play(id, fresh) {
         const g = this.lib.find((x) => x.id === id);
         if (!g) return false;
+        this._vidStop();
         if (this.core && this.core.remote) this.core.close('');
         if (!this.inProc && !process.env.ARCADE_INPROC) return this._playRemote(g, fresh);
         return this._playHere(g, fresh);
@@ -331,12 +336,19 @@ class Retro {
                         core.close('');
                         this.core = null; this.saveMsg = core.started ? 'The game stopped' : g.name + ' would not start' + whyNot(core.err); this.saveMsgAt = Date.now() + 6000; this._changed();
                     }
+                } else if (ev === 'video') {
+                    const v = this.vid;
+                    if (!v || m.off) return;
+                    if (m.ok) {
+                        v.on = true; v.w = m.w; v.h = m.h; R.setVideo(VID, VID_PATH); this._changed();
+                        if (!this.vidSaid) { this.vidSaid = true; this.log.info('retro: the game\'s picture straight to the screen (a ' + m.w + 'x' + m.h + ' video from its process)'); }
+                    } else { this.vidOff = true; this._vidStop(m.err); this.log.warn('retro: no video for the screen (' + m.err + '): its pictures through the app'); }
                 } else if (ev === 'perf') { this.rperf = m; this._perfLine(); }
                 else if (ev === 'diag') this.log.warn('retro: ' + g.name + ' still one colour after 15 s: ' + m.text);
                 else if (ev === 'pace' && this.core === core) this.arcade.screens.pace(m.ran / Math.max(0.5, m.span), SYS[g.sys].fps);
             });
         this.core = core; this.game = g; this.acc = 0; this.frames = 0; this.restartAsk = false; this.backOk = false; this.backAt = 0; this.perf = null; this.dtAvg = 0;
-        this.cost = 0; this.skip = false; this.win = null; this.skipAt = 0; this.rperf = null; this.wasMoving = false; this.oneSaid = false; this.oneFrom = 0;
+        this.cost = 0; this.skip = false; this.win = null; this.skipAt = 0; this.rperf = null; this.wasMoving = false; this.oneSaid = false; this.oneFrom = 0; this.vidSaid = false; this.picWait = false;
         if (this.tallyGame !== g.id) { this.tally = {}; this.tallyGame = g.id; }
         g.played = Date.now(); this._saveLib();
         return true;
@@ -407,10 +419,10 @@ class Retro {
             this.log.info('retro: saved ' + this.game.name + (why ? ' (' + why + ')' : ''));
         } catch (e) { this.log.warn('retro: save failed: ' + e.message); }
     }
-    stop() { tidySoon(); if (this.core && this.core.remote) this.core.close('closing'); else this.save('closing'); this.core = null; this.game = null; this.sndP = 0; this.sndOn = null; }
+    stop() { tidySoon(); this._vidStop(); if (this.core && this.core.remote) this.core.close('closing'); else this.save('closing'); this.core = null; this.game = null; this.sndP = 0; this.sndOn = null; }
     /** Back to the lobby: where the game was kept first. */
-    quit() { tidySoon(); if (this.core && this.core.remote) this.core.close('quit'); else this.save('quit'); this.core = null; this.game = null; this.sndP = 0; this.sndOn = null; }
-    restart() { if (this.game) { const id = this.game.id; if (this.core && this.core.remote) this.core.close(''); this.core = null; this.play(id, true); } }
+    quit() { tidySoon(); this._vidStop(); if (this.core && this.core.remote) this.core.close('quit'); else this.save('quit'); this.core = null; this.game = null; this.sndP = 0; this.sndOn = null; }
+    restart() { if (this.game) { const id = this.game.id; this._vidStop(); if (this.core && this.core.remote) this.core.close(''); this.core = null; this.play(id, true); } }
 
     /** Controller 1 and 2: the first two phones in the room. */
     /** The cluster's scoreboard (cluster_hud.js): the game, and who holds which controller. */
@@ -457,13 +469,16 @@ class Retro {
             const c = this.core;
             if (moving !== this.wasMoving) { this.wasMoving = moving; c.pause(moving, moving ? 'the car moved' : ''); }
             this._perfTick(dt, 0);
+            const now = Date.now(), vid = !!(this.vid && this.vid.on);
             if (c.frame && c.rgba) {
                 this.perf.shown++; this.frames++;              // (pictures shown: its process keeps its own count and saves)
                 R.setImage(IMG, c.w, c.h, c.rgba);
-                c.ack();
-                const now = Date.now();
+                // with the video on, the next picture only when the backdrop or the cluster wants one
+                if (vid) { c.take(); this.picAt = now; this.picWait = true; } else { c.ack(); this.picWait = false; }
                 if (now - this.backAt >= BACK_MS) { this.backAt = now; this._blurBack(); }
             }
+            if (this.picWait && (!vid || now - this.picAt >= this._picMs())) { this.picWait = false; c.askPic(); }
+            this._vidSync();
             return;
         }
         if (moving) { if (!this.pausedSaved) { this.pausedSaved = true; this.save('the car moved'); } this.acc = 0; return; }
@@ -509,6 +524,51 @@ class Retro {
             if (now - this.backAt >= BACK_MS) { this.backAt = now; this._blurBack(); }
         }
     }
+    /** ms between the pictures the app takes while the video is on: the cluster's rate when it shows the game,
+     *  else the backdrop's (once a second) */
+    _picMs() {
+        const m = this.arcade.screens && this.arcade.screens.picMs ? this.arcade.screens.picMs() : 0;
+        return m > 0 ? Math.min(m, BACK_MS) : BACK_MS;
+    }
+    /** 0.10.11: the video wanted: a game in its own process, started, on a renderer that shows videos */
+    _vidWanted() {
+        const c = this.core;
+        if (!c || !c.remote || !c.started || c.gone || c.err || this.vidOff || process.env.ARCADE_NO_VIDEO) return false;
+        const d = this.ctx.display, g = d && d.gpu;
+        return !!(g && g.canVideo && g.canVideo());
+    }
+    _vidSync() {
+        const want = this._vidWanted(), v = this.vid;
+        if (want && !v) {
+            const g = this.ctx.display.gpu;
+            if (this.vidGpu !== g) {
+                this.vidGpu = g;
+                g.on('fault', (text) => {
+                    if (this.vidGpu !== g || !this.vid || !/^video/i.test(text)) return;
+                    this.vidOff = true; this._vidStop('the renderer: ' + text);
+                });
+            }
+            this.vid = { on: false, a: this.vidA || this.aspect() };
+            this.core.video(VID_PATH, this.vid.a);
+            return;
+        }
+        if (!want && v) { this._vidStop(); return; }
+        if (v && this.vidA && Math.abs(v.a - this.vidA) > 1e-3) { v.a = this.vidA; this.core.vshape(v.a); }
+    }
+    /** pictures through the app again (the game stopped, the renderer went or would not take it: why) */
+    _vidStop(why) {
+        const v = this.vid;
+        if (!v) return;
+        this.vid = null;
+        R.setVideo(VID, null);
+        const g = this.ctx.display && this.ctx.display.gpu;
+        if (g && g.dropVideo) g.dropVideo(VID);
+        const c = this.core;
+        if (c && c.remote && !c.gone && !c.closing) { c.video(null); this.picWait = false; c.askPic(); }
+        if (v.on && why) this.log.info('retro: the game\'s picture through the app again (' + why + ')');
+        this._changed();
+    }
+
     /** Every 10 s while a game plays, one log line: how many console frames ran and were shown a second, what one
      *  costs, how evenly the loop ticks, and the phones' round trips (the delay meter): what a car log needs to tell
      *  slow drawing from a slow line. */
@@ -531,7 +591,8 @@ class Retro {
         if (!r || !pf || !this.game) return;
         const now = Date.now(), span = Math.max(0.5, (now - pf.at) / 1000), lat = this.arcade.latReport ? this.arcade.latReport() : '';
         this.log.info('retro perf: ' + SYS[KIND(this.game)].label + ' (own process) ' + (r.ran / r.span).toFixed(1) + ' frames a second run (a frame ' + r.cost.toFixed(1) + ' ms), '
-            + (pf.shown / span).toFixed(1) + ' shown, loop every ' + (pf.gapSum / Math.max(1, pf.gaps) * 1000).toFixed(1) + ' ms (longest ' + Math.round(pf.gapMax * 1000) + ')'
+            + (r.video ? (r.drawn / r.span).toFixed(1) + ' to the screen as a ' + r.video.w + 'x' + r.video.h + ' video (' + r.video.ms.toFixed(1) + ' ms a frame), ' + (pf.shown / span).toFixed(1) + ' pictures to the app'
+                : (pf.shown / span).toFixed(1) + ' shown') + ', loop every ' + (pf.gapSum / Math.max(1, pf.gaps) * 1000).toFixed(1) + ' ms (longest ' + Math.round(pf.gapMax * 1000) + ')'
             + (lat ? ', phone round trip ' + lat : '') + ', memory ' + memLine(r.rss)
             + (this.sndP ? ', sound to P' + this.sndP + ' ' + Math.round((this.sndSent || 0) / 1024 / Math.max(1, (now - (this.sndAt || now)) / 1000)) + ' KB/s' : ', no sound'));
         this.perf = { at: now, ran: 0, shown: 0, gaps: 0, gapSum: 0, gapMax: 0, costMax: 0 };
@@ -620,8 +681,10 @@ class Retro {
         const maxW = full ? box.w : box.w - 520;
         if (w > maxW) { w = maxW; h = Math.min(box.h, w / aspect); }
         const x = box.x + (box.w - w) / 2, y = box.y + (box.h - h) / 2;
+        this.vidA = Math.round(w / h * 1000) / 1000;          // (the video's shape: the renderer keeps it)
         if (!full) cv.roundRect(x - 10, y - 10, w + 20, h + 20, 14, '#1a1236');
-        if (this.frames) cv.image(IMG, x, y, w, h);
+        if (this.frames && this.vid && this.vid.on && cv.video) cv.video(VID, x, y, w, h, 0);
+        else if (this.frames) cv.image(IMG, x, y, w, h);
         else cv.text('Starting…', x + w / 2, y + h / 2, 28, A.C.dim, A.T({ align: 'center' }));
         if (!panels) {
             // Full: a small Menu pill brings the buttons back for a few seconds

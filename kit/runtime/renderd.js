@@ -41,6 +41,8 @@ const X_MODE_LAYER = 1;
 // mgu-render/1 pixmaps (X_PIXMAP): pixels premultiplied RGBA / RGBA shown opaque; filter 1 = linear (bimmer-lab: was 0, nearest)
 const X_PIXMAP = 0x4d520003, X_PIXELS = 0x4d520004, PIX_PREMUL = 1, PIX_OPAQUE = 2;
 const OP_IMAGE = 18;
+// protocol 4 (mgu-render 1.2, IterioDev's renderd 1.2.0): VIDEO u32 id, utf8 frame file path; DROP_VIDEO u32 id
+const M_VIDEO = 13, M_DROP_VIDEO = 14;
 
 function msg(type, payload) {
     const len = payload ? payload.length : 0;
@@ -87,6 +89,7 @@ function nativeOps(u) {
         case 15: i += 9; break;                             // QUAD (x y)*4 c: unknown here, the walk stopped and every
                                                             // picture after a quad in the frame went black (the Screens cards)
         case 14: break;                                     // NOCLIP
+        case 19: i += 6; break;                             // VIDEO x y w h r id (the same in both)
         case OP_IMAGE: {
             if (i + 6 > n) return out || u;
             if (!out) { out = new Uint32Array(u); of = new Float32Array(out.buffer, out.byteOffset, out.length); }
@@ -113,7 +116,7 @@ class RenderClient extends EventEmitter {
         this.placement = null;
         this.visible = false;
         this.inbuf = Buffer.alloc(0);
-        this.sent = { atlas: new Set(), ramp: new Set(), layer: new Set(), image: new Map() };
+        this.sent = { atlas: new Set(), ramp: new Set(), layer: new Set(), image: new Map(), video: new Map() };
         this.stats = null;
         this.waiting = false;        // a frame was sent, no tick back yet
         this.retry = null;
@@ -225,7 +228,9 @@ class RenderClient extends EventEmitter {
         if (this.sock) this.sock.destroy();
         if (this.fd !== null) { fs.closeSync(this.fd); this.fd = null; }
     }
-    _reset() { this.sent.atlas.clear(); this.sent.ramp.clear(); this.sent.layer.clear(); this.sent.image.clear(); this.waiting = false; }
+    _reset() { this.sent.atlas.clear(); this.sent.ramp.clear(); this.sent.layer.clear(); this.sent.image.clear(); this.sent.video.clear(); this.waiting = false; }
+    /** This connection can show videos (record.js video(), op 19): mgu-render/1 with READY's video bit. */
+    canVideo() { return !!(this.ready && this.native && this.info && this.info.video); }
     _write(b) {
         if (this.fd !== null) { fs.writeSync(this.fd, b); return true; }
         return this.sock && this.connected ? this.sock.write(b) : false;
@@ -287,6 +292,7 @@ class RenderClient extends EventEmitter {
                 this.emit('stats', this.stats);
             } else if (type === E.ERROR) {
                 this.log.warn('renderd error: ' + p.toString());
+                this.emit('fault', p.toString().replace(/\0+$/, ''));      // (a video it would not take: the app falls back)
             }
         }
     }
@@ -346,6 +352,8 @@ class RenderClient extends EventEmitter {
     }
     /** upload a pixel image when this connection hasn't got its current version */
     _ensureImage(id) {
+        const v = rec.videoById.get(id);
+        if (v) { this._ensureVideo(id, v); return; }
         const im = rec.imageById.get(id);
         if (!im || !im.data) return;
         if (this.native) { this._ensurePixmap(id, im); return; }
@@ -379,6 +387,17 @@ class RenderClient extends EventEmitter {
         const px = opaque ? Buffer.from(d.buffer, d.byteOffset, n * 4) : premultiply(d, n);
         this._write(msg(X_PIXELS, Buffer.concat([words(head), px])));
         this.sent.image.set(id, { ver: im.ver, w: im.w, h: im.h, format });
+    }
+    /** VIDEO for this connection (again after a reconnect or a new size: the renderer drops them with the rest) */
+    _ensureVideo(id, v) {
+        if (!this.canVideo() || this.sent.video.get(id) === v.path) return;
+        const p = Buffer.from(v.path), head = Buffer.alloc(4);
+        head.writeUInt32LE(id, 0);
+        this._write(msg(M_VIDEO, Buffer.concat([head, p, Buffer.from([0])])));
+        this.sent.video.set(id, v.path);
+    }
+    dropVideo(id) {
+        if (this.sent.video.delete(id) && this.ready) this._write(this._u32msg(M_DROP_VIDEO, [id]));
     }
     _ensureLayer(id) {
         if (this.sent.layer.has(id)) return;

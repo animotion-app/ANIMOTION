@@ -5,7 +5,9 @@
  *   const c = new RemoteCore({ sys, rom, sram, state, fresh }, log, on)
  *     on(ev): 'started' (c.w, c.h, c.engine, c.why), 'failed' (c.err; c.spawnFailed when the process itself
  *     could not run: then play the game in the app's own process instead), 'saved' {why, ok, err}, 'perf' {...}
- *   c.frame            a new picture has come (c.rgba, c.w x c.h); take it, then c.ack()
+ *   c.frame            a new picture has come (c.rgba, c.w x c.h); take it, then c.ack() (or c.take(), and c.askPic()
+ *                      when the next is wanted: with the video on, 0.10.11)
+ *   c.video(path, a)   every frame straight to the renderer's frame file (retro_video.js): 'video' {ok, w, h, err}
  *   c.buttons(player, bits)   c.pause(on, why)   c.saveNow(why)   c.close(why)   (why: save first)
  *
  * Pictures come on the child's fd 4 as raw RGBA, w*h*4 bytes each; the child draws the next one once the app has
@@ -80,11 +82,17 @@ class RemoteCore {
     }
     _send(m) { if (this.child && !this.gone) { try { this.child.send(m); } catch (e) { /* gone */ } } }
     /** the app has taken this.rgba for the screen */
-    ack() {
+    ack() { this.take(); this.askPic(); }
+    /** this.rgba taken (kept: the buffer isn't filled again while it is the one shown) */
+    take() {
         this.frame = false; this.shown = this.newest;
         if (this.into === this.shown) this.into = [0, 1, 2].find((i) => i !== this.newest && i !== this.shown);
-        this._send({ t: 'ack' });
     }
+    /** the next picture on fd 4 may come */
+    askPic() { this._send({ t: 'ack' }); }
+    /** 0.10.11: every frame to the renderer's frame file too (path; null: no more), shaped a (w / h): 'video' { ok, w, h, err } */
+    video(path, a) { this._send({ t: 'video', path: path || null, a }); }
+    vshape(a) { this._send({ t: 'vshape', a }); }
     buttons(c, b) { this._send({ t: 'keys', c, b }); }
     pause(on, why) { this._send({ t: 'pause', on: !!on, why: why || '' }); }
     /** the game's sound for a phone (0.10.6): chunks come back as 'aud' */

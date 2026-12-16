@@ -3,7 +3,7 @@
  * emu.js - live emulator: a built app running with the real runtime, drawn in the browser by the car's
  * GPU draw engine (kit/renderd/src/gfx.c as WebAssembly, kit/emu/web/gfx/).
  *
- *   node kit/tools/emu.js redline [--port 8077] [--bg screenshot.png] [--no-touch]   ->  http://localhost:8077 (this computer only)
+ *   node kit/tools/emu.js redline [--port 8077] [--bg screenshot.png] [--no-touch] [--no-video]   ->  http://localhost:8077 (this computer only)
  *
  * Three parts in this process:
  *   app       python3 kit/tools/build.py <id>, then dist/<id> in a child node (hu-stub.js: a stubbed head
@@ -62,6 +62,10 @@ const BG = (() => { const b = opt('--bg', null); return b ? path.resolve(b) : nu
 // touch routing offered by the renderer (the Store's mgu-render: on; --no-touch or the page's switch: a renderer without
 // it, where the kit draws the slim bar over the HMI's own buttons and every tap is the HMI's)
 const Touch = { on: (() => { const i = args.indexOf('--no-touch'); if (i < 0) return true; args.splice(i, 1); return false; })() };
+// videos (protocol 4: VIDEO + op 19), as the Store's mgu-render 1.2 offers them; --no-video: a renderer without (the app
+// then draws pictures). The page's draw engine has no op 19, so each new frame of a video goes to it as a pixmap, and
+// the frame's op 19 as an op 18 over the same rect (fitted, shape kept, as mgu-render draws a video).
+const VIDEO_ON = (() => { const i = args.indexOf('--no-video'); if (i < 0) return true; args.splice(i, 1); return false; })();
 const HOSTS = ['localhost:' + PORT, '127.0.0.1:' + PORT];
 const listApps = () => fs.readdirSync(path.join(ROOT, 'apps')).filter((d) => fs.existsSync(path.join(ROOT, 'apps', d, 'app.json'))).sort();
 /** { id: title } from each app's app.json (the HMI's tile labels) */
@@ -234,7 +238,7 @@ const daemon = net.createServer((sock) => {
     const c = R = {
         sock, id: App.childId || appId, app: '?', dialect: null, visible: false, onScreen: false, grab: false, claims: [], place: null, fps: 0,
         cache: { hello: null, mode: null, place: null, claim: null, grab: null, fps: null, show: null, frame: null, res: new Map() },
-        parts: [], n: 0, need: 8, gesture: null,
+        parts: [], n: 0, need: 8, gesture: null, videos: new Map(), rawFrame: null,
     };
     tickReset();
     toPages({ t: 'reset', app: c.id });
@@ -244,15 +248,19 @@ const daemon = net.createServer((sock) => {
         c.parts.push(d); c.n += d.length;
         if (c.n < c.need) return;
         const b = c.parts.length === 1 ? c.parts[0] : Buffer.concat(c.parts, c.n);
-        let o = 0, bad = null;
+        let o = 0, bad = null, out = null, from = 0;
         while (b.length - o >= 8) {
             const type = b.readUInt32LE(o), len = b.readUInt32LE(o + 4);
             if (len > MAX_MSG) { bad = len + ' bytes'; break; }
             if (b.length - o < 8 + len) break;
-            try { handle(c, type, b.slice(o + 8, o + 8 + len), b.slice(o, o + 8 + len)); } catch (e) { bad = 'type ' + type + ': ' + (e instanceof Bad ? e.message : e); break; }
+            let r;
+            try { r = handle(c, type, b.slice(o + 8, o + 8 + len), b.slice(o, o + 8 + len)); } catch (e) { bad = 'type ' + type + ': ' + (e instanceof Bad ? e.message : e); break; }
+            // a message the page gets in another form (videos): what came before it as it was, then that
+            if (r !== undefined) { (out || (out = [])).push(b.slice(from, o)); if (r) out.push(r); from = o + 8 + len; }
             o += 8 + len;
         }
-        if (o) toPages(b.slice(0, o));
+        if (out) { out.push(b.slice(from, o)); toPages(Buffer.concat(out)); }
+        else if (o) toPages(b.slice(0, o));
         if (bad) { drop(bad); return; }
         const rest = b.slice(o);
         c.parts = rest.length ? [Buffer.from(rest)] : []; c.n = rest.length;
@@ -279,7 +287,7 @@ function handle(c, type, p, whole) {
         if (f.slice(1).indexOf('proto=mgu-render/1') >= 0) {
             c.dialect = 'native';
             // version 1, layer mode, caps: touch routing (if on) | controller gate | pixmaps; no embed; app area; pixmap side; 60 Hz
-            toApp(msg(X.READY, [1, 1, (c.touch ? 1 : 0) | 2 | 8, 0, 0, 0, 0, 108, 82, 1790, 638, 2048, 60000]));
+            toApp(msg(X.READY, [1, 1, (c.touch ? 1 : 0) | 2 | 8 | (VIDEO_ON ? 16 : 0), 0, 0, 0, 0, 108, 82, 1790, 638, 2048, 60000]));
         }
         toApp(msg(E.READY, [4, SCREEN.w, SCREEN.h, c.touch ? 1 : 0]));
         appLog('info', 'renderer: ' + c.app + ' connected' + (c.dialect ? ', mgu-render/1' : ''));
@@ -306,11 +314,14 @@ function handle(c, type, p, whole) {
     case M.LAYER: res('layer:' + u(0), true); break;
     case M.DROP_LAYER: res('layer:' + u(0), false); break;
     case M.FRAME:
-        C.frame = whole;
+        c.rawFrame = whole;
+        if (c.videos.size) { whole = videoFrame(c, whole); C.frame = whole; }
+        else C.frame = whole;
         Tick.busy = true; wantTick();
         // nobody watching: take frames at 10 a second
         if (!pages.size && !Tick.headless) Tick.headless = setTimeout(() => { Tick.headless = null; drawn(); }, 100);
         else if (pages.size) late();
+        if (whole !== c.rawFrame) return whole;
         break;
     case M.M9: {
         // upstream IMAGE or IterioDev's CLAIM (src/dialect.c)
@@ -337,8 +348,8 @@ function handle(c, type, p, whole) {
         break;
     case M.DROP_IMAGE: if (!c.dialect) c.dialect = 'iterio'; res('img:' + u(0), false); break;
     case M.FPS: if (c.dialect !== 'upstream') { c.fps = Math.min(1000, u(0)); C.fps = whole; connChanged(); } break;
-    case M.VIDEO: if (c.dialect !== 'upstream') res('video:' + u(0), true); break;
-    case M.DROP_VIDEO: res('video:' + u(0), false); break;
+    case M.VIDEO: if (c.dialect !== 'upstream' && VIDEO_ON) { videoDef(c, u(0), p); return null; } break;
+    case M.DROP_VIDEO: if (VIDEO_ON) { videoDrop(c, u(0)); return null; } break;
     case X.GRAB: c.grab = !!u(0); C.grab = whole; connChanged(); break;
     case X.PIXMAP: {
         const w = u(1), h = u(2), f = u(3);
@@ -352,6 +363,113 @@ function handle(c, type, p, whole) {
     case X.PALETTE: res('pal:' + u(0), true); break;
     default: break;
     }
+}
+
+/* ---------------- videos (protocol 4) ---------------- */
+const VPIX = 0x7e000000;                        // the pixmap a video is shown with on the page (its id + this)
+/** VIDEO: the renderer's checks (mgu-render gfx.c: /dev/shm/mgu-video-<name>, a regular file, not followed through a
+ *  link, owned by this user or root), then the file is read for new frames (videoPoll) */
+function videoDef(c, id, p) {
+    videoDrop(c, id);
+    const end = p.indexOf(0, 4), file = p.slice(4, end < 0 ? p.length : end).toString();
+    const name = file.slice('/dev/shm/mgu-video-'.length);
+    const err = (t) => { appLog('warn', 'renderer: video ' + id + ': ' + t); toApp(msg(E.ERROR, null, Buffer.from('video ' + id + ': ' + t))); };
+    if (file.indexOf('/dev/shm/mgu-video-') !== 0 || !name || name[0] === '.' || name.length > 64 || !/^[A-Za-z0-9._-]+$/.test(name)) { err('not a /dev/shm/mgu-video-* file'); return; }
+    if (c.videos.size >= 4) { err('an app has at most 4 videos'); return; }
+    let fd = -1;
+    try {
+        fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+        const st = fs.fstatSync(fd);
+        if (!st.isFile()) throw new Error('not a file');
+        if (process.getuid && st.uid !== process.getuid() && st.uid !== 0) { fs.closeSync(fd); err(file + ' is not the app\'s (owner uid ' + st.uid + ')'); return; }
+    } catch (e) { if (fd >= 0) fs.closeSync(fd); err('cannot open ' + file); return; }
+    c.videos.set(id, { fd, file, seq: -1, w: 0, h: 0, rgba: null, frames: 0, since: Date.now() });
+    appLog('info', 'renderer: video ' + id + ' from ' + file);
+    videoTimer();
+}
+function videoDrop(c, id) {
+    const v = c.videos.get(id);
+    if (!v) return;
+    try { fs.closeSync(v.fd); } catch (e) { /* closed */ }
+    c.videos.delete(id); c.cache.res.delete('img:' + (VPIX + id));
+}
+/** a frame's op 19 (x y w h r id) as op 18 (x y w h r pixmap) over the rect the video fits in, its shape kept */
+function videoFrame(c, whole) {
+    const out = Buffer.from(whole), u = new Uint32Array(out.buffer, out.byteOffset + 8, (out.length - 8) >> 2), f = new Float32Array(u.buffer, u.byteOffset, u.length);
+    let i = 0;
+    const n = u.length;
+    while (i < n) {
+        const op = u[i++];
+        switch (op) {
+        case 1: case 16: i += 1; break;
+        case 2: i += 5; break;
+        case 3: i += 5 + 2 * u[i + 4]; break;
+        case 6: i += 6 + 2 * u[i + 5]; break;
+        case 4: case 9: i += 6; break;
+        case 5: i += 7; break;
+        case 7: i += 8; break;
+        case 8: i += 11; break;
+        case 10: i += 1 + 9 * u[i]; break;
+        case 11: i += 3 + 8 * u[i + 2]; break;
+        case 12: case 17: i += 3; break;
+        case 13: i += 4; break;
+        case 15: i += 9; break;
+        case 14: break;
+        case 18: i += 6; break;
+        case 19: {
+            const v = c.videos.get(u[i + 5]);
+            // nothing before its first frame: a clear RRECT (x y w h r c) of the same length
+            if (!v || !v.w) { u[i - 1] = 4; u[i + 5] = 0; i += 6; break; }
+            const s = Math.min(f[i + 2] / v.w, f[i + 3] / v.h), w = v.w * s, h = v.h * s;
+            f[i] += (f[i + 2] - w) / 2; f[i + 1] += (f[i + 3] - h) / 2; f[i + 2] = w; f[i + 3] = h;
+            u[i - 1] = 18; u[i + 5] = VPIX + u[i + 5];
+            i += 6; break;
+        }
+        default: return out;
+        }
+    }
+    return out;
+}
+let vTimer = null;
+function videoTimer() { if (!vTimer) vTimer = setInterval(videoPoll, 8); }
+const vClamp = (x) => (x < 0 ? 0 : x > 255 ? 255 : x | 0);
+/** every 8 ms: a video with a new frame (seq) goes to the pages as its pixmap, then the last frame again (as mgu-render
+ *  draws an app with a video again by itself) */
+function videoPoll() {
+    const c = R;
+    if (!c || !c.videos.size) { clearInterval(vTimer); vTimer = null; return; }
+    let changed = false;
+    const hd = Buffer.alloc(64);
+    c.videos.forEach((v, id) => {
+        try { if (fs.readSync(v.fd, hd, 0, 64, 0) < 64) return; } catch (e) { return; }
+        const W = (k) => hd.readUInt32LE(k * 4);
+        if (W(0) !== 0x4656474d || W(1) !== 1) return;
+        const w = W(2), h = W(3), seq = W(4), slot = W(5), ns = W(6), nv12 = W(9) === 1;
+        if (seq === v.seq || w < 16 || h < 16 || w > 2048 || h > 2048 || (w | h) & 1 || ns < 1 || ns > 4 || slot >= ns) return;
+        const fsz = w * h * 3 / 2, buf = Buffer.alloc(fsz);
+        try { if (fs.readSync(v.fd, buf, 0, fsz, 64 + slot * fsz) < fsz) return; } catch (e) { return; }
+        const full = W(8) === 1, bt709 = W(7) === 1;
+        const kr = bt709 ? 1.5748 : 1.402, kgu = bt709 ? 0.1873 : 0.344136, kgv = bt709 ? 0.4681 : 0.714136, kb = bt709 ? 1.8556 : 1.772;
+        if (v.w !== w || v.h !== h) {
+            v.w = w; v.h = h; v.rgba = Buffer.alloc(w * h * 4);
+            const pm = msg(X.PIXMAP, [VPIX + id, w, h, 2, 1]);
+            c.cache.res.set('img:' + (VPIX + id), { pixmap: pm, w, h, bpp: 4, px: v.rgba });
+            toPages(pm);
+        }
+        const o = v.rgba, cw = w >> 1, ub = w * h;
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const ci = (y >> 1) * cw + (x >> 1);
+            let Y = buf[y * w + x], U = (nv12 ? buf[ub + ci * 2] : buf[ub + ci]) - 128, V = (nv12 ? buf[ub + ci * 2 + 1] : buf[ub + cw * (h >> 1) + ci]) - 128;
+            if (!full) { Y = (Y - 16) * 255 / 219; U = U * 255 / 224; V = V * 255 / 224; }
+            const k = (y * w + x) * 4;
+            o[k] = vClamp(Y + kr * V); o[k + 1] = vClamp(Y - kgu * U - kgv * V); o[k + 2] = vClamp(Y + kb * U); o[k + 3] = 255;
+        }
+        const head = Buffer.alloc(24);
+        head.writeUInt32LE(VPIX + id, 0); head.writeUInt32LE(1, 4); head.writeUInt32LE(w, 16); head.writeUInt32LE(h, 20);
+        toPages(msg(X.PIXELS, null, Buffer.concat([head, o])));
+        v.seq = seq; v.frames++; changed = true;
+    });
+    if (changed && c.rawFrame && c.visible) { c.cache.frame = videoFrame(c, c.rawFrame); toPages(c.cache.frame); }
 }
 
 /**

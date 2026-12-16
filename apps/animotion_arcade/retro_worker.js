@@ -13,6 +13,10 @@
  *   { t:'open', sys, rom, sram, state, fresh }   rom: the game file; sram / state: where its saves live
  *   { t:'keys', c, b }   { t:'ack' }   { t:'pause', on, why }   { t:'save', why }   { t:'quit', why }
  *   { t:'sound', on }    (0.10.6) the game's sound for a phone: { t:'aud', d, n, sp } to the app every SND_CHUNK samples
+ *   { t:'video', path, a }   (0.10.11) every frame also written to the renderer's frame file `path` (retro_video.js),
+ *                        shaped a (w / h); answered { t:'video', ok, w, h, err }. path null: no more. Pictures on fd 4
+ *                        then only when the app asks for one (ack): the blurred backdrop and the cluster use them.
+ *   { t:'vshape', a }    the shape it is shown at changed
  * To the app:
  *   { t:'started', w, h, engine, why }   { t:'failed', err }   { t:'saved', why, ok, err }   { t:'log', l }
  *   { t:'perf', ran, drawn, cost, span }   (every 10 s: frames run and drawn, ms a frame)
@@ -20,6 +24,7 @@
 const fs = require('fs');
 const net = require('net');
 const RetroCore = require('./retro_core');
+const { VideoOut } = require('./retro_video');
 
 let core = null, opt = null, per = 1000 / 60, paused = false, ready = true, out = null;
 let t0 = 0, n = 0, timer = null, sinceSave = 0, wantSound = false, pics = null, picI = 0;
@@ -28,7 +33,25 @@ let t0 = 0, n = 0, timer = null, sinceSave = 0, wantSound = false, pics = null, 
 function tidy() { if (typeof global.gc === 'function') { try { global.gc(); } catch (e) { /* ignore */ } } }
 let SND_CHUNK = 2560;              // samples a chunk, already as text (the app only passes it on): the app sets it,
                                    // 960 (0.06 s) on the kept-open line to the room, 2560 (0.16 s) when messages are requests
-const pf = { at: Date.now(), ran: 0, drawn: 0, cost: 0 };
+const pf = { at: Date.now(), ran: 0, drawn: 0, cost: 0, vid: 0 };
+// 0.10.11: the renderer's frame file (null: pictures go to the app); vA its shape. A game that falls behind with it (two
+// 2 s spells in a row under 93% of its speed, vBehind) first gets the plain height (vSmall), then every other frame
+// drawn (vHalf), as the app's own loop did before
+let vout = null, vA = 4 / 3, vSmall = false, vHalf = false, vBehind = 0, vAt = 0;
+function videoOn(m) {
+    if (vout) { vout.close(); vout = null; }
+    if (!m.path) { send({ t: 'video', ok: true, off: true }); return; }
+    try {
+        vA = Number(m.a) > 0.2 && Number(m.a) < 8 ? Number(m.a) : 4 / 3;
+        vout = new VideoOut(String(m.path)); vAt = Date.now(); vBehind = 0;
+        const o = vout.size(core.w, core.h, vA, vSmall);
+        if (core.rgba) vout.put(core.rgba);              // (the renderer shows nothing before a first frame)
+        send({ t: 'video', ok: true, w: o.w, h: o.h });
+    } catch (e) {
+        if (vout) { vout.close(); vout = null; }
+        send({ t: 'video', ok: false, err: String(e && e.message || e) });
+    }
+}
 
 function send(m) { try { process.send(m); } catch (e) { /* the app is gone */ } }
 RetroCore.log = (l) => send({ t: 'log', l });
@@ -114,19 +137,27 @@ function step() {
     if (due > 3) { n = Math.floor((now - t0) / per) - 1; due = 1; }
     let ranNow = 0;
     for (let i = 0; i < due; i++) {
-        const draw = i === due - 1 && ready && !!out;
+        const pic = ready && !!out, draw = i === due - 1 && (pic || (!!vout && !(vHalf && (n & 1))));
         const a = Date.now();
         try { core.frame(draw); } catch (e) { send({ t: 'failed', err: 'the game stopped: ' + String(e && e.message || e) }); core = null; return; }
         pf.cost += Date.now() - a; pf.ran++; n++; ranNow++;
-        if (draw) {
-            ready = false; pf.drawn++;
+        if (draw && vout) {
+            const b = Date.now();
+            try {
+                if (core.w !== vout.sw || core.h !== vout.sh) vout.size(core.w, core.h, vA, vSmall);
+                vout.put(core.rgba);
+            } catch (e) { send({ t: 'video', ok: false, err: String(e && e.message || e) }); vout.close(); vout = null; }
+            pf.vid += Date.now() - b; pf.drawn++;
+        }
+        if (draw && pic) {
+            ready = false; if (!vout) pf.drawn++;
             // a copy (the core draws into its own buffer again), into one of two kept for it: one picture is in flight
             // at a time (the next waits for the app's 'ack'), so two never clash (0.10.7: was a new one every frame,
             // 5 MB a second for the garbage collector)
             if (!pics || pics[0].length !== core.rgba.length) pics = [Buffer.alloc(core.rgba.length), Buffer.alloc(core.rgba.length)];
-            const pic = pics[picI ^= 1];
-            pic.set(core.rgba);
-            out.write(pic);
+            const pb = pics[picI ^= 1];
+            pb.set(core.rgba);
+            out.write(pb);
             if (core.diag && !diagSaid) oneColour();
         }
         if (core.diag && !diagSaid && core.snes && core.snes.cpu) pcs.add(core.snes.cpu.r[1] * 65536 + core.snes.cpu.br[4]);
@@ -136,10 +167,27 @@ function step() {
     const t = Date.now();
     // 0.10.4: how fast the game ran, every 2 s, so the app gives the cluster's picture less while the game falls behind
     pace.ran += ranNow;          // (0.10.7: was n, the running total: the log's "the game ran 34275.6 of 59.7")
-    if (t - pace.at >= 2000) { send({ t: 'pace', ran: pace.ran, span: (t - pace.at) / 1000 }); pace.at = t; pace.ran = 0; }
+    if (t - pace.at >= 2000) {
+        const span = (t - pace.at) / 1000;
+        send({ t: 'pace', ran: pace.ran, span });
+        // the game falling behind with the video at twice its height (4 s running): its plain height from now on
+        if (vout && !vHalf && !paused && t - vAt > 6000) {
+            vBehind = pace.ran / span < 0.93 * 1000 / per ? vBehind + 1 : 0;
+            if (vBehind >= 2) {
+                vBehind = 0; vAt = t;
+                const was = (pace.ran / span).toFixed(1) + ' frames a second';
+                if (!vSmall) {
+                    vSmall = true; const o = vout.size(core.w, core.h, vA, true);
+                    send({ t: 'log', l: 'retro: the game ran ' + was + ': its picture to the screen at ' + o.w + 'x' + o.h + ' from now on' });
+                } else { vHalf = true; send({ t: 'log', l: 'retro: the game ran ' + was + ': every other frame to the screen from now on' }); }
+            }
+        }
+        pace.at = t; pace.ran = 0;
+    }
     if (t - pf.at >= 10000) {
-        send({ t: 'perf', ran: pf.ran, drawn: pf.drawn, cost: pf.ran ? pf.cost / pf.ran : 0, span: (t - pf.at) / 1000, rss: process.memoryUsage().rss });
-        pf.at = t; pf.ran = 0; pf.drawn = 0; pf.cost = 0;
+        send({ t: 'perf', ran: pf.ran, drawn: pf.drawn, cost: pf.ran ? pf.cost / pf.ran : 0, span: (t - pf.at) / 1000, rss: process.memoryUsage().rss,
+            video: vout ? { w: vout.w, h: vout.h, ms: pf.drawn ? pf.vid / pf.drawn : 0 } : null });
+        pf.at = t; pf.ran = 0; pf.drawn = 0; pf.cost = 0; pf.vid = 0;
     }
     timer = setTimeout(step, Math.max(1, t0 + (n + 1) * per - Date.now()));
 }
@@ -154,9 +202,14 @@ process.on('message', (m) => {
         if (!!m.on === wantSound && core && core.snd) return;          // (only the chunk changed)
         wantSound = !!m.on; sndHist = []; if (core && core.sound) core.sound(wantSound);
     }
+    else if (m.t === 'video') { if (core) videoOn(m); else send({ t: 'video', ok: false, err: 'no game' }); }
+    else if (m.t === 'vshape') {
+        const a = Number(m.a);
+        if (vout && a > 0.2 && a < 8 && Math.abs(a - vA) > 1e-3) { vA = a; try { vout.size(core.w, core.h, vA, vSmall); if (core.rgba) vout.put(core.rgba); } catch (e) { /* the next frame says */ } }
+    }
     else if (m.t === 'pause') { const was = paused; paused = !!m.on; if (paused && !was && m.why) save(m.why); }
     else if (m.t === 'save') save(m.why);
-    else if (m.t === 'quit') { if (m.why) save(m.why); core = null; process.exit(0); }
+    else if (m.t === 'quit') { if (m.why) save(m.why); core = null; if (vout) vout.close(); process.exit(0); }
 });
 // the app went (closed, or stopped without a word): keep where the game was, then go too
-process.on('disconnect', () => { if (core) save('closing'); process.exit(0); });
+process.on('disconnect', () => { if (core) save('closing'); if (vout) vout.close(); process.exit(0); });

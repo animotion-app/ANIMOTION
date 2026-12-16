@@ -167,6 +167,9 @@ class ClusterHud {
 
     /** How fast the game ran over the last 2 s (frames a second) against its console's speed: the cluster's picture
      *  a step slower while it falls behind (under 95%), a step faster after 10 s keeping up (98% and over). */
+    /** ms between the game pictures the cluster wants (its video's rate), 0: it shows none (0.10.11: with the game's
+     *  picture going straight to the main screen's renderer, the app takes pictures only as often as needed here) */
+    picMs() { return this.vid ? Math.round(1000 / RATES[this.rate]) : 0; }
     pace(ran, target) {
         if (!this.vid || !(target > 0)) return;
         const now = Date.now(), was = this.rate;
