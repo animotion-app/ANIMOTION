@@ -738,7 +738,7 @@
       $('xsimg').style.visibility = im ? 'visible' : 'hidden'; if (im) $('xsimg').src = im;
       $('xsbg').style.backgroundImage = im ? 'url("' + im + '")' : 'none';
       $('xpadb').style.display = se.playing ? '' : 'none'; $('xclu').style.display = se.playing ? '' : 'none'; $('xclu').textContent = 'Cluster: ' + (st.cluster ? 'On' : 'Off'); $('xclu').className = st.cluster ? 'x1' : '';
-      $('xfil').style.display = se.playing ? '' : 'none'; $('xfil').textContent = st.fill === false ? 'Picture: Fit' : 'Picture: Fill';
+      $('xfil').style.display = se.playing ? '' : 'none'; $('xfil').textContent = 'Picture: ' + ({ fill: 'Fill', fit: 'Fit', stretch: 'Stretch' }[st.pmode] || (st.fill === false ? 'Fit' : 'Fill'));
       $('xstop').style.display = (se.ok && !se.playing) || se.err || /^(Stopped|Ended)/.test(se.state || '') ? 'none' : '';
     }
     $('xfind').style.display = st.signed && xgames.length ? '' : 'none';
@@ -815,7 +815,7 @@
   $('xmenu').addEventListener('click', function (e) { e.stopPropagation(); $('xboxp').classList.add('on'); send({ t: 'xbox', a: 'open' }); });
   $('xmenu').addEventListener('touchstart', function (e) { e.stopPropagation(); }, { passive: true });
   $('xclu').addEventListener('click', function () { send({ t: 'xbox', a: 'cluster', on: !xst.cluster }); });
-  $('xfil').addEventListener('click', function () { send({ t: 'xbox', a: 'fill', on: xst.fill === false }); });
+  $('xfil').addEventListener('click', function () { send({ t: 'xbox', a: 'picture' }); });
   $('xstop').addEventListener('click', function () { send({ t: 'xbox', a: 'stop' }); });
   $('xcopy').addEventListener('click', function () { try { navigator.clipboard.writeText(xst.code || ''); $('xcopy').textContent = 'Copied'; } catch (e) {} });
   // the Xbox test (Arcade 0.10.12): the car's video helper decodes a test clip and shows it; its lines come back as 'probe'

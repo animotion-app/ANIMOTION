@@ -21,7 +21,7 @@ this service does the decoding and writes the frames to the Store renderer's fra
 
 Run by hand: `animotion-xstream --once "test secs=5"` prints the test's lines. On the car the Arcade asks on
 `/run/animotion-xstream/xstream.sock`: `test [nv12] [secs=N] [hw|sw]`, `stop`; or `stream [nv12] [stun=IP:port]`, then
-`answer <base64 SDP>`, `cand <base64 candidate> <mid>`, `key`, `pad <buttons> <lx> <ly> <rx> <ry> <lt> <rt>` (0.2.2: the controller, as Xbox's Gamepad report), `audio off|opus|pcm` (0.2.3: the game's sound: Opus packets as they come, or decoded here with the car's libopus to 24 kHz mu-law), `pic W H SX SY SW SH [ms=N]` / `pic off` (0.2.3: a cut, averaged-down RGBA copy for the cluster in `<frame file>-pic`), `stop` (events: offer, cands, state, chan, decoder, video,
+`answer <base64 SDP>`, `cand <base64 candidate> <mid>`, `key`, `pad <buttons> <lx> <ly> <rx> <ry> <lt> <rt>` (0.2.2: the controller, as Xbox's Gamepad report), `audio off|opus|pcm` (0.2.3: the game's sound: Opus packets as they come, or decoded here with the car's libopus to 24 kHz mu-law), `pic W H SX SY SW SH [ms=N]` / `pic off` (0.2.3: a cut, averaged-down RGBA copy for the cluster in `<frame file>-pic`), `wide N` (0.2.4: frames N% as wide, 100-200, to fill a wider screen with all of the picture; also `wide=N` on the stream line), `stop` (events: offer, cands, state, chan, decoder, video,
 stats, ended). `tools/fake_xcloud.c` is the bench's stand-in console (it streams `test.h264`).
 
 The service starts at the car's next start after the install (the head unit reads its list of services at boot).

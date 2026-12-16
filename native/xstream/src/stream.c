@@ -20,6 +20,7 @@
  *                   key   (a key frame now)          stop
  *                   pad <buttons> <lx> <ly> <rx> <ry> <lt> <rt>   (0.2.2: the controller)
  *                   audio off|opus|pcm   pic W H SX SY SW SH [ms=N] | pic off   (0.2.3: the sound; the cluster's copy)
+ *                   wide N   (0.2.4: the picture N% as wide, 100-200; also wide=N on the stream line)
  * Events: offer, cands, state (the connection's), chan (a data channel opened, or a message on one), video (path,
  * w, h: the first picture, or a new size), stats (every 2 s), ended.
  */
@@ -49,6 +50,7 @@ static struct {
     /* 0.2.3: the game's sound (audio off|opus|pcm) and a small copy of the picture for the cluster (pic) */
     int amode; rtp_pkt *aq; int aqh, aqt, a_have; uint16_t a_next; long a_pkts, a_lost, a_out;
     int pic_w, pic_h, pic_sx, pic_sy, pic_sw, pic_sh, pic_ms; double pic_at; long pics;
+    int wide, sw;                                 /* 0.2.4: the picture widened (percent; 0 or 100 none), the decoder's width */
 } S;
 static void on_video(int id, const char *m, int size, void *u);
 static const char *DC_NAMES[4] = { "chat", "control", "input", "message" };
@@ -464,17 +466,79 @@ static void audio_pkt(const rtp_pkt *k) {
     }
 }
 
+/* ---- 0.2.4: the picture widened ("wide N", 100-200%) ----
+ * The car's screen is far wider than the game's 16:9 (1836x640 of it is the app's: 2.87:1). The renderer keeps a
+ * video's shape, so to fill the screen with all of the game the frames themselves are made wider: each row stretched
+ * (linear), the height as it is, at most 2048 wide; the renderer then fits that. The owner sets how much (the Arcade's
+ * Picture: Stretch, or its Adjust screen). The cluster's copy is made from the picture before it is widened. */
+static vfile tmpv; static int tmp_w, tmp_h, tmp_nv;
+static int *wx_i; static uint16_t *wx_f; static int wx_for, wx_to;
+static int wide_of(int w) {
+    if (S.wide <= 100) return w & ~1;
+    int o = (int)((long)w * S.wide / 100) & ~3;
+    return o > 2048 ? 2048 : o;
+}
+static void wx_make(int sw, int W) {                /* where each of W outputs takes its two inputs from, of sw */
+    if (wx_for == sw && wx_to == W) return;
+    free(wx_i); free(wx_f); wx_i = malloc(sizeof(int) * W); wx_f = malloc(sizeof(uint16_t) * W);
+    for (int x = 0; x < W; x++) {
+        long p = W > 1 ? (long)x * (sw - 1) * 65536L / (W - 1) : 0;
+        int i = (int)(p >> 16); if (i >= sw - 1) { i = sw - 2 < 0 ? 0 : sw - 2; p = (long)i * 65536L + 65535; }
+        wx_i[x] = i; wx_f[x] = (uint16_t)(p & 0xffff);
+    }
+    wx_for = sw; wx_to = W;
+}
+static void row_wide(const uint8_t *s, uint8_t *o, int W, int step) {   /* step 1: a plane's row; 2: NV12's U or V */
+    for (int x = 0; x < W; x++) { int i = wx_i[x] * step; unsigned f = wx_f[x]; o[x * step] = (uint8_t)((s[i] * (65536 - f) + s[i + step] * f) >> 16); }
+}
+static void widen(const vfile *a, vfile *b) {
+    int sw = a->w, h = a->h, W = b->w;
+    wx_make(sw, W);
+    for (int y = 0; y < h; y++) row_wide(a->buf + (size_t)y * sw, b->buf + (size_t)y * W, W, 1);
+    const uint8_t *sc = a->buf + (size_t)sw * h; uint8_t *oc = b->buf + (size_t)W * h;
+    wx_make(sw / 2, W / 2);
+    if (a->nv12) {
+        for (int y = 0; y < h / 2; y++) { const uint8_t *r = sc + (size_t)y * sw; uint8_t *q = oc + (size_t)y * W; row_wide(r, q, W / 2, 2); row_wide(r + 1, q + 1, W / 2, 2); }
+    } else {
+        for (int pl = 0; pl < 2; pl++) {
+            const uint8_t *P = sc + (size_t)pl * (sw / 2) * (h / 2); uint8_t *Q = oc + (size_t)pl * (W / 2) * (h / 2);
+            for (int y = 0; y < h / 2; y++) row_wide(P + (size_t)y * (sw / 2), Q + (size_t)y * (W / 2), W / 2, 1);
+        }
+    }
+}
+static void wide_cmd(const char *a) {
+    int v = atoi(a);
+    if (v < 100) v = 100;
+    if (v > 200) v = 200;
+    if (v != (S.wide ? S.wide : 100)) { pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"wide\",\"pct\":%d}", v); pthread_mutex_unlock(&ev_mu); }
+    S.wide = v;
+}
+
 static void show_frame(void) {
     if (!S.d.w || !S.d.h) return;
-    if (!S.v_open || S.w != (S.d.w & ~1) || S.h != (S.d.h & ~1)) {
+    int sw = S.d.w & ~1, oh = S.d.h & ~1, ow = wide_of(S.d.w);
+    if (!S.v_open || S.w != ow || S.h != oh || S.sw != sw) {
         if (S.v_open) vf_close(&S.v);
-        if (vf_open(&S.v, frames_path, S.d.w, S.d.h, S.nv12) < 0) { pthread_mutex_lock(&ev_mu); ev_error("the frame file"); pthread_mutex_unlock(&ev_mu); return; }
-        S.v_open = 1; S.w = S.d.w & ~1; S.h = S.d.h & ~1;
-        pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"video\",\"path\":\"%s\",\"w\":%d,\"h\":%d,\"dec\":\"%s\",\"after\":%.1f}", frames_path, S.w, S.h, S.d.name, now_s() - S.t0); pthread_mutex_unlock(&ev_mu);
+        if (vf_open(&S.v, frames_path, ow, oh, S.nv12) < 0) { pthread_mutex_lock(&ev_mu); ev_error("the frame file"); pthread_mutex_unlock(&ev_mu); return; }
+        S.v_open = 1; S.w = ow; S.h = oh; S.sw = sw;
+        pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"video\",\"path\":\"%s\",\"w\":%d,\"h\":%d,\"sw\":%d,\"sh\":%d,\"dec\":\"%s\",\"after\":%.1f}", frames_path, S.w, S.h, sw, oh, S.d.name, now_s() - S.t0); pthread_mutex_unlock(&ev_mu);
     }
-    S.d.show(&S.d, &S.v);
+    vfile *src = &S.v;
+    if (ow == sw) S.d.show(&S.d, &S.v);
+    else {
+        if (tmp_w != sw || tmp_h != oh || tmp_nv != S.nv12 || !tmpv.buf) {
+            free(tmpv.buf); memset(&tmpv, 0, sizeof tmpv); tmpv.fd = -1;
+            tmpv.w = sw; tmpv.h = oh; tmpv.nv12 = S.nv12; tmpv.fsz = (size_t)sw * oh * 3 / 2; tmpv.buf = malloc(tmpv.fsz);
+            tmp_w = sw; tmp_h = oh; tmp_nv = S.nv12;
+            if (!tmpv.buf) return;
+        }
+        S.d.show(&S.d, &tmpv);                        /* (its commit writes nowhere: no file) */
+        widen(&tmpv, &S.v);
+        vf_commit(&S.v);
+        src = &tmpv;
+    }
     S.frames++;
-    if (S.pic_w) pic_make(&S.v);
+    if (S.pic_w) pic_make(src);
 }
 /* the hardware decoder, fed one access unit at a time */
 static void hw_au(void) {
@@ -639,6 +703,7 @@ static int stream_start(const char *line) {
     pthread_mutex_init(&S.mu, NULL);
     S.nv12 = strstr(line, "nv12") != NULL;
     { const char *k = strstr(line, "kbps="); if (k) S.remb_kbps = (uint32_t)atoi(k + 5); }
+    { const char *k = strstr(line, "wide="); if (k) { int v = atoi(k + 5); S.wide = v < 100 ? 100 : v > 200 ? 200 : v; } }
     S.q = calloc(RQ, sizeof *S.q); S.au_cap = 1 << 20; S.au = malloc(S.au_cap); S.aq = calloc(AQ, sizeof *S.aq);
     a_jn = 0; a_np = 0; a_mn = 0;
     if (opus_d) { o_destroy(opus_d); opus_d = NULL; }
@@ -727,6 +792,7 @@ static void stream_cmd(char *l) {
     } else if (!strncmp(l, "pad ", 4)) pad_cmd(l + 4);
     else if (!strncmp(l, "audio ", 6)) audio_cmd(l + 6);
     else if (!strncmp(l, "pic ", 4)) pic_cmd(l + 4);
+    else if (!strncmp(l, "wide ", 5)) wide_cmd(l + 5);
     else if (!strncmp(l, "key", 3)) key_frame("asked");
     else if (!strncmp(l, "stop", 4)) stream_end("stopped");
 }
