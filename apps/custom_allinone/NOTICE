@@ -38,6 +38,14 @@ Besides its own code, the app ships with:
 4c. The Outfit typeface (hud.pack, fonts/b_*): pre-rendered glyphs of Outfit, Copyright 2021 The Outfit Project Authors
    (https://github.com/Outfitio/Outfit-Fonts), under the SIL Open Font License 1.1 (the same licence text as below).
 
+4d. The Erica One typeface (hud.pack, fonts/g5c_*: One Piece Gear 5's Comfort numbers): pre-rendered glyphs, outlined,
+   of Erica One, Copyright (c) 2011 by LatinoType Limitada (luciano@latinotype.com), with Reserved Font Names
+   "Erica One", under the SIL Open Font License 1.1 (the same licence text as below).
+
+4e. The Tektur typeface (hud.pack, fonts/g5s_*: One Piece Gear 5's Sport Plus numbers): pre-rendered glyphs, outlined,
+   of Tektur Medium, Copyright 2023 The Tektur Project Authors (https://www.github.com/hyvyys/Tektur), under the SIL
+   Open Font License 1.1 (the same licence text as below).
+
 5. The pixel-diff text update in hud.js (changes(): only the rectangle that changed goes up the link) is
    adapted from PenguinDukeYDAuto/idrive7-EVAHUD (shared/eva_canvas.js): MIT, Copyright (c) 2026 DukeAPenguin.
    https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD
@@ -57,6 +65,8 @@ Copyright 2011 The Michroma Project Authors (https://github.com/googlefonts/Mich
 Copyright 2018 The Orbitron Project Authors (https://github.com/theleagueof/orbitron), with Reserved Font Name "Orbitron"
 Copyright (c) 2017, keshikan (http://www.keshikan.net), with Reserved Font Name "DSEG"
 Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)
+Copyright (c) 2011 by LatinoType Limitada (luciano@latinotype.com), with Reserved Font Names "Erica One"
+Copyright 2023 The Tektur Project Authors (https://www.github.com/hyvyys/Tektur)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

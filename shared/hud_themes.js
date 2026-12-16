@@ -321,6 +321,14 @@ THEMES.dark = Object.assign({}, THEMES.rs, { name: 'Joker', fg: [14, 16, 34, 235
     accent: [205, 220, 255, 255], arc: [145, 240, 203, 255], line: [145, 240, 203, 255], head: [14, 16, 34, 255], gear: [14, 16, 34, 235],
     track: [14, 16, 34, 160], dmSpeed: [145, 240, 203, 255], dmRev: [206, 167, 255, 255], dmAmb: [233, 205, 155, 255], dmRed: [255, 120, 130, 255],
     hot: [255, 120, 130, 255], cityAmber: [233, 205, 155, 255], cityOff: [0, 0, 0, 0], dmSpot: [214, 228, 255, 255], glow: 0 });
+// One Piece Gear 5 (layout g5): two-tone numbers (a fill and an outline) that belong to each picture: Comfort's speed dark in
+// the sun with a sunlit rim, the revs light over the sunset sky, the gear and mode carved in the stone, fuel and oil in
+// dark ink on the castle wall; Sport Plus's light holo text with a dark violet rim. g5Ring the Waze window's rim
+THEMES.g5 = Object.assign({}, THEMES.rs, { name: 'One Piece Gear 5', fg: [255, 238, 210, 255], dim: [200, 170, 140, 220], label: [255, 238, 210, 255],
+    g5Sun: [74, 16, 4, 255], g5SunRim: [255, 236, 170, 255], g5Sky: [255, 240, 214, 255], g5SkyRim: [56, 10, 4, 255],
+    g5Stone: [30, 20, 14, 255], g5StoneRim: [214, 160, 116, 255], g5Wall: [34, 24, 22, 255], g5WallRim: [238, 222, 208, 255],
+    g5Holo: [236, 246, 255, 255], g5HoloL: [150, 230, 255, 255], g5HoloRim: [28, 8, 66, 255], g5Ring: [255, 190, 120, 255],
+    hot: [255, 70, 50, 255], glow: 0 });
 // One Piece Luffy (layout nt, was Night Tree): the numbers in dark ink on the lantern paper (as the kanji on the owner's lantern); ntSpot the
 // Waze window's warm lantern light round it
 THEMES.nt = Object.assign({}, THEMES.rs, { name: 'One Piece Luffy', fg: [34, 10, 4, 240], dim: [60, 24, 10, 220], label: [34, 10, 4, 240],

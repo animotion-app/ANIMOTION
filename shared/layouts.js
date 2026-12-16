@@ -45,6 +45,7 @@ const TYPES = {
     spidersky: [],
     darksky: [],
     ntsky: [],
+    g5sky: [],                               // One Piece Gear 5's two pictures (shared/g5dash.js)
     nthud: ['part'],
     darkring: ['signal', 'min', 'max'],
     bsaura: [],
