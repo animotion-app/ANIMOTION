@@ -149,6 +149,8 @@ class Arcade {
         if (m.t === 'sndhere') { this.retro.soundHere(p); return; }
         // 0.10.27: what the phone's page can play: Opus itself (WebCodecs), for an Xbox game's sound
         if (m.t === 'acap') { this.players[p].opus = !!m.opus; return; }
+        // 0.10.34: a phone put in pocket mode (black screen, touches ignored: its controller and sound carry on)
+        if (m.t === 'pocket') { this.log.info((this.players[p].name || ('P' + (p + 1))) + '\'s phone ' + (m.on ? 'in pocket mode' : 'out of pocket mode')); return; }
         // a Retro win counted from a phone ("WON +1" / "−" over its gamepad): the score on the cluster and the HUD
         if (m.t === 'tally') { if (this.view === 'retro') this.retro.tallyAdd(p, m.d); return; }
         // 0.10.26: an Xbox game streaming: the phones' gamepads (touch) and controllers (Bluetooth, read by the phone)

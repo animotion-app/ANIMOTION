@@ -193,6 +193,14 @@
   #joy.xbox #xmenu { display: block; }
   #gpnote { display: none; position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--u) * 14); z-index: 4; font-size: 12px; font-weight: 800; color: #9fe8a5; }
   #gpnote.on { display: block; }
+  /* 0.10.34: pocket mode: the page stays open (so a Bluetooth controller and the game's sound keep working) with the
+     screen black and touches ignored; back with two fingers held 2 s, or View + Menu held 2 s on the controller */
+  #pocketb { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--u) * 14 + 26px); z-index: 4; padding: 6px 14px; font-size: 13px; border-radius: 999px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.22); color: #fff; }
+  #pocket { display: none; position: fixed; inset: 0; z-index: 200; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #pocket.on { display: block; }
+  #pocket .pk { position: absolute; left: 0; right: 0; text-align: center; color: rgba(255,255,255,.2); font-size: 13px; line-height: 1.6; transition: top 1.5s; padding: 0 16px; }
+  #pocket .pk b { color: rgba(255,255,255,.32); font-size: 15px; }
+  #pocket .ring { position: absolute; width: 90px; height: 90px; margin: -45px 0 0 -45px; border-radius: 50%; border: 2px solid rgba(60,207,78,.6); display: none; }
   #rotate { display: none; position: fixed; inset: 0; background: rgba(13,8,32,.92); z-index: 9; align-items: center; justify-content: center; text-align: center; font-weight: 800; font-size: 20px; padding: 30px; }
   @media (orientation: portrait) { body.wide #rotate { display: flex; } }
   /* Xbox Cloud Gaming (Arcade 0.10.15; laid out like a cloud gaming app in 0.10.24: rows of covers to swipe, a game's
@@ -250,13 +258,14 @@
 </style>
 </head>
 <body>
+<div id="pocket" aria-label="Pocket mode"><div class="pk" id="pkt"><b>Pocket mode</b><br><span id="pks"></span><br>Two fingers held 2 s, or the controller's View + Menu (Select + Start) held 2 s, to come back</div><div class="ring" id="pkr"></div></div>
 <div id="top"><i class="mk"></i><div id="dot"></div><div id="who">ANIMOTION Arcade</div><div id="stat">connecting…</div><button id="snd" aria-label="Sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M17 9l5 6M22 9l-5 6"/></svg></button></div>
 <div id="xboxp"><div class="xh"><b><i></i>Xbox Cloud Gaming</b><div id="xme"></div><button id="xsign" class="x1">Sign in</button><button id="xclose">Close</button></div>
   <div id="xscroll">
   <div id="xnote">Asking the car…</div>
   <button id="xretry" style="display:none">Try again</button>
   <div id="xcode"><div>Open <a id="xlink" href="https://www.microsoft.com/link" target="_blank" rel="noopener">microsoft.com/link</a> and enter this code, then sign in with the account that has Game Pass Ultimate:</div><div class="c" id="xc"></div><div><button id="xcopy">Copy the code</button> <button id="xcancel">Cancel</button></div></div>
-  <div id="xses"><div class="bg" id="xsbg"></div><div class="in"><img id="xsimg" alt="" onerror="this.style.visibility='hidden'"><div class="t"><div class="k" id="xsk">On the car</div><b id="xst"></b><div id="xss"></div><button id="xpadb" class="x1" style="display:none">Controller</button> <button id="xclu" style="display:none">Cluster</button> <button id="xfil" style="display:none">Fill</button> <button id="xstop">Stop</button></div></div></div>
+  <div id="xses"><div class="bg" id="xsbg"></div><div class="in"><img id="xsimg" alt="" onerror="this.style.visibility='hidden'"><div class="t"><div class="k" id="xsk">On the car</div><b id="xst"></b><div id="xss"></div><button id="xpadb" class="x1" style="display:none">Controller</button> <button id="xpocket" style="display:none">Pocket mode</button> <button id="xclu" style="display:none">Cluster</button> <button id="xfil" style="display:none">Fill</button> <button id="xstop">Stop</button></div></div></div>
   <input id="xfind" type="search" placeholder="Search cloud games" autocomplete="off" style="display:none">
   <div id="xlist"></div>
   <div id="xfoot">Unofficial: it signs in the way the open-source Xbox clients do. The car keeps only its sign-in (Sign out removes it).</div>
@@ -324,7 +333,7 @@
     <div class="trow"><label>Power</label><button data-k="p" data-d="-1">−</button><input id="tp" type="range" min="0" max="100" step="1"><button data-k="p" data-d="1">+</button><span class="v" id="tpv"></span></div>
     <button id="tfire">FIRE</button></div>
 
-  <div class="view" id="joy"><div id="padinfo"></div><button id="xmenu">Xbox</button><div id="gpnote">🎮 Controller</div>
+  <div class="view" id="joy"><div id="padinfo"></div><button id="xmenu">Xbox</button><div id="gpnote">🎮 Controller</div><button id="pocketb">Pocket mode</button>
     <div id="tally"><button id="tminus" aria-label="Take a win back">−</button><span id="twins">0 wins</span><button id="tplus">WON +1</button></div>
     <button id="gsnd" class="gs here">♪ Game sound here</button>
     <div id="plogo"><i class="mk"></i><b class="word">ANIMOTION</b></div>
@@ -737,7 +746,7 @@
       $('xsk').textContent = se.playing ? 'Playing on the car' : se.err ? 'Did not start' : /^(Stopped|Ended)/.test(se.state || '') ? 'Ended' : 'Starting on the car';
       $('xsimg').style.visibility = im ? 'visible' : 'hidden'; if (im) $('xsimg').src = im;
       $('xsbg').style.backgroundImage = im ? 'url("' + im + '")' : 'none';
-      $('xpadb').style.display = se.playing ? '' : 'none'; $('xclu').style.display = se.playing ? '' : 'none'; $('xclu').textContent = 'Cluster: ' + (st.cluster ? 'On' : 'Off'); $('xclu').className = st.cluster ? 'x1' : '';
+      $('xpadb').style.display = se.playing ? '' : 'none'; $('xpocket').style.display = se.playing ? '' : 'none'; $('xclu').style.display = se.playing ? '' : 'none'; $('xclu').textContent = 'Cluster: ' + (st.cluster ? 'On' : 'Off'); $('xclu').className = st.cluster ? 'x1' : '';
       $('xfil').style.display = se.playing ? '' : 'none'; $('xfil').textContent = 'Picture: ' + ({ fill: 'Fill', fit: 'Fit', stretch: 'Stretch' }[st.pmode] || (st.fill === false ? 'Fit' : 'Fill'));
       $('xstop').style.display = (se.ok && !se.playing) || se.err || /^(Stopped|Ended)/.test(se.state || '') ? 'none' : '';
     }
@@ -812,6 +821,7 @@
   $('xsign').addEventListener('click', function () { if (xst.signed) { if (confirm('Sign out of Xbox on this car?')) send({ t: 'xbox', a: 'signout' }); } else send({ t: 'xbox', a: 'signin' }); });
   $('xcancel').addEventListener('click', function () { send({ t: 'xbox', a: 'cancel' }); });
   $('xpadb').addEventListener('click', function () { $('xboxp').classList.remove('on'); });
+  $('xpocket').addEventListener('click', function () { $('xboxp').classList.remove('on'); pocketOn(); });
   $('xmenu').addEventListener('click', function (e) { e.stopPropagation(); $('xboxp').classList.add('on'); send({ t: 'xbox', a: 'open' }); });
   $('xmenu').addEventListener('touchstart', function (e) { e.stopPropagation(); }, { passive: true });
   $('xclu').addEventListener('click', function () { send({ t: 'xbox', a: 'cluster', on: !xst.cluster }); });
@@ -888,6 +898,10 @@
       return;
     }
     if (!gpOn) { gpOn = true; $('gpnote').classList.add('on'); $('gpnote').textContent = '🎮 ' + String(g.id || 'Controller').replace(/\s*\(.*$/, '').slice(0, 28); }
+    if (pocket) {
+      var vm = g.buttons[8] && g.buttons[8].pressed && g.buttons[9] && g.buttons[9].pressed;
+      if (!vm) pkCombo = 0; else if (!pkCombo) pkCombo = performance.now(); else if (performance.now() - pkCombo > 2000) { pkCombo = 0; pocketOff(); }
+    }
     if (mode !== 'joy') return;
     var B = function (n) { var x = g.buttons[n]; return !!(x && (x.pressed || x.value > 0.5)); };
     var V = function (n) { var x = g.buttons[n]; return x ? x.value : 0; };
@@ -934,14 +948,14 @@
     padSent = bits; padAt = now; send({ t: 'in', d: { b: bits } });
   }
   function padTouch(e) {
-    if (e.target && e.target.id === 'xmenu') return;     // (its own button: the tap stays a click)
+    if (e.target && (e.target.id === 'xmenu' || e.target.id === 'pocketb')) return;     // (their own buttons: the tap stays a click)
     e.preventDefault();
     var b = padFrom(e.touches);
     if (b !== padBits) { if (b & ~padBits) { try { navigator.vibrate && navigator.vibrate(8); } catch (x) {} } padBits = b; padPaint(); padSend(true); }
   }
   ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(function (ev) { $('joy').addEventListener(ev, padTouch, { passive: false }); });
   // a mouse, for trying it on a computer
-  $('joy').addEventListener('mousedown', function (e) { if (e.target && e.target.id === 'xmenu') return; padBits = padFrom([e]); padPaint(); padSend(true); });
+  $('joy').addEventListener('mousedown', function (e) { if (e.target && (e.target.id === 'xmenu' || e.target.id === 'pocketb')) return; padBits = padFrom([e]); padPaint(); padSend(true); });
   window.addEventListener('mouseup', function () { if (mode === 'joy' && padBits) { padBits = 0; padPaint(); padSend(true); } });
   setInterval(function () { if (mode === 'joy') padSend(false); }, 120);
 
@@ -1134,6 +1148,60 @@
   /* ---------- the rest ---------- */
   function releaseAll() { padBits = 0; padRel(); held = {}; ['kl', 'kr', 'kg', 'kb'].forEach(function (id) { $(id).classList.remove('down'); }); kin = { s: tilt ? tiltS : 0, g: 0, b: 0 }; sin = { x: 0, y: 0, d: 0 }; stickId = null; base.style.display = 'none'; knob.style.display = 'none'; cur = null; }
   document.addEventListener('visibilitychange', function () { if (document.hidden) { releaseAll(); if (mode === 'kart') sendKart(true); if (mode === 'sumo') sendSumo(true); if (mode === 'joy') padSend(true); } });
+  /* ---------- 0.10.34: pocket mode ---------- */
+  var pocket = false, pkCombo = 0, pkHold = null, pkMove = 0, pkPaused = false;
+  function pkStatus() {
+    var bits = [];
+    bits.push(gpOn ? $('gpnote').textContent : 'no controller found yet');
+    bits.push(sndOn && gHere ? 'game sound on this phone' : 'game sound off here');
+    if (!navigator.wakeLock) bits.push('set Auto-Lock to Never so the phone stays awake');
+    if (pkPaused) bits.push('paused while the phone was locked: carry on');
+    $('pks').textContent = bits.join(' · ');
+  }
+  function pocketOn() {
+    if (pocket) return;
+    pocket = true; pkPaused = false;
+    releaseAll(); padBits = 0; padPaint(); if (mode === 'joy') padSend(true);
+    $('pocket').classList.add('on'); wake(); unlock(); pkStatus();
+    pkMove = setInterval(function () { $('pkt').style.top = (12 + Math.random() * 70) + '%'; pkStatus(); }, 20000);
+    $('pkt').style.top = '40%';
+    try { var de = document.documentElement; if (de.requestFullscreen) de.requestFullscreen().catch(function () {}); } catch (e) {}
+    send({ t: 'pocket', on: true });
+  }
+  function pocketOff() {
+    if (!pocket) return;
+    pocket = false; clearInterval(pkMove); pkHold = null; $('pkr').style.display = 'none';
+    $('pocket').classList.remove('on');
+    try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {}); } catch (e) {}
+    try { navigator.vibrate && navigator.vibrate([20, 40, 20]); } catch (e) {}
+    send({ t: 'pocket', on: false });
+  }
+  $('pocketb').addEventListener('click', function (e) { e.stopPropagation(); pocketOn(); });
+  // every touch on the black screen is swallowed; only two fingers held still for 2 s bring the page back
+  function pkTouch(e) {
+    e.preventDefault(); e.stopPropagation();
+    var t = e.touches;
+    if (t.length === 2) {
+      var cx = (t[0].clientX + t[1].clientX) / 2, cy = (t[0].clientY + t[1].clientY) / 2;
+      if (!pkHold) pkHold = { at: Date.now(), x: cx, y: cy };
+      else if (Math.abs(cx - pkHold.x) > 40 || Math.abs(cy - pkHold.y) > 40) pkHold = { at: Date.now(), x: cx, y: cy };
+      var r = $('pkr'); r.style.display = 'block'; r.style.left = cx + 'px'; r.style.top = cy + 'px';
+      r.style.opacity = Math.min(1, (Date.now() - pkHold.at) / 2000);
+      if (!pkHold.t) pkHold.t = setTimeout(function () { if (pkHold && pocket) pocketOff(); }, 2000);
+    } else {
+      if (pkHold && pkHold.t) clearTimeout(pkHold.t);
+      pkHold = null; $('pkr').style.display = 'none';
+    }
+  }
+  ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(function (ev) { $('pocket').addEventListener(ev, pkTouch, { passive: false }); });
+  ['click', 'mousedown', 'contextmenu'].forEach(function (ev) { $('pocket').addEventListener(ev, function (e) { e.preventDefault(); e.stopPropagation(); }); });
+  // a computer: Escape (for trying it on the bench)
+  document.addEventListener('keydown', function (e) { if (pocket && e.key === 'Escape') pocketOff(); });
+  document.addEventListener('visibilitychange', function () {
+    if (!pocket) return;
+    if (document.hidden) pkPaused = true;
+    else { wake(); if (ac && sndOn && ac.state !== 'running') { try { ac.resume(); } catch (e) {} } pkStatus(); }
+  });
   // keep the screen on while playing, where the browser can
   var lock = null;
   function wake() { try { if (navigator.wakeLock && !lock) navigator.wakeLock.request('screen').then(function (l) { lock = l; l.addEventListener('release', function () { lock = null; }); }).catch(function () {}); } catch (e) {} }
