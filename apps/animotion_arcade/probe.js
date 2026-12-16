@@ -16,6 +16,12 @@ const os = require('os');
 const path = require('path');
 const cp = require('child_process');
 const http = require('http');
+const https = require('https');
+const net = require('net');
+const tls = require('tls');
+const dgram = require('dgram');
+const dns = require('dns');
+const crypto = require('crypto');
 
 function read(f, max) { try { return fs.readFileSync(f, 'utf8').slice(0, max || 600).trim(); } catch (e) { return '(' + (e.code || e.message) + ')'; } }
 function list(d) { try { return fs.readdirSync(d).slice(0, 40).join(' ') || '(empty)'; } catch (e) { return '(' + (e.code || e.message) + ')'; } }
@@ -148,7 +154,109 @@ function streamCheck(L) {
     if (qtw) L.push('Qt WebEngine: ' + path.basename(fs.realpathSync(qtw)));
 }
 
-function check(dataDir, done, log) {
+/** 0.10.9 (the owner: "xbox cloud gaming is mainly what i want to focus on"): Xbox Cloud Gaming is one WebRTC
+ *  connection (H.264 video, Opus sound, the controller on a data channel) straight to Microsoft's server over UDP, with
+ *  no relay (xbox-xcloud-player: no ICE servers; the server's candidates come over HTTPS). So, from the car's own
+ *  connection: does UDP get out (STUN to two servers from one socket: their replies, and whether both saw the same
+ *  outside port, which a direct connection needs), how long a connection to Xbox's UK server takes (TCP only: no
+ *  sign-in, nothing sent), and how fast a 3 MB download comes (Cloudflare's speed test). About 3 MB of data. */
+function stun(lookup, servers, done) {
+    const sock = dgram.createSocket('udp4'), out = {}, ids = {};
+    let left = servers.length, fin = false;
+    const end = () => { if (fin) return; fin = true; clearTimeout(t); try { sock.close(); } catch (e) { /* closed */ } done(out); };
+    const t = setTimeout(end, 4000);
+    sock.on('error', (e) => { out.err = e.code || e.message; end(); });
+    sock.on('message', (m) => {
+        if (m.length < 20 || m.readUInt16BE(0) !== 0x0101) return;
+        const id = m.slice(8, 20).toString('hex'), s = ids[id];
+        if (!s || out[s.name]) return;
+        let off = 20, port = 0, ip = '';
+        while (off + 4 <= m.length) {
+            const type = m.readUInt16BE(off), len = m.readUInt16BE(off + 2), v = off + 4;
+            if ((type === 0x0020 || type === 0x0001) && m[v + 1] === 1) {
+                const x = type === 0x0020;
+                port = m.readUInt16BE(v + 2) ^ (x ? 0x2112 : 0);
+                const a = m.readUInt32BE(v + 4) ^ (x ? 0x2112A442 : 0);
+                ip = [a >>> 24, (a >>> 16) & 255, (a >>> 8) & 255, a & 255].join('.');
+                if (x) break;
+            }
+            off = v + len + ((4 - (len % 4)) % 4);
+        }
+        out[s.name] = { ms: Date.now() - s.at, port, ip };
+        if (--left <= 0) end();
+    });
+    sock.bind(0, () => {
+        out.local = sock.address().port;
+        servers.forEach((sv) => {
+            const go = (addr) => {
+                const id = crypto.randomBytes(12), req = Buffer.alloc(20);
+                req.writeUInt16BE(1, 0); req.writeUInt16BE(0, 2); req.writeUInt32BE(0x2112A442, 4); id.copy(req, 8);
+                const s = ids[id.toString('hex')] = { name: sv.host, at: Date.now() };
+                [0, 600, 1600].forEach((d) => setTimeout(() => { if (!out[sv.host] && !fin) { if (d === 0) s.at = Date.now(); try { sock.send(req, 0, 20, sv.port, addr); } catch (e) { /* closed */ } } }, d));
+            };
+            (lookup || dns.lookup)(sv.host, {}, (err, addr) => { if (err || !addr) { out[sv.host] = { err: 'no address' }; if (--left <= 0) end(); return; } go(addr); });
+        });
+    });
+}
+function tcpTime(lookup, host, port, tries, done) {
+    const times = [];
+    const one = () => {
+        if (times.length >= tries) { done(times); return; }
+        const at = Date.now();
+        let fin = false;
+        const s = net.connect({ host, port, lookup: lookup || undefined });
+        const end = (ok) => { if (fin) return; fin = true; s.destroy(); times.push(ok ? Date.now() - at : null); one(); };
+        s.setTimeout(5000, () => end(false));
+        s.on('connect', () => end(true));
+        s.on('error', () => end(false));
+    };
+    // the name first (not counted), then each connection's handshake
+    (lookup || dns.lookup)(host, {}, (err, addr) => { if (err || !addr) { done(null, err ? err.code || err.message : 'no address'); return; } host = addr; lookup = null; one(); });
+}
+function download(lookup, done) {
+    const at = Date.now();
+    let first = 0, bytes = 0, fin = false;
+    const end = (err) => { if (fin) return; fin = true; done({ err, bytes, first: first - at, secs: (Date.now() - (first || at)) / 1000 }); };
+    try {
+        const req = https.get({ host: 'speed.cloudflare.com', path: '/__down?bytes=3000000', lookup: lookup || undefined, timeout: 15000, headers: { 'User-Agent': 'animotion-arcade-carcheck' } }, (res) => {
+            res.on('data', (c) => { if (!first) first = Date.now(); bytes += c.length; });
+            res.on('end', () => end(res.statusCode === 200 ? null : 'answered ' + res.statusCode));
+            res.on('error', (e) => end(e.message));
+        });
+        req.on('timeout', () => { req.abort(); end('timed out'); });
+        req.on('error', (e) => end(e.code || e.message));
+    } catch (e) { end(e.message); }
+}
+function netCheck(L, lookup, done) {
+    L.push('--- streaming: the network (Xbox Cloud Gaming: video straight from Microsoft\'s server over UDP, no relay)');
+    let left = 3;
+    const res = {};
+    const fin = () => {
+        if (--left > 0) return;
+        const st = res.stun || {}, a = st['stun.cloudflare.com'] || {}, b = st['stun.l.google.com'] || {};
+        const mask = (ip) => (ip ? 'x.x.x.' + ip.split('.').pop() : '?');
+        if (st.err) L.push('UDP: no socket (' + st.err + ')');
+        else if (a.err && b.err) L.push('UDP: the test servers\' names could not be looked up (no internet?)')
+        else if (!a.port && !b.port) L.push('UDP: no reply from either server in 4 s: UDP looks blocked on this connection (Xbox Cloud Gaming would not connect)');
+        else {
+            L.push('UDP: ' + [['Cloudflare', a], ['Google', b]].map(([n, x]) => n + (x.port ? ' replied in ' + x.ms + ' ms' : ' no reply')).join(', ')
+                + '; outside address ' + mask(a.ip || b.ip) + (a.port && b.port ? (a.port === b.port ? ', the same outside port for both (good: a direct connection should work)' : ', a different outside port for each (strict NAT: a direct connection may fail)') : '')
+                + (a.port || b.port ? (((a.port || b.port) === st.local) ? ', port kept' : ', port changed') : ''));
+        }
+        const x = res.xbox;
+        if (!x || x.err) L.push('Xbox\'s UK server (uks.core.gssv-play-prod.xboxlive.com): ' + (x ? x.err : 'no answer'));
+        else { const ok = x.times.filter((v) => v !== null); L.push('Xbox\'s UK server (uks.core.gssv-play-prod.xboxlive.com): ' + (ok.length ? 'connects in ' + Math.min.apply(null, ok) + ' ms (best of ' + x.times.length + ': ' + x.times.map((v) => (v === null ? 'failed' : v)).join(', ') + ')' : 'no connection')); }
+        const d = res.dl || {};
+        if (d.err && !d.bytes) L.push('Download: ' + d.err);
+        else L.push('Download: ' + (d.bytes / 1e6).toFixed(1) + ' MB in ' + d.secs.toFixed(1) + ' s = ' + (d.bytes * 8 / 1e6 / Math.max(0.05, d.secs)).toFixed(1) + ' Mbit/s (first byte after ' + d.first + ' ms)' + (d.err ? ', ' + d.err : '') + ': Xbox Cloud Gaming wants 10-20 for 720p');
+        done();
+    };
+    stun(lookup, [{ host: 'stun.cloudflare.com', port: 3478 }, { host: 'stun.l.google.com', port: 19302 }], (o) => { res.stun = o; fin(); });
+    tcpTime(lookup, 'uks.core.gssv-play-prod.xboxlive.com', 443, 3, (times, err) => { res.xbox = err ? { err } : { times }; fin(); });
+    download(lookup, (o) => { res.dl = o; fin(); });
+}
+
+function check(dataDir, done, log, lookup) {
     const L = [];
     const cpus = os.cpus() || [];
     L.push('Processor: ' + process.arch + ', ' + cpus.length + ' x ' + (cpus[0] ? cpus[0].model + ' @ ' + cpus[0].speed + ' MHz' : '?'));
@@ -187,7 +295,12 @@ function check(dataDir, done, log) {
     L.push('App folder: ' + (dataDir || '?') + ' (writable ' + can(dataDir || '.', fs.constants.W_OK) + ')');
     run('uname', ['-a'], (u) => {
         L.push('Run a program (uname): ' + u);
-        run('id', [], (i) => { L.push('Runs as: ' + i); try { streamCheck(L); } catch (e) { L.push('streaming checks: ' + e.message); } wifiTest(log, (lines, links) => { lines.forEach((l) => L.push(l)); done(L.join('\n'), links); }); });
+        run('id', [], (i) => {
+            L.push('Runs as: ' + i);
+            try { streamCheck(L); } catch (e) { L.push('streaming checks: ' + e.message); }
+            const rest = () => wifiTest(log, (lines, links) => { lines.forEach((l) => L.push(l)); done(L.join('\n'), links); });
+            try { netCheck(L, lookup, rest); } catch (e) { L.push('network checks: ' + e.message); rest(); }
+        });
     });
 }
 

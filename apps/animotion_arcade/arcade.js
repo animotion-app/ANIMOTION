@@ -148,7 +148,7 @@ class Arcade {
         if (m.t === 'probe') {
             if (Date.now() - (this.probedAt || 0) < 5000) return;
             this.probedAt = Date.now();
-            require('./probe').check(this.ctx.dataDir, (text, links) => { this.log.info('car check:\n' + text); this.api.send(p, { t: 'probe', text, links: links || [] }); }, (l) => this.log.info(l));
+            require('./probe').check(this.ctx.dataDir, (text, links) => { this.log.info('car check:\n' + text); this.api.send(p, { t: 'probe', text, links: links || [] }); }, (l) => this.log.info(l), this.link && this.link._lookup ? this.link._lookup() : undefined);
             return;
         }
         if (m.t === 'start') { if (p === this._leader()) this.start(); return; }
