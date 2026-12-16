@@ -82,6 +82,11 @@ class Arcade {
      *  (a bench): yes. Both have to agree where both are known, so one stale signal can't let a game run on the move. */
     parked() {
         if (this.ctx.settings.get('parkedOnly') === false) return true;
+        return this.parkedReading();
+    }
+    /** what the car's own data says (0.10.16: logged on every change, whether the setting uses it or not, to find why
+     *  the car read as moving in P) */
+    parkedReading() {
         const d = this.car.data();
         const slow = typeof d.speed === 'number' ? d.speed < 3 : true;
         if (d.stage) return d.stage === 'P' && slow;
@@ -277,6 +282,13 @@ class Arcade {
         this.last = now;
         if (dt > 0.25) dt = 0.25;
         const moving = !this.parked();
+        const read = this.parkedReading(), cd = this.car.data();
+        const rk = read + '|' + cd.stage + '|' + (typeof cd.speed === 'number' ? Math.round(cd.speed) : cd.speed);
+        if (rk !== this.parkLog) {
+            this.parkLog = rk;
+            this.log.info('arcade: the car reads ' + (read ? 'parked' : 'moving') + ' (stage ' + cd.stage + ', speed ' + (typeof cd.speed === 'number' ? cd.speed.toFixed(1) : cd.speed) + ', gear ' + cd.gear + ')'
+                + (this.ctx.settings.get('parkedOnly') === false ? ': ignored, "Only while parked" is off' : ''));
+        }
         if (moving !== this.wasMoving) {
             this.wasMoving = moving;
             this.log.info('arcade: ' + (moving ? 'car moving, paused' : 'parked again'));
