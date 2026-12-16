@@ -206,7 +206,7 @@
         Or a .zip with one of those inside. Up to 32 MB each.<br>
         <span style="opacity:.75">Not yet: Nintendo DS, Genesis / Mega Drive, PlayStation, N64. Sound plays on your phone (the speaker button, top right): party games on each player's phone, a retro game's on one phone (tap "Play game sound here" to have it on yours).</span>
       </div><div id="storeline" style="font-size:13px;opacity:.8"></div>
-      <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button><pre id="probeout" class="scrollbox" style="display:none"></pre></div>
+      <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button> <button id="xtestbtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Video test</button><pre id="probeout" class="scrollbox" style="display:none"></pre></div>
     <div id="dev"><b>For the developer</b><button id="logbtn">Download the Arcade's log</button><div id="logmsg"></div></div>
   </div></div>
 
@@ -631,6 +631,8 @@
     clearTimeout(logT); logT = setTimeout(function () { if (logBits || $('logmsg').textContent === 'Asking the car…') logMsg('The car did not answer. Try again in a moment.'); }, 15000);
   });
   $('probebtn').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car…'; send({ t: 'probe' }); });
+  // the Xbox test (Arcade 0.10.12): the car's video helper decodes a test clip and shows it; its lines come back as 'probe'
+  $('xtestbtn').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car for the video test…'; send({ t: 'xtest' }); });
   $('addfile').addEventListener('change', function () {
     var f = this.files && this.files[0]; this.value = '';
     if (!f) return;

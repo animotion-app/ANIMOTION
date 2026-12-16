@@ -381,7 +381,7 @@ function videoDef(c, id, p) {
         fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
         const st = fs.fstatSync(fd);
         if (!st.isFile()) throw new Error('not a file');
-        if (process.getuid && st.uid !== process.getuid() && st.uid !== 0) { fs.closeSync(fd); err(file + ' is not the app\'s (owner uid ' + st.uid + ')'); return; }
+        if (process.getuid && st.uid !== process.getuid() && st.uid !== 0 && st.uid !== nobodyUid()) { fs.closeSync(fd); err(file + ' is not the app\'s (owner uid ' + st.uid + ')'); return; }
     } catch (e) { if (fd >= 0) fs.closeSync(fd); err('cannot open ' + file); return; }
     c.videos.set(id, { fd, file, seq: -1, w: 0, h: 0, rgba: null, frames: 0, since: Date.now() });
     appLog('info', 'renderer: video ' + id + ' from ' + file);
@@ -430,6 +430,8 @@ function videoFrame(c, whole) {
     }
     return out;
 }
+/** nobody's uid (a player run as a system service gives its file to nobody: mgu-render takes it) */
+function nobodyUid() { try { const l = fs.readFileSync('/etc/passwd', 'utf8').split('\n').find((x) => x.indexOf('nobody:') === 0); return l ? Number(l.split(':')[2]) : -1; } catch (e) { return -1; } }
 let vTimer = null;
 function videoTimer() { if (!vTimer) vTimer = setInterval(videoPoll, 8); }
 const vClamp = (x) => (x < 0 ? 0 : x > 255 ? 255 : x | 0);

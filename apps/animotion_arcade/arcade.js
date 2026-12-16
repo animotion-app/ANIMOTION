@@ -22,6 +22,7 @@ const Golf = require('./golf');
 const Four = require('./four');
 const Tank = require('./tank');
 const Retro = require('./retro');
+const XTest = require('./xtest');
 const { ClusterHud } = require('./cluster_hud');
 
 const GAMES = [Kart, Sumo, Draw, Golf, Four, Tank];
@@ -42,6 +43,7 @@ class Arcade {
         const host = process.env.MGU_ARCADE_HOST || cfg.host;
         this.link = new Link({ dataDir: ctx.dataDir, log: ctx.log, host, insecure: !!process.env.MGU_ARCADE_HOST, on: (m) => this._event(m) });
         this.retro = new Retro(this);
+        this.xtest = new XTest(this);          // the Xbox test (0.10.12): the video helper decodes a test clip, shown full screen
         this.screens = new ClusterHud(ctx, this.car);       // the game and its score on the cluster, the score and big moments on the HUD
         this.link.start();
         this.api = {
@@ -69,7 +71,7 @@ class Arcade {
         };
     }
 
-    stop() { try { this.retro.stop(); } catch (e) { /* closing */ } try { this.screens.stop(); } catch (e) { /* closing */ } this.link.stop(); }
+    stop() { try { this.xtest.stop(); } catch (e) { /* closing */ } try { this.retro.stop(); } catch (e) { /* closing */ } try { this.screens.stop(); } catch (e) { /* closing */ } this.link.stop(); }
     /** Frames a second the screen is drawn at: the Retro games want every frame of theirs. */
     drawFps() { return this.view === 'retro' ? 60 : 30; }
 
@@ -149,6 +151,15 @@ class Arcade {
             if (Date.now() - (this.probedAt || 0) < 5000) return;
             this.probedAt = Date.now();
             require('./probe').check(this.ctx.dataDir, (text, links) => { this.log.info('car check:\n' + text); this.api.send(p, { t: 'probe', text, links: links || [] }); }, (l) => this.log.info(l), this.link && this.link._lookup ? this.link._lookup() : undefined);
+            return;
+        }
+        // the Xbox test (0.10.12): parked, from the lobby; { stop: 1 } ends it
+        if (m.t === 'xtest') {
+            if (m.stop) { this.xtest.stop('stopped from the phone'); return; }
+            if (this.xtest.running) { this.api.send(p, { t: 'probe', text: 'The video test is already running.', links: [] }); return; }
+            if (!this.parked()) { this.api.send(p, { t: 'probe', text: 'Park the car first: the video test shows on the car\'s screen.', links: [] }); return; }
+            if (this.view !== 'lobby') { this.api.send(p, { t: 'probe', text: 'Go back to the Arcade\'s lobby first (a game is on).', links: [] }); return; }
+            this.xtest.start(p);
             return;
         }
         if (m.t === 'start') { if (p === this._leader()) this.start(); return; }
@@ -262,6 +273,7 @@ class Arcade {
             this.log.info('arcade: ' + (moving ? 'car moving, paused' : 'parked again'));
             Object.keys(this.players).forEach((p) => this._phoneMode(Number(p)));
         }
+        if (this.view === 'xtest' && moving) this.xtest.stop('the car moved');
         if (this.view === 'results' && now - this.resultAt > RESULTS_HOLD * 1000) { this.view = 'lobby'; this._lobbyAll(); }
         // a phone away for 2 minutes while the lobby shows gives its place back (it scans again to come back)
         if (this.view === 'lobby' && now - (this.awayCheck || 0) > 5000) {
@@ -304,6 +316,7 @@ class Arcade {
             cv.text('Quit', qx + 50, qy + 27, 18, A.C.txt, A.T({ align: 'center' }));
             cv.target(qx, qy, 100, 40, () => this.quit(), 'arc:quit', 20);
         } else if (this.view === 'retro') this.retro.render(cv, box);
+        else if (this.view === 'xtest') this.xtest.render(cv, box);
         else if (this.view === 'results' && this.result) this._results(cv, box);
         else this._lobby(cv, box);
         if (!this.parked() && (this.view === 'game' || this.view === 'retro')) A.parkedOverlay(cv, box);

@@ -1,0 +1,13 @@
+[Unit]
+Description=ANIMOTION video helper for the Arcade (the Video test: hardware H.264 decoding to the centre screen's renderer)
+After=mgu-render.service
+
+[Service]
+# root to make its socket (/run/animotion-xstream, group tm_oap_app: the apps); then it runs as nobody with the video
+# group (the head unit's decoder, /dev/dri/renderD128, is root:video). No internet.
+ExecStart=/var/opt/animotion-xstream/current/animotion-xstream
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
