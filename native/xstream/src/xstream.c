@@ -51,7 +51,7 @@
 #include <dlfcn.h>
 #include "xs_mfx.h"
 
-#define VERSION "0.2.10"
+#define VERSION "0.2.11"
 
 /* ---- the head unit's glibc 2.27: the start of the program and dlopen as that glibc has them ---- */
 #ifndef XS_NATIVE_START
@@ -160,7 +160,7 @@ static int load_clip(const char *path) {
 
 /* ---------------- the renderer's frame file (mgu-render PROTOCOL.md "Video") ---------------- */
 #define NSLOT 3
-typedef struct { int fd; int w, h, nv12; uint32_t seq, slot; size_t fsz; uint8_t *buf; char path[128]; } vfile;
+typedef struct { int fd; int w, h, nv12; uint32_t seq, slot; size_t fsz; uint8_t *buf; char path[128]; int sharp; } vfile;
 /* 0.2.0: the frame file is made once, at the start, before the service gives up root (it then runs as its own uid,
  * for the uplink's internet, and the renderer takes a frame file only from the app's uid, root or nobody): kept open,
  * written by every test and stream after; its seq goes on from where the last left it */
@@ -187,7 +187,28 @@ static int vf_open(vfile *v, const char *path, int w, int h, int nv12) {
     return pwrite(v->fd, hd, 64, 0) == 64 ? 0 : -1;
 }
 /* the frame in v->buf into the next slot, then slot, then seq */
+/* 0.2.11: the picture's brightness sharpened on the CPU (an unsharp mask on the four neighbours), for when the chip's
+ * own detail enhancement isn't there (the bench's software decoder; a car whose Media SDK has no VPP). amt 0-100. */
+static uint8_t *shb[2]; static int shb_w;
+static void sharpen_y(uint8_t *Y, int w, int h, int amt) {
+    if (amt <= 0 || w < 3 || h < 3) return;
+    if (shb_w < w) { free(shb[0]); free(shb[1]); shb[0] = malloc((size_t)w); shb[1] = malloc((size_t)w); shb_w = shb[0] && shb[1] ? w : 0; if (!shb_w) return; }
+    int k = amt * 2;                                 /* 40: 0.31, 80: 0.62 of the difference added */
+    uint8_t *prev = shb[0], *cur = shb[1];
+    memcpy(prev, Y, (size_t)w);
+    for (int y = 1; y < h - 1; y++) {
+        uint8_t *row = Y + (size_t)y * w; const uint8_t *dn = row + w;
+        memcpy(cur, row, (size_t)w);
+        for (int x = 1; x < w - 1; x++) {
+            int c = cur[x], d = 4 * c - prev[x] - dn[x] - cur[x - 1] - cur[x + 1];
+            int o = c + ((d * k) >> 8);
+            row[x] = (uint8_t)(o < 0 ? 0 : o > 255 ? 255 : o);
+        }
+        uint8_t *t = prev; prev = cur; cur = t;
+    }
+}
 static void vf_commit(vfile *v) {
+    if (v->sharp > 0 && v->buf) sharpen_y(v->buf, v->w, v->h, v->sharp);
     uint32_t slot = (v->slot + 1) % NSLOT;
     if (pwrite(v->fd, v->buf, v->fsz, 64 + (off_t)slot * (off_t)v->fsz) != (ssize_t)v->fsz) return;
     v->slot = slot; v->seq++;
@@ -253,6 +274,11 @@ typedef struct {
     mfxStatus (*Header)(mfxSession, mfxBitstream *, mfxVideoParam *); mfxStatus (*IOSurf)(mfxSession, mfxVideoParam *, mfxFrameAllocRequest *);
     mfxStatus (*DInit)(mfxSession, mfxVideoParam *); mfxStatus (*DClose)(mfxSession);
     mfxStatus (*Decode)(mfxSession, mfxBitstream *, mfxFrameSurface1 *, mfxFrameSurface1 **, mfxSyncPoint *);
+    /* 0.2.11: the video processor, for its detail enhancement (optional: missing, the CPU's sharpening instead) */
+    mfxStatus (*VQuery)(mfxSession, mfxVideoParam *, mfxFrameAllocRequest *); mfxStatus (*VInit)(mfxSession, mfxVideoParam *);
+    mfxStatus (*VRun)(mfxSession, mfxFrameSurface1 *, mfxFrameSurface1 *, void *, mfxSyncPoint *); mfxStatus (*VClose)(mfxSession);
+    int vpp_on, vpp_factor, vpp_failed, vpp_warn, nvs; mfxVideoParam vpar; mfxExtVPPDetail det; mfxExtBuffer *vext[1];
+    mfxFrameSurface1 *vsurf; uint8_t *vmem; char vpp_err[120];
 } hw_t;
 #define BS_MAX (4 << 20)
 /* the bitstream topped up from the clip, round and round (the clip starts with its SPS, PPS and an IDR frame) */
@@ -294,10 +320,14 @@ static void hw_show(dec *d, vfile *v) {
     if (!s || !s->Data.Y) return;
     vf_nv12(v, s->Data.Y + (size_t)s->Info.CropY * s->Data.Pitch + s->Info.CropX, s->Data.UV + (size_t)(s->Info.CropY / 2) * s->Data.Pitch + s->Info.CropX, s->Data.Pitch);
 }
+static void vpp_stop(hw_t *h) {
+    if (h->vpp_on && h->VClose) h->VClose(h->s);
+    h->vpp_on = 0; free(h->vsurf); free(h->vmem); h->vsurf = NULL; h->vmem = NULL; h->nvs = 0;
+}
 static void hw_close(dec *d) {
     hw_t *h = d->p;
     if (!h) return;
-    if (h->s) { if (h->started) h->DClose(h->s); h->Close(h->s); }
+    if (h->s) { vpp_stop(h); if (h->started) h->DClose(h->s); h->Close(h->s); }
     if (h->dpy && h->vaTerminate) h->vaTerminate(h->dpy);
     if (h->drm >= 0) close(h->drm);
     free(h->surf); free(h->mem); free(h->bs.Data);
@@ -326,6 +356,8 @@ static int hw_session(dec *d, int gpu) {
     if (gpu) SYM(mfx, h->InitEx, "MFXInitEx"); SYM(mfx, h->QueryIMPL, "MFXQueryIMPL"); SYM(mfx, h->QueryVersion, "MFXQueryVersion");
     SYM(mfx, h->SetHandle, "MFXVideoCORE_SetHandle"); SYM(mfx, h->Sync, "MFXVideoCORE_SyncOperation");
     SYM(mfx, h->Header, "MFXVideoDECODE_DecodeHeader"); SYM(mfx, h->IOSurf, "MFXVideoDECODE_QueryIOSurf");
+    *(void **)&h->VQuery = dlsym(mfx, "MFXVideoVPP_QueryIOSurf"); *(void **)&h->VInit = dlsym(mfx, "MFXVideoVPP_Init");
+    *(void **)&h->VRun = dlsym(mfx, "MFXVideoVPP_RunFrameVPPAsync"); *(void **)&h->VClose = dlsym(mfx, "MFXVideoVPP_Close");
     SYM(mfx, h->DInit, "MFXVideoDECODE_Init"); SYM(mfx, h->DClose, "MFXVideoDECODE_Close"); SYM(mfx, h->Decode, "MFXVideoDECODE_DecodeFrameAsync");
     static const char *const NODES[] = { "/dev/dri/renderD128", "/dev/dri/renderD129", "/dev/dri/card0", NULL };
     const char *node = NULL;
@@ -359,7 +391,7 @@ static int hw_session(dec *d, int gpu) {
 static int hw_start(dec *d) {
     hw_t *h = d->p;
     mfxStatus st;
-    if (h->started) { h->DClose(h->s); h->started = 0; free(h->surf); free(h->mem); h->surf = NULL; h->mem = NULL; h->last = NULL; }
+    if (h->started) { vpp_stop(h); h->DClose(h->s); h->started = 0; free(h->surf); free(h->mem); h->surf = NULL; h->mem = NULL; h->last = NULL; }
     memset(&h->par, 0, sizeof h->par);
     h->par.mfx.CodecId = MFX_CODEC_AVC; h->par.IOPattern = MFX_IOPATTERN_OUT_SYSTEM_MEMORY; h->par.AsyncDepth = 1;
     st = h->Header(h->s, &h->bs, &h->par);
@@ -385,6 +417,52 @@ static int hw_start(dec *d) {
     d->w = fi->CropW ? fi->CropW : W; d->h = fi->CropH ? fi->CropH : H;
     snprintf(d->what, sizeof d->what, "%s, %s; VA-API %d.%d (%s); Media SDK %d.%d, impl 0x%x; %d surfaces %dx%d", h->node, h->libs, h->vmaj, h->vmin, h->vendor, h->got.Major, h->got.Minor, (unsigned)h->impl, n, W, H);
     return 0;
+}
+/* 0.2.11: the video processor on the decoder's frames (system memory in and out, the decoder's size): only its detail
+ * enhancement (DetailFactor 0-100), done by the chip's video engine. -1 (h->vpp_err) if the library or chip can't. */
+static int vpp_start(hw_t *h, int factor) {
+    vpp_stop(h);
+    if (!h->VQuery || !h->VInit || !h->VRun || !h->VClose) { snprintf(h->vpp_err, sizeof h->vpp_err, "the Media SDK library has no VPP"); return -1; }
+    memset(&h->vpar, 0, sizeof h->vpar); memset(&h->det, 0, sizeof h->det);
+    mfxFrameInfo fi = h->par.mfx.FrameInfo;
+    if (!fi.FrameRateExtN || !fi.FrameRateExtD) { fi.FrameRateExtN = 60; fi.FrameRateExtD = 1; }
+    fi.PicStruct = MFX_PICSTRUCT_PROGRESSIVE; fi.ChromaFormat = MFX_CHROMAFORMAT_YUV420; fi.FourCC = MFX_FOURCC_NV12;
+    h->vpar.vpp.In = fi; h->vpar.vpp.Out = fi; h->vpar.AsyncDepth = 1;
+    h->vpar.IOPattern = MFX_IOPATTERN_IN_SYSTEM_MEMORY | MFX_IOPATTERN_OUT_SYSTEM_MEMORY;
+    h->det.Header.BufferId = MFX_EXTBUFF_VPP_DETAIL; h->det.Header.BufferSz = sizeof h->det; h->det.DetailFactor = (mfxU16)factor;
+    h->vext[0] = &h->det.Header; h->vpar.ExtParam = h->vext; h->vpar.NumExtParam = 1;
+    mfxFrameAllocRequest rq[2]; memset(rq, 0, sizeof rq);
+    mfxStatus st = h->VQuery(h->s, &h->vpar, rq);
+    if (st < 0) { snprintf(h->vpp_err, sizeof h->vpp_err, "VPP_QueryIOSurf %d", st); return -1; }
+    int W = fi.Width, H = fi.Height, pitch = (W + 63) & ~63, n = rq[1].NumFrameSuggested + 1;
+    if (n < 2) n = 2;
+    size_t one = (size_t)pitch * H * 3 / 2;
+    h->vsurf = calloc((size_t)n, sizeof *h->vsurf);
+    if (!h->vsurf || posix_memalign((void **)&h->vmem, 4096, one * (size_t)n)) { snprintf(h->vpp_err, sizeof h->vpp_err, "out of memory"); vpp_stop(h); return -1; }
+    for (int i = 0; i < n; i++) {
+        mfxFrameSurface1 *s = &h->vsurf[i]; s->Info = fi;
+        s->Data.Y = h->vmem + one * i; s->Data.UV = s->Data.Y + (size_t)pitch * H; s->Data.Pitch = (mfxU16)pitch;
+    }
+    h->nvs = n;
+    st = h->VInit(h->s, &h->vpar);
+    if (st < 0) { snprintf(h->vpp_err, sizeof h->vpp_err, "VPP_Init %d", st); free(h->vsurf); free(h->vmem); h->vsurf = NULL; h->vmem = NULL; h->nvs = 0; return -1; }
+    h->vpp_on = 1; h->vpp_factor = factor; h->vpp_warn = st;          /* 4: partial acceleration (some of it on the CPU) */
+    return 0;
+}
+/* one frame through it: the sharpened frame, or NULL (h->vpp_err: then it is not used again) */
+static mfxFrameSurface1 *vpp_run(hw_t *h, mfxFrameSurface1 *in) {
+    mfxFrameSurface1 *out = NULL;
+    for (int i = 0; i < h->nvs; i++) if (!h->vsurf[i].Data.Locked) { out = &h->vsurf[i]; break; }
+    if (!out) return NULL;
+    mfxSyncPoint sp = NULL; mfxStatus st = MFX_ERR_NONE;
+    for (int tries = 0; tries < 20; tries++) {
+        st = h->VRun(h->s, in, out, NULL, &sp);
+        if (st == MFX_WRN_DEVICE_BUSY) { struct timespec t = { 0, 300000 }; nanosleep(&t, NULL); continue; }
+        break;
+    }
+    if (st < 0 && st != MFX_ERR_MORE_DATA) { snprintf(h->vpp_err, sizeof h->vpp_err, "RunFrameVPPAsync %d", st); h->vpp_failed = 1; vpp_stop(h); return NULL; }
+    if (!sp || h->Sync(h->s, sp, 1000) < 0) return NULL;
+    return out;
 }
 /* the clip's decoder: the session, the clip in, the decoder */
 static int hw_open(dec *d, int gpu) {

@@ -21,6 +21,8 @@
  *                   pad <buttons> <lx> <ly> <rx> <ry> <lt> <rt>   (0.2.2: the controller)
  *                   audio off|opus|pcm   pic W H SX SY SW SH [ms=N] | pic off   (0.2.3: the sound; the cluster's copy)
  *                   (0.2.9: res=720|1080|1440 on the stream line: the picture's size asked of the console)
+ *                   sharp N (0.2.11: 0-100, the chip's detail enhancement, else the CPU's; sharp=N on the stream line too)
+ *                   abr 0|1 (0.2.11: the rate asked for lowered on losses; on unless abr=0 on the stream line) -> {"ev":"abr","kbps","cap",...}
  *                   res N [kbps=K]   (0.2.10: a new size asked during the game, and its bitrate) -> {"ev":"res","h","kbps"}
  *                   wide N   (0.2.4: the picture N% as wide, 100-200; also wide=N on the stream line)
  *                   pic ... fmt=yuv   (0.2.5: the cluster's copy as a 4:2:0 atlas, header word 5 = 1)
@@ -57,6 +59,11 @@ static struct {
     int sh;                                       /* 0.2.8: the decoder's height (a 1080p Stretch is squashed: fewer rows) */
     double loop_max; const char *loop_what; int qdrop_was;   /* 0.2.8: the loop's slowest step since the last stats, and what it was */
     int res_h, res_sent;                          /* 0.2.9: the picture height asked of the console (720/1080/1440; 0: 720), sent again at the first picture */
+    /* 0.2.11: sharpening (0-100: the chip's detail enhancement, else the CPU's); each part of a picture timed (the
+     * longest of each since the last stats, ms); frames out of date not drawn; the rate asked for lowered on losses */
+    int sharp, sharp_said;
+    double p_dec, p_sync, p_vpp, p_show, p_pic, p_snd, rx_last, rx_gap; int burst, burst_max, skip_run; long skipped;
+    int abr_on, clean; uint32_t abr; long p1, l1; int qdrop1;
 } S;
 static void on_video(int id, const char *m, int size, void *u);
 static const char *DC_NAMES[4] = { "chat", "control", "input", "message" };
@@ -110,6 +117,7 @@ static void res_send(int dims) {
 static void res_cmd(const char *a) {
     int v = atoi(a); S.res_h = v >= 1440 ? 1440 : v >= 1080 ? 1080 : 720; S.res_sent = 1;
     const char *k = strstr(a, "kbps="); if (k) S.remb_kbps = (uint32_t)atoi(k + 5);
+    S.abr = 0; S.clean = 0;                       /* (0.2.11: the rate from the new one again)*/
     res_send(1); S.need_key = 1;
     pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"res\",\"h\":%d,\"kbps\":%u}", S.res_h, S.remb_kbps); pthread_mutex_unlock(&ev_mu);
 }
@@ -156,7 +164,9 @@ static void rtcp_rr(void) {
 /* REMB (PSFB 15, "goog-remb" in the offer): the rate this end takes, so the console's rate control needn't guess */
 static void rtcp_remb(void) {
     if (!S.mssrc) return;
-    uint64_t br = (uint64_t)(S.remb_kbps ? S.remb_kbps : 10000) * 1000; int e = 0;
+    uint32_t want = S.remb_kbps ? S.remb_kbps : 10000;
+    if (S.abr_on && S.abr && S.abr < want) want = S.abr;              /* 0.2.11: lowered while packets are lost */
+    uint64_t br = (uint64_t)want * 1000; int e = 0;
     while (br >> e > 0x3ffff) e++;
     uint32_t m = (uint32_t)(br >> e);
     uint8_t b[24] = { 0x8f, 206, 0, 5 }; put32(b + 4, OUR_SSRC); put32(b + 8, 0);
@@ -223,6 +233,7 @@ static void on_video(int id, const char *m, int size, void *u) {
     if (drop_every < 0) { const char *e = getenv("XS_DROP"); drop_every = e ? atol(e) : 0; }
     if (drop_every > 0 && ++drop_n % drop_every == 0) return;
     pthread_mutex_lock(&S.mu);
+    { double t = now_s(); if (S.rx_last && t - S.rx_last > S.rx_gap) S.rx_gap = t - S.rx_last; S.rx_last = t; }   /* 0.2.11: the longest wait for a packet */
     int nt = (S.qt + 1) % RQ, was = S.qh == S.qt;
     if (nt == S.qh) S.qdrop++;
     else { S.q[S.qt].len = (uint16_t)size; memcpy(S.q[S.qt].d, m, (size_t)size); S.qt = nt; }
@@ -613,6 +624,8 @@ static void show_frame(void) {
         pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"video\",\"path\":\"%s\",\"w\":%d,\"h\":%d,\"sw\":%d,\"sh\":%d,\"dec\":\"%s\",\"after\":%.1f}", frames_path, S.w, S.h, sw, sh, S.d.name, now_s() - S.t0); pthread_mutex_unlock(&ev_mu);
     }
     vfile *src = &S.v;
+    double t0 = now_s();
+    { hw_t *hh = S.dec_hw ? S.d.p : NULL; S.v.sharp = S.sharp && !(hh && hh->vpp_on) ? S.sharp : 0; }   /* 0.2.11: the CPU's when the chip's isn't on */
     if (ow == sw && oh == sh) S.d.show(&S.d, &S.v);
     else {
         if (tmp_w != sw || tmp_h != sh || tmp_nv != S.nv12 || !tmpv.buf) {
@@ -627,7 +640,35 @@ static void show_frame(void) {
         src = &tmpv;
     }
     S.frames++;
-    if (S.pic_w) pic_make(src);
+    double t1 = now_s(); if ((t1 - t0) * 1000 > S.p_show) S.p_show = (t1 - t0) * 1000;
+    if (S.pic_w) { pic_make(src); double t2 = now_s(); if ((t2 - t1) * 1000 > S.p_pic) S.p_pic = (t2 - t1) * 1000; }
+}
+/* 0.2.11: a frame decoded while more than three frames' packets wait behind it is not drawn (its turn would come only
+ * to be covered at once): a backlog after the network stalls is caught up on at the decoder's speed, not the drawing's.
+ * Never more than 3 in a row, never the first. */
+static int behind(void) {
+    pthread_mutex_lock(&S.mu); int pend = (S.qt - S.qh + RQ) % RQ; pthread_mutex_unlock(&S.mu);
+    if (S.v_open && pend > 40 && S.skip_run < 3) { S.skip_run++; S.skipped++; return 1; }
+    S.skip_run = 0; return 0;
+}
+/* the chip's sharpening on the frame just decoded (started, restarted at a new amount, or left off after a failure) */
+static void hw_sharp(hw_t *h) {
+    if (!S.sharp) { if (h->vpp_on) vpp_stop(h); return; }
+    if (h->vpp_failed) return;
+    if (!h->vpp_on || h->vpp_factor != S.sharp) {
+        if (vpp_start(h, S.sharp) < 0) {
+            h->vpp_failed = 1;
+            char j[200]; jstr(j, sizeof j, h->vpp_err);
+            pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"sharp\",\"how\":\"cpu\",\"amount\":%d,\"err\":\"%s\"}", S.sharp, j); pthread_mutex_unlock(&ev_mu);
+            return;
+        }
+        if (!S.sharp_said) { S.sharp_said = 1; pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"sharp\",\"how\":\"chip\",\"amount\":%d,\"warn\":%d}", S.sharp, h->vpp_warn); pthread_mutex_unlock(&ev_mu); }
+    }
+    double a = now_s();
+    mfxFrameSurface1 *o = vpp_run(h, h->last);
+    double ms = (now_s() - a) * 1000; if (ms > S.p_vpp) S.p_vpp = ms;
+    if (o) h->last = o;
+    else if (h->vpp_failed) { char j[200]; jstr(j, sizeof j, h->vpp_err); pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"sharp\",\"how\":\"cpu\",\"amount\":%d,\"err\":\"%s\"}", S.sharp, j); pthread_mutex_unlock(&ev_mu); }
 }
 /* the hardware decoder, fed one access unit at a time */
 static void hw_au(void) {
@@ -649,12 +690,19 @@ static void hw_au(void) {
         mfxSyncPoint sp = NULL;
         double a = now_s();
         mfxStatus st = h->Decode(h->s, b->DataLength ? b : NULL, work, &o, &sp);
+        { double ms = (now_s() - a) * 1000; if (ms > S.p_dec) S.p_dec = ms; }
         if (st == MFX_ERR_MORE_DATA) return;
         if (st == MFX_ERR_MORE_SURFACE || st == MFX_WRN_VIDEO_PARAM_CHANGED) continue;
         if (st == MFX_WRN_DEVICE_BUSY) { struct timespec t = { 0, 300000 }; nanosleep(&t, NULL); continue; }
         if (st == MFX_ERR_INCOMPATIBLE_VIDEO_PARAM) { h->started = 1; if (hw_start(&S.d) < 0) { b->DataLength = 0; return; } continue; }   /* a new size */
         if (st < 0) { b->DataLength = 0; S.need_key = 1; key_frame("decode error"); return; }
-        if (sp && h->Sync(h->s, sp, 1000) >= 0) { h->last = o; S.dec_ms += (now_s() - a) * 1000; S.d.w = o->Info.CropW ? o->Info.CropW : S.d.w; S.d.h = o->Info.CropH ? o->Info.CropH : S.d.h; show_frame(); }
+        if (sp) {
+            double y0 = now_s(); mfxStatus ss = h->Sync(h->s, sp, 1000); double yms = (now_s() - y0) * 1000; if (yms > S.p_sync) S.p_sync = yms;
+            if (ss >= 0) {
+                h->last = o; S.dec_ms += (now_s() - a) * 1000; S.d.w = o->Info.CropW ? o->Info.CropW : S.d.w; S.d.h = o->Info.CropH ? o->Info.CropH : S.d.h; S.burst++;
+                if (!behind()) { hw_sharp(h); show_frame(); }
+            }
+        }
     }
 }
 /* libavcodec on a bench (the head unit's has no H.264 decoder) */
@@ -665,7 +713,12 @@ static void sw_au(void) {
     int e = s->send(s->ctx, s->pkt);
     PKT_DATA(s->pkt) = NULL; PKT_SIZE(s->pkt) = 0;
     if (e < 0 && e != EAGAIN_AV) { key_frame("send_packet"); return; }
-    while (s->recv(s->ctx, s->frame) == 0) { S.d.w = FR_W(s->frame); S.d.h = FR_H(s->frame); S.dec_ms += (now_s() - a) * 1000; show_frame(); a = now_s(); }
+    while (s->recv(s->ctx, s->frame) == 0) {
+        S.d.w = FR_W(s->frame); S.d.h = FR_H(s->frame); double ms = (now_s() - a) * 1000; S.dec_ms += ms; if (ms > S.p_dec) S.p_dec = ms; S.burst++;
+        if (!S.sharp_said && S.sharp) { S.sharp_said = 1; pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"sharp\",\"how\":\"cpu\",\"amount\":%d,\"err\":\"the software decoder\"}", S.sharp); pthread_mutex_unlock(&ev_mu); }
+        if (!behind()) show_frame();
+        a = now_s();
+    }
 }
 static void au_done(void) {
     if (!S.au_n) return;
@@ -705,7 +758,7 @@ static void rtp_one(const uint8_t *p, int n) {
 /* the packets in seq order; a gap held for up to 40 ms (a packet late, not lost), then the frame it was in dropped */
 static void rtp_in(rtp_pkt *k) {
     uint16_t seq = (uint16_t)((k->d[2] << 8) | k->d[3]);
-    S.pkts++; S.bytes += k->len; S.rr_got++;
+    S.pkts++; S.p1++; S.bytes += k->len; S.rr_got++;
     S.mssrc = ((uint32_t)k->d[8] << 24) | ((uint32_t)k->d[9] << 16) | ((uint32_t)k->d[10] << 8) | k->d[11];
     if (!S.have_seq) { S.have_seq = 1; S.next = seq; S.rr_max = seq; S.rr_exp0 = (long)seq - 1; S.nack_hi = (uint16_t)(seq - 1); }
     if ((int16_t)(seq - S.rr_max) > 0) { if (seq < S.rr_max) S.rr_cycles++; S.rr_max = seq; }
@@ -723,7 +776,7 @@ static void rtp_in(rtp_pkt *k) {
             return;
         }
         if (getenv("XS_TRACE")) fprintf(stderr, "jump: seq %u next %u ahead %d held %d\n", seq, S.next, ahead, S.held);
-        S.lost += ahead; S.au_bad = 1; S.next = seq; S.need_key = 1; key_frame("a jump in the packets");
+        S.lost += ahead; S.l1 += ahead; S.au_bad = 1; S.next = seq; S.need_key = 1; key_frame("a jump in the packets");
         for (int i = 0; i < HOLDN; i++) if (S.hold[i]) { free(S.hold[i]); S.hold[i] = NULL; } S.held = 0; S.hold_at = 0;
     }
     if ((int16_t)(seq - S.nack_hi) > 0) S.nack_hi = seq;
@@ -744,7 +797,7 @@ static void rtp_late(void) {
         uint16_t sq = (uint16_t)(S.next + k); rtp_pkt *h = S.hold[sq & (HOLDN - 1)];
         if (h && (uint16_t)((h->d[2] << 8) | h->d[3]) == sq) {
             if (getenv("XS_TRACE")) fprintf(stderr, "late: next %u skip %d held %d\n", S.next, k, S.held);
-            S.lost += k; S.au_bad = 1; S.need_key = 1; key_frame("packets lost");
+            S.lost += k; S.l1 += k; S.au_bad = 1; S.need_key = 1; key_frame("packets lost");
             S.next = sq; S.hold_at = 0;
             rtp_pkt one = *h; S.hold[sq & (HOLDN - 1)] = NULL; free(h); S.held--;
             S.have_seq = 1; S.next = sq; rtp_in(&one); S.pkts--; S.bytes -= one.len;
@@ -754,6 +807,7 @@ static void rtp_late(void) {
 }
 static void drain(void) {
     char c[64]; while (read(S.wake[0], c, sizeof c) > 0) { }
+    S.burst = 0;
     for (;;) {
         rtp_pkt k;
         pthread_mutex_lock(&S.mu);
@@ -763,6 +817,8 @@ static void drain(void) {
         rtp_in(&k);
     }
     rtp_late();
+    if (S.burst > S.burst_max) S.burst_max = S.burst;
+    double a0 = now_s();
     for (;;) {                                    /* 0.2.3: the sound */
         rtp_pkt k;
         pthread_mutex_lock(&S.mu);
@@ -771,6 +827,27 @@ static void drain(void) {
         pthread_mutex_unlock(&S.mu);
         audio_pkt(&k);
     }
+    { double ms = (now_s() - a0) * 1000; if (ms > S.p_snd) S.p_snd = ms; }
+}
+/* 0.2.11: the rate asked of the console (REMB) follows the connection: lowered by 30% in a second that lost more than 2%
+ * of its packets (or the car's queue overflowed), raised 10% after 4 clean seconds, back up to the rate chosen */
+static void abr_tick(void) {
+    long tot = S.p1 + S.l1; int qd = S.qdrop - S.qdrop1; S.qdrop1 = S.qdrop;
+    double fr = tot ? (double)S.l1 / (double)tot : 0;
+    S.p1 = S.l1 = 0;
+    if (!S.abr_on || !S.remb_kbps) return;
+    if (!S.abr) S.abr = S.remb_kbps;
+    if (tot > 50 && (fr > 0.02 || qd > 0)) {
+        uint32_t n = S.abr * 7 / 10; if (n < 1500) n = 1500;
+        S.clean = 0;
+        if (n < S.abr) { S.abr = n; pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"abr\",\"kbps\":%u,\"cap\":%u,\"loss\":%.1f,\"qdrop\":%d}", S.abr, S.remb_kbps, fr * 100, qd); pthread_mutex_unlock(&ev_mu); }
+    } else if (fr < 0.005) {
+        if (++S.clean >= 4 && S.abr < S.remb_kbps) {
+            uint32_t n = S.abr * 11 / 10 + 250; if (n > S.remb_kbps) n = S.remb_kbps;
+            S.abr = n; S.clean = 2;
+            pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"abr\",\"kbps\":%u,\"cap\":%u,\"up\":true}", S.abr, S.remb_kbps); pthread_mutex_unlock(&ev_mu);
+        }
+    } else S.clean = 0;
 }
 
 /* ---- the stream ---- */
@@ -795,6 +872,8 @@ static int stream_start(const char *line) {
     { const char *k = strstr(line, "kbps="); if (k) S.remb_kbps = (uint32_t)atoi(k + 5); }
     { const char *k = strstr(line, "wide="); if (k) { int v = atoi(k + 5); S.wide = v < 100 ? 100 : v > 200 ? 200 : v; } }
     { const char *k = strstr(line, "res="); S.res_h = 0; S.res_sent = 0; if (k) { int v = atoi(k + 4); S.res_h = v >= 1440 ? 1440 : v >= 1080 ? 1080 : 720; } }
+    { const char *k = strstr(line, "sharp="); if (k) { int v = atoi(k + 6); S.sharp = v < 0 ? 0 : v > 100 ? 100 : v; } }
+    S.abr_on = strstr(line, "abr=0") == NULL;
     S.q = calloc(RQ, sizeof *S.q); S.au_cap = 1 << 20; S.au = malloc(S.au_cap); S.aq = calloc(AQ, sizeof *S.aq);
     a_jn = 0; a_np = 0; a_mn = 0;
     if (opus_d) { o_destroy(opus_d); opus_d = NULL; }
@@ -886,6 +965,8 @@ static void stream_cmd(char *l) {
     else if (!strncmp(l, "pic ", 4)) pic_cmd(l + 4);
     else if (!strncmp(l, "wide ", 5)) wide_cmd(l + 5);
     else if (!strncmp(l, "res ", 4)) res_cmd(l + 4);
+    else if (!strncmp(l, "sharp ", 6)) { int v = atoi(l + 6); S.sharp = v < 0 ? 0 : v > 100 ? 100 : v; S.sharp_said = 0; }
+    else if (!strncmp(l, "abr ", 4)) { S.abr_on = atoi(l + 4) != 0; S.abr = 0; S.clean = 0; rtcp_remb(); }
     else if (!strncmp(l, "key", 3)) key_frame("asked");
     else if (!strncmp(l, "stop", 4)) stream_end("stopped");
 }
@@ -893,17 +974,19 @@ static void stream_tick(void) {
     double t = now_s();
     if (S.key_every && t - S.key_every >= 5) { S.key_every = t; S.key_at = 0; key_frame(NULL); }
     else if (S.need_key && t - S.key_at >= 0.3) key_frame("still no key frame");   /* the last request may have been lost too */
-    if (t - S.rr_at >= 1) { S.rr_at = t; rtcp_rr(); rtcp_remb(); peers_tick(); }
+    if (t - S.rr_at >= 1) { S.rr_at = t; abr_tick(); rtcp_rr(); rtcp_remb(); peers_tick(); }
     if (S.mqn && ms_now() - mq[0][3] > 100) meta_send();
     if (S.pad_set && (S.pad_b || S.pad_ax[0] || S.pad_ax[1] || S.pad_ax[2] || S.pad_ax[3] || S.pad_tr[0] || S.pad_tr[1]) && t - S.pad_at >= 0.1) pad_send();    /* a slow stream's reports don't wait for 6 frames */
     if (t - S.stat_at >= 2) {
         double s = t - S.stat_at;
         pthread_mutex_lock(&ev_mu);
-        ev("{\"ev\":\"stats\",\"any\":%ld,\"pkts\":%ld,\"kbps\":%.0f,\"lost\":%ld,\"aus\":%ld,\"frames\":%ld,\"fps\":%.1f,\"dropped\":%ld,\"ms\":%.2f,\"qdrop\":%d,\"cpu\":%.0f,\"w\":%d,\"h\":%d,\"nacks\":%ld,\"resent\":%ld,\"reports\":%ld,\"pads\":%ld,\"apk\":%ld,\"alost\":%ld,\"aout\":%ld,\"pics\":%ld,\"stall\":%.0f,\"stall_in\":\"%s\",\"qnow\":%d}",
+        ev("{\"ev\":\"stats\",\"any\":%ld,\"pkts\":%ld,\"kbps\":%.0f,\"lost\":%ld,\"aus\":%ld,\"frames\":%ld,\"fps\":%.1f,\"dropped\":%ld,\"ms\":%.2f,\"qdrop\":%d,\"cpu\":%.0f,\"w\":%d,\"h\":%d,\"nacks\":%ld,\"resent\":%ld,\"reports\":%ld,\"pads\":%ld,\"apk\":%ld,\"alost\":%ld,\"aout\":%ld,\"pics\":%ld,\"stall\":%.0f,\"stall_in\":\"%s\",\"qnow\":%d,\"parts\":{\"dec\":%.0f,\"sync\":%.0f,\"vpp\":%.0f,\"show\":%.0f,\"pic\":%.0f,\"snd\":%.0f,\"burst\":%d,\"skip\":%ld,\"gap\":%.0f},\"rate\":%u}",
             v_any, S.pkts, S.bytes * 8 / s / 1000, S.lost, S.aus, S.frames, S.frames / s, S.dropped, S.frames ? S.dec_ms / S.frames : 0, S.qdrop, 0.0, S.w, S.h, S.nacks, S.rtx, S.reports, S.pads, S.a_pkts, S.a_lost, S.a_out, S.pics,
-            S.loop_max * 1000, S.loop_what ? S.loop_what : "", S.qdrop - S.qdrop_was);
+            S.loop_max * 1000, S.loop_what ? S.loop_what : "", S.qdrop - S.qdrop_was,
+            S.p_dec, S.p_sync, S.p_vpp, S.p_show, S.p_pic, S.p_snd, S.burst_max, S.skipped, S.rx_gap * 1000, S.abr_on && S.abr ? S.abr : S.remb_kbps);
         pthread_mutex_unlock(&ev_mu);
         S.lost_all += S.lost; S.pkts = S.bytes = S.lost = S.aus = S.frames = S.dropped = S.nacks = S.rtx = S.reports = S.pads = S.a_pkts = S.a_lost = S.a_out = S.pics = 0; S.dec_ms = 0; S.stat_at = t; S.loop_max = 0; S.loop_what = NULL; S.qdrop_was = S.qdrop;
+        S.p_dec = S.p_sync = S.p_vpp = S.p_show = S.p_pic = S.p_snd = 0; S.burst_max = 0; S.skipped = 0; pthread_mutex_lock(&S.mu); S.rx_gap = 0; pthread_mutex_unlock(&S.mu);
     }
 }
 /* the stream's loop: commands from the client, packets from the network, until it ends or the client goes */

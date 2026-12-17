@@ -103,4 +103,10 @@ typedef struct {
 } mfxInitParam;
 enum { MFX_GPUCOPY_DEFAULT = 0, MFX_GPUCOPY_ON = 1, MFX_GPUCOPY_OFF = 2 };
 
+/* 0.2.11: the video processor (VPP), for its detail enhancement (the chip's own sharpening; mfxvideo.h, mfxstructures.h) */
+enum { MFX_IOPATTERN_IN_SYSTEM_MEMORY = 0x02 };
+enum { MFX_PICSTRUCT_PROGRESSIVE = 0x01, MFX_CHROMAFORMAT_YUV420 = 1 };
+enum { MFX_EXTBUFF_VPP_DETAIL = MFX_MAKEFOURCC('D', 'E', 'T', ' ') };
+typedef struct { mfxExtBuffer Header; mfxU16 DetailFactor; mfxU16 reserved[11]; } mfxExtVPPDetail;
+
 #endif

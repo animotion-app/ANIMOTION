@@ -123,6 +123,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  *  picture 1280x720): the car asks as a Windows browser, as the Better xCloud extension does for its 1080p */
 let wantRes = 1080;                               // 0.10.40: 720, 1080 or 1440 (the setting xboxRes and the Quality button)
 const RES = [720, 1080, 1440];
+/** 0.10.41: the longest of each part of a picture since the last stats (ms), for a hold-up: where the time went */
+function parts(p) {
+    if (!p) return '';
+    const r = (v) => Math.round(v || 0);
+    return ' [decode ' + r(p.dec) + ', waiting for the chip ' + r(p.sync) + (p.vpp ? ', sharpening ' + r(p.vpp) : '') + ', drawing ' + r(p.show) + (p.pic ? ', cluster ' + r(p.pic) : '') + ', sound ' + r(p.snd) + '; up to ' + (p.burst || 0) + ' frames at once' + (p.skip ? ', ' + p.skip + ' late ones not drawn' : '') + '; longest wait for the network ' + r(p.gap) + ']';
+}
 const RES_KBPS = { 720: [6000, 10000], 1080: [8000, 12000], 1440: [14000, 20000] };   // [smooth, sharpest]
 function deviceInfo() {
     if (wantRes >= 1080) {
@@ -545,7 +551,7 @@ class XCloud {
                     this.log.info('xbox: asking for ' + st.kbps / 1000 + ' Mbit/s at most (' + (smooth ? 'Smooth' : 'Sharp') + ')');
                     // (Stretch from the first frame: the app's part of the full-screen layout, 1836x640)
                     if (this.pmode === 'stretch') st.wideAsk = Math.round((1920 - HMI_LEFT) / (720 - HMI_HEAD) / (16 / 9) * 100);
-                    s.write('stream' + (nv12 ? ' nv12' : '') + (stun ? ' stun=' + stun : '') + ' kbps=' + st.kbps + ' res=' + wantRes + (st.wideAsk ? ' wide=' + st.wideAsk : '') + '\n');   // (0.10.39: the size asked of the console)
+                    s.write('stream' + (nv12 ? ' nv12' : '') + (stun ? ' stun=' + stun : '') + ' kbps=' + st.kbps + ' res=' + wantRes + ' sharp=' + this._sharpSetting() + (this._setting('xboxAbr') === false ? ' abr=0' : '') + (st.wideAsk ? ' wide=' + st.wideAsk : '') + '\n');   // (0.10.39: the size asked of the console; 0.10.41: sharpening, the rate following the connection)
                 });
             });
             s.on('data', (d) => {
@@ -579,6 +585,14 @@ class XCloud {
             if (m.state === 'failed' || m.state === 'closed' || m.state === 'disconnected') finish(new Error('the connection to the console ' + m.state));
             break;
         case 'chan': this.log.info('xbox: channel ' + m.name + ': ' + (m.open ? 'open' : m.server ? 'the console streams ' + m.server : String(m.text || '').slice(0, 200))); break;
+        case 'sharp':   // 0.10.41
+            if (m.how === 'chip') this.log.info('xbox: the picture sharpened by the car\'s video chip (detail ' + m.amount + (m.warn === 4 ? '; partly on the CPU, the chip said' : '') + ')');
+            else this.log.info('xbox: the picture sharpened on the CPU (detail ' + m.amount + '): the video chip\'s way not available (' + (m.err || '?') + ')');
+            break;
+        case 'abr':     // 0.10.41
+            if (m.up) { if (m.kbps >= m.cap) this.log.info('xbox: the connection clean again: back to ' + (m.cap / 1000).toFixed(1) + ' Mbit/s'); }
+            else this.log.info('xbox: the connection losing packets (' + (m.loss != null ? m.loss + '%' : '?') + (m.qdrop ? ', the car\'s queue full ' + m.qdrop : '') + '): asking for ' + (m.kbps / 1000).toFixed(1) + ' Mbit/s');
+            break;
         case 'res': this.log.info('xbox: asked the console for ' + m.h + 'p during the game (' + m.kbps + ' kbit/s at most)'); break;
         case 'decoder': this.log.info('xbox: decoder ' + m.dec + (m.note ? ' (' + m.note + ')' : '')); break;
         case 'video':
@@ -602,8 +616,8 @@ class XCloud {
             if (st.n % 5 === 0) this._sndLog(st);
             // 0.10.38: the helper held up (the owner's log of Dec 17 13:20: 740 packets thrown away while he switched the
             // picture's modes, no stats for 20 s): said at once, whichever 2 s it was in
-            if (m.stall >= 250 || m.qnow > 0) this.log.warn('xbox: the helper held up: its slowest step ' + Math.round(m.stall || 0) + ' ms (' + (m.stall_in || '?') + ')' + (m.qnow ? ', ' + m.qnow + ' packets thrown away (queue full)' : '') + ', the picture ' + m.w + 'x' + m.h);
-            if (st.n++ % 5 === 0) this.log.info('xbox: stream ' + m.fps + ' fps, ' + m.kbps + ' kbit/s, ' + m.ms + ' ms a frame, lost ' + m.lost + ' (re-sent ' + (m.resent || 0) + '), dropped ' + m.dropped + (m.qnow != null ? (m.qnow ? ', queue full ' + m.qnow : '') : m.qdrop ? ', queue full ' + m.qdrop : '') + (m.stall >= 60 ? ', slowest step ' + m.stall + ' ms (' + m.stall_in + ')' : '') + (m.reports != null ? ', ' + m.reports + ' frame reports to the console' : '') + (m.apk != null ? ', sound ' + m.apk + ' packets (lost ' + m.alost + ')' : '') + (m.pics ? ', ' + m.pics + ' cluster pictures' : '') + (st.via ? ', controls ' + st.via.direct + ' direct / ' + st.via.room + ' through the room' + (st.stale ? ' (' + st.stale + ' late ones left out)' : '') : ''));
+            if (m.stall >= 250 || m.qnow > 0) this.log.warn('xbox: the helper held up: its slowest step ' + Math.round(m.stall || 0) + ' ms (' + (m.stall_in || '?') + ')' + (m.qnow ? ', ' + m.qnow + ' packets thrown away (queue full)' : '') + ', the picture ' + m.w + 'x' + m.h + parts(m.parts));
+            if (st.n++ % 5 === 0) this.log.info('xbox: stream ' + m.fps + ' fps, ' + m.kbps + ' kbit/s, ' + m.ms + ' ms a frame, lost ' + m.lost + ' (re-sent ' + (m.resent || 0) + '), dropped ' + m.dropped + (m.qnow != null ? (m.qnow ? ', queue full ' + m.qnow : '') : m.qdrop ? ', queue full ' + m.qdrop : '') + (m.stall >= 60 ? ', slowest step ' + m.stall + ' ms (' + m.stall_in + ')' + parts(m.parts) : '') + (m.rate ? ', asking ' + (m.rate / 1000).toFixed(1) + ' Mbit/s' : '') + (m.reports != null ? ', ' + m.reports + ' frame reports to the console' : '') + (m.apk != null ? ', sound ' + m.apk + ' packets (lost ' + m.alost + ')' : '') + (m.pics ? ', ' + m.pics + ' cluster pictures' : '') + (st.via ? ', controls ' + st.via.direct + ' direct / ' + st.via.room + ' through the room' + (st.stale ? ' (' + st.stale + ' late ones left out)' : '') : ''));
             if (st.n % 5 === 1) { st.via = null; st.stale = 0; }
             if (Date.now() - st.at < 15000 || m.dropped) this.arcade.redraw && this.arcade.redraw();
             break;
@@ -877,12 +891,15 @@ class XCloud {
         st.padLine = line; st.pads = (st.pads || 0) + 1;
         try { st.sock.write(line + '\n'); } catch (e) { /* gone */ }
     }
+    _setting(k) { try { return this.arcade.ctx.settings && this.arcade.ctx.settings.get(k); } catch (e) { return undefined; } }
+    /** 0.10.41: the sharpening (0 off, 40 light, 80 strong): the car's video chip's detail enhancement */
+    _sharpSetting() { const v = parseInt(this._setting('xboxSharp'), 10); return v >= 0 && v <= 100 ? v : 40; }
     /** 0.10.40: the picture size from the setting xboxRes ('720', '1080', '1440'; before it, xboxHd false: 720) */
     _resSetting() {
         const g = (k) => { try { return this.arcade.ctx.settings && this.arcade.ctx.settings.get(k); } catch (e) { return undefined; } };
         const r = parseInt(g('xboxRes'), 10);
         if (RES.indexOf(r) >= 0) return r;
-        return g('xboxHd') === false ? 720 : 1080;
+        return 720;                                 // 0.10.41: 720p unless chosen (1080p held the car up: the owner's logs of Dec 17)
     }
     /** 0.10.40 (the owner: "can we have a toggable option to switch through resolutions"): the Quality button, 720p ->
      *  1080p -> 1440p -> 720p (or the one named). Kept as the setting; during a game the helper asks the console for it
@@ -895,13 +912,19 @@ class XCloud {
         try { if (this.arcade.ctx.settings && this.arcade.ctx.settings.set) this.arcade.ctx.settings.set('xboxRes', String(next)); } catch (e) { /* kept for now */ }
         const st = this.session && this.session.st;
         if (st && st.sock && st.vid) {
-            const smooth = !(this.arcade.ctx.settings && this.arcade.ctx.settings.get('xboxSmooth') === false);
-            st.res = next; st.resAt = Date.now(); st.kbps = RES_KBPS[next][smooth ? 0 : 1]; wantRes = next;
-            try { st.sock.write('res ' + next + ' kbps=' + st.kbps + '\n'); } catch (e) { /* gone */ }
-            if (st.startRes === 720 && next > 720) this.log.info('xbox: quality ' + next + 'p: this game started at 720p (as Android), so Xbox may keep 720p until the next game');
-            const at = st.resAt, hNow = () => st.vid.sh || st.vid.h;
-            if (Math.abs(hNow() - next) <= 8) { st.resAt = 0; this.log.info('xbox: the console already sends ' + next + 'p'); }
-            else setTimeout(() => { if (this.session && this.session.st === st && st.resAt === at && Math.abs(hNow() - next) > 8) { this.log.info('xbox: the console kept ' + (st.vid.sw || st.vid.w) + 'x' + (st.vid.sh || st.vid.h) + ' 10 s after ' + next + 'p was asked (it takes effect from the next game)'); st.resAt = 0; } }, 10000);
+            // 0.10.41: sent 1.5 s after the last tap, so stepping through the sizes asks only for the one stopped at (the
+            // owner's log of Dec 17 17:10: 1440p asked, then 720p 1.7 s later, before the console could change)
+            clearTimeout(this._resTimer);
+            this._resTimer = setTimeout(() => {
+                if (!this.session || this.session.st !== st || !st.sock) return;
+                const smooth = !(this.arcade.ctx.settings && this.arcade.ctx.settings.get('xboxSmooth') === false);
+                st.res = next; st.resAt = Date.now(); st.kbps = RES_KBPS[next][smooth ? 0 : 1]; wantRes = next;
+                const at = st.resAt, hNow = () => st.vid.sh || st.vid.h;
+                if (Math.abs(hNow() - next) <= 8) { st.resAt = 0; this.log.info('xbox: the console already sends ' + next + 'p'); return; }
+                try { st.sock.write('res ' + next + ' kbps=' + st.kbps + '\n'); } catch (e) { /* gone */ }
+                // the console took 20-25 s to change (the owner's log of Dec 17 18:33 and 18:36), also in a game begun at 720p
+                setTimeout(() => { if (this.session && this.session.st === st && st.resAt === at && Math.abs(hNow() - next) > 8) { this.log.info('xbox: the console still sends ' + (st.vid.sw || st.vid.w) + 'x' + (st.vid.sh || st.vid.h) + ' 40 s after ' + next + 'p was asked (this game may not offer it)'); st.resAt = 0; } }, 40000);
+            }, 1500);
         } else this.log.info('xbox: quality ' + next + 'p (from the next game)');
         this.ovUntil = Date.now() + 4000;
         this._push();
