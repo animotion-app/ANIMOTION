@@ -585,7 +585,12 @@ class XCloud {
         case 'peer_state': if (m.state === 'failed') this.log.info('xbox: P' + m.p + '\'s direct link failed after ' + m.after.toFixed(1) + ' s: the controls stay on the game room'); break;
         case 'peer_open': this.log.info('xbox: P' + m.p + '\'s controls on a direct link (' + String(m.local).split(' ').slice(4, 6).join(':') + ' <-> ' + String(m.remote).split(' ').slice(4, 6).join(':') + ', ' + m.after.toFixed(1) + ' s)'); break;
         case 'peer_end': this.log.info('xbox: P' + m.p + '\'s direct link ended (' + m.why + '; ' + m.fwd + ' controller messages on it)'); break;
-        case 'din': { let o = null; try { o = JSON.parse(m.m); } catch (e) { /* not ours */ } if (o && (o.t === 'xpad' || o.t === 'in')) this.inputMsg(m.p, o, 'direct'); break; }
+        case 'din': {
+            // (a controller message never ends the game: an error in it is logged, once a minute)
+            let o = null; try { o = JSON.parse(m.m); } catch (e) { /* not ours */ }
+            try { if (o && (o.t === 'xpad' || o.t === 'in')) this.inputMsg(m.p, o, 'direct'); } catch (e) { if (!this._dinErrAt || Date.now() - this._dinErrAt > 60000) { this._dinErrAt = Date.now(); this.log.warn('xbox: a controller message from the direct link: ' + (e && e.message)); } }
+            break;
+        }
         case 'error': this.log.warn('xbox: helper: ' + m.text); break;
         case 'aud': this._aud(st, m); break;
         case 'wide': break;
@@ -803,7 +808,9 @@ class XCloud {
     inputMsg(p, m, via) {
         const st = this.session && this.session.st;
         if (!st || !m) return;
-        const seq = st.seq || (st.seq = {}), now = Date.now();
+        // 0.10.37: its own name (st.seq is the cluster picture's count: on the owner's car "Cannot create property '1'
+        // on number" ended every game as the phone's link opened)
+        const seq = st.inSeq || (st.inSeq = {}), now = Date.now();
         if (typeof m.q === 'number') {
             const l = seq[p];
             if (l && m.q <= l.q && now - l.at < 1500) { st.stale = (st.stale || 0) + 1; return; }

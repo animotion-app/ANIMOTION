@@ -156,7 +156,7 @@ class Arcade {
         // a Retro win counted from a phone ("WON +1" / "−" over its gamepad): the score on the cluster and the HUD
         if (m.t === 'tally') { if (this.view === 'retro') this.retro.tallyAdd(p, m.d); return; }
         // 0.10.26: an Xbox game streaming: the phones' gamepads (touch) and controllers (Bluetooth, read by the phone)
-        if ((m.t === 'in' || m.t === 'xpad') && this.view === 'xcloud') { this.xcloud.inputMsg(p, m, 'room'); return; }
+        if ((m.t === 'in' || m.t === 'xpad') && this.view === 'xcloud') { try { this.xcloud.inputMsg(p, m, 'room'); } catch (e) { this.log.warn('xbox: a controller message: ' + (e && e.message)); } return; }
         if (m.t === 'in') {
             if (this.view === 'retro') { if (this.parked()) this.retro.input(p, m.d); return; }
             if (this.game && this.view === 'game' && this.parked()) this.game.input(p, m.d);

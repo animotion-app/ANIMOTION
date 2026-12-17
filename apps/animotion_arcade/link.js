@@ -55,7 +55,7 @@ class Link {
         this.file = path.join(o.dataDir || '.', 'room.json');
         this.room = null; this.key = null; this.join = null;
         this.state = 'off'; this.why = '';
-        this.stopped = true; this.req = null; this.timer = null; this.tries = 0;
+        this.stopped = true; this.req = null; this.timer = null; this.tries = 0; this.gen = 0;
         this.queue = []; this.sending = false; this.flushT = null;
         this.ws = null; this.wsFails = 0; this.noWs = !!o.noWs || !!process.env.ARCADE_NO_WS; this.wsT = null;
         this.agent = new (this.insecure ? http : https).Agent({ keepAlive: true, maxSockets: 2 });
@@ -148,20 +148,27 @@ class Link {
         return req;
     }
 
+    /* 0.10.37: each opening is a generation; a connection of an older one (left over when the line came back, or the
+       room's stream after the kept-open connection replaced it) ends quietly. Before, its end counted as the room
+       closing: the car opened again, the room let the newer connection replace the one that was working, whose end
+       opened again... every 2 s for minutes on the owner's car (Dec 17, after his hotspot dropped for a few seconds). */
     _open() {
         if (this.stopped) return;
+        const g = ++this.gen;
+        if (this.req) { const r = this.req; this.req = null; try { r.abort(); } catch (e) { /* gone */ } }
+        this._wsClose();
         if (!this.insecure && !this._lease()) { this.state = 'offline'; this._again(10000); return; }
         this.state = 'opening';
         const body = this.room ? JSON.stringify({ room: this.room, key: this.key }) : '{}';
         this._req('POST', '/v1/rooms', body, null, (err, st, b) => {
-            if (this.stopped) return;
+            if (this.stopped || g !== this.gen) return;
             let j = null;
             try { j = JSON.parse(b); } catch (e) { /* bad */ }
             if (err || st !== 200 || !j || !j.room) { this._fail(err ? err.message : 'room server answered ' + st); return; }
             if (j.room !== this.room) this.log.info('arcade: new room ' + j.room);
             this.room = j.room; this.key = j.key; this.join = j.join;
             try { fs.writeFileSync(this.file, JSON.stringify({ host: this.host, room: this.room, key: this.key })); } catch (e) { /* read-only */ }
-            if (this.noWs) this._follow(); else this._followWs();
+            if (this.noWs) this._follow(g); else this._followWs(false, g);
         });
     }
 
@@ -178,7 +185,7 @@ class Link {
         }
         if (this.lineBuf.length > 1e6) this.lineBuf = '';
     }
-    _followWs(lenient) {
+    _followWs(lenient, g) {
         const mod = this.insecure ? http : https, hp = this.host.split(':'), key = crypto.randomBytes(16).toString('base64');
         const o = { host: hp[0], port: hp[1] ? +hp[1] : undefined, path: '/v1/rooms/' + this.room + '/cws?key=' + this.key, lookup: this._lookup(), timeout: 15000,
             headers: { 'User-Agent': 'animotion-arcade', Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Key': key, 'Sec-WebSocket-Version': '13' } };
@@ -186,12 +193,12 @@ class Link {
         let req, done = false;
         // before it opens: back to the stream and requests (for good after 2 tries); once open, a drop is a reconnect
         const notOpened = (why, st) => {
-            if (done) return; done = true; this.req = null;
-            if (this.stopped) return;
+            if (done) return; done = true; if (this.req === req) this.req = null;
+            if (this.stopped || g !== this.gen) return;
             if (st === 403 || st === 404) { this.log.info('arcade: room ' + this.room + ' gone, opening a new one'); this.room = null; this.key = null; this._again(500); return; }
             if (++this.wsFails >= 2) { this.noWs = true; this.log.info('arcade: no kept-open connection to the room (' + why + '): messages go as requests'); }
             else this.log.info('arcade: kept-open connection to the room failed (' + why + '), trying the stream');
-            this._follow();
+            this._follow(g);
         };
         try { req = mod.request(o); } catch (e) { notOpened(e.message); return; }
         this.req = req;
@@ -204,13 +211,14 @@ class Link {
             res.on('error', () => notOpened('the room server answered ' + res.statusCode, 0));
         });
         req.on('error', (e) => {
-            if (!lenient && !done && /CERT_NOT_YET_VALID|CERT_HAS_EXPIRED/.test(e.code || '')) { done = true; this._followWs(true); return; }
+            if (!lenient && !done && /CERT_NOT_YET_VALID|CERT_HAS_EXPIRED/.test(e.code || '')) { done = true; if (g === this.gen) this._followWs(true, g); return; }
             notOpened(e.message);
         });
         req.on('timeout', () => { try { req.abort(); } catch (e) { /* gone */ } notOpened('timed out'); });
         req.on('upgrade', (res, sock, head) => {
             const want = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
             if (res.headers['sec-websocket-accept'] !== want) { sock.destroy(); notOpened('a bad handshake'); return; }
+            if (g !== this.gen || this.stopped) { done = true; try { sock.destroy(); } catch (e) { /* gone */ } return; }   // (an older opening's)
             done = true; this.req = null; this.wsFails = 0;
             try { sock.setNoDelay(true); sock.setTimeout(0); sock.setKeepAlive(true, 10000); } catch (e) { /* fine */ }
             const ws = this.ws = { sock, open: true };
@@ -246,8 +254,9 @@ class Link {
             const gone = () => {
                 if (!ws.open) return;
                 ws.open = false; clearTimeout(quiet); clearInterval(ping);
-                if (this.ws === ws) this.ws = null;
-                if (this.stopped) return;
+                const cur = this.ws === ws;
+                if (cur) this.ws = null;
+                if (this.stopped || !cur) return;          // (an older connection: not the line going)
                 this._fail('room connection closed');
             };
             sock.on('close', gone); sock.on('end', gone); sock.on('error', gone);
@@ -275,10 +284,11 @@ class Link {
         if (ws && ws.open) { ws.open = false; try { ws.sock.write(wsFrame(8, Buffer.from([3, 232]))); ws.sock.end(); } catch (e) { /* gone */ } }
     }
 
-    _follow() {
-        let buf = '', seen = false;
-        this.req = this._req('GET', '/v1/rooms/' + this.room + '/car?key=' + this.key, null, (chunk, st) => {
-            if (st !== 200) return;
+    _follow(g) {
+        if (g === undefined) g = this.gen;
+        let buf = '', seen = false, me = null;
+        me = this.req = this._req('GET', '/v1/rooms/' + this.room + '/car?key=' + this.key, null, (chunk, st) => {
+            if (st !== 200 || g !== this.gen) return;
             if (!seen) { seen = true; this.state = 'on'; this.tries = 0; this.log.info('arcade: room ' + this.room + ' open'); }
             buf += chunk.toString('utf8');
             let i;
@@ -291,8 +301,8 @@ class Link {
             }
             if (buf.length > 1e6) buf = '';
         }, (err, st) => {
-            this.req = null;
-            if (this.stopped) return;
+            if (this.req === me) this.req = null;
+            if (this.stopped || g !== this.gen) return;      // (an older opening's stream: replaced, not the line going)
             if (st === 403 || st === 404) { this.log.info('arcade: room ' + this.room + ' gone, opening a new one'); this.room = null; this.key = null; this._again(500); return; }
             this._fail(err ? err.message : 'room closed (' + st + ')');
         });
