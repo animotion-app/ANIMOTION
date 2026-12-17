@@ -1078,12 +1078,16 @@ class XCloud {
                 if (sub) cv.text(sub, x + w / 2, top + 58, 15, '#d7ffd9', A.T({ align: 'center' }));
                 cv.target(x, top + 10, w, bh - 4, run, key, 18);
             };
-            B(568, 180, QBTN(this.res || this._resSetting())[0], QBTN(this.res || this._resSetting())[1], '#1a201b', () => this.setRes(), 'xcloud:res');
-            B(764, 180, 'Adjust screen', 'size and place', '#1a201b', () => { this.adjusting = true; }, 'xcloud:adjust');
-            B(960, 180, PBTN[this.pmode][0], PBTN[this.pmode][1], '#1a201b', () => this.setPicture(), 'xcloud:fill');
-            B(1156, 180, 'Cluster', this.clusterOn ? 'On' : 'Off', this.clusterOn ? '#107c10' : '#1a201b', () => { this.toggleCluster(); this.ovUntil = Date.now() + 4000; }, 'xcloud:cluster');
-            B(1352, 220, 'Stop', '', '#c42b1c', () => this.stop('Stop pressed on the screen'), 'xcloud:stop');
+            // 0.10.45: narrower, with Settings and the join QR
+            B(568, 150, QBTN(this.res || this._resSetting())[0], QBTN(this.res || this._resSetting())[1], '#1a201b', () => this.setRes(), 'xcloud:res');
+            B(726, 150, 'Adjust screen', 'size and place', '#1a201b', () => { this.adjusting = true; }, 'xcloud:adjust');
+            B(884, 150, PBTN[this.pmode][0], PBTN[this.pmode][1], '#1a201b', () => this.setPicture(), 'xcloud:fill');
+            B(1042, 120, 'Cluster', this.clusterOn ? 'On' : 'Off', this.clusterOn ? '#107c10' : '#1a201b', () => { this.toggleCluster(); this.ovUntil = Date.now() + 4000; }, 'xcloud:cluster');
+            B(1170, 120, 'Settings', '', '#1a201b', () => this.arcade.openSettings(), 'xcloud:settings');
+            B(1298, 120, 'Join', this.qrShow ? 'close' : 'QR code', this.qrShow ? '#107c10' : '#1a201b', () => { this.qrShow = !this.qrShow; this.ovUntil = Date.now() + 6000; }, 'xcloud:qr');
+            B(1426, 146, 'Stop', '', '#c42b1c', () => this.stop('Stop pressed on the screen'), 'xcloud:stop');
         }
+        if (this.qrShow) this._qrPanel(cv, { x: 10, y: 100, w: 1580, h: 520 + (cv.extra || 0) - 110 });
         // anywhere else: the controls
         cv.target(0, 0, 1600, 520 + (cv.extra || 0), () => { this.ovUntil = Date.now() + 6000; this.arcade.redraw && this.arcade.redraw(); }, 'xcloud:show', 0);
     }
@@ -1115,12 +1119,30 @@ function sideControls(cv, A, sv) {
     B(top + 6 + bh + gap, 'Cluster', this.clusterOn ? 'On' : 'Off', this.clusterOn ? '#107c10' : '#000000a0', () => this.toggleCluster(), 'xcloud:cluster');
     B(top + 6 + 2 * (bh + gap), 'Adjust screen', 'size and place', '#000000a0', () => { this.adjusting = true; }, 'xcloud:adjust');
     B(top + 6 + 3 * (bh + gap), QBTN(this.res || this._resSetting())[0], QBTN(this.res || this._resSetting())[1], '#000000a0', () => this.setRes(), 'xcloud:res');
+    // 0.10.45: Settings and the join QR here too (the owner, during a game: "settings and the qr drop down here as well")
+    const hy = top + 6 + 4 * (bh + gap), hw = (rw - gap) / 2;
+    const H = (x, label, sub, on, run, key) => {
+        cv.roundRect(x, hy, hw, bh, 20, on ? '#107c10' : '#000000a0');
+        cv.text(label, x + hw / 2, hy + (sub ? 28 : 40), 19, '#ffffff', A.T({ font: 'bold', align: 'center' }));
+        if (sub) cv.text(sub, x + hw / 2, hy + 50, 15, '#d7ffd9', A.T({ align: 'center' }));
+        cv.target(x, hy, hw, bh, run, key, 20);
+    };
+    H(rx, 'Settings', '', false, () => this.arcade.openSettings(), 'xcloud:settings');
+    H(rx + hw + gap, 'Join', this.qrShow ? 'close' : 'QR code', this.qrShow, () => { this.qrShow = !this.qrShow; }, 'xcloud:qr');
     B(bottom - bh, 'Stop', '', '#c42b1c', () => this.stop('Stop pressed on the screen'), 'xcloud:stop');
+    if (this.qrShow) this._qrPanel(cv, { x: 0, y: top, w: rx - 12, h: bottom - top });
+}
+/** 0.10.45: the Arcade's join panel (QR, room, the four places) over the game; a tap on it closes it */
+function qrPanel(cv, box) {
+    this.arcade._joinPanel(cv, box);
+    const pw = 520;
+    cv.target(box.x + box.w - pw, box.y, pw, box.h, () => { this.qrShow = false; }, 'xcloud:qr:close', 18);
 }
 function sdpSummary(sdp) {
     return String(sdp || '').split(/\r?\n/).filter((l) => /^m=|^a=rtpmap|^a=setup|^a=fingerprint|^a=ice-options/.test(l)).map((l) => l.slice(0, 60)).join('; ').slice(0, 600);
 }
 XCloud.prototype._sideControls = sideControls;
+XCloud.prototype._qrPanel = qrPanel;
 /** 0.10.30 (the owner: "the fit to screen on the gameplay is still cut out maybe we need to add a setting like screens
  *  where user can adjust the size"): size and place, live, the picture's edges outlined; kept in xcloud_screen.json */
 XCloud.prototype._adjustPanel = function (cv, A) {
