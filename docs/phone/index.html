@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; connect-src https://ntfy.sh">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; connect-src https://ntfy.sh https://animotion-relay.abbas-03-aa.workers.dev">
 <meta name="referrer" content="no-referrer">
 <title>ANIMOTION · send to the car</title>
 <style>
@@ -52,7 +52,10 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 <script>
 'use strict';
 // keep in step with the car: shared/relay.js and shared/showcase.js in ANIMOTION (this repo)
-var RELAY = 'https://ntfy.sh', AAD = new TextEncoder().encode('cc-relay/1');
+// the relay: ntfy.sh for a car's "1" link, ANIMOTION's own (server/relay, a Cloudflare worker) for a "2" link (ANIMOTION
+// 1.9.100, Dec 17 2026: ntfy.sh took nothing from the owner's phone on mobile data)
+var NTFY = 'https://ntfy.sh', OWN_RELAY = 'https://animotion-relay.abbas-03-aa.workers.dev';
+var RELAY = NTFY, AAD = new TextEncoder().encode('cc-relay/1');
 // the log and the signal list from any of the car's three codes (ANIMOTION 1.9.96 sends them from each; an older one only from the cluster's)
 var FILES = [['log', 'Download the app\'s log', 'animotion-log.txt'], ['catalog', 'Download the car\'s signal list', 'someip-interfaces.json']];
 var SIZES = { cluster: { pic: [720, 404], vid: [640, 360], name: 'cluster', files: FILES },
@@ -67,10 +70,10 @@ function b64u(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length 
 function links() { try { return JSON.parse(localStorage.getItem('cclinks') || '{}'); } catch (e) { return {}; } }
 function parse(h) {
   var p = (h || '').split('.');
-  if (p.length < 3 || p.length > 4 || p[0] !== '1' || !/^cc[0-9a-f]{24}$/.test(p[1])) return null;
+  if (p.length < 3 || p.length > 4 || (p[0] !== '1' && p[0] !== '2') || !/^cc[0-9a-f]{24}$/.test(p[1])) return null;
   var t = p[3] || 'cluster'; if (!SIZES[t]) return null;
   var k = b64u(p[2]); if (k.length !== 32) return null;
-  return { topic: p[1], raw: k, target: t };
+  return { topic: p[1], raw: k, target: t, v: +p[0] };
 }
 function readLink() {
   var all = links(), h = location.hash.replace(/^#/, ''), l = parse(h), cur = null;
@@ -93,6 +96,10 @@ function readLink() {
   return cur ? parse(all[cur]) : null;
 }
 link = readLink();
+if (link && link.v === 2) RELAY = OWN_RELAY;
+// the bench: ?relay=http://localhost:<port> (bench/relay_server.mjs) in place of the real one
+(function () { var r = /[?&]relay=(http:\/\/(?:localhost|127\.0\.0\.1):\d+)/.exec(location.search); if (r) RELAY = r[1]; })();
+var OWN = RELAY !== NTFY;
 TARGET = link ? link.target : 'cluster'; PIC = SIZES[TARGET].pic || [16, 16]; VID = SIZES[TARGET].vid || [16, 16];
 function say(t, cls) { var m = $('msg'); m.className = 'msg ' + (cls || ''); m.textContent = t; }
 function prog(v) { var p = $('prog'); if (v === null) { p.classList.add('hide'); return; } p.classList.remove('hide'); p.value = v; }
@@ -211,7 +218,12 @@ function waitDone(key, id, since) {
       }).catch(function () { slow = setTimeout(poll, 12000); });
     }
     function toPolling() { if (es) { es.close(); es = null; } if (!polling && !finished) { polling = true; slow = setTimeout(poll, 4000); } }
-    timer = setTimeout(function () { finish(no, new Error('The car did not answer. Is it on and online (Store, Settings, Wi-Fi)?')); }, 4 * 60000);
+    timer = setTimeout(function () { finish(no, new Error('The car did not answer. Is it on and online (Store, Settings, Wi-Fi)?' + (OWN ? '' : ' If its ANIMOTION was updated, scan its code again'))); }, 4 * 60000);
+    // ANIMOTION's relay has no limit like ntfy.sh's: a quick poll
+    if (OWN) { (function quick() { if (finished) return;
+      fetch(RELAY + '/' + link.topic + '/json?poll=1&since=' + since, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); }).then(function (t) {
+        t.split('\n').forEach(function (l) { try { handle(JSON.parse(l)); } catch (e) {} }); slow = setTimeout(quick, 1500);
+      }).catch(function () { slow = setTimeout(quick, 4000); }); })(); return; }
     if (window.EventSource) {
       try { es = new EventSource(RELAY + '/' + link.topic + '/sse?since=' + since); } catch (e) { es = null; }
       if (es) { es.onmessage = function (e) { try { handle(JSON.parse(e.data)); } catch (x) {} }; es.onerror = toPolling; } else toPolling();
@@ -220,6 +232,8 @@ function waitDone(key, id, since) {
 }
 // what to say when the relay took nothing from this phone: it may be out of reach (blocked for a while after many tries)
 function unreachable(no) {
+  if (OWN) { fetch(RELAY + '/v1/health', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status); no(new Error('The relay did not take it: try again')); },
+    function () { no(new Error('This phone cannot reach the relay right now: check its internet (Wi-Fi or mobile data) and try again')); }); return; }
   fetch(RELAY + '/v1/health', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status);
     no(new Error('The relay did not take it this time: try again in a minute')); }, function () {
     no(new Error('This phone cannot reach the relay (ntfy.sh) right now. After many tries it can block a phone for a while: wait an hour, or switch between Wi-Fi and mobile data, then try again'));
