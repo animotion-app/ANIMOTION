@@ -360,6 +360,12 @@ THEMES.g5_hud = Object.assign({}, THEMES.mario, { name: 'One Piece Gear 5', fg: 
     label: [255, 150, 70, 255], gold: [255, 230, 182, 255], arc: [255, 230, 182, 255], line: [255, 230, 182, 255], head: [255, 230, 182, 255],
     gear: [255, 150, 70, 255], accent: [255, 230, 182, 255], track: [150, 60, 30, 96], hot: [255, 70, 50, 255], glow: 0.5,
     g5hHolo: [214, 246, 255, 255], g5hHoloL: [200, 150, 255, 255] });
+// Attack on Titan HUD (layout aot, the cluster's): Comfort's numbers in light stone, the unit and the gear in the sunset's amber;
+// Sport Plus's (aotHot / aotHotL) in firelight
+THEMES.aot_hud = Object.assign({}, THEMES.mario, { name: 'Attack on Titan', fg: [255, 238, 214, 255], dim: [150, 100, 60, 255],
+    label: [255, 176, 90, 255], gold: [255, 238, 214, 255], arc: [255, 238, 214, 255], line: [255, 238, 214, 255], head: [255, 238, 214, 255],
+    gear: [255, 176, 90, 255], accent: [255, 238, 214, 255], track: [150, 60, 30, 96], hot: [255, 70, 50, 255], glow: 0.5,
+    aotHot: [255, 214, 170, 255], aotHotL: [255, 110, 60, 255] });
 // SpiderMan HUD (layouts spider / spider_sport): the cluster's LED amber, the unit a deeper amber; Sport a little brighter
 (function () {
     const mk = (name, fg, glow) => Object.assign({}, THEMES.mario, { name, fg, dim: [160, 120, 60, 255], label: [220, 168, 90, 255], gold: fg, arc: fg,

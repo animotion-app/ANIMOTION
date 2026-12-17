@@ -15,7 +15,8 @@ The codes say what moves (0 nothing, then 40 a kind, the value in the kind how f
     1..40 the cloak, 41..80 the flag, 81..120 the clouds, 121..160 the smoke over the town,
     161..200 Comfort: the Attack Titan's hair / Sport Plus: the Colossal's steam, 201..254 Comfort: the blade / Sport Plus:
     the Colossal (its heat).
-Fonts (hud/fonts): UnifrakturMaguntia (blackletter) for the numbers and the words, two-tone (a fill and an outline).
+Fonts (hud/fonts): UnifrakturMaguntia (blackletter) for the numbers and the words, two-tone (a fill and an outline); the
+HUD's (hudw/fonts, aoth_*) plain.
 """
 import os
 import sys
@@ -141,6 +142,11 @@ def main():
     g5.two_tone('aot_val', BL, 38, '0123456789-%°', 3, F)
     g5.two_tone('aot_gear', BL, 80, '0123456789PRNDMS-', 4, F)
     g5.two_tone('aot_label', BL, 26, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+/ ', 3, F)
+    # the HUD's (hudw/fonts, plain: the HUD lights and glows them; tools/gen_aot_hud.js)
+    HF = os.path.join(HUD, '..', 'hudw', 'fonts')
+    g5.one_tone('aoth_speed', BL, 58, '0123456789-', HF)
+    g5.one_tone('aoth_label', BL, 19, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz/ ', HF)
+    g5.one_tone('aoth_gear', BL, 46, '0123456789PRNDMS-', HF)
 
 if __name__ == '__main__':
     main()

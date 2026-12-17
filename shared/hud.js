@@ -458,6 +458,8 @@ const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark
 /** The two-picture skies that sweep from one picture to the other into and out of Sport Plus (_g5Wipe; u_g5): One Piece
  *  Gear 5's and Attack on Titan's (shared/aotdash.js), and the "showWhen" values of each picture's numbers. */
 const SWEEP_SKY = { g5sky: 'One Piece Gear 5', aotsky: 'Attack on Titan' };
+/** Their HUDs (one layer each, the same sweep across it: _g5Hud). */
+const HUD_SWEEP = { g5hud: 'One Piece Gear 5', aothud: 'Attack on Titan' };
 const SWEEP_SHOW = Object.assign(Object.create(null), { g5c: 0, g5s: 1, aotc: 0, aots: 1 });
 // Beerus Space layers that play the Waze window's opening (u_cb, as the skies above)
 const CB_BS = { bssky: true, bsaura: true };
@@ -475,7 +477,7 @@ const PROVE_MS = Number(process.env.ANIMOTION_PROVE_MS) || 10 * 60000;   // caut
 // choppy at 30), fire, heat shimmer, the pictures' sparks, the ghosts (cheap), the HUDs, the needles or the readouts.
 const SLOW_TYPES = { gbcdash: true, bssky: true, bsplanet: true };
 const SLOW_LOW = { gbcdash: true, bsplanet: true };
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true, nthud: true, g5sky: true, g5hud: true, aotsky: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true, nthud: true, g5sky: true, g5hud: true, aotsky: true, aothud: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const SWOOP_WAIT_MS = 2000;            // Game Boi Batman's swoop waits at most this long for the cluster back from BMW's pop-up
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
@@ -510,7 +512,7 @@ const BC_CLICK_MS = 450;         // after a short press, this long for another: 
 const SPORT_TWIN = { mario: 'mario_sport', gb: 'gb_sport', gbb: 'gbb_sport', gbk: 'gbk_sport', gbs: 'gbs_sport', gbc: 'gbc_sport', bs: 'bs_sport', city: 'city_sport', spider: 'spider_sport', dark: 'dark_sport', nt: 'nt_sport' };
 // Custom Clusters' own HUD (config.mergedHud, Dec 5 2026): with "HUD matches the cluster" on, the HUD layout that goes
 // with the cluster theme picked now (its Sport twin swaps in by itself)
-const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbb: 'gbb', gbk: 'gbk', gbs: 'gbs', gbc: 'gbc', bs: 'bs', city: 'city', spider: 'spider', dark: 'dark', nt: 'nt', g5: 'g5' };   // (Attack on Titan has no HUD yet: the HUD keeps its own)
+const FOLLOW = { off: 'off', oemcolor: 'off', mario: 'mario', gb: 'gb', gbb: 'gbb', gbk: 'gbk', gbs: 'gbs', gbc: 'gbc', bs: 'bs', city: 'city', spider: 'spider', dark: 'dark', nt: 'nt', g5: 'g5', aot: 'aot' };
 // the all-in-one app (config.merged: the cluster and the HUD in one app) says what it draws here about every second,
 // one file per target; Custom Clusters and Custom HUDs (config.yieldToMerged) step aside on that target while it is
 // fresh and on, so two apps never draw on the cluster or the HUD at once
@@ -2424,7 +2426,7 @@ class HudApp {
             if (v) { if (!sent.has(key)) { sent.add(key); x.c.setValue(v, [t]); } } else x.c.uniform(x.ref, 'u_clock', [t]);
             if (x.w.type === 'ntsky' || x.w.type === 'nthud') this._ntTick(x);
             if (SWEEP_SKY[x.w.type]) this._g5Tick(x);
-            if (x.w.type === 'g5hud') this._g5Hud(x, false);
+            if (HUD_SWEEP[x.w.type]) this._g5Hud(x, false);
         });
         if (this.fx && lvl < 2) this.fx.frame();          // the weather in the same frame as the theme (cluster_fx.js frame)
     }
@@ -2862,8 +2864,8 @@ class HudApp {
     }
     /** One Piece Gear 5 (shared/g5dash.js): Sport Plus shows its Gear 5 picture, every other mode the sunset at Enies Lobby. */
     _g5Plus() { return this.driveMode === 'sport' && this.driveVariant === 'plus'; }
-    _sweepName() { let n = SWEEP_SKY.g5sky; if (this.widgets) this.widgets.forEach((x) => { if (x && x.w && SWEEP_SKY[x.w.type]) n = SWEEP_SKY[x.w.type]; }); return n; }
-    _g5Live() { let yes = false; if (this.widgets) this.widgets.forEach((x) => { if (x && x.w && (SWEEP_SKY[x.w.type] || x.w.type === 'g5hud')) yes = true; }); return yes; }
+    _sweepName() { let n = SWEEP_SKY.g5sky; if (this.widgets) this.widgets.forEach((x) => { if (x && x.w && (SWEEP_SKY[x.w.type] || HUD_SWEEP[x.w.type])) n = SWEEP_SKY[x.w.type] || HUD_SWEEP[x.w.type]; }); return n; }
+    _g5Live() { let yes = false; if (this.widgets) this.widgets.forEach((x) => { if (x && x.w && (SWEEP_SKY[x.w.type] || HUD_SWEEP[x.w.type])) yes = true; }); return yes; }
     /** The sweep's front (panel x) while the clouds of Gear 5 cross, else null (and the picture it brought is the one shown). */
     _g5Front() {
         if (!this.g5WipeAt) return null;
@@ -4519,8 +4521,8 @@ class HudApp {
                 this._clkLink(c, ref, x);
             }
             if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
-        } else if (w.type === 'g5hud') {
-            // One Piece Gear 5's HUD: the sun (or Gear 5's clouds) round the speed (shared/g5dash.js); "sun": its centre in the layer
+        } else if (HUD_SWEEP[w.type]) {
+            // One Piece Gear 5's HUD and Attack on Titan's: the sun (or Gear 5's clouds) round the speed (shared/g5dash.js); "sun": its centre in the layer
             const sun = Array.isArray(w.sun) ? w.sun : [w.w / 2, w.h / 2];
             c.uniform(ref, 'u_size', [w.w, w.h, sun[0], sun[1]], { type: 'vec4' });
             c.uniform(ref, 'u_h', [this._g5Plus() ? 1 : 0, 0, 0, -10000], { type: 'vec4' });
@@ -5676,7 +5678,7 @@ class HudApp {
             x.c.uniform(x.ref, 'u_sw', u, { type: 'vec4' });
         } else if (w.type === 'nthud') {
             this._ntHud(x, force);
-        } else if (w.type === 'g5hud') {
+        } else if (HUD_SWEEP[w.type]) {
             this._g5Hud(x, force);
         } else if (w.type === 'gbroam') {
             const on = this.setting('gbkBats') !== false;

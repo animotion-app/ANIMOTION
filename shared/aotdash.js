@@ -216,4 +216,93 @@ const SKY_FS = [
     '}',
 ].join('\n');
 
-module.exports = { aotsky: SKY_FS, layout: { LW, LH, AT_H, TOP, FIRES, SUN, EYE, COLOSSAL, BREACH, MAP_RECT, SPOT, ROW } };
+// --- the Attack on Titan HUD (hudw/layouts/aot, tools/gen_aot_hud.js) ------------------------------------------------------
+// aothud, one layer, as the cluster's: a stretch of the wall in faint stone lines under the speed, its signal fires the revs
+// (lit from the left, the last three red, all flaring at the redline), embers rising in Sport; in Sport Plus the wall
+// breached (a red glow through the gap, cracks out from it), the fires taller and hotter, more embers, now and then a flash
+// of lightning beyond the wall. Between them the cluster's sweeps: the titan shift (steam, a bolt in it) into Sport Plus,
+// Levi's cut back. u_size: w, h, the wall's middle and top (layer px). u_h: the picture shown (0 Comfort, 1 Sport Plus), the
+// revs 0..1 of the redline, Sport's heat 0..1, the sweep's front (layer px; < -9000 none). u_w.x: the picture the sweep
+// brings. Premultiplied colour on the HUD's black (clear). No loops, no textures.
+const HUD_WALL = [132, 26, 22, 12];   // the wall's half length, its height, a merlon's period, the fires (one on each merlon)
+const HUD_FS = [
+    'precision highp float;',
+    'uniform float u_clock;', 'uniform vec4 u_size;', 'uniform vec4 u_h;', 'uniform vec4 u_w;',
+    'varying vec2 v_uv;',
+    'float hs(float v) { return fract(sin(v * 12.9898) * 43758.5453); }',
+    'vec4 over(vec4 o, vec3 c, float a) { return vec4(c * a, a) + o * (1.0 - a); }',
+    'vec2 flame(vec2 d, float w, float h, float s, float t) {',
+    '    float dx = d.x / w, up = -d.y;',
+    '    float hh = h * max(1.0 - dx * dx, 0.0) * (0.5 + 0.3 * sin(dx * 9.0 + t * 9.0 + s) + 0.2 * sin(dx * 17.0 - t * 14.0 + s * 2.3));',
+    '    return vec2(smoothstep(0.0, 2.0, hh - up) * smoothstep(-2.0, 0.0, up), clamp(up / max(hh, 1.0), 0.0, 1.0));',
+    '}',
+    'void main() {',
+    '    vec2 S = u_size.xy, p = v_uv * S, A = u_size.zw, q = p - A;',
+    '    float t = u_clock, revs = u_h.y, heat = u_h.z, front = u_h.w, to = u_w.x;',
+    '    float n = sin(p.y * 0.06 + t * 2.0) * 0.5 + sin(p.y * 0.15 - t * 3.1) * 0.3 + sin(p.y * 0.29 + t * 5.0) * 0.2;',
+    '    float d = p.x - front - (to > 0.5 ? -18.0 * n : (p.y - A.y) * 0.2);',
+    '    float sc = front > -9000.0 ? (d < 0.0 ? to : 1.0 - to) : u_h.x;',
+    '    float L = ' + f(HUD_WALL[0]) + ', H = ' + f(HUD_WALL[1]) + ', P = ' + f(HUD_WALL[2]) + ';',
+    '    float ends = smoothstep(L, L - 40.0, abs(q.x));',
+    // the breach (Sport Plus): a gap right of the middle, ragged
+    '    float bx = q.x - 70.0, gap = sc * step(abs(bx), 17.0 + 5.0 * hs(floor(q.y / 5.0)) - max(q.y, 0.0) * 0.2);',
+    '    vec4 o = vec4(0.0);',
+    // the wall: faint stone, its courses and joints, the merlons along its top
+    // the wall drawn in light lines (the HUD shows only light): the battlements' outline, its courses and joints fainter
+    '    float fu = fract((q.x + L) / P), mer = step(fu, 0.64);',
+    '    float inW = step(abs(q.x), L) * step(-9.0, q.y) * step(q.y, H + 1.0) * (1.0 - gap);',
+    '    float edge = max(smoothstep(1.3, 0.3, abs(q.y + 8.0 * mer)), smoothstep(1.3, 0.3, min(fu, abs(fu - 0.64)) * P) * step(-8.0, q.y) * step(q.y, 0.0));',
+    '    float row = floor(q.y / 13.0), jd = (0.5 - abs(fract((q.x + L) / 26.0 + row * 0.5) - 0.5)) * 26.0;',
+    '    float brick = max(max(smoothstep(1.2, 0.3, abs(q.y - 13.0)), smoothstep(1.2, 0.3, abs(q.y - H))), smoothstep(1.2, 0.3, jd)) * step(0.0, q.y);',
+    '    vec3 stone = mix(vec3(1.0, 0.8, 0.55), vec3(1.0, 0.55, 0.35), sc);',
+    '    o = over(o, stone, inW * ends * (0.6 * edge + 0.22 * brick + 0.03 * step(0.0, q.y)));',
+    '    if (sc > 0.5) {',
+    // through the breach: a red glow; cracks running out from it; now and then lightning beyond the wall
+    '        float gl = exp(-length((p - A - vec2(70.0, 8.0)) / vec2(1.0, 1.5)) / 22.0);',
+    '        o = over(o, vec3(1.0, 0.3, 0.1), gl * (0.55 + 0.15 * sin(t * 7.0)) * ends);',
+    '        vec2 bf = flame(q - vec2(70.0, H), 15.0, 34.0, 3.0, t);',
+    '        o = over(o, mix(vec3(1.0, 0.85, 0.45), vec3(1.0, 0.2, 0.05), bf.y), bf.x * 0.85);',
+    '        float fl = step(0.86, hs(floor(t * 1.3))) * step(fract(t * 1.3), 0.12);',
+    '        float lx = 104.0 + 10.0 * sin(q.y * 0.09 + floor(t * 1.3) * 3.1) + 5.0 * sin(q.y * 0.3 + floor(t * 1.3));',
+    '        o = over(o, vec3(0.9, 0.85, 1.0), fl * step(q.y, -12.0) * smoothstep(-A.y, -A.y + 40.0, q.y) * (smoothstep(2.0, 0.4, abs(q.x - lx)) + exp(-abs(q.x - lx) / 10.0) * 0.4));',
+    '    }',
+    // the signal fires, the revs: one on each merlon, lit from the left
+    '    float k = floor((q.x + L) / P), N = ' + f(HUD_WALL[3]) + ';',
+    '    if (k >= 0.0 && k < N && q.y < 2.0 && q.y > -50.0) {',
+    '        float fx = -L + (k + 0.32) * P;',
+    '        vec2 bd = q - vec2(fx, -8.0);',
+    '        float lit = step(k + 0.5, revs * N + 0.5) * (revs > 0.96 ? 0.6 + 0.4 * step(0.5, fract(t * 6.0)) : 1.0);',
+    '        float red = step(N - 3.5, k), skip = sc * step(abs(fx - 70.0), 20.0);',
+    '        vec2 fm = flame(bd, 7.0, mix(20.0, 28.0, max(sc, heat * 0.4)), k * 1.7, t);',
+    '        vec3 fc = mix(mix(vec3(1.0, 0.95, 0.6), vec3(1.0, 0.42, 0.08), fm.y), mix(vec3(1.0, 0.8, 0.72), vec3(1.0, 0.1, 0.06), fm.y), max(red, sc * 0.35));',
+    '        o = over(o, fc, fm.x * lit * (1.0 - skip) * (1.0 - 0.3 * fm.y));',
+    '        o = over(o, mix(vec3(1.0, 0.5, 0.15), vec3(1.0, 0.15, 0.08), red), exp(-length(bd) / 12.0) * 0.3 * lit * (1.0 - skip));',
+    '        o = over(o, vec3(1.0, 0.3, 0.1), exp(-length(bd) / 2.2) * 0.6 * (1.0 - lit) * (1.0 - skip));',
+    '    }',
+    // embers rising from the wall (Sport, Sport Plus)
+    '    float em = max(heat, sc);',
+    '    if (em > 0.0) {',
+    '        vec2 eq = p + vec2(8.0 * sin(t * 0.7 + p.y * 0.03), 26.0 * t);',
+    '        vec2 ec = floor(eq / 34.0), er = eq - ec * 34.0 - 17.0 - 10.0 * vec2(hs(ec.x + ec.y * 7.0) - 0.5, hs(ec.y + ec.x * 3.0) - 0.5);',
+    '        o = over(o, vec3(1.0, 0.5, 0.16), step(0.78 - 0.1 * sc, hs(ec.x * 5.3 + ec.y * 1.9)) * smoothstep(1.8, 0.4, length(er)) * em * step(q.y, 10.0) * ends * (0.6 + 0.4 * sin(t * 5.0 + ec.x)));',
+    '    }',
+    // the sweep: the titan shift's steam and bolt, or Levi's cut, fading at the layer's edges
+    '    if (front > -9000.0) {',
+    '        float fade = smoothstep(0.0, 40.0, p.x) * smoothstep(S.x, S.x - 40.0, p.x) * exp(-pow((p.y - A.y + 60.0) / 140.0, 2.0));',
+    '        if (to > 0.5) {',
+    '            float pf = sin(p.x * 0.09 + 2.0 * sin(p.y * 0.06 + t * 1.7)) * sin(p.y * 0.08 - t * 2.3 + 1.5 * sin(p.x * 0.05 + t));',
+    '            float body = smoothstep(56.0, 16.0, abs(d + 14.0 + 12.0 * pf)) * fade;',
+    '            o = over(o, mix(vec3(1.0, 0.6, 0.3), vec3(1.0, 0.95, 0.9), smoothstep(-0.6, 0.7, pf)), body * 0.85);',
+    '            float lb = front + 10.0 + 12.0 * sin(p.y * 0.08 + floor(t * 14.0) * 1.7) + 6.0 * sin(p.y * 0.25 + floor(t * 14.0) * 2.3);',
+    '            o = over(o, vec3(1.0, 0.95, 0.7), step(0.25, hs(floor(t * 20.0))) * fade * (smoothstep(2.0, 0.4, abs(p.x - lb)) + exp(-abs(p.x - lb) / 9.0) * 0.5));',
+    '        } else {',
+    '            float cut = exp(-d * d / 6.0) + 0.6 * exp(-pow(d + 14.0, 2.0) / 3.0) + 0.4 * exp(-pow(d + 28.0, 2.0) / 2.0);',
+    '            o = over(o, vec3(0.9, 0.97, 1.0), min(cut, 1.0) * fade);',
+    '            o = over(o, vec3(0.55, 0.8, 1.0), exp(-abs(d) / 14.0) * 0.45 * fade);',
+    '        }',
+    '    }',
+    '    gl_FragColor = o;',
+    '}',
+].join('\n');
+
+module.exports = { aotsky: SKY_FS, aothud: HUD_FS, layout: { LW, LH, AT_H, TOP, FIRES, SUN, EYE, COLOSSAL, BREACH, MAP_RECT, SPOT, ROW, HUD_WALL } };
