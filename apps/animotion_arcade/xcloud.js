@@ -524,6 +524,7 @@ class XCloud {
         }, why === 'failed' ? 9000 : 4000);
         if (ses.path) {
             try { const r = await this._gs('DELETE', ses.path); this.log.info('xbox: session ended (' + why + '): HTTP ' + r.status); } catch (e) { this.log.warn('xbox: ending the session: ' + e.message); }
+            setTimeout(() => { const b = process.memoryUsage().rss; gcNow(); this.log.info('xbox: memory after the game: ' + Math.round(b / 1048576) + ' MB, tidied to ' + memText()); }, 2000);
         }
     }
 
@@ -642,11 +643,12 @@ class XCloud {
             break;
         case 'stats':
             st.stats = m;
+            this._memCheck(st);
             if (st.n % 5 === 0) this._sndLog(st);
             // 0.10.38: the helper held up (the owner's log of Dec 17 13:20: 740 packets thrown away while he switched the
             // picture's modes, no stats for 20 s): said at once, whichever 2 s it was in
             if (m.stall >= 250 || m.qnow > 0) this.log.warn('xbox: the helper held up: its slowest step ' + Math.round(m.stall || 0) + ' ms (' + (m.stall_in || '?') + ')' + (m.qnow ? ', ' + m.qnow + ' packets thrown away (queue full)' : '') + ', the picture ' + m.w + 'x' + m.h + parts(m.parts));
-            if (st.n++ % 5 === 0) this.log.info('xbox: stream ' + m.fps + ' fps, ' + m.kbps + ' kbit/s, ' + m.ms + ' ms a frame, lost ' + m.lost + ' (re-sent ' + (m.resent || 0) + '), dropped ' + m.dropped + (m.qnow != null ? (m.qnow ? ', queue full ' + m.qnow : '') : m.qdrop ? ', queue full ' + m.qdrop : '') + (m.stall >= 60 ? ', slowest step ' + m.stall + ' ms (' + m.stall_in + ')' + parts(m.parts) : '') + (m.rate ? ', asking ' + (m.rate / 1000).toFixed(1) + ' Mbit/s' : '') + (m.reports != null ? ', ' + m.reports + ' frame reports to the console' : '') + (m.apk != null ? ', sound ' + m.apk + ' packets (lost ' + m.alost + ')' : '') + (m.pics ? ', ' + m.pics + ' cluster pictures' : '') + (st.via ? ', controls ' + st.via.direct + ' direct / ' + st.via.room + ' through the room' + (st.stale ? ' (' + st.stale + ' late ones left out)' : '') : ''));
+            if (st.n++ % 5 === 0) this.log.info('xbox: stream ' + m.fps + ' fps, ' + m.kbps + ' kbit/s, ' + m.ms + ' ms a frame, lost ' + m.lost + ' (re-sent ' + (m.resent || 0) + '), dropped ' + m.dropped + (m.qnow != null ? (m.qnow ? ', queue full ' + m.qnow : '') : m.qdrop ? ', queue full ' + m.qdrop : '') + (m.stall >= 60 ? ', slowest step ' + m.stall + ' ms (' + m.stall_in + ')' + parts(m.parts) : '') + (m.rate ? ', asking ' + (m.rate / 1000).toFixed(1) + ' Mbit/s' : '') + (m.reports != null ? ', ' + m.reports + ' frame reports to the console' : '') + (m.apk != null ? ', sound ' + m.apk + ' packets (lost ' + m.alost + ')' : '') + (m.pics ? ', ' + m.pics + ' cluster pictures' : '') + (st.via ? ', controls ' + st.via.direct + ' direct / ' + st.via.room + ' through the room' + (st.stale ? ' (' + st.stale + ' late ones left out)' : '') : '') + ', ' + memText() + (st.gcs ? ', tidied ' + st.gcs + 'x' : ''));
             if (st.n % 5 === 1) { st.via = null; st.stale = 0; }
             if (Date.now() - st.at < 15000 || m.dropped) this.arcade.redraw && this.arcade.redraw();
             break;
@@ -1138,11 +1140,52 @@ function qrPanel(cv, box) {
     const pw = 520;
     cv.target(box.x + box.w - pw, box.y, pw, box.h, () => { this.qrShow = false; }, 'xcloud:qr:close', 18);
 }
+/* 0.10.46: memory. The car stops the app past its memory threshold (192 MB: build.py's memoryThresholdKB): the owner's
+ * log of Dec 17 showed "shutdown requested by MainApp" at 221-224 MB four times, each in or just after an Xbox game,
+ * and the app back 3 s later ("the app crashed"). Node 8 frees Buffers only when its collector runs, which a quiet
+ * JavaScript heap seldom makes it do, so the stream's buffers (sound, the cluster's pictures, the links) pile up. */
+let gcFn = null;
+function gcNow() {
+    if (!gcFn) {
+        if (typeof global.gc === 'function') gcFn = global.gc;
+        else { try { require('v8').setFlagsFromString('--expose_gc'); gcFn = require('vm').runInNewContext('gc'); } catch (e) { gcFn = () => {}; } }
+    }
+    try { gcFn(); } catch (e) { /* ignore */ }
+}
+function memText() {
+    const m = process.memoryUsage(), mb = (v) => Math.round(v / 1048576);
+    return 'memory ' + mb(m.rss) + ' MB (heap ' + mb(m.heapUsed) + ', buffers ' + mb(m.external) + ')';
+}
+/** each stats (2 s): past 110 MB, the collector (at most every 4 s); past 160 MB, said in the log with what holds it */
+function memCheck(st) {
+    const rss = process.memoryUsage().rss, now = Date.now();
+    if (rss > 110 * 1048576 && now - (st.gcAt || 0) > 4000) {
+        st.gcAt = now; gcNow(); st.gcs = (st.gcs || 0) + 1;
+        const after = process.memoryUsage().rss;
+        if (after > 160 * 1048576 && now - (st.memWarn || 0) > 30000) {
+            st.memWarn = now;
+            this.log.warn('xbox: the app at ' + Math.round(after / 1048576) + ' MB after tidying (the car closes it near 192 MB): ' + memText() + this._backlogs());
+        }
+    }
+}
+/** what waits to be sent (bytes queued on the app's sockets): a slow reader makes Node keep what it could not send */
+function backlogs() {
+    const parts = [];
+    try {
+        (process._getActiveHandles ? process._getActiveHandles() : []).forEach((h) => {
+            const n = h && (h.writableLength != null ? h.writableLength : h._writableState && h._writableState.length);
+            if (n > 65536) parts.push((h.remotePort ? 'port ' + h.remotePort : h._pipeName || h.path || 'socket') + ' ' + Math.round(n / 1024) + ' KB');
+        });
+    } catch (e) { /* ignore */ }
+    return parts.length ? '; waiting to be sent: ' + parts.join(', ') : '';
+}
 function sdpSummary(sdp) {
     return String(sdp || '').split(/\r?\n/).filter((l) => /^m=|^a=rtpmap|^a=setup|^a=fingerprint|^a=ice-options/.test(l)).map((l) => l.slice(0, 60)).join('; ').slice(0, 600);
 }
 XCloud.prototype._sideControls = sideControls;
 XCloud.prototype._qrPanel = qrPanel;
+XCloud.prototype._memCheck = memCheck;
+XCloud.prototype._backlogs = backlogs;
 /** 0.10.30 (the owner: "the fit to screen on the gameplay is still cut out maybe we need to add a setting like screens
  *  where user can adjust the size"): size and place, live, the picture's edges outlined; kept in xcloud_screen.json */
 XCloud.prototype._adjustPanel = function (cv, A) {

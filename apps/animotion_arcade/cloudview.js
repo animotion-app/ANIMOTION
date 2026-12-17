@@ -21,7 +21,7 @@ const R = require('./kit/record');
 const imgdec = require('./imgdec');
 
 const IMG0 = 0x58434f00;                  // the covers' image ids ('XCO' + slot)
-const SLOTS = 64;
+const SLOTS = 40;                        // 0.10.46: 64 went past the renderer's 64 pictures an app (the car's log: "an app holds at most 64 pictures")
 const GREEN = '#107c10', GREEN2 = '#3ccf4e', CARD = '#141a16', CARD2 = '#1d2620', DIM = '#9aa79b';
 const KEYS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const LETTERS = '#ABCDEFGHIJKLMNOPQRSTUVWXYZ';
