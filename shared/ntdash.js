@@ -56,8 +56,9 @@ const TREE = {
 const CAPE = [370, 360, 390, 230];
 const SHIP = [1118, 320, 142, 200];
 const HORIZON = 500;                                            // the sea's horizon on the panel
-// the Waze window: over the sea between the man and the ship
-const MAP_RECT = [792, 246, 300, 300];
+// the Waze window: a treasure map over the sea between the man and the lanterns (hud.js "scroll": parchment, rollers top
+// and foot), 560 x 320 since Dec 17 2026 (the owner: "have it a decent size"; it was 300 x 300 in a glow)
+const MAP_RECT = [815, 160, 560, 320];
 // the text on the lanterns (centres, panel px)
 const SPOT = { speed: [1790, 342], unit: [1790, 420], rpm: [1535, 214], gear: [1535, 150], fuel: [1466, 553], fuelL: [1466, 590], oil: [1614, 553], oilL: [1614, 590] };
 
@@ -284,7 +285,10 @@ const SKY_FS = [
     '        vec2 rq = vec2(cos(t * 1.8), sin(t * 1.8));',
     '        vec2 mr = vec2(mq.x * rq.x + mq.y * rq.y, -mq.x * rq.y + mq.y * rq.x);',
     '        float rr = length(mq), k = floor(atan(mr.y, mr.x) / 0.3491), a0 = (k + 0.5) * 0.3491;',
-    '        float R = ' + f(MAP_RECT[2] * 0.62) + ' + 24.0 * sin(k * 1.7 + t);',
+    // round the scroll (its rollers included), not a circle: the border along the leaf's own direction, a little out
+    '        float aw = a0 + t * 1.8;',
+    '        vec2 cs = abs(vec2(cos(aw), sin(aw))) + 0.001;',
+    '        float R = min(' + f(MAP_RECT[2] / 2 + 42) + ' / cs.x, ' + f(MAP_RECT[3] / 2 + 34) + ' / cs.y) + 26.0 + 16.0 * sin(k * 1.7 + t);',
     '        vec2 d = mr - vec2(cos(a0), sin(a0)) * R;',
     '        float lf = leaf(d, 9.0, t * 4.0 + k);',
     '        col = mix(col, vec3(0.9, 0.12, 0.07), clamp(lf, 0.0, 1.0) * u_cb.x * step(abs(rr - R), 40.0));',

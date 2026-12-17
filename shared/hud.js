@@ -405,8 +405,12 @@ function msgShader(fs, lx, ly, w, h) {
  * hosted under the connection's lowest layer (that widget's), so it shows through. Null when fs can't take it.
  * glow (layout mapWin "glow": true, Batman's): a soft light round the window in the ring's colour instead of the ring, as if
  * the window were lit from outside (the searchlight).
+ * scroll (layout mapWin "style": "scroll", One Piece Luffy's, Dec 17 2026: the owner, "make something more fitting into the
+ * theme and have it a decent size"): a treasure map, the map on a sheet of parchment with a ragged, burnt edge and a wooden
+ * roller with brass ends along its top and its foot (the ring's colour on the brass); with "unroll" the window opens
+ * downward and upward from its middle at full width, so the rollers part as the scroll unrolls. About 60 tokens more.
  */
-function winShader(fs, lx, ly, w, h, glow) {
+function winShader(fs, lx, ly, w, h, glow, style) {
     const re = /void\s+main\s*\(\s*(?:void)?\s*\)/;
     if (!re.test(fs) || !/varying\s+(?:highp\s+|mediump\s+)?vec2\s+v_uv\s*;/.test(fs) || /wz_main/.test(fs)) return null;
     return fs.replace(re, 'void wz_main()') + '\nuniform vec4 u_wzw;\nuniform vec4 u_wzc;\nvoid main() {\n    wz_main();\n' +
@@ -416,11 +420,45 @@ function winShader(fs, lx, ly, w, h, glow) {
         '        vec2 wzq = abs(wzp - (u_wzw.xy + 0.5 * u_wzw.zw)) - (0.5 * u_wzw.zw - vec2(wzr));\n' +
         '        float wzd = length(max(wzq, 0.0)) + min(max(wzq.x, wzq.y), 0.0) - wzr;\n' +
         '        gl_FragColor *= clamp(wzd + 0.5, 0.0, 1.0);\n' +
-        (glow
+        (style === 'scroll' ? scrollFrag() : glow
             ? '        float wzk = clamp(wzd + 0.5, 0.0, 1.0) * (0.75 * exp(-wzd / 9.0) + 0.3 * exp(-wzd / 28.0));\n'
             : '        float wzk = clamp(wzd + 0.5, 0.0, 1.0) * clamp(5.5 - wzd, 0.0, 1.0);\n') +
-        '        gl_FragColor = mix(gl_FragColor, vec4(u_wzc.rgb, 1.0), wzk);\n' +
+        (style === 'scroll' ? '' : '        gl_FragColor = mix(gl_FragColor, vec4(u_wzc.rgb, 1.0), wzk);\n') +
         '    }\n}\n';
+}
+/** The treasure map's frame (winShader style "scroll"): parchment 16 px wide round the window (wzd 0..16, its outer edge
+ *  ragged and scorched, its inner edge a little shadow over the map), the two rollers across its top and its foot. */
+function scrollFrag() {
+    return [
+        '        vec2 wzc = u_wzw.xy + 0.5 * u_wzw.zw, wzh = 0.5 * u_wzw.zw;',
+        '        float wzn = 2.6 * sin(wzp.x * 0.23 + wzp.y * 0.07) + 1.7 * sin(wzp.y * 0.31 - wzp.x * 0.13) + 1.1 * sin((wzp.x + wzp.y) * 0.71);',
+        '        float wze = 16.0 + wzn;',
+        '        float wzin = clamp(wzd + 0.5, 0.0, 1.0) * clamp(wze - wzd + 0.5, 0.0, 1.0);',
+        '        float wzg = 0.5 + 0.5 * sin(wzp.x * 0.09 + 1.7 * sin(wzp.y * 0.05)) * sin(wzp.y * 0.11 + wzp.x * 0.03);',
+        '        vec3 wzpc = mix(vec3(0.62, 0.47, 0.27), vec3(0.88, 0.77, 0.55), wzg);',
+        '        wzpc *= mix(0.35, 1.0, clamp((wze - wzd) / 5.0, 0.0, 1.0));',
+        '        gl_FragColor = mix(gl_FragColor, vec4(wzpc, 1.0), wzin);',
+        // inside, the map's edge in the parchment's shadow
+        '        float wzs = clamp(-wzd / 9.0, 0.0, 1.0);',
+        '        gl_FragColor = mix(gl_FragColor, vec4(0.16, 0.09, 0.03, 1.0), (1.0 - wzs) * 0.55 * step(wzd, 0.0));',
+        // the rollers: just over the parchment's top and foot, longer than it, brass at the ends
+        '        float wzx = abs(wzp.x - wzc.x), wzl = wzh.x + 26.0;',
+    ].concat(['wzc.y - wzh.y - 12.0', 'wzc.y + wzh.y + 12.0'].map((ry, i) => [
+        '        {',
+        '            float ry' + i + ' = ' + ry + ';',
+        '            float t = (wzp.y - ry' + i + ') / 11.0;',
+        '            float body = clamp((1.0 - abs(t)) * 11.0, 0.0, 1.0) * clamp(wzl - wzx + 0.5, 0.0, 1.0);',
+        '            float sh = sqrt(max(0.0, 1.0 - t * t));',
+        '            vec3 wood = vec3(0.40, 0.22, 0.10) * (0.45 + 0.6 * sh) + vec3(0.25, 0.16, 0.08) * pow(max(0.0, 1.0 - abs(t + 0.45) * 3.0), 2.0);',
+        '            wood *= 0.9 + 0.1 * sin(wzp.x * 0.6 + 3.0 * sin(wzp.x * 0.05));',
+        '            gl_FragColor = mix(gl_FragColor, vec4(wood, 1.0), body);',
+        '            vec2 kq = vec2(wzx - wzl, wzp.y - ry' + i + ');',
+        '            float kd = length(kq / vec2(7.0, 14.0));',
+        '            float knob = clamp((1.0 - kd) * 9.0, 0.0, 1.0);',
+        '            vec3 brass = mix(vec3(0.55, 0.38, 0.12), u_wzc.rgb, 0.5) * (0.55 + 0.7 * sqrt(max(0.0, 1.0 - kd * kd))) + vec3(0.3) * pow(max(0.0, 1.0 - length(kq - vec2(-2.0, -5.0)) / 4.0), 2.0);',
+        '            gl_FragColor = mix(gl_FragColor, vec4(brass, 1.0), knob);',
+        '        }',
+    ].join('\n'))).concat(['']).join('\n');
 }
 /**
  * Image pixels on their way to a layer at (ox, oy) (cluster px), faded over the message area: rects in the layer's px with
@@ -479,7 +517,13 @@ const SLOW_TYPES = { gbcdash: true, bssky: true, bsplanet: true };
 const SLOW_LOW = { gbcdash: true, bsplanet: true };
 const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true, nthud: true, g5sky: true, g5hud: true, aotsky: true, aothud: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
-const SWOOP_WAIT_MS = 2000;            // Game Boi Batman's swoop waits at most this long for the cluster back from BMW's pop-up
+const SWOOP_WAIT_MS = 4000;            // a mode change's animation waits at most this long for the cluster back from BMW's pop-up
+// BMW's drive-mode pop-up gives the cluster back for a moment and takes it again for about a second (the owner's log, Dec 17
+// 2026: Sport Plus on Attack on Titan, "slot locked" 56.03, shown 56.75, locked 57.03, shown 57.87; One Piece Luffy, Attack on
+// Titan the same; "few animations are to early which get missed"): an animation starts once the cluster has been ours this
+// long with no pop-up again, and a mode that arrives before its pop-up waits a moment for it
+const POPUP_SETTLE_MS = 700;
+const POPUP_GRACE_MS = 300;
 const MODE_HOLD_MS = 2000;     // a new drive mode's theme shows once the mode has held this long
 const GUARD_MS = 30000;        // the cluster going down this soon after a theme showed counts against the theme
 const GUARD_CALM_MS = 60000;   // a theme up this long starts its count again
@@ -1754,9 +1798,9 @@ class HudApp {
             this.targetState = { state, holder, reason };
             const was = ci === 0 ? this.guardPrev : null;   // the first connection's last state, for the theme guard
             if (ci === 0) this.guardPrev = state;
-            if (state === 'shown' && this.swoopGo) { if (this.swoopT) clearTimeout(this.swoopT); this.swoopT = null; this._guard('bat swoop', this.swoopGo); }
-            if (state === 'shown' && this.ntGustWait) this._guard('leaf gust', this.ntGustWait);
-            if (state === 'shown' && this.g5Wait) this._guard('gear 5 sweep', this.g5Wait);
+            // a waiting animation: once the cluster has stayed ours POPUP_SETTLE_MS (BMW's pop-up comes back once, _popSettle)
+            if (state === 'shown') { if (this.swoopGo || this.ntGustWait || this.g5Wait) this._popSettle(POPUP_SETTLE_MS); }
+            else if (this.popT) { clearTimeout(this.popT); this.popT = null; }
             if (ci === 0) this._guardTarget(state, was);
             this.log.info('target ' + name + tag + ' ' + state + (holder ? ' (holder ' + holder + ')' : '') + (reason ? ': ' + reason : ''));
             this._statusSoon();
@@ -1906,7 +1950,8 @@ class HudApp {
             x.cb = cbk;
             x.c.uniform(x.ref, 'u_cb', cb, { type: 'vec4' });
         });
-        const ww = Math.round(R[2] * f), wh = Math.round(R[3] * f);
+        // a scroll ("unroll": true) opens at its full width, its rollers parting from the middle
+        const ww = cfg.unroll ? (f > 0 ? R[2] : 0) : Math.round(R[2] * f), wh = Math.round(R[3] * f);
         const win = ww > 1 && wh > 1 ? [R[0] + Math.round((R[2] - ww) / 2), R[1] + Math.round((R[3] - wh) / 2), ww, wh] : [0, 0, 0, 0];
         const role = this.driveMode === 'sport' && cfg.ringSport ? cfg.ringSport : cfg.ring;
         const rc = Array.isArray(role) ? role : color(this.theme, role || 'fg');
@@ -2867,6 +2912,18 @@ class HudApp {
     _sweepName() { let n = SWEEP_SKY.g5sky; if (this.widgets) this.widgets.forEach((x) => { if (x && x.w && (SWEEP_SKY[x.w.type] || HUD_SWEEP[x.w.type])) n = SWEEP_SKY[x.w.type] || HUD_SWEEP[x.w.type]; }); return n; }
     _g5Live() { let yes = false; if (this.widgets) this.widgets.forEach((x) => { if (x && x.w && (SWEEP_SKY[x.w.type] || HUD_SWEEP[x.w.type])) yes = true; }); return yes; }
     /** The sweep's front (panel x) while the clouds of Gear 5 cross, else null (and the picture it brought is the one shown). */
+    /** The animations waiting for BMW's pop-up (the bats' swoop, the leaves, the sweeps): started once the cluster has been
+     *  ours ms with no pop-up in between (the 'target' handler cancels it on any other state). */
+    _popSettle(ms) {
+        if (this.popT) clearTimeout(this.popT);
+        this.popT = setTimeout(() => this._guard('pop-up settle', () => {
+            this.popT = null;
+            if (this.targetState && this.targetState.state !== 'shown') return;
+            if (this.swoopGo) { if (this.swoopT) clearTimeout(this.swoopT); this.swoopT = null; this.swoopGo(); }
+            if (this.ntGustWait) this.ntGustWait();
+            if (this.g5Wait) this.g5Wait();
+        }), ms);
+    }
     _g5Front() {
         if (!this.g5WipeAt) return null;
         const pr = (Date.now() - this.g5WipeAt) / 1000 / G5.WIPE_S;
@@ -2902,13 +2959,11 @@ class HudApp {
             const aot = this._sweepName() === SWEEP_SKY.aotsky;
             this.log.info(this._sweepName() + ': ' + (aot ? (to ? 'the titan shift: steam and lightning sweep in' : 'Levi\'s cut sweeps back') : (to ? 'the clouds of Gear 5 sweep in' : 'the sunset sweeps back')));
         };
-        if (this.targetState && this.targetState.state !== 'shown') {
-            this.g5Wait = go;
-            this.log.info(this._sweepName() + ': the sweep waits for the ' + (this.target === 'hud' ? 'HUD' : 'cluster') + ' back from BMW\'s pop-up');
-            this.g5T = setTimeout(() => this._guard('gear 5 sweep', go), SWOOP_WAIT_MS);
-            return;
-        }
-        go();
+        const hidden = this.targetState && this.targetState.state !== 'shown';
+        this.g5Wait = go;
+        this.log.info(this._sweepName() + ': the sweep waits ' + (hidden ? 'for the ' + (this.target === 'hud' ? 'HUD' : 'cluster') + ' back from BMW\'s pop-up' : 'a moment for BMW\'s pop-up'));
+        this.g5T = setTimeout(() => this._guard('gear 5 sweep', go), SWOOP_WAIT_MS);
+        if (!hidden) this._popSettle(POPUP_GRACE_MS);
     }
     /** On the theme clock: the picture shown and the sweep (u_g5); the numbers on either side of it follow ("g5c" / "g5s"). */
     _g5Tick(x, force) {
@@ -2973,13 +3028,11 @@ class HudApp {
             this.ntGoalAt = this.ntGustAt + Math.round(NT.LEAF_S * 400);
             this.log.info('One Piece Luffy: the leaves blow across');
         };
-        if (this.targetState && this.targetState.state !== 'shown') {
-            this.ntGustWait = go;
-            this.log.info('One Piece Luffy: the leaves wait for the ' + (this.target === 'hud' ? 'HUD' : 'cluster') + ' back from BMW\'s pop-up');
-            this.ntGustT = setTimeout(() => this._guard('leaf gust', go), SWOOP_WAIT_MS);
-            return;
-        }
-        go();
+        const hidden = this.targetState && this.targetState.state !== 'shown';
+        this.ntGustWait = go;
+        this.log.info('One Piece Luffy: the leaves wait ' + (hidden ? 'for the ' + (this.target === 'hud' ? 'HUD' : 'cluster') + ' back from BMW\'s pop-up' : 'a moment for BMW\'s pop-up'));
+        this.ntGustT = setTimeout(() => this._guard('leaf gust', go), SWOOP_WAIT_MS);
+        if (!hidden) this._popSettle(POPUP_GRACE_MS);
     }
     /** On the theme clock: the storm's clocks (u_ns) and the flurry's progress (u_nw; u_h.w on the HUD). */
     _ntTick(x) {
@@ -3042,13 +3095,11 @@ class HudApp {
                     this.log.info('Game Boi Batman: the bats swoop into Sport');
                     this.swoopT = setTimeout(() => this._guard('bat swoop', () => { this.swoopT = null; apply(); }), GBK.layout.SWOOP_HOLD);
                 };
-                if (this.targetState && this.targetState.state !== 'shown') {
-                    this.swoopGo = go;
-                    this.log.info('Game Boi Batman: the swoop waits for the cluster back from BMW\'s pop-up');
-                    this.swoopT = setTimeout(() => this._guard('bat swoop', () => { this.swoopT = null; if (this.swoopGo) { this.swoopGo = null; apply(); } }), SWOOP_WAIT_MS);
-                    return;
-                }
-                go();
+                const hidden = this.targetState && this.targetState.state !== 'shown';
+                this.swoopGo = go;
+                this.log.info('Game Boi Batman: the swoop waits ' + (hidden ? 'for the cluster back from BMW\'s pop-up' : 'a moment for BMW\'s pop-up'));
+                this.swoopT = setTimeout(() => this._guard('bat swoop', () => { this.swoopT = null; if (this.swoopGo) { this.swoopGo = null; apply(); } }), SWOOP_WAIT_MS);
+                if (!hidden) this._popSettle(POPUP_GRACE_MS);
                 return;
             }
             this.gbSwarmAt = Date.now() + MODE_HOLD_MS - Math.round(GBK.layout.SWOOP_S * 1000 * 0.55);
@@ -4257,7 +4308,7 @@ class HudApp {
                 if (!fs) { this.log.info('widget "' + w.id + '": left out at Beerus level ' + this._bsLevel(w.type)); return; }
                 let wz = false;
                 if (w.mapWin && this.mapWinCfg) {
-                    const cut = winShader(fs, w.x, w.y, w.w, w.h, this.mapWinCfg.glow === true);
+                    const cut = winShader(fs, w.x, w.y, w.w, w.h, this.mapWinCfg.glow === true, this.mapWinCfg.style);
                     if (cut) { fs = cut; wz = true; } else this.log.warn('widget "' + w.id + '": its shader could not take the Waze window');
                 }
                 w.wzOn = wz;
