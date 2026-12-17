@@ -18,6 +18,8 @@ the owner's phone on mobile data, while the Arcade's own Cloudflare worker worke
    `server/relay/*`; deploy command `npx wrangler deploy`. Deploy.
 3. Check: `https://animotion-relay.abbas-03-aa.workers.dev/v1/health` says `{"healthy":true}`.
 
+Set up Dec 17 2026 (preview builds off). A push to `testing` that changes `server/relay/` redeploys it.
+
 The app and the page look for it at that address (`shared/relay.js` HOST, `docs/phone/index.html` OWN_RELAY).
 
 ## Test on a computer
