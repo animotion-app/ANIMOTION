@@ -1424,21 +1424,22 @@ class HudApp {
     _gbkFx() {
         const now = Date.now();
         if (this.gbkFxAt === now && this.gbkFxV) return this.gbkFxV;
-        const g = this.gbk || (this.gbk = { flyAt: -100, nextFly: now + 30000 + Math.random() * 30000, flyEnd: 0, rpmHi: false,
+        const g = this.gbk || (this.gbk = { flyAt: -100, nextFly: now + 20000 + Math.random() * 20000, flyEnd: 0, rpmHi: false,
             nextStrike: now + 4000, strikeAt: 0, seed: 0.3, nextSig: now + 5000, sigAt: -100, sigStr: 0 });
         const clock = isNum(this.marioTs) ? this.marioTs : 0, sport = this.driveMode === 'sport' ? 1 : 0;
         const map = (this.mapShift || 0) > 0, light = this._level(this.activeName) >= 1;
         const rpm = this._raw('rpm'), hi = isNum(rpm) && rpm > 5000;
         let flying = clock - g.flyAt >= 0 && clock - g.flyAt <= GBK.layout.FLY_S;
-        if (!flying && sport && !map && !light) {
-            const kick = hi && !g.rpmHi && now - g.flyEnd > 12000;
+        // they fly round the cluster now and then in every mode (the owner, Dec 17 2026: "the little bats on the cluster i want
+        // them flying around occasionally"): every 45 to 90 s, in Sport every 30 to 60 s and when the revs pass 5000
+        if (!flying && !map && !light) {
+            const kick = sport && hi && !g.rpmHi && now - g.flyEnd > 12000;
             if (now >= g.nextFly || kick) {
-                g.flyAt = clock; flying = true; g.nextFly = now + 30000 + Math.random() * 30000;
+                g.flyAt = clock; flying = true; g.nextFly = now + (sport ? 30000 + Math.random() * 30000 : 45000 + Math.random() * 45000);
                 g.flyEnd = now + GBK.layout.FLY_S * 1000;
-                this.log.info('Game Boi Batman: the bats fly' + (kick ? ' (revs past 5000)' : ''));
+                this.log.info('Game Boi Batman: the bats fly' + (kick ? ' (revs past 5000)' : sport ? '' : ' (Comfort)'));
             }
         }
-        if (!sport && now >= g.nextFly) g.nextFly = now + 30000 + Math.random() * 30000;
         g.rpmHi = hi;
         // lightning: two flashes over about 0.45 s
         let flash = 0;
@@ -2047,6 +2048,10 @@ class HudApp {
         // "centre": the map's middle up and down too, wherever the window is (One Piece Gear 5's, low on the right, showed
         // the map's bottom rows: the owner, Dec 16 2026, "make sure waze is central in the box")
         if (mw && mw.centre) r.src_y = clamp((MAP_SLOT[3] - r.src_h) / 2, MAP_SLOT[3] - r.src_h);
+        // "srcY": the map's rows from there ("bottom": its lowest), for a window high on the panel whose rows under it miss
+        // the car: Waze draws its arrow about 366 rows down its 480 (One Piece Luffy's scroll, 160 rows down the panel,
+        // showed rows 40..360 and no arrow: the owner, Dec 17 2026, "my waze icon is off the page")
+        if (mw && (isNum(mw.srcY) || mw.srcY === 'bottom')) r.src_y = clamp(mw.srcY === 'bottom' ? MAP_SLOT[3] - r.src_h : mw.srcY, MAP_SLOT[3] - r.src_h);
         return r;
     }
 

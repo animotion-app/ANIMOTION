@@ -279,8 +279,11 @@ const SKY_FS = [
     '            }',
     '        }',
     '    }',
-    // the Waze window opening (BC): a swirl of red leaves round where it opens
-    '    if (u_cb.x > 0.004) {',
+    // the Waze window opening (BC): a swirl of red leaves round where it opens, gone once it is open
+    // as it opens only: the swirl grows with the widening (u_cb.x) and goes as the scroll unrolls (u_cb.y), the same back
+    // when it shuts (the owner, Dec 17 2026: "luffy keeps his opening waze animation running": it ran all the map was open)
+    '    float sw = u_cb.x * (1.0 - u_cb.y);',
+    '    if (sw > 0.004) {',
     '        vec2 mq = p - ' + v2([MAP_RECT[0] + MAP_RECT[2] / 2, MAP_RECT[1] + MAP_RECT[3] / 2]) + ';',
     '        vec2 rq = vec2(cos(t * 1.8), sin(t * 1.8));',
     '        vec2 mr = vec2(mq.x * rq.x + mq.y * rq.y, -mq.x * rq.y + mq.y * rq.x);',
@@ -291,7 +294,7 @@ const SKY_FS = [
     '        float R = min(' + f(MAP_RECT[2] / 2 + 42) + ' / cs.x, ' + f(MAP_RECT[3] / 2 + 34) + ' / cs.y) + 26.0 + 16.0 * sin(k * 1.7 + t);',
     '        vec2 d = mr - vec2(cos(a0), sin(a0)) * R;',
     '        float lf = leaf(d, 9.0, t * 4.0 + k);',
-    '        col = mix(col, vec3(0.9, 0.12, 0.07), clamp(lf, 0.0, 1.0) * u_cb.x * step(abs(rr - R), 40.0));',
+    '        col = mix(col, vec3(0.9, 0.12, 0.07), clamp(lf, 0.0, 1.0) * sw * step(abs(rr - R), 40.0));',
     '    }',
     '    gl_FragColor = vec4(col, 1.0);',
     '}',

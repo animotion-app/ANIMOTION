@@ -10,9 +10,9 @@
  *            the texture exactly twice, straight. A small bob; the cape swings by whole cells, row by row (calm in Comfort;
  *            in Sport it flares out, faster with the revs); in Sport the eyes glow white; lightning rim-lights him.
  *   gbbats   pixel bats (original art, grey with yellow eyes), a small layer each: eight hang upside down along the top
- *            (between the glass corners, clear of the cowl), swaying and blinking; in Sport they fly from their perches
- *            round the whole cluster and back (every 30 to 60 s, and when the revs pass 5000; hud.js _gbkFx moves each
- *            bat's layer along its path every frame).
+ *            (between the glass corners, clear of the cowl), swaying and blinking; now and then they fly from their perches
+ *            round the whole cluster and back (every 45 to 90 s; in Sport every 30 to 60 s and when the revs pass 5000;
+ *            hud.js _gbkFx moves each bat's layer along its path every frame).
  *   gbstorm  over the LCD, under the numbers and the picture: rain (pixel streaks, light in Comfort, heavier in Sport), a
  *            bat-signal in the picture window's sky behind him (a beam and a lit oval with a bat, original art; dim in Comfort,
  *            bright in Sport, now and then), lightning in Sport (the LCD flashes, a bolt in the window's sky) and, past
