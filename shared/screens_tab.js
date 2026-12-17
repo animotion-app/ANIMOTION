@@ -82,7 +82,7 @@ class Screens {
         this.shows = new SC.MediaStore(dir, ctx.log, SC.TARGETS.screen);
         try {
             this.relay = new Relay({ dataDir: dir, log: ctx.log, target: 'screen', files: { log: Relay.appLog(ctx.dataDir, ctx.spec.id) },
-                host: process.env.MGU_RELAY_HOST || undefined, insecure: !!process.env.MGU_RELAY_HOST, pageUrl: process.env.MGU_RELAY_PAGE || undefined,
+                host: process.env.MGU_RELAY_HOST || undefined, kind: process.env.MGU_RELAY_KIND || undefined, insecure: !!process.env.MGU_RELAY_HOST, pageUrl: process.env.MGU_RELAY_PAGE || undefined,
                 take: (kind, buf, h) => this.take(kind, buf, h) });
             this.relay.start();
         } catch (e) { ctx.log.error('screens relay: ' + (e && e.stack || e)); this.relay = null; }

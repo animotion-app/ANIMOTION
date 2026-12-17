@@ -1,0 +1,13 @@
+name = "animotion-relay"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# one Durable Object per phone channel (SQLite-backed: on Cloudflare's free plan). The car's kept-open connection is a
+# hibernating WebSocket, so a channel with nothing going on costs nothing while it waits.
+[[durable_objects.bindings]]
+name = "TOPICS"
+class_name = "RelayTopic"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayTopic"]

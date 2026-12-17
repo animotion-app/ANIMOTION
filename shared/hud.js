@@ -865,7 +865,7 @@ class HudApp {
         this.relay = this.target === 'panel' || this.target === 'hud' ? new Relay({ dataDir: ctx.dataDir, log: this.log, take: (kind, buf, h) => this._relayTake(kind, buf, h), target: this.target === 'hud' ? 'hud' : 'cluster',
             // the app's log from the HUD's code too (Dec 16 2026): the HUD's data is the app's folder's "hud", its id the app's + "_hud"
             files: { log: Relay.appLog(this.target === 'panel' ? ctx.dataDir : path.dirname(ctx.dataDir || '.'), String(ctx.spec.id).replace(/_hud$/, '')) },
-            host: process.env.MGU_RELAY_HOST || undefined, insecure: !!process.env.MGU_RELAY_HOST, pageUrl: process.env.MGU_RELAY_PAGE || undefined }) : null;
+            host: process.env.MGU_RELAY_HOST || undefined, kind: process.env.MGU_RELAY_KIND || undefined, insecure: !!process.env.MGU_RELAY_HOST, pageUrl: process.env.MGU_RELAY_PAGE || undefined }) : null;
         // "msgRoom" Auto: the theme opens a real window (cluster-render's cut-out) while the cluster shows one of BMW's pop-ups
         this.popupWatch = this.target === 'panel' ? new PopupWatch({
             ask: () => { if (this.client.ready) this.client.status(); },

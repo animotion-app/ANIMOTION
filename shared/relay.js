@@ -1,7 +1,7 @@
 'use strict';
 /**
- * Phone relay (Custom Clusters): pictures and clips from the phone reach the car through a public message relay on the
- * internet (ntfy.sh), end to end encrypted, so the phone needs no way into the car (the Store's uplink firewall lets
+ * Phone relay (Custom Clusters): pictures and clips from the phone reach the car through a message relay on the
+ * internet, end to end encrypted, so the phone needs no way into the car (the Store's uplink firewall lets
  * nothing in but its own phone page, Dec 4 2026) and can be on any network. The car needs the internet (the app's
  * "mguInternet", through mgu-uplink).
  *
@@ -18,6 +18,14 @@
  *     it ignores itself (no attachment).
  *
  * The relay sees only the channel's name and encrypted bytes. Never throws.
+ *
+ * Which relay (1.9.100, Dec 17 2026; the owner: "the log for animotion app is still broken"): ANIMOTION's own
+ * (server/relay, a Cloudflare worker speaking the part of ntfy's API used here) unless MGU_RELAY_KIND=ntfy. The public
+ * ntfy.sh took nothing from his phone on mobile data (its limits go by address, and a mobile network's address is shared
+ * by many phones), while the Arcade's own Cloudflare worker worked from the same phone. On ANIMOTION's relay the car
+ * follows the channel over a kept-open WebSocket (/<topic>/ws: the channel sleeps between messages and the car's ping is
+ * answered without waking it, so waiting costs nothing), and its QR link says "2" so the phone page uses that relay; a
+ * "1" link (ntfy.sh) is an older car's.
  */
 const fs = require('fs');
 const path = require('path');
@@ -26,7 +34,10 @@ const crypto = require('crypto');
 const zlib = require('zlib');
 const dns = require('dns');
 
-const HOST = 'ntfy.sh';
+const HOST = 'animotion-relay.abbas-03-aa.workers.dev';   // ANIMOTION's own relay (server/relay)
+const NTFY = 'ntfy.sh';
+const WS_PING_MS = 30000;                // the car's ping on its kept-open line (answered by the relay without waking it)
+const WS_QUIET_MS = 75000;               // nothing back for this long: the line is dead, open it again
 const PAGE_URL = 'https://animotion-app.github.io/ANIMOTION/phone/';   // docs/phone/index.html, on GitHub Pages
 const AAD = Buffer.from('cc-relay/1');
 const MAX_PART = 16 * 1024 * 1024;       // an attachment (ntfy.sh takes 15 MB)
@@ -36,6 +47,18 @@ const CATALOG_NAME = 'catalog.bin';
 const RETRY_MS = [2000, 5000, 15000, 30000, 60000];
 const LEASES = (dataDir) => [path.join(dataDir || '.', 'uplink.json'), '/run/mgu-uplink/lease.json'];
 
+/** A client's WebSocket frame (masked, as a client's must be): op 1 text, 8 close, 10 pong. */
+function wsFrame(op, payload) {
+    const n = payload.length, mask = crypto.randomBytes(4);
+    const head = n < 126 ? 2 : n < 65536 ? 4 : 10, b = Buffer.alloc(head + 4 + n);
+    b[0] = 0x80 | op;
+    if (n < 126) b[1] = 0x80 | n;
+    else if (n < 65536) { b[1] = 0x80 | 126; b.writeUInt16BE(n, 2); }
+    else { b[1] = 0x80 | 127; b.writeUInt32BE(0, 2); b.writeUInt32BE(n, 6); }
+    mask.copy(b, head);
+    for (let i = 0; i < n; i++) b[head + 4 + i] = payload[i] ^ mask[i & 3];
+    return b;
+}
 const b64u = (b) => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 class Relay {
@@ -47,7 +70,8 @@ class Relay {
     constructor(opts) {
         this.o = opts; this.log = opts.log;
         this.file = path.join(opts.dataDir || '.', 'relay.json');
-        this.host = opts.host || HOST;
+        this.host = opts.host || (opts.kind === 'ntfy' ? NTFY : HOST);
+        this.ntfy = opts.kind ? opts.kind === 'ntfy' : this.host === NTFY;
         this.pageUrl = opts.pageUrl || PAGE_URL;
         this.state = 'off'; this.why = '';
         this.uploads = new Map();       // id -> { parts: [], have, header, at }
@@ -74,12 +98,17 @@ class Relay {
         try { fs.writeFileSync(this.file, JSON.stringify({ topic: this.topic, key: this.key.toString('base64'), since: this.since || '' })); } catch (e) { /* read-only */ }
     }
     /** The address the QR code carries. */
-    url() { return this.pageUrl + '#1.' + this.topic + '.' + b64u(this.key) + (this.o.target && this.o.target !== 'cluster' ? '.' + this.o.target : ''); }
+    url() { return this.pageUrl + '#' + (this.ntfy ? '1' : '2') + '.' + this.topic + '.' + b64u(this.key) + (this.o.target && this.o.target !== 'cluster' ? '.' + this.o.target : ''); }
     /** A new channel and key (the old QR code stops working). */
     renew() { this._new(); this._reconnect(0); }
     start() { if (!this.stopped) return; this.stopped = false; this._connect(); }
+    _dropWs() {
+        const ws = this.ws; this.ws = null;
+        if (ws && ws.open) { ws.open = false; try { ws.sock.write(wsFrame(8, Buffer.from([3, 232]))); ws.sock.end(); } catch (e) { /* gone */ } }
+    }
     stop() {
         this.stopped = true;
+        this._dropWs();
         clearTimeout(this.timer); this.timer = null;
         clearInterval(this.watch); this.watch = null;
         if (this.req) { try { this.req.abort(); } catch (e) { /* gone */ } this.req = null; }
@@ -149,6 +178,7 @@ class Relay {
         if (this.stopped) return;
         if (!this.o.insecure && !this._lease()) { this.state = 'offline'; this._reconnect(10000); return; }
         this.state = 'connecting';
+        if (!this.ntfy) { this._connectWs(false); return; }
         const since = this.since || '12h';
         let buf = '';
         // ntfy sends a keepalive every 45 s: nothing for 2 minutes is a dead connection
@@ -172,9 +202,79 @@ class Relay {
             this._reconnect();
         });
     }
+    /** ANIMOTION's relay: the channel over a kept-open WebSocket (Node 8 has no WebSocket client: the few parts needed). */
+    _connectWs(lenient) {
+        const mod = this.o.insecure ? require('http') : https;
+        const [h, port] = this.host.split(':'), key = crypto.randomBytes(16).toString('base64');
+        const o = { host: h, port: port ? +port : undefined, path: '/' + this.topic + '/ws?since=' + encodeURIComponent(this.since || '12h'), lookup: this._lookup(), timeout: 20000,
+            headers: { 'User-Agent': 'animotion', Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Key': key, 'Sec-WebSocket-Version': '13' } };
+        if (lenient) o.rejectUnauthorized = false;
+        let req, done = false;
+        const failed = (why) => {
+            if (done) return; done = true; if (this.req === req) this.req = null;
+            if (this.stopped) return;
+            this.state = 'error'; this.why = why; this._reconnect();
+        };
+        try { req = mod.request(o); } catch (e) { failed(e.message); return; }
+        this.req = req;
+        req.on('response', (res) => { res.resume(); failed('relay answered ' + res.statusCode); });
+        req.on('error', (e) => {
+            if (!lenient && !done && /CERT_NOT_YET_VALID|CERT_HAS_EXPIRED/.test(e.code || '')) { done = true; this.log.info('relay: certificate dates off (car clock?), going on'); this._connectWs(true); return; }
+            failed(e.code || e.message);
+        });
+        req.on('timeout', () => { try { req.abort(); } catch (e) { /* gone */ } failed('timed out'); });
+        req.on('upgrade', (res, sock, head) => {
+            const want = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+            if (res.headers['sec-websocket-accept'] !== want) { try { sock.destroy(); } catch (e) { /* gone */ } failed('a bad handshake'); return; }
+            if (this.stopped) { done = true; try { sock.destroy(); } catch (e) { /* gone */ } return; }
+            done = true; this.req = null;
+            try { sock.setNoDelay(true); sock.setTimeout(0); sock.setKeepAlive(true, 20000); } catch (e) { /* fine */ }
+            const ws = this.ws = { sock, open: true };
+            this.state = 'on'; this.tries = 0;
+            this.log.info('relay: following the phone channel (ANIMOTION relay)');
+            let buf = head && head.length ? Buffer.from(head) : Buffer.alloc(0), frag = null, quiet = null;
+            const send = (op, payload) => { try { sock.write(wsFrame(op, payload)); } catch (e) { /* gone */ } };
+            const alive = () => { clearTimeout(quiet); quiet = setTimeout(() => { this.log.info('relay: the channel went quiet, opening it again'); try { sock.destroy(); } catch (e) { /* gone */ } }, WS_QUIET_MS); };
+            const ping = setInterval(() => { if (ws.open) send(1, Buffer.from('{"ping":1}')); }, WS_PING_MS);
+            const read = () => {
+                for (;;) {
+                    if (buf.length < 2) return;
+                    const fin = buf[0] & 0x80, op = buf[0] & 15, masked = buf[1] & 0x80;
+                    let n = buf[1] & 127, off = 2;
+                    if (n === 126) { if (buf.length < 4) return; n = buf.readUInt16BE(2); off = 4; }
+                    else if (n === 127) { if (buf.length < 10) return; n = buf.readUInt32BE(2) * 4294967296 + buf.readUInt32BE(6); off = 10; }
+                    if (n > 4e6) { try { sock.destroy(); } catch (e) { /* gone */ } return; }
+                    const mk = masked ? buf.slice(off, off + 4) : null; if (masked) off += 4;
+                    if (buf.length < off + n) return;
+                    let p = buf.slice(off, off + n);
+                    if (mk) { p = Buffer.from(p); for (let i = 0; i < n; i++) p[i] ^= mk[i & 3]; }
+                    buf = buf.slice(off + n);
+                    if (op === 8) { send(8, p.slice(0, 2)); try { sock.end(); } catch (e) { /* gone */ } return; }
+                    if (op === 9) { send(10, p); continue; }
+                    if (op === 1 || op === 0) {
+                        frag = frag ? Buffer.concat([frag, p]) : (fin ? p : Buffer.from(p));
+                        if (fin) { const t = frag.toString('utf8'); frag = null; try { this._message(JSON.parse(t)); } catch (e) { /* not ours */ } }
+                    }
+                }
+            };
+            const gone = () => {
+                if (!ws.open) return;
+                ws.open = false; clearTimeout(quiet); clearInterval(ping);
+                if (this.ws === ws) this.ws = null;
+                if (this.stopped) return;
+                this.state = 'error'; this.why = 'the line closed'; this._reconnect();
+            };
+            alive();
+            sock.on('data', (d) => { alive(); buf = buf.length ? Buffer.concat([buf, d]) : d; read(); });
+            sock.on('close', gone); sock.on('end', gone); sock.on('error', gone);
+            read();
+        });
+        req.end();
+    }
     _reconnect(ms) {
         clearTimeout(this.timer);
         clearInterval(this.watch); this.watch = null;
+        this._dropWs();
         if (this.req) { try { this.req.abort(); } catch (e) { /* gone */ } this.req = null; }
         if (this.stopped) return;
         const wait = ms !== undefined ? ms : RETRY_MS[Math.min(this.tries++, RETRY_MS.length - 1)];
