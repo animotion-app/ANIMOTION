@@ -329,6 +329,11 @@ THEMES.g5 = Object.assign({}, THEMES.rs, { name: 'One Piece Gear 5', fg: [255, 2
     g5Stone: [30, 20, 14, 255], g5StoneRim: [214, 160, 116, 255], g5Wall: [34, 24, 22, 255], g5WallRim: [238, 222, 208, 255],
     g5Holo: [236, 246, 255, 255], g5HoloL: [150, 230, 255, 255], g5HoloRim: [28, 8, 66, 255], g5Ring: [255, 190, 120, 255],
     hot: [255, 70, 50, 255], glow: 0 });
+// Attack on Titan (layout aot): the numbers in light stone with a dark rim, the words in the sunset's amber, in both pictures;
+// aotRing the Waze window's ring of fire
+THEMES.aot = Object.assign({}, THEMES.rs, { name: 'Attack on Titan', fg: [248, 236, 214, 255], dim: [200, 170, 140, 220], label: [255, 190, 104, 255],
+    aotInk: [248, 238, 218, 255], aotAmber: [255, 190, 104, 255], aotRim: [20, 10, 6, 255], aotRing: [255, 140, 60, 255],
+    hot: [255, 70, 50, 255], glow: 0 });
 // One Piece Luffy (layout nt, was Night Tree): the numbers in dark ink on the lantern paper (as the kanji on the owner's lantern); ntSpot the
 // Waze window's warm lantern light round it
 THEMES.nt = Object.assign({}, THEMES.rs, { name: 'One Piece Luffy', fg: [34, 10, 4, 240], dim: [60, 24, 10, 220], label: [34, 10, 4, 240],

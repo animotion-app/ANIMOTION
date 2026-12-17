@@ -46,6 +46,10 @@ Besides its own code, the app ships with:
    of Tektur Medium, Copyright 2023 The Tektur Project Authors (https://www.github.com/hyvyys/Tektur), under the SIL
    Open Font License 1.1 (the same licence text as below).
 
+4f. The UnifrakturMaguntia typeface (hud.pack, fonts/aot_*: the Attack on Titan cluster's numbers and words): pre-rendered
+   glyphs, outlined, of UnifrakturMaguntia, Copyright (c) 2010, j. 'mach' wust, with Reserved Font Name
+   UnifrakturMaguntia, Copyright (c) 2009, Peter Wiegel, under the SIL Open Font License 1.1 (the same licence text as below).
+
 5. The pixel-diff text update in hud.js (changes(): only the rectangle that changed goes up the link) is
    adapted from PenguinDukeYDAuto/idrive7-EVAHUD (shared/eva_canvas.js): MIT, Copyright (c) 2026 DukeAPenguin.
    https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD
@@ -67,6 +71,8 @@ Copyright (c) 2017, keshikan (http://www.keshikan.net), with Reserved Font Name 
 Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)
 Copyright (c) 2011 by LatinoType Limitada (luciano@latinotype.com), with Reserved Font Names "Erica One"
 Copyright 2023 The Tektur Project Authors (https://www.github.com/hyvyys/Tektur)
+Copyright (c) 2010, j. 'mach' wust, with Reserved Font Name UnifrakturMaguntia.
+Copyright (c) 2009, Peter Wiegel.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
