@@ -245,6 +245,12 @@
   #xlist .xg .xnm { font-size: 12px; line-height: 1.25; margin-top: 6px; color: #e3e9e3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   #xlist .xg:active .xp { outline: 3px solid #3ccf4e; }
   #xlist .xmo { margin: 0 16px 14px; font-size: 13px; color: #9aa79b; }
+  #xgen { display: flex; gap: 8px; overflow-x: auto; padding: 4px 16px 10px; scrollbar-width: none; }
+  #xgen::-webkit-scrollbar { display: none; }
+  #xgen button { flex: none; padding: 7px 14px; border-radius: 999px; border: 1.5px solid #3a4a3c; background: transparent; color: #9aa79b; font-weight: 700; font-size: 14px; white-space: nowrap; }
+  #xgen button.on { background: #107c10; border-color: #107c10; color: #fff; }
+  #xlist .xg.buy .xp img { opacity: .4; }
+  #xlist .xg .xp .xgp.buy { color: #ffd34d; }
   #xsheet { display: none; position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.6); align-items: flex-end; }
   #xsheet.on { display: flex; }
   #xsheet .s { width: 100%; background: #151b16; border-radius: 20px 20px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); display: flex; gap: 14px; }
@@ -268,6 +274,7 @@
   <div id="xcode"><div>Open <a id="xlink" href="https://www.microsoft.com/link" target="_blank" rel="noopener">microsoft.com/link</a> and enter this code, then sign in with the account that has Game Pass Ultimate:</div><div class="c" id="xc"></div><div><button id="xcopy">Copy the code</button> <button id="xcancel">Cancel</button></div></div>
   <div id="xses"><div class="bg" id="xsbg"></div><div class="in"><img id="xsimg" alt="" onerror="this.style.visibility='hidden'"><div class="t"><div class="k" id="xsk">On the car</div><b id="xst"></b><div id="xss"></div><button id="xpadb" class="x1" style="display:none">Controller</button> <button id="xpocket" style="display:none">Pocket mode</button> <button id="xclu" style="display:none">Cluster</button> <button id="xfil" style="display:none">Fill</button> <button id="xres" style="display:none">Quality</button> <button id="xstop">Stop</button></div></div></div>
   <input id="xfind" type="search" placeholder="Search cloud games" autocomplete="off" style="display:none">
+  <div id="xgen"></div>
   <div id="xlist"></div>
   <div id="xfoot">Unofficial: it signs in the way the open-source Xbox clients do. The car keeps only its sign-in (Sign out removes it).</div>
   </div>
@@ -773,7 +780,8 @@
     var p = document.createElement('div'); p.className = 'xp';
     if (g.img) { var im = document.createElement('img'); im.loading = 'lazy'; im.alt = ''; im.onerror = function () { var n = document.createElement('div'); n.className = 'xn0'; n.textContent = g.n; p.replaceChild(n, this); }; im.src = xpic(g.img, 220); p.appendChild(im); }
     else { var n0 = document.createElement('div'); n0.className = 'xn0'; n0.textContent = g.n; p.appendChild(n0); }
-    if (!g.own) { var gp = document.createElement('div'); gp.className = 'xgp'; gp.textContent = 'GAME PASS'; p.appendChild(gp); }
+    var v = xvia(g);
+    if (v === 'pass' || v === 'buy') { var gp = document.createElement('div'); gp.className = 'xgp' + (v === 'buy' ? ' buy' : ''); gp.textContent = v === 'buy' ? 'BUY' : 'GAME PASS'; p.appendChild(gp); if (v === 'buy') d.className += ' buy'; }
     d.appendChild(p);
     var t = document.createElement('div'); t.className = 'xnm'; t.textContent = g.n; d.appendChild(t);
     d.addEventListener('click', function () { xopen(g); });
@@ -787,22 +795,49 @@
     list.slice(0, max || 60).forEach(function (g) { st.appendChild(xtile(g)); });
     r.appendChild(st); l.appendChild(r);
   }
+  // 0.10.43: only the games the account can play (Game Pass, owned, free); "To buy" shows the rest. Genres as chips
+  // to swap with a tap (the owner: "make navigation easier like swapping genre filters")
+  function xvia(g) { return g.via || (g.own ? 'play' : 'buy'); }
+  var xgenre = '';
+  function xchips(play) {
+    var m = {}, c = $('xgen'); play.forEach(function (g) { (g.gen || []).forEach(function (x) { m[x] = (m[x] || 0) + 1; }); });
+    var names = Object.keys(m).sort(function (a, b) { return m[b] - m[a] || a.localeCompare(b); });
+    var list = [['', 'All']].concat(names.map(function (n) { return [n, n]; })).concat([['$buy', 'To buy']]);
+    if (xgenre && xgenre !== '$buy' && !m[xgenre]) xgenre = '';
+    c.textContent = ''; c.style.display = xgames.length ? '' : 'none';
+    list.forEach(function (x) {
+      var b = document.createElement('button'); b.textContent = x[1]; if (x[0] === xgenre) b.className = 'on';
+      b.addEventListener('click', function () { xgenre = x[0]; $('xscroll').scrollTop = 0; xlist(); });
+      c.appendChild(b);
+    });
+  }
   // 0.10.24: rows to swipe (as a cloud gaming app lays them out), a search makes one grid of results
   function xlist() {
     var q = ($('xfind').value || '').toLowerCase().trim(), l = $('xlist'), box = $('xscroll'), top = box.scrollTop; l.textContent = '';
+    var play = xgames.filter(function (g) { return xvia(g) !== 'buy'; }), buy = xgames.filter(function (g) { return xvia(g) === 'buy'; });
+    xchips(play);
+    if (!q && xgenre) {
+      var gl = xgenre === '$buy' ? buy : play.filter(function (g) { return (g.gen || []).indexOf(xgenre) >= 0; });
+      gl = gl.slice().sort(function (a, b) { return a.n.localeCompare(b.n); });
+      var gg = document.createElement('div'); gg.className = 'xgr'; gl.slice(0, 150).forEach(function (g) { gg.appendChild(xtile(g)); }); l.appendChild(gg);
+      var mg = document.createElement('div'); mg.className = 'xmo'; mg.textContent = gl.length + (xgenre === '$buy' ? ' games to buy: buy one in the Microsoft Store (xbox.com) and it plays here' : ' ' + xgenre + ' games you can play') + (gl.length > 150 ? ' (the first 150: search to narrow)' : '');
+      l.appendChild(mg); box.scrollTop = top; return;
+    }
     if (q) {
-      var hits = xgames.filter(function (g) { return g.n.toLowerCase().indexOf(q) >= 0; });
+      var nbuy = buy.filter(function (g) { return g.n.toLowerCase().indexOf(q) >= 0; }).length;
+      var hits = play.filter(function (g) { return g.n.toLowerCase().indexOf(q) >= 0; });
       var gr = document.createElement('div'); gr.className = 'xgr';
       hits.slice(0, 120).forEach(function (g) { gr.appendChild(xtile(g)); });
       l.appendChild(gr);
-      var mo = document.createElement('div'); mo.className = 'xmo'; mo.textContent = hits.length ? (hits.length > 120 ? hits.length + ' found: the first 120 shown, type more to narrow it' : hits.length + ' found') : 'Nothing found for "' + q + '"';
+      var mo = document.createElement('div'); mo.className = 'xmo'; mo.textContent = (hits.length ? (hits.length > 120 ? hits.length + ' found: the first 120 shown, type more to narrow it' : hits.length + ' found') : 'Nothing you can play found for "' + q + '"') + (nbuy ? ' · ' + nbuy + ' more to buy (the To buy chip)' : '');
       l.appendChild(mo);
     } else if (xgames.length) {
       var byName = function (a, b) { return a.n.localeCompare(b.n); };
-      xrow(l, 'Jump back in', xgames.filter(function (g) { return g.mru; }).sort(function (a, b) { return a.mru - b.mru; }), 25);
-      xrow(l, 'Your games', xgames.filter(function (g) { return g.own; }).sort(byName), 100);
-      xrow(l, 'More to play', xgames.filter(function (g) { return !g.own && !g.mru; }), 80);
-      var mo2 = document.createElement('div'); mo2.className = 'xmo'; mo2.textContent = xgames.length + ' cloud games in all: search to find any of them.';
+      xrow(l, 'Jump back in', play.filter(function (g) { return g.mru; }).sort(function (a, b) { return a.mru - b.mru; }), 25);
+      var pass = play.filter(function (g) { return xvia(g) === 'pass'; }), owned = play.filter(function (g) { return xvia(g) === 'owned' || xvia(g) === 'free'; });
+      if (pass.length && owned.length) { xrow(l, 'Owned', owned.sort(byName), 100); xrow(l, 'Game Pass', pass.sort(byName), 100); }
+      else xrow(l, 'Your games', play.slice().sort(byName), 100);
+      var mo2 = document.createElement('div'); mo2.className = 'xmo'; mo2.textContent = play.length + ' games you can play' + (buy.length ? ' (' + buy.length + ' more to buy: the To buy chip)' : '') + '. Tap a genre above, or search.';
       l.appendChild(mo2);
     }
     box.scrollTop = top;
@@ -812,7 +847,9 @@
     if (xst.session && !/^(Stopped|Ended|Did not)/.test(xst.session.state || '')) { alert('A game is on the car: Stop it first.'); return; }
     xsel = g;
     $('xshn').textContent = g.n;
-    $('xsht').textContent = g.own ? 'In your library' : 'Game Pass (or to buy in the store: Xbox says if it can\'t start it)';
+    var v = xvia(g);
+    $('xsht').textContent = { pass: 'Game Pass', owned: 'Owned', free: 'Free to play', play: 'Yours to play', buy: 'Not in your Game Pass or library: buy it in the Microsoft Store (xbox.com), then it plays here' }[v] + (g.gen && g.gen.length ? ' · ' + g.gen.join(' · ') : '');
+    $('xshgo').style.display = v === 'buy' ? 'none' : '';
     $('xshimg').style.visibility = g.img ? 'visible' : 'hidden'; if (g.img) $('xshimg').src = xpic(g.img, 300);
     $('xsheet').classList.add('on');
   }

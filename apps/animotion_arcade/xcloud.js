@@ -103,6 +103,12 @@ function req(method, host, p, headers, body, idleMs) {
 }
 /** 0.10.21: a read (GET, or the catalogue's lookup) tried 3 times when the line drops (the car's log: "Could not get the
  *  games: socket hang up", one of the ~32 requests the list takes cut off on the phone's hotspot); the error names the step */
+/** 0.10.43: a catalogue entry's genres (its Categories, else its Category), at most 3 */
+function genres(p) {
+    if (!p) return [];
+    const c = Array.isArray(p.Categories) ? p.Categories : p.Category ? [p.Category] : Array.isArray(p.Genres) ? p.Genres : [];
+    return c.map((x) => (typeof x === 'string' ? x : x && (x.Name || x.name || x.Id)) || '').filter((x) => x && x.length < 40).slice(0, 3);
+}
 async function reqRead(what, method, host, p, headers, body, tries, idleMs, log) {
     let last = null;
     const n = tries || 3;
@@ -336,14 +342,29 @@ class XCloud {
             // (the car's log of 0.10.20/21: the list never came, one of its ~30 catalogue requests at a time hanging)
             const prev = new Map(((this._cached() || {}).list || []).map((g) => [g.id, g]));
             const info = {};
+            // 0.10.43: which games the account can play and how (Greenlight's rule: hasEntitlement, or free, is playable;
+            // the rest Xbox will not start: they need buying). Game Pass's are those in its cloud collection (the
+            // catalogue's "sigl" list, as xbox.com/play uses); the playable rest the account's own.
+            const passIds = new Set();
+            try {
+                const sg = await reqRead('Game Pass\'s list', 'GET', 'catalog.gamepass.com', '/sigls/v2?id=29a81209-df6f-41fd-a528-2ae6b91f719c&market=' + encodeURIComponent(this.stream.market) + '&language=en-GB', {}, null, 2, 20000, this.log);
+                if (sg.status === 200 && Array.isArray(sg.body)) sg.body.forEach((x) => { if (x && x.id) passIds.add(x.id); });
+                else this.log.warn('xbox: Game Pass\'s list: HTTP ' + sg.status);
+            } catch (e) { this.log.warn('xbox: Game Pass\'s list: ' + e.message); }
+            const how = (d, own) => !own ? 'buy' : passIds.has(d.productId) ? 'pass' : d.isFreeInStore && !d.hasEntitlement ? 'free' : passIds.size ? 'owned' : 'play';
+            if (!this._saidFields && titles[0]) {     // (once: what Xbox says of a game, to check the rule on the car)
+                this._saidFields = 1; const d = titles[0].details;
+                this.log.info('xbox: a game\'s details: ' + JSON.stringify({ programs: d.programs, userPrograms: d.userPrograms, userSubscriptions: d.userSubscriptions }).slice(0, 300));
+            }
             const build = () => titles.map((t) => {
                 const c = info[t.details.productId] || {};
                 const own = !!(t.details.hasEntitlement || t.details.isFreeInStore), mru = recent.get(t.titleId) || 0;
-                const old = prev.get(t.titleId);
-                if (!c.ProductTitle && old && old.n !== t.titleId) return Object.assign({}, old, { mru, own });
+                const old = prev.get(t.titleId), via = how(t.details, own);
+                if (!c.ProductTitle && old && old.n !== t.titleId) return Object.assign({}, old, { mru, own, via });
                 // 0.10.24: the portrait cover first (the phone lays games out as rows of covers)
                 const img = c.Image_Poster && c.Image_Poster.URL ? c.Image_Poster.URL : c.Image_Tile && c.Image_Tile.URL ? c.Image_Tile.URL : '';
-                return { id: t.titleId, n: c.ProductTitle || t.titleId, img: img ? (img.indexOf('//') === 0 ? 'https:' + img : img) : '', mru, own };
+                const gen = genres(c);
+                return { id: t.titleId, n: c.ProductTitle || t.titleId, img: img ? (img.indexOf('//') === 0 ? 'https:' + img : img) : '', mru, own, via, gen: gen.length ? gen : (old && old.gen) || [] };
             }).filter((g) => g.n !== g.id || g.own)
               .sort((x, y) => (x.mru && y.mru ? x.mru - y.mru : x.mru ? -1 : y.mru ? 1 : x.own !== y.own ? (x.own ? -1 : 1) : x.n.localeCompare(y.n)));
             const publish = (final) => {
@@ -352,7 +373,7 @@ class XCloud {
                 if (named && named.n !== ses.title && named.n !== ses.titleId) { ses.title = named.n; if (this.st.session) this.st.session.title = named.n; }
                 this.gamesAt = Date.now();
                 const own = this.games.filter((g) => g.own).length;
-                this._set({ phase: 'ready', games: this.games.length, note: 'Signed in as ' + this.st.gt + '. ' + this.games.length + ' cloud games (' + own + ' yours, the rest Game Pass or the store\'s)' + (final ? '. ' : ', more as their names come… ') + this._region() });
+                this._set({ phase: 'ready', games: this.games.length, note: 'Signed in as ' + this.st.gt + '. ' + this.games.length + ' cloud games (' + own + ' you can play, the rest to buy)' + (final ? '. ' : ', more as their names come… ') + this._region() });
                 this._sendGames();
             };
             publish(false);
@@ -372,7 +393,10 @@ class XCloud {
                         r = await reqRead('the catalogue', 'POST', 'catalog.gamepass.com', '/v3/products?market=' + encodeURIComponent(s.market) + '&language=en-GB&hydration=RemoteHighSapphire0', { 'Content-Type': 'application/json', 'ms-cv': '0', 'calling-app-name': 'Xbox Cloud Gaming Web', 'calling-app-version': '26.1.97' }, { Products: b }, 2, 30000, this.log).catch((e) => ({ status: 0, err: e }));
                         if (!(r.status >= 500)) break;
                     }
-                    if (r.status === 200 && r.body && r.body.Products) Object.assign(info, r.body.Products);
+                    if (r.status === 200 && r.body && r.body.Products) {
+                        Object.assign(info, r.body.Products);
+                        if (!this._saidCat) { const k = Object.keys(r.body.Products)[0]; if (k) { this._saidCat = 1; const p = r.body.Products[k]; this.log.info('xbox: a catalogue entry has ' + Object.keys(p).join(', ').slice(0, 400) + '; genres: ' + JSON.stringify(genres(p))); } }
+                    }
                     else { missed += b.length; this.log.warn('xbox: catalogue: ' + (r.err ? r.err.message : 'HTTP ' + r.status)); }
                     done++;
                     if (Date.now() - lastPub > 10000 && done < batches.length) { lastPub = Date.now(); publish(false); }
@@ -382,8 +406,8 @@ class XCloud {
             this.log.info('xbox: names for ' + Object.keys(info).length + ' of ' + ids.length + ' games in ' + ((Date.now() - c0) / 1000).toFixed(1) + ' s (' + batches.length + ' catalogue requests' + (missed ? ', ' + missed + ' games not answered' : '') + ')');
             publish(true);
             try { fs.writeFileSync(this.gfile, JSON.stringify({ at: this.gamesAt, list: this.games })); } catch (e) { this.log.warn('xbox: could not keep the games list: ' + e.message); }
-            const own = this.games.filter((g) => g.own).length;
-            this.log.info('xbox: ' + this.games.length + ' cloud games (' + all.body.results.length + ' listed, ' + own + ' marked the account\'s, ' + recent.size + ' played lately)');
+            const own = this.games.filter((g) => g.own).length, cnt = (v) => this.games.filter((g) => g.via === v).length;
+            this.log.info('xbox: ' + this.games.length + ' cloud games (' + all.body.results.length + ' listed, ' + own + ' playable: ' + cnt('pass') + ' Game Pass, ' + cnt('owned') + ' owned, ' + cnt('free') + ' free' + (cnt('play') ? ', ' + cnt('play') + ' not told apart' : '') + '; ' + cnt('buy') + ' to buy; ' + passIds.size + ' in Game Pass\'s list; ' + this.games.filter((g) => g.gen && g.gen.length).length + ' with a genre; ' + recent.size + ' played lately)');
         } catch (e) {
             this.log.warn('xbox: games: ' + e.message);
             const c = !this.games && this._cached();
@@ -419,6 +443,7 @@ class XCloud {
         if (this.session) { this._say('A game is already starting: Stop it first.'); return; }
         if (!this.arcade.parked()) { this._say('Park the car first.'); return; }
         const g = Object.assign({}, (this.games || []).find((x) => x.id === id) || { id, n: id });
+        if (g.via === 'buy') { this._say(g.n + ' is not in your Game Pass or your library: buy it in the Microsoft Store to play it.'); return; }
         if (g.n === id) g.n = this._name(id);
         const ses = this.session = { id: '', path: '', title: g.n, titleId: id, state: 'Asking', at: Date.now() };
         this.arcade.view = 'xcloud';

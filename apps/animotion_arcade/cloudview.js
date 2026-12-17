@@ -29,7 +29,7 @@ const LETTERS = '#ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 class CloudView {
     constructor(xcloud, arcade) {
         this.xc = xcloud; this.arcade = arcade; this.log = arcade.log;
-        this.tab = 'home'; this.libList = 'mine'; this.libFilter = 'all'; this.libPage = 0; this.rowAt = {}; this.q = ''; this.qPage = 0;
+        this.tab = 'home'; this.libList = 'mine'; this.libFilter = 'play'; this.genre = ''; this.genrePick = false; this.libPage = 0; this.rowAt = {}; this.q = ''; this.qPage = 0;
         this.sel = null; this.letters = false; this.qrShow = false; this.signOutAsk = 0;
         this.covers = new Map();            // url -> { slot, w, h, state: 'wait'|'get'|'ok'|'bad', used }
         this.slots = new Array(SLOTS).fill(null);
@@ -38,21 +38,44 @@ class CloudView {
 
     /* ---------- the lists ---------- */
     games() { return this.xc.games || []; }
-    recent() { return this.games().filter((g) => g.mru).sort((a, b) => a.mru - b.mru); }
-    mine() { return this.games().filter((g) => g.own).sort(byName); }
-    pass() { return this.games().filter((g) => !g.own).sort(byName); }
-    libItems() {
+    /* 0.10.43: only the games the account can play, unless "To buy" is chosen (the owner: "I only want to see my
+     * playable games from my subscription and owned games"); a game's via: pass | owned | free | play (playable, not
+     * told apart) | buy. Lists kept from before 0.10.43 have no via: own then means playable. */
+    via(g) { return g.via || (g.own ? 'play' : 'buy'); }
+    playable() { return this.games().filter((g) => this.via(g) !== 'buy'); }
+    recent() { return this.playable().filter((g) => g.mru).sort((a, b) => a.mru - b.mru); }
+    mine() { return this.playable().sort(byName); }
+    told() { return this.games().some((g) => g.via === 'pass') && this.games().some((g) => g.via === 'owned'); }
+    /** the list before the genre: the chosen kind */
+    kindItems() {
         if (this.libList === 'recent') return this.recent();
-        const all = this.games().slice().sort(byName);
-        return this.libFilter === 'owned' ? all.filter((g) => g.own) : this.libFilter === 'pass' ? all.filter((g) => !g.own) : all;
+        const f = this.libFilter, all = this.games().slice().sort(byName);
+        return all.filter((g) => { const v = this.via(g); return f === 'buy' ? v === 'buy' : f === 'pass' ? v === 'pass' : f === 'owned' ? v === 'owned' || v === 'free' : v !== 'buy'; });
+    }
+    /** the genres of a list, most games first: [[name, count]] */
+    genreList(list) {
+        const m = new Map();
+        list.forEach((g) => (g.gen || []).forEach((x) => m.set(x, (m.get(x) || 0) + 1)));
+        return Array.from(m.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    }
+    libItems() {
+        const list = this.kindItems();
+        return this.genre ? list.filter((g) => (g.gen || []).indexOf(this.genre) >= 0) : list;
+    }
+    /** the next or previous genre (dir), "All genres" between the last and the first */
+    stepGenre(dir) {
+        const names = [''].concat(this.genreList(this.kindItems()).map((x) => x[0]));
+        const i = Math.max(0, names.indexOf(this.genre));
+        this.genre = names[(i + dir + names.length) % names.length]; this.libPage = 0;
     }
     hits() {
         const q = this.q.toLowerCase().trim();
         if (!q) return [];
-        const g = this.games(), starts = [], has = [];
+        const g = this.playable(), starts = [], has = [];
         g.forEach((x) => { const n = x.n.toLowerCase(); if (n.indexOf(q) === 0) starts.push(x); else if (n.indexOf(q) >= 0 || n.replace(/[^a-z0-9]/g, '').indexOf(q.replace(/[^a-z0-9]/g, '')) >= 0) has.push(x); });
         return starts.sort(byName).concat(has.sort(byName));
     }
+    buyHits() { const q = this.q.toLowerCase().trim(); return q ? this.games().filter((g) => this.via(g) === 'buy' && g.n.toLowerCase().indexOf(q) >= 0).length : 0; }
 
     /* ---------- the covers ---------- */
     /** the picture for g at w x h logical px (drawn at the screen's scale), or null while it comes */
@@ -138,8 +161,9 @@ class CloudView {
         }
         if (this.sel) this._game(cv, pa, this.sel);
         if (this.letters) this._letterPick(cv, pa);
+        else if (this.genrePick) this._genrePick(cv, pa);
     }
-    _count() { const g = this.games(); return g.length ? g.length + ' cloud games · ' + g.filter((x) => x.own).length + ' yours' : ''; }
+    _count() { const g = this.playable(); return g.length ? g.length + ' games you can play' : ''; }
 
     /** a row: its title and count, the covers that fit, its own arrows */
     _row(cv, x, y, w, title, list, key, cw) {
@@ -158,7 +182,7 @@ class CloudView {
     _home(cv, pa) {
         const cw = 92, recent = this.recent();
         let y = pa.y + 4;
-        const rows = [['Jump back in', recent, 'rec'], ['Your games', this.mine(), 'mine'], ['More with Game Pass', this.pass(), 'pass']].filter((r) => r[1].length);
+        const rows = [['Jump back in', recent, 'rec'], ['Your games', this.mine(), 'mine']].filter((r) => r[1].length);
         rows.slice(0, 2).forEach((r) => { y += this._row(cv, pa.x + 10, y, pa.w - 10, r[0], r[1], r[2], cw) + 18; });
         if (!rows.length) cv.text('No cloud games on this account.', pa.x + 20, pa.y + 60, 20, DIM, A.T());
     }
@@ -175,18 +199,31 @@ class CloudView {
         });
         if (this.libList === 'mine') {
             cx += 18;
-            [['all', 'All'], ['owned', 'Owned'], ['pass', 'Game Pass']].forEach(([id, label]) => {
+            (this.told() ? [['play', 'Playable'], ['pass', 'Game Pass'], ['owned', 'Owned'], ['buy', 'To buy']] : [['play', 'Playable'], ['buy', 'To buy']]).forEach(([id, label]) => {
                 const w = cv.textWidth(label, 16, A.T()) + 30, on = this.libFilter === id;
                 if (on) cv.roundRect(cx, pa.y + 6, w, 34, 17, GREEN);
                 cv.strokeRoundRect(cx, pa.y + 6, w, 34, 17, 1.5, on ? GREEN : '#3a4a3c');
                 cv.text(label, cx + w / 2, pa.y + 29, 16, on ? '#ffffff' : DIM, A.T({ align: 'center' }));
-                cv.target(cx, pa.y + 6, w, 34, () => { this.libFilter = id; this.libPage = 0; }, 'cloud:filter:' + id, 17);
+                cv.target(cx, pa.y + 6, w, 34, () => { this.libFilter = id; this.libPage = 0; this.genre = ''; }, 'cloud:filter:' + id, 17);
                 cx += w + 8;
             });
-            this._btn(cv, cx + 10, pa.y + 6, 92, 34, 'A–Z', CARD2, () => { this.letters = true; }, 'cloud:az', 16);
         }
+        // 0.10.43: the genre, swapped with the arrows either side or picked from all of them (the middle)
+        const gl = this.genreList(this.kindItems());
+        if (gl.length) {
+            cx += 14;
+            const lab = this.genre || 'All genres', gw = Math.min(240, Math.max(150, cv.textWidth(lab, 16, A.T({ font: 'bold' })) + 40));
+            this._chev(cv, cx, pa.y + 6, -1, () => this.stepGenre(-1), 'cloud:genre:prev');
+            cv.roundRect(cx + 40, pa.y + 6, gw, 34, 17, this.genre ? GREEN : CARD2);
+            cv.text(A.fit(cv, lab, gw - 24, 16, 'bold'), cx + 40 + gw / 2, pa.y + 29, 16, '#ffffff', A.T({ font: 'bold', align: 'center' }));
+            cv.target(cx + 40, pa.y + 6, gw, 34, () => { this.genrePick = true; }, 'cloud:genre', 17);
+            this._chev(cv, cx + 44 + gw, pa.y + 6, 1, () => this.stepGenre(1), 'cloud:genre:next');
+            cx += gw + 84 + 8;
+        }
+        if (this.libList === 'mine') this._btn(cv, cx + 6, pa.y + 6, 80, 34, 'A–Z', CARD2, () => { this.letters = true; }, 'cloud:az', 16);
         const list = this.libItems();
-        this.perLib = this._grid(cv, { x, y: pa.y + 52, w: pa.w - 10, h: pa.h - 52 }, list, 'lib', list.length + ' games');
+        if (!list.length) { cv.text(this.genre ? 'No ' + this.genre + ' games here: the arrows swap the genre.' : this.libFilter === 'buy' ? 'Nothing to buy: every cloud game here is yours to play.' : 'No games here.', x + 46, pa.y + 90, 19, DIM, A.T()); return; }
+        this.perLib = this._grid(cv, { x, y: pa.y + 52, w: pa.w - 10, h: pa.h - 52 }, list, 'lib', list.length + ' games' + (this.genre ? ' · ' + this.genre : '') + (this.libFilter === 'buy' ? ' · buy them in the Microsoft Store to play them here' : ''));
     }
     /** a grid of covers, paged: two rows */
     _grid(cv, r, list, key, note) {
@@ -214,6 +251,28 @@ class CloudView {
         });
         this._btn(cv, pa.x + pa.w - 160, pa.y + 16, 140, 40, 'Close', CARD2, () => { this.letters = false; }, 'cloud:az:close');
     }
+    /** 0.10.43: every genre of the list, to pick one */
+    _genrePick(cv, pa) {
+        cv.roundRect(pa.x, pa.y, pa.w, pa.h, 18, '#000000e0');
+        cv.text('Genre', pa.x + 30, pa.y + 40, 22, '#ffffff', A.T({ font: 'bold' }));
+        const kinds = this.kindItems(), gl = [['', kinds.length]].concat(this.genreList(kinds));
+        const cols = 4, bw = Math.floor((pa.w - 60 - (cols - 1) * 10) / cols), bh = 48, gx = pa.x + 30, gy = pa.y + 60;
+        const rows = Math.max(1, Math.floor((pa.h - 70) / (bh + 10)));
+        gl.slice(0, cols * rows).forEach(([name, n], i) => {
+            const x = gx + (i % cols) * (bw + 10), y = gy + Math.floor(i / cols) * (bh + 10), on = this.genre === name;
+            cv.roundRect(x, y, bw, bh, 14, on ? GREEN : CARD2);
+            cv.text(A.fit(cv, name || 'All genres', bw - 70, 18, 'bold'), x + 16, y + 31, 18, '#ffffff', A.T({ font: 'bold' }));
+            cv.text(String(n), x + bw - 14, y + 31, 15, on ? '#ffffff' : DIM, A.T({ align: 'right' }));
+            cv.target(x, y, bw, bh, () => { this.genre = name; this.libPage = 0; this.genrePick = false; }, 'cloud:genre:' + (name || 'all'), 14);
+        });
+        this._btn(cv, pa.x + pa.w - 160, pa.y + 16, 140, 40, 'Close', CARD2, () => { this.genrePick = false; }, 'cloud:genre:close');
+    }
+    _chev(cv, x, y, dir, run, key) {
+        cv.circle(x + 17, y + 17, 17, CARD2);
+        const cx = x + 17 + dir * 2, cy = y + 17;
+        cv.line(cx - dir * 4, cy - 7, cx + dir * 3, cy, 2.5, '#ffffff'); cv.line(cx + dir * 3, cy, cx - dir * 4, cy + 7, 2.5, '#ffffff');
+        cv.target(x - 4, y - 6, 42, 46, run, key, 18);
+    }
     _search(cv, pa) {
         // the field, the keyboard (left), the hits (right)
         const kx = pa.x + 10, kw = 54, kh = 46, cols = 6;
@@ -233,8 +292,9 @@ class CloudView {
         const rx = kx + kwAll + 24, r = { x: rx, y: pa.y + 4, w: pa.x + pa.w - rx, h: pa.h - 4 };
         if (!this.q.trim()) { cv.text('Type a few letters of a game', rx + 46, pa.y + 60, 20, DIM, A.T()); return; }
         const hits = this.hits();
-        if (!hits.length) { cv.text('Nothing found for "' + this.q.trim() + '"', rx + 46, pa.y + 60, 20, DIM, A.T()); return; }
-        this._grid(cv, r, hits, 'q', hits.length + ' found');
+        const nb = this.buyHits(), more = nb ? ' · ' + nb + ' more to buy (Library, To buy)' : '';
+        if (!hits.length) { cv.text('Nothing you can play found for "' + this.q.trim() + '"' + more, rx + 46, pa.y + 60, 20, DIM, A.T()); return; }
+        this._grid(cv, r, hits, 'q', hits.length + ' found' + more);
     }
     /** one game: its cover, its name under it, Game Pass marked; a tap opens it */
     _tile(cv, x, y, w, h, g, key) {
@@ -250,7 +310,9 @@ class CloudView {
             if (line) lines.push(line);
             lines.slice(0, 5).forEach((l) => { cv.text(A.fit(cv, l, w - 12, 14, 'bold'), x + 7, ly, 14, '#dfe8df', A.T({ font: 'bold' })); ly += 18; });
         }
-        if (!g.own) { cv.roundRect(x + 4, y + h - 22, 62, 18, 5, '#000000c0'); cv.text('GAME PASS', x + 35, y + h - 9, 10, GREEN2, A.T({ font: 'bold', align: 'center' })); }
+        const v = this.via(g);
+        if (v === 'pass') { cv.roundRect(x + 4, y + h - 22, 62, 18, 5, '#000000c0'); cv.text('GAME PASS', x + 35, y + h - 9, 10, GREEN2, A.T({ font: 'bold', align: 'center' })); }
+        else if (v === 'buy') { cv.roundRect(x, y, w, h, 10, '#000000a0'); cv.roundRect(x + 4, y + h - 22, 40, 18, 5, '#000000d0'); cv.text('BUY', x + 24, y + h - 9, 10, A.C.yellow, A.T({ font: 'bold', align: 'center' })); }
         cv.target(x, y, w, h, () => { this.sel = g; }, 'cloud:' + key + ':' + g.id, 10);
     }
     _game(cv, pa, g) {
@@ -260,7 +322,9 @@ class CloudView {
         cv.roundRect(x, y, cw, ch, 14, CARD2);
         if (c) { const k = Math.max(cw / c.w, ch / c.h), iw = c.w * k, ih = c.h * k; cv.clip(x, y, cw, ch); cv.image(IMG0 + c.slot, x + (cw - iw) / 2, y + (ch - ih) / 2, iw, ih); cv.noclip(); }
         const tx = x + cw + 34, tw = pa.x + pa.w - tx - 20;
-        cv.text(g.own ? 'YOURS' : 'GAME PASS', tx, y + 30, 16, GREEN2, A.T({ font: 'bold' }));
+        const v = this.via(g), buy = v === 'buy';
+        cv.text({ pass: 'GAME PASS', owned: 'OWNED', free: 'FREE TO PLAY', play: 'YOURS TO PLAY', buy: 'TO BUY' }[v], tx, y + 30, 16, buy ? A.C.yellow : GREEN2, A.T({ font: 'bold' }));
+        if (g.gen && g.gen.length) cv.text(A.fit(cv, g.gen.join(' · '), tw, 16), tx + cv.textWidth({ pass: 'GAME PASS', owned: 'OWNED', free: 'FREE TO PLAY', play: 'YOURS TO PLAY', buy: 'TO BUY' }[v], 16, A.T({ font: 'bold' })) + 18, y + 30, 16, DIM, A.T());
         const words = g.n.split(' '); let line = '', ly = y + 72; const lines = [];
         words.forEach((wd) => { if (cv.textWidth(line ? line + ' ' + wd : wd, 34, A.T({ font: 'bold' })) > tw && line) { lines.push(line); line = wd; } else line = line ? line + ' ' + wd : wd; });
         if (line) lines.push(line);
@@ -268,11 +332,11 @@ class CloudView {
         if (g.mru) cv.text('Played lately', tx, ly + 2, 17, DIM, A.T());
         // who plays: the phones in the room
         const on = this.arcade._on ? this.arcade._on() : [], ses = this.xc.session;
-        const note = ses ? ses.title + ' is starting or playing: stop it first.' : !this.arcade.parked() ? 'Park the car to play.'
+        const note = buy ? 'Not in your Game Pass or library: buy it in the Microsoft Store (xbox.com), then it plays here.' : ses ? ses.title + ' is starting or playing: stop it first.' : !this.arcade.parked() ? 'Park the car to play.'
             : on.length ? on.length + ' phone' + (on.length > 1 ? 's' : '') + ' in the room: ' + (on.length > 1 ? 'they are' : 'it is') + ' the controller; the sound plays on ' + (on.length > 1 ? 'one' : 'it') + '.'
                 : 'No phone has joined: join with the code (the QR top right) to have a controller and the sound.';
         cv.text(A.fit(cv, note, tw, 17), tx, pa.y + pa.h - 110, 17, on.length && !ses ? DIM : A.C.yellow, A.T());
-        const can = !ses && this.arcade.parked();
+        const can = !ses && this.arcade.parked() && !buy;
         this._btn(cv, tx, pa.y + pa.h - 84, 220, 60, 'Play', can ? GREEN : '#2a332c', () => { if (can) { this.sel = null; this.xc.play(g.id); } }, 'cloud:play', 24);
         this._btn(cv, tx + 236, pa.y + pa.h - 84, 150, 60, 'Back', CARD2, () => { this.sel = null; }, 'cloud:back', 20);
     }
