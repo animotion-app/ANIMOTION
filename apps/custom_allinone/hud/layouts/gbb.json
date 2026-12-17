@@ -377,12 +377,13 @@
       "class": "content",
       "z": 12,
       "x": 40,
-      "y": 518,
-      "w": 240,
-      "h": 110,
+      "y": 603,
+      "w": 300,
+      "h": 56,
       "font": "badge",
       "labelFont": "head",
-      "conn": 1
+      "conn": 1,
+      "color": "fg"
     }
   ]
 }

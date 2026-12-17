@@ -40,7 +40,7 @@ const MAX_LINES = 400, LOG_GAP_MS = 1000;
 const LOOK = { LDM_ACTIVE: 'active', LDM_STANDBY: 'standby', LDM_BRAKE_ONLY: 'standby', LDM_UEBERTRETEN: 'override', LDM_CRITICAL: 'critical' };
 const BARS_LOOK = { LDM_ACTIVE: 'active', LDM_STANDBY: 'standby', LDM_PASSOVER: 'override', LDM_CRITICAL: 'critical' };
 
-const OFF = { on: false, look: 'off', set: null, bars: 0, barsLook: 'off', limit: null, atLimit: false, next: null, nextDist: null, wheel: 'off', hands: false };
+const OFF = { on: false, look: 'off', set: null, bars: 0, barsLook: 'off', limit: null, atLimit: false, next: null, nextDist: null, nextM: null, wheel: 'off', hands: false };
 const WHEEL = { LDM_STW_GREY: 'grey', LDM_STW_GREEN: 'green', LDM_STW_YELLOW: 'yellow', LDM_STW_RED: 'red' };
 let state = OFF, key = 'off', started = false, lastLimit = null, lastLimitAt = 0, lines = 0, lastLog = 0, logWait = null;
 let next = null, nextDist = null, nextAt = 0, slaKey = '', slaLines = 0;
@@ -53,6 +53,14 @@ function distText(d) {
     if (w) return w;
     const n = /^(\d+)(?:_P_(\d+))?_(MILES|KM|M|YARD|FEET)$/.exec(m[1]);
     return n ? n[1] + (n[2] ? '.' + n[2] : '') + ' ' + { MILES: 'miles', KM: 'km', M: 'm', YARD: 'yards', FEET: 'feet' }[n[3]] : m[1].toLowerCase();
+}
+/** distText's words in metres (how near the next sign is), null if it gives none. */
+function metres(t) {
+    if (!t) return null;
+    const w = { 'half a mile': 805, 'a quarter mile': 402, 'three quarters of a mile': 1207 }[t];
+    if (w) return w;
+    const n = /^([\d.]+) (miles|km|m|yards|feet)$/.exec(t);
+    return n ? Math.round(parseFloat(n[1]) * { miles: 1609, km: 1000, m: 1, yards: 0.914, feet: 0.3048 }[n[2]]) : null;
 }
 const subs = [];
 
@@ -81,11 +89,12 @@ function decode(r, now) {
     const on = look !== 'off' || set !== null || wheel !== 'off';
     const nd = next !== null ? nextDist : null;
     // off: still the limits (and the next one) while the car reports them
-    if (!on) return limit === null && next === null ? OFF : Object.assign({}, OFF, { limit, next, nextDist: nd });
-    return { on, look, set, bars, barsLook, limit, atLimit: set !== null && set === limit, next, nextDist: nd, wheel, hands };
+    const nm = metres(nd);
+    if (!on) return limit === null && next === null ? OFF : Object.assign({}, OFF, { limit, next, nextDist: nd, nextM: nm });
+    return { on, look, set, bars, barsLook, limit, atLimit: set !== null && set === limit, next, nextDist: nd, nextM: nm, wheel, hands };
 }
 
-const keyOf = (s) => [s.on ? 'on' : 'off', s.look, s.set, s.bars, s.barsLook, s.limit === null ? '' : s.limit, s.next === null ? '' : s.next, s.wheel, s.hands].join('|');
+const keyOf = (s) => [s.on ? 'on' : 'off', s.look, s.set, s.bars, s.barsLook, s.limit === null ? '' : s.limit, s.next === null ? '' : s.next, s.nextDist, s.wheel, s.hands].join('|');
 const say = (s) => (s.on ? s.look + (s.set !== null ? ', set ' + s.set : ', no set speed') + ', ' + s.bars + ' bars' : 'off') +
     (s.limit !== null ? ', limit ' + s.limit + (s.atLimit ? ' (set to it)' : '') : '') +
     (s.next !== null ? ', next limit ' + s.next + (s.nextDist ? ' in ' + s.nextDist : '') : '') +

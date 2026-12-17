@@ -367,14 +367,14 @@
       "id": "cruise",
       "type": "cruise",
       "class": "content",
-      "z": 12,
-      "x": 1110,
+      "z": 56,
+      "x": 1215,
       "y": 420,
       "w": 240,
       "h": 110,
       "font": "badge",
       "labelFont": "head",
-      "conn": 1
+      "conn": 2
     }
   ]
 }
