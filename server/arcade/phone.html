@@ -228,7 +228,7 @@
   #xses .k { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #3ccf4e; text-transform: uppercase; }
   #xses b { display: block; font-size: 17px; margin: 2px 0 4px; }
   #xss { font-size: 13px; color: #d5ddd6; }
-  #xclu, #xfil { margin-top: 8px; }
+  #xclu, #xfil, #xres { margin-top: 8px; }
   #xstop { margin-top: 8px; background: #c42b1c !important; border-color: #c42b1c !important; }
   #xfind { display: block; width: calc(100% - 32px); box-sizing: border-box; margin: 0 16px 12px; font: inherit; font-size: 15px; padding: 10px 16px; border-radius: 999px; border: 1px solid #2f3a31; background: #151b16; color: #f2f5f2; user-select: text; -webkit-user-select: text; }
   #xlist .xr h3 { margin: 6px 16px 8px; font-size: 16px; font-weight: 800; }
@@ -266,7 +266,7 @@
   <div id="xnote">Asking the car…</div>
   <button id="xretry" style="display:none">Try again</button>
   <div id="xcode"><div>Open <a id="xlink" href="https://www.microsoft.com/link" target="_blank" rel="noopener">microsoft.com/link</a> and enter this code, then sign in with the account that has Game Pass Ultimate:</div><div class="c" id="xc"></div><div><button id="xcopy">Copy the code</button> <button id="xcancel">Cancel</button></div></div>
-  <div id="xses"><div class="bg" id="xsbg"></div><div class="in"><img id="xsimg" alt="" onerror="this.style.visibility='hidden'"><div class="t"><div class="k" id="xsk">On the car</div><b id="xst"></b><div id="xss"></div><button id="xpadb" class="x1" style="display:none">Controller</button> <button id="xpocket" style="display:none">Pocket mode</button> <button id="xclu" style="display:none">Cluster</button> <button id="xfil" style="display:none">Fill</button> <button id="xstop">Stop</button></div></div></div>
+  <div id="xses"><div class="bg" id="xsbg"></div><div class="in"><img id="xsimg" alt="" onerror="this.style.visibility='hidden'"><div class="t"><div class="k" id="xsk">On the car</div><b id="xst"></b><div id="xss"></div><button id="xpadb" class="x1" style="display:none">Controller</button> <button id="xpocket" style="display:none">Pocket mode</button> <button id="xclu" style="display:none">Cluster</button> <button id="xfil" style="display:none">Fill</button> <button id="xres" style="display:none">Quality</button> <button id="xstop">Stop</button></div></div></div>
   <input id="xfind" type="search" placeholder="Search cloud games" autocomplete="off" style="display:none">
   <div id="xlist"></div>
   <div id="xfoot">Unofficial: it signs in the way the open-source Xbox clients do. The car keeps only its sign-in (Sign out removes it).</div>
@@ -751,6 +751,7 @@
       $('xsimg').style.visibility = im ? 'visible' : 'hidden'; if (im) $('xsimg').src = im;
       $('xsbg').style.backgroundImage = im ? 'url("' + im + '")' : 'none';
       $('xpadb').style.display = se.playing ? '' : 'none'; $('xpocket').style.display = se.playing ? '' : 'none'; $('xclu').style.display = se.playing ? '' : 'none'; $('xclu').textContent = 'Cluster: ' + (st.cluster ? 'On' : 'Off'); $('xclu').className = st.cluster ? 'x1' : '';
+      $('xres').style.display = se.playing ? '' : 'none'; $('xres').textContent = 'Quality: ' + (st.res || 1080) + 'p';
       $('xfil').style.display = se.playing ? '' : 'none'; $('xfil').textContent = 'Picture: ' + ({ fill: 'Fill', fit: 'Fit', stretch: 'Stretch' }[st.pmode] || (st.fill === false ? 'Fit' : 'Fill'));
       $('xstop').style.display = (se.ok && !se.playing) || se.err || /^(Stopped|Ended)/.test(se.state || '') ? 'none' : '';
     }
@@ -830,6 +831,7 @@
   $('xmenu').addEventListener('touchstart', function (e) { e.stopPropagation(); }, { passive: true });
   $('xclu').addEventListener('click', function () { send({ t: 'xbox', a: 'cluster', on: !xst.cluster }); });
   $('xfil').addEventListener('click', function () { send({ t: 'xbox', a: 'picture' }); });
+  $('xres').addEventListener('click', function () { send({ t: 'xbox', a: 'res' }); });
   $('xstop').addEventListener('click', function () { send({ t: 'xbox', a: 'stop' }); });
   $('xcopy').addEventListener('click', function () { try { navigator.clipboard.writeText(xst.code || ''); $('xcopy').textContent = 'Copied'; } catch (e) {} });
   /* 0.10.36: the controls over a direct link while an Xbox game streams (the owner's car, Dec 16: 27 ms there and back

@@ -21,6 +21,7 @@
  *                   pad <buttons> <lx> <ly> <rx> <ry> <lt> <rt>   (0.2.2: the controller)
  *                   audio off|opus|pcm   pic W H SX SY SW SH [ms=N] | pic off   (0.2.3: the sound; the cluster's copy)
  *                   (0.2.9: res=720|1080|1440 on the stream line: the picture's size asked of the console)
+ *                   res N [kbps=K]   (0.2.10: a new size asked during the game, and its bitrate) -> {"ev":"res","h","kbps"}
  *                   wide N   (0.2.4: the picture N% as wide, 100-200; also wide=N on the stream line)
  *                   pic ... fmt=yuv   (0.2.5: the cluster's copy as a 4:2:0 atlas, header word 5 = 1)
  * Events: offer, cands, state (the connection's), chan (a data channel opened, or a message on one), video (path,
@@ -104,6 +105,13 @@ static void res_send(int dims) {
         snprintf(b, sizeof b, "{\"horizontal\":%d,\"vertical\":%d,\"preferredWidth\":%d,\"preferredHeight\":%d,\"safeAreaLeft\":0,\"safeAreaTop\":0,\"safeAreaRight\":%d,\"safeAreaBottom\":%d,\"supportsCustomResolution\":true}", w, h, w, h, w, h);
         msg_send("/streaming/characteristics/dimensionschanged", b);
     }
+}
+/* 0.2.10: res N [kbps=K]: a new size asked during the game (the Arcade's Quality button), and its bitrate */
+static void res_cmd(const char *a) {
+    int v = atoi(a); S.res_h = v >= 1440 ? 1440 : v >= 1080 ? 1080 : 720; S.res_sent = 1;
+    const char *k = strstr(a, "kbps="); if (k) S.remb_kbps = (uint32_t)atoi(k + 5);
+    res_send(1); S.need_key = 1;
+    pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"res\",\"h\":%d,\"kbps\":%u}", S.res_h, S.remb_kbps); pthread_mutex_unlock(&ev_mu);
 }
 static void on_track_msg(int id, const char *m, int size, void *u) { }
 #define OUR_SSRC 0x58535452u                       /* 'XSTR' */
@@ -877,6 +885,7 @@ static void stream_cmd(char *l) {
     else if (!strncmp(l, "audio ", 6)) audio_cmd(l + 6);
     else if (!strncmp(l, "pic ", 4)) pic_cmd(l + 4);
     else if (!strncmp(l, "wide ", 5)) wide_cmd(l + 5);
+    else if (!strncmp(l, "res ", 4)) res_cmd(l + 4);
     else if (!strncmp(l, "key", 3)) key_frame("asked");
     else if (!strncmp(l, "stop", 4)) stream_end("stopped");
 }

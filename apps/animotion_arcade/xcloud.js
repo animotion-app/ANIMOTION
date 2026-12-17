@@ -44,6 +44,8 @@ const CLUSTER_FPS = 20;                   // 0.10.32: the cluster's pictures a s
 const CLUSTER_SIZES = [[640, 360], [560, 316], [480, 270], [400, 226], [320, 180]];
 const PMODES = ['fill', 'fit', 'stretch'];
 const PDESC = { fill: 'Fill (the whole screen, its top and bottom cut off)', fit: 'Fit (all of it, its sides blurred)', stretch: 'Stretch (all of it, widened to fill the screen)' };
+/** 0.10.40: the Quality button: the size now, and the next */
+function QBTN(r) { const n = RES[(RES.indexOf(r) + 1) % RES.length]; return ['Quality: ' + r + 'p', 'tap: ' + n + 'p']; }
 const PBTN = { fill: ['Picture: Fill', 'tap: whole picture'], fit: ['Picture: Fit', 'tap: stretch to screen'], stretch: ['Picture: Stretch', 'tap: fill (cut)'] };
 const HMI_LEFT = 84, HMI_HEAD = 80;       // 0.10.27: the HMI's back arrow column and title strip (kit display.js)
 const PIC_W = 320;                       // the small copy of the picture (backdrop, cluster): 320x180 from 1280x720
@@ -119,15 +121,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** The device info Xbox Cloud Gaming's web client sends; Android asks for 720p (windows: 1080p). 0.10.38: hd, the
  *  owner's "is there anywhere we can get a higher resolution" (his log of Dec 17: "the console streams 1920x1080", the
  *  picture 1280x720): the car asks as a Windows browser, as the Better xCloud extension does for its 1080p */
-let wantHd = true;
+let wantRes = 1080;                               // 0.10.40: 720, 1080 or 1440 (the setting xboxRes and the Quality button)
+const RES = [720, 1080, 1440];
+const RES_KBPS = { 720: [6000, 10000], 1080: [8000, 12000], 1440: [14000, 20000] };   // [smooth, sharpest]
 function deviceInfo() {
-    if (wantHd) {
+    if (wantRes >= 1080) {
         return JSON.stringify({
             appInfo: { env: { clientAppId: 'www.xbox.com', clientAppType: 'browser', clientAppVersion: '26.1.97', clientSdkVersion: '10.3.7', httpEnvironment: 'prod', sdkInstallId: '' } },
             dev: {
                 hw: { make: 'Microsoft', model: 'unknown', sdktype: 'web' },
                 os: { name: 'windows', ver: '22631.2715', platform: 'desktop' },
-                displayInfo: { dimensions: { widthInPixels: 1920, heightInPixels: 1080 }, pixelDensity: { dpiX: 1, dpiY: 1 } },
+                displayInfo: { dimensions: wantRes >= 1440 ? { widthInPixels: 2560, heightInPixels: 1440 } : { widthInPixels: 1920, heightInPixels: 1080 }, pixelDensity: { dpiX: 1, dpiY: 1 } },
                 browser: { browserName: 'chrome', browserVersion: '131.0' }
             }
         });
@@ -165,7 +169,7 @@ class XCloud {
     }
     _save() { try { fs.writeFileSync(this.file, JSON.stringify(this.saved), { mode: 0o600 }); } catch (e) { this.log.warn('xbox: could not keep the sign-in: ' + e.message); } }
     _set(o) { Object.assign(this.st, o); this._push(); }
-    _push() { if (this.session) this.st.sid = this.session.titleId; this.st.cluster = !!this.clusterOn; this.st.fill = !!this.fill; this.st.pmode = this.pmode; this.watchers.forEach((p) => this.arcade.api.send(p, { t: 'xbox', st: this.st })); this.arcade.redraw && this.arcade.redraw(); }
+    _push() { if (this.session) this.st.sid = this.session.titleId; this.st.cluster = !!this.clusterOn; this.st.fill = !!this.fill; this.st.pmode = this.pmode; this.st.res = this.res || this._resSetting(); this.watchers.forEach((p) => this.arcade.api.send(p, { t: 'xbox', st: this.st })); this.arcade.redraw && this.arcade.redraw(); }
     _say(note) { this.log.info('xbox: ' + note); this._set({ note }); }
 
     /** a phone's message */
@@ -183,6 +187,7 @@ class XCloud {
         if (a === 'cluster') { this.toggleCluster(m.on); return; }
         if (a === 'fill') { this.toggleFill(m.on); return; }
         if (a === 'picture') { this.setPicture(); return; }
+        if (a === 'res') { this.setRes(); return; }      // 0.10.40: the phone's Quality button
     }
 
     /* ---------------- step 1: signing in ---------------- */
@@ -412,12 +417,12 @@ class XCloud {
         const ses = this.session = { id: '', path: '', title: g.n, titleId: id, state: 'Asking', at: Date.now() };
         this.arcade.view = 'xcloud';
         this._set({ session: { title: ses.title, state: 'Asking Xbox for a console…' } });
-        wantHd = !(this.arcade.ctx.settings && this.arcade.ctx.settings.get('xboxHd') === false);
-        this.log.info('xbox: asking for ' + (wantHd ? '1080p' : '720p'));
+        wantRes = this._resSetting(); this.res = wantRes;
+        this.log.info('xbox: asking for ' + wantRes + 'p');
         try {
             const r = await this._gs('POST', '/v5/sessions/cloud/play', {
                 clientSessionId: '', titleId: id, systemUpdateGroup: '', fallbackRegionNames: [], serverId: '',
-                settings: { nanoVersion: 'V3;WebrtcTransport.dll', enableOptionalDataCollection: false, enableTextToSpeech: false, highContrast: 0, locale: 'en-GB', useIceConnection: false, timezoneOffsetMinutes: -new Date().getTimezoneOffset(), sdkType: 'web', osName: wantHd ? 'windows' : 'android' }
+                settings: { nanoVersion: 'V3;WebrtcTransport.dll', enableOptionalDataCollection: false, enableTextToSpeech: false, highContrast: 0, locale: 'en-GB', useIceConnection: false, timezoneOffsetMinutes: -new Date().getTimezoneOffset(), sdkType: 'web', osName: wantRes >= 1080 ? 'windows' : 'android' }
             });
             if (r.status < 200 || r.status > 299 || !r.body || !r.body.sessionPath) throw fail('starting the game', r);
             ses.id = r.body.sessionId; ses.path = '/' + r.body.sessionPath.replace(/^\//, '');
@@ -535,11 +540,12 @@ class XCloud {
                     // 0.10.29: the rate asked of the console (REMB): Smooth 6 Mbit/s (fewer packets lost on a phone's
                     // hotspot, where the car's log of Dec 16 lost 300-460 in bursts), else 10
                     const smooth = !(this.arcade.ctx.settings && this.arcade.ctx.settings.get('xboxSmooth') === false);
-                    st.kbps = wantHd ? (smooth ? 8000 : 12000) : (smooth ? 6000 : 10000);     // (0.10.38: more for 1080p)
+                    st.kbps = RES_KBPS[wantRes][smooth ? 0 : 1];     // (0.10.38: more for 1080p; 0.10.40: 1440p)
+                    st.res = wantRes; st.startRes = wantRes;
                     this.log.info('xbox: asking for ' + st.kbps / 1000 + ' Mbit/s at most (' + (smooth ? 'Smooth' : 'Sharp') + ')');
                     // (Stretch from the first frame: the app's part of the full-screen layout, 1836x640)
                     if (this.pmode === 'stretch') st.wideAsk = Math.round((1920 - HMI_LEFT) / (720 - HMI_HEAD) / (16 / 9) * 100);
-                    s.write('stream' + (nv12 ? ' nv12' : '') + (stun ? ' stun=' + stun : '') + ' kbps=' + st.kbps + ' res=' + (wantHd ? 1080 : 720) + (st.wideAsk ? ' wide=' + st.wideAsk : '') + '\n');   // (0.10.39: the size asked of the console)
+                    s.write('stream' + (nv12 ? ' nv12' : '') + (stun ? ' stun=' + stun : '') + ' kbps=' + st.kbps + ' res=' + wantRes + (st.wideAsk ? ' wide=' + st.wideAsk : '') + '\n');   // (0.10.39: the size asked of the console)
                 });
             });
             s.on('data', (d) => {
@@ -573,16 +579,18 @@ class XCloud {
             if (m.state === 'failed' || m.state === 'closed' || m.state === 'disconnected') finish(new Error('the connection to the console ' + m.state));
             break;
         case 'chan': this.log.info('xbox: channel ' + m.name + ': ' + (m.open ? 'open' : m.server ? 'the console streams ' + m.server : String(m.text || '').slice(0, 200))); break;
+        case 'res': this.log.info('xbox: asked the console for ' + m.h + 'p during the game (' + m.kbps + ' kbit/s at most)'); break;
         case 'decoder': this.log.info('xbox: decoder ' + m.dec + (m.note ? ' (' + m.note + ')' : '')); break;
         case 'video':
             if (st.vid) {                          // 0.10.31: a new size (widened, or the console's): the same file
                 st.vid.w = m.w; st.vid.h = m.h; st.vid.sw = m.sw; st.vid.sh = m.sh;
-                this.log.info('xbox: the picture now ' + m.w + 'x' + m.h + (m.sw && m.sw !== m.w ? ' (' + m.sw + 'x' + m.sh + ' widened)' : ''));
+                this.log.info('xbox: the picture now ' + m.w + 'x' + m.h + (m.sw && m.sw !== m.w ? ' (' + m.sw + 'x' + m.sh + ' widened)' : '') + (st.res ? ' (' + st.res + 'p asked)' : ''));
+                if (st.resAt && Math.abs((m.sh || m.h) - st.res) <= 8) { this.log.info('xbox: the console followed: ' + st.res + 'p after ' + ((Date.now() - st.resAt) / 1000).toFixed(1) + ' s'); st.resAt = 0; }
                 break;
             }
             st.vid = m;
             this.log.info('xbox: the picture: ' + m.w + 'x' + m.h + ', ' + m.dec + ' decoder, ' + m.after + ' s after the offer');
-            { const srcH = m.sh || m.h, askH = wantHd ? 1080 : 720; if (srcH > askH + 8) this._sayOnce('toobig', 'xbox: the console sends ' + (m.sw || m.w) + 'x' + srcH + ' though ' + askH + 'p was asked (0.10.39 asks for it at the start and at the first picture)'); }
+            { const srcH = m.sh || m.h, askH = st.res || wantRes; if (srcH > askH + 8) this._sayOnce('toobig', 'xbox: the console sends ' + (m.sw || m.w) + 'x' + srcH + ' though ' + askH + 'p was asked (0.10.39 asks for it at the start and at the first picture)'); }
             R.setVideo(XVID, m.path);
             this.arcade.view = 'xcloud';
             this._set({ session: { title: ses.title, state: 'Playing on the car\'s screen: your phone is the controller and the speaker.', ok: true, playing: true } });
@@ -869,6 +877,35 @@ class XCloud {
         st.padLine = line; st.pads = (st.pads || 0) + 1;
         try { st.sock.write(line + '\n'); } catch (e) { /* gone */ }
     }
+    /** 0.10.40: the picture size from the setting xboxRes ('720', '1080', '1440'; before it, xboxHd false: 720) */
+    _resSetting() {
+        const g = (k) => { try { return this.arcade.ctx.settings && this.arcade.ctx.settings.get(k); } catch (e) { return undefined; } };
+        const r = parseInt(g('xboxRes'), 10);
+        if (RES.indexOf(r) >= 0) return r;
+        return g('xboxHd') === false ? 720 : 1080;
+    }
+    /** 0.10.40 (the owner: "can we have a toggable option to switch through resolutions"): the Quality button, 720p ->
+     *  1080p -> 1440p -> 720p (or the one named). Kept as the setting; during a game the helper asks the console for it
+     *  at once (VideoPreference and userRequestedResolutionUpdate), and the log says whether the console follows. A
+     *  game started at 720p asks as an Android browser, which Xbox may keep at 720p until the next game. */
+    setRes(res) {
+        const cur = this.res || this._resSetting();
+        const next = RES.indexOf(res) >= 0 ? res : RES[(RES.indexOf(cur) + 1) % RES.length];
+        this.res = next;
+        try { if (this.arcade.ctx.settings && this.arcade.ctx.settings.set) this.arcade.ctx.settings.set('xboxRes', String(next)); } catch (e) { /* kept for now */ }
+        const st = this.session && this.session.st;
+        if (st && st.sock && st.vid) {
+            const smooth = !(this.arcade.ctx.settings && this.arcade.ctx.settings.get('xboxSmooth') === false);
+            st.res = next; st.resAt = Date.now(); st.kbps = RES_KBPS[next][smooth ? 0 : 1]; wantRes = next;
+            try { st.sock.write('res ' + next + ' kbps=' + st.kbps + '\n'); } catch (e) { /* gone */ }
+            if (st.startRes === 720 && next > 720) this.log.info('xbox: quality ' + next + 'p: this game started at 720p (as Android), so Xbox may keep 720p until the next game');
+            const at = st.resAt, hNow = () => st.vid.sh || st.vid.h;
+            if (Math.abs(hNow() - next) <= 8) { st.resAt = 0; this.log.info('xbox: the console already sends ' + next + 'p'); }
+            else setTimeout(() => { if (this.session && this.session.st === st && st.resAt === at && Math.abs(hNow() - next) > 8) { this.log.info('xbox: the console kept ' + (st.vid.sw || st.vid.w) + 'x' + (st.vid.sh || st.vid.h) + ' 10 s after ' + next + 'p was asked (it takes effect from the next game)'); st.resAt = 0; } }, 10000);
+        } else this.log.info('xbox: quality ' + next + 'p (from the next game)');
+        this.ovUntil = Date.now() + 4000;
+        this._push();
+    }
     /** the game on the cluster: on/off from the car's screen or the phone (starts as the "Xbox game on the cluster" setting) */
     toggleFill(on) { this.setPicture(on == null ? null : on ? 'fill' : 'fit'); }
     /** Fill -> Fit -> Stretch -> Fill (or the one named) */
@@ -978,7 +1015,7 @@ class XCloud {
             cv.roundRect(28, top + 26, 80, 28, 14, '#107c10');
             cv.text('XBOX', 68, top + 46, 17, '#ffffff', A.T({ font: 'bold', align: 'center' }));
             let t = String(this.session.title || '');
-            while (t.length > 4 && cv.textWidth(t, 26, A.T({ font: 'bold' })) > 560) t = t.slice(0, -2);
+            while (t.length > 4 && cv.textWidth(t, 26, A.T({ font: 'bold' })) > 420) t = t.slice(0, -2);
             if (t !== String(this.session.title || '')) t += '…';
             cv.text(t, 124, top + 36, 26, '#ffffff', A.T({ font: 'bold' }));
             const s = sv.stats;
@@ -989,6 +1026,7 @@ class XCloud {
                 if (sub) cv.text(sub, x + w / 2, top + 58, 15, '#d7ffd9', A.T({ align: 'center' }));
                 cv.target(x, top + 10, w, bh - 4, run, key, 18);
             };
+            B(568, 180, QBTN(this.res || this._resSetting())[0], QBTN(this.res || this._resSetting())[1], '#1a201b', () => this.setRes(), 'xcloud:res');
             B(764, 180, 'Adjust screen', 'size and place', '#1a201b', () => { this.adjusting = true; }, 'xcloud:adjust');
             B(960, 180, PBTN[this.pmode][0], PBTN[this.pmode][1], '#1a201b', () => this.setPicture(), 'xcloud:fill');
             B(1156, 180, 'Cluster', this.clusterOn ? 'On' : 'Off', this.clusterOn ? '#107c10' : '#1a201b', () => { this.toggleCluster(); this.ovUntil = Date.now() + 4000; }, 'xcloud:cluster');
@@ -1024,6 +1062,7 @@ function sideControls(cv, A, sv) {
     B(top + 6, PBTN[this.pmode][0], PBTN[this.pmode][1], '#000000a0', () => this.setPicture(), 'xcloud:fill');
     B(top + 6 + bh + gap, 'Cluster', this.clusterOn ? 'On' : 'Off', this.clusterOn ? '#107c10' : '#000000a0', () => this.toggleCluster(), 'xcloud:cluster');
     B(top + 6 + 2 * (bh + gap), 'Adjust screen', 'size and place', '#000000a0', () => { this.adjusting = true; }, 'xcloud:adjust');
+    B(top + 6 + 3 * (bh + gap), QBTN(this.res || this._resSetting())[0], QBTN(this.res || this._resSetting())[1], '#000000a0', () => this.setRes(), 'xcloud:res');
     B(bottom - bh, 'Stop', '', '#c42b1c', () => this.stop('Stop pressed on the screen'), 'xcloud:stop');
 }
 function sdpSummary(sdp) {

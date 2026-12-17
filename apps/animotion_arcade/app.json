@@ -2,7 +2,7 @@
   "id": "animotion_arcade",
   "title": "ANIMOTION Arcade",
   "description": "Party games on your BMW's centre screen while you're parked, with everyone's phone as the controller. Scan the code to join, up to four players: Kart Racer, Sumo Bumpers, Draw & Guess, Mini Golf, Four in a Row and Tank Duel, and a Retro section for your own NES, Game Boy, Game Boy Advance, SNES, Master System and Game Gear games (none included). While you play, your cluster shows the game and the scores, and the head-up display the score and the big moments (each can be switched off). Games pause as soon as the car moves. Development build: test branch only.",
-  "version": "0.10.39",
+  "version": "0.10.40",
   "internet": true,
   "maxDiskUsage": 335544320,
   "vendor": "custom",
@@ -75,14 +75,28 @@
       "default": true
     },
     {
-      "key": "xboxHd",
-      "label": "Xbox stream in 1080p (sharper; more mobile data) rather than 720p",
-      "type": "bool",
-      "default": true
+      "key": "xboxRes",
+      "label": "Xbox picture size (also the Quality button while playing)",
+      "type": "choice",
+      "default": "1080",
+      "options": [
+        [
+          "720",
+          "720p (least data, steadiest)"
+        ],
+        [
+          "1080",
+          "1080p (sharper)"
+        ],
+        [
+          "1440",
+          "1440p (Game Pass Ultimate, some games; most data)"
+        ]
+      ]
     },
     {
       "key": "xboxSmooth",
-      "label": "Xbox stream: smooth (6 Mbit/s, 8 in 1080p) rather than sharpest (10, 12 in 1080p)",
+      "label": "Xbox stream: smooth (6 Mbit/s; 8 in 1080p, 14 in 1440p) rather than sharpest (10; 12, 20)",
       "type": "bool",
       "default": true
     },
