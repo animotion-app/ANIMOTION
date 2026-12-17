@@ -536,6 +536,9 @@ const MAX_CONN = 4;              // connections a layout may ask for ("conn"): 3
 // The map (Waze on Cluster, 1088x480) where "start panel" put it on the panel, BMW's own map view (the calibration
 // theme's window): the themes' windows were drawn around it, so a hosted map shows that same part, 1:1 where it fits.
 const MAP_SLOT = [416, 120, 1088, 480];
+// Waze's car arrow in its map: about this many rows down its 480, in the middle across (the owner's photos, Dec 17 2026: the
+// 300 x 300 window over rows 126..426 had it 240 rows down); and where a window shows it, this far down (the road ahead above)
+const MAP_ARROW_Y = 366, MAP_ARROW_AT = 0.6;
 const PIXEL_BYTES = 16 * 1024 * 1024;   // cluster-render's pixel memory for every app's images together (CompositorLimits.pixel_bytes)
 const SHEET_AREA_FRAC = 4;       // the first sheet size limit: 1/4 of the target area (see the header)
 const POOF_MS = 700;             // the Mario ghosts' puff when the map opens or closes
@@ -2044,10 +2047,11 @@ class HudApp {
         r.src_h = Math.min(MAP_SLOT[3], Math.round(r.h / k));
         const clamp = (v, hi) => Math.max(0, Math.min(hi, Math.round(v)));
         r.src_x = clamp((MAP_SLOT[2] - r.src_w) / 2, MAP_SLOT[2] - r.src_w);
-        r.src_y = clamp(r.y + r.h / 2 - MAP_SLOT[1] - r.src_h / 2, MAP_SLOT[3] - r.src_h);
-        // "centre": the map's middle up and down too, wherever the window is (One Piece Gear 5's, low on the right, showed
-        // the map's bottom rows: the owner, Dec 16 2026, "make sure waze is central in the box")
-        if (mw && mw.centre) r.src_y = clamp((MAP_SLOT[3] - r.src_h) / 2, MAP_SLOT[3] - r.src_h);
+        // up and down: the map's rows that put Waze's arrow (MAP_ARROW_Y rows down its 480) MAP_ARROW_AT of the way down the
+        // window, as near as its rows allow, in every theme (the owner, Dec 17 2026: "make sure the waze window is aligned
+        // for all new clusters"; the rows under the window or the map's middle ("centre", Gear 5's) had put the arrow from
+        // 64 % down (One Piece Luffy) to 96 % (Mario), half off the window)
+        r.src_y = clamp(MAP_ARROW_Y - MAP_ARROW_AT * r.src_h, MAP_SLOT[3] - r.src_h);
         // "srcY": the map's rows from there ("bottom": its lowest), for a window high on the panel whose rows under it miss
         // the car: Waze draws its arrow about 366 rows down its 480 (One Piece Luffy's scroll, 160 rows down the panel,
         // showed rows 40..360 and no arrow: the owner, Dec 17 2026, "my waze icon is off the page")
