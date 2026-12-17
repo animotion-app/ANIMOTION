@@ -11,6 +11,7 @@
  */
 const G = require('./kit/gauges');
 const R = require('./kit/record');
+const { listSheet } = require('./kit/sheet');
 const Car = require('./kit/car');
 const qr = require('./qr');
 const A = require('./art');
@@ -384,6 +385,16 @@ class Arcade {
         cv.blit(L, 0, 0);
     }
 
+    /** 0.10.44: every setting, on the kit's settings page over the Arcade (Done closes it) */
+    openSettings() {
+        const d = this.ctx.display, spec = this.ctx.spec || {};
+        try {
+            const sh = listSheet(this.ctx.settings, 'Settings', { version: spec.version });
+            sh.settings = true;
+            if (d && d.openSheet && d.openSheet(sh)) { this.log.info('arcade: settings opened'); return; }
+            this.log.warn('arcade: settings: the page could not be shown now');
+        } catch (e) { this.log.warn('arcade: settings: ' + e.message); }
+    }
     _lobby(cv, box) {
         this._bg(cv);
         const lx = box.x + 16, lw = 1000;
@@ -399,6 +410,12 @@ class Arcade {
             cv.target(tx, box.y + 14, w, 42, () => this.section_(id), 'arc:tab:' + id, 21);
             tx += w + 12;
         });
+        // 0.10.44: the settings, here (the owner: "can't see settings": the Arcade has no HMI settings button), as the
+        // kit's settings page drawn over this one
+        { const w = cv.textWidth('SETTINGS', 19, A.T({ font: 'bold' })) + 44;
+          cv.roundRect(tx, box.y + 14, w, 42, 21, '#24184a'); cv.strokeRoundRect(tx, box.y + 14, w, 42, 21, 1.5, '#4a3a7a');
+          cv.text('SETTINGS', tx + w / 2, box.y + 42, 19, A.C.dim, A.T({ font: 'bold', align: 'center' }));
+          cv.target(tx, box.y + 14, w, 42, () => this.openSettings(), 'arc:settings', 21); }
         const gy = box.y + 76;
         if (this.section === 'cloud') {
             // 0.10.28: the whole width; the room as a pill top right (its QR on a tap: phones still join to play)

@@ -351,7 +351,10 @@ class XCloud {
                 if (sg.status === 200 && Array.isArray(sg.body)) sg.body.forEach((x) => { if (x && x.id) passIds.add(x.id); });
                 else this.log.warn('xbox: Game Pass\'s list: HTTP ' + sg.status);
             } catch (e) { this.log.warn('xbox: Game Pass\'s list: ' + e.message); }
-            const how = (d, own) => !own ? 'buy' : passIds.has(d.productId) ? 'pass' : d.isFreeInStore && !d.hasEntitlement ? 'free' : passIds.size ? 'owned' : 'play';
+            // 0.10.44: also Xbox's own word per game (the car's log: programs ["GPULTIMATE", ...] and the account's
+            // userSubscriptions ["XGPULTIMATE", ...]): in Game Pass when one of its programs is one of the account's
+            const viaSub = (d) => { const subs = (d.userSubscriptions || []).map(String); return (d.programs || []).some((p) => subs.indexOf('X' + p) >= 0 || subs.indexOf(String(p)) >= 0); };
+            const how = (d, own) => !own ? 'buy' : passIds.has(d.productId) || viaSub(d) ? 'pass' : d.isFreeInStore && !d.hasEntitlement ? 'free' : 'owned';
             if (!this._saidFields && titles[0]) {     // (once: what Xbox says of a game, to check the rule on the car)
                 this._saidFields = 1; const d = titles[0].details;
                 this.log.info('xbox: a game\'s details: ' + JSON.stringify({ programs: d.programs, userPrograms: d.userPrograms, userSubscriptions: d.userSubscriptions }).slice(0, 300));
