@@ -18,7 +18,7 @@
  *
  * Step 2, a game. The cloud games (the region's /v2/titles: the account's own, Game Pass Ultimate's) with their names
  * and pictures from catalog.gamepass.com, the recently played first (/v2/titles/mru); the phone lists and searches them.
- * Playing one: POST /v5/sessions/cloud/play (720p: the car's decoder test was at 720p), then its state every second:
+ * Playing one: POST /v5/sessions/cloud/play (1080p as a Windows browser, 0.10.38; 720p as Android with the setting off), then its state every second:
  * Provisioning, WaitingForResources (the queue: /v1/waittime/<title>), ReadyToConnect (the session then needs the
  * account's Xbox transfer token: POST .../connect), Provisioned: a console is ready to stream. Step 3 (the picture,
  * sound and controls over WebRTC, in the video helper) starts from there; until it exists the session is ended at once
@@ -116,8 +116,22 @@ async function reqRead(what, method, host, p, headers, body, tries, idleMs, log)
 const fail = (what, r) => new Error(what + ': HTTP ' + r.status + (r.body && typeof r.body === 'object' ? ' ' + (r.body.error_description || r.body.error || r.body.message || r.body.XErr || JSON.stringify(r.body).slice(0, 160)) : r.body ? ' ' + String(r.body).slice(0, 160) : ''));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** The device info Xbox Cloud Gaming's web client sends; Android asks for 720p (windows: 1080p) */
+/** The device info Xbox Cloud Gaming's web client sends; Android asks for 720p (windows: 1080p). 0.10.38: hd, the
+ *  owner's "is there anywhere we can get a higher resolution" (his log of Dec 17: "the console streams 1920x1080", the
+ *  picture 1280x720): the car asks as a Windows browser, as the Better xCloud extension does for its 1080p */
+let wantHd = true;
 function deviceInfo() {
+    if (wantHd) {
+        return JSON.stringify({
+            appInfo: { env: { clientAppId: 'www.xbox.com', clientAppType: 'browser', clientAppVersion: '26.1.97', clientSdkVersion: '10.3.7', httpEnvironment: 'prod', sdkInstallId: '' } },
+            dev: {
+                hw: { make: 'Microsoft', model: 'unknown', sdktype: 'web' },
+                os: { name: 'windows', ver: '22631.2715', platform: 'desktop' },
+                displayInfo: { dimensions: { widthInPixels: 1920, heightInPixels: 1080 }, pixelDensity: { dpiX: 1, dpiY: 1 } },
+                browser: { browserName: 'chrome', browserVersion: '131.0' }
+            }
+        });
+    }
     return JSON.stringify({
         appInfo: { env: { clientAppId: 'www.xbox.com', clientAppType: 'browser', clientAppVersion: '26.1.97', clientSdkVersion: '10.3.7', httpEnvironment: 'prod', sdkInstallId: '' } },
         dev: {
@@ -398,10 +412,12 @@ class XCloud {
         const ses = this.session = { id: '', path: '', title: g.n, titleId: id, state: 'Asking', at: Date.now() };
         this.arcade.view = 'xcloud';
         this._set({ session: { title: ses.title, state: 'Asking Xbox for a console…' } });
+        wantHd = !(this.arcade.ctx.settings && this.arcade.ctx.settings.get('xboxHd') === false);
+        this.log.info('xbox: asking for ' + (wantHd ? '1080p' : '720p'));
         try {
             const r = await this._gs('POST', '/v5/sessions/cloud/play', {
                 clientSessionId: '', titleId: id, systemUpdateGroup: '', fallbackRegionNames: [], serverId: '',
-                settings: { nanoVersion: 'V3;WebrtcTransport.dll', enableOptionalDataCollection: false, enableTextToSpeech: false, highContrast: 0, locale: 'en-GB', useIceConnection: false, timezoneOffsetMinutes: -new Date().getTimezoneOffset(), sdkType: 'web', osName: 'android' }
+                settings: { nanoVersion: 'V3;WebrtcTransport.dll', enableOptionalDataCollection: false, enableTextToSpeech: false, highContrast: 0, locale: 'en-GB', useIceConnection: false, timezoneOffsetMinutes: -new Date().getTimezoneOffset(), sdkType: 'web', osName: wantHd ? 'windows' : 'android' }
             });
             if (r.status < 200 || r.status > 299 || !r.body || !r.body.sessionPath) throw fail('starting the game', r);
             ses.id = r.body.sessionId; ses.path = '/' + r.body.sessionPath.replace(/^\//, '');
@@ -519,7 +535,7 @@ class XCloud {
                     // 0.10.29: the rate asked of the console (REMB): Smooth 6 Mbit/s (fewer packets lost on a phone's
                     // hotspot, where the car's log of Dec 16 lost 300-460 in bursts), else 10
                     const smooth = !(this.arcade.ctx.settings && this.arcade.ctx.settings.get('xboxSmooth') === false);
-                    st.kbps = smooth ? 6000 : 10000;
+                    st.kbps = wantHd ? (smooth ? 8000 : 12000) : (smooth ? 6000 : 10000);     // (0.10.38: more for 1080p)
                     this.log.info('xbox: asking for ' + st.kbps / 1000 + ' Mbit/s at most (' + (smooth ? 'Smooth' : 'Sharp') + ')');
                     // (Stretch from the first frame: the app's part of the full-screen layout, 1836x640)
                     if (this.pmode === 'stretch') st.wideAsk = Math.round((1920 - HMI_LEFT) / (720 - HMI_HEAD) / (16 / 9) * 100);
@@ -575,7 +591,10 @@ class XCloud {
         case 'stats':
             st.stats = m;
             if (st.n % 5 === 0) this._sndLog(st);
-            if (st.n++ % 5 === 0) this.log.info('xbox: stream ' + m.fps + ' fps, ' + m.kbps + ' kbit/s, ' + m.ms + ' ms a frame, lost ' + m.lost + ' (re-sent ' + (m.resent || 0) + '), dropped ' + m.dropped + (m.qdrop ? ', queue full ' + m.qdrop : '') + (m.reports != null ? ', ' + m.reports + ' frame reports to the console' : '') + (m.apk != null ? ', sound ' + m.apk + ' packets (lost ' + m.alost + ')' : '') + (m.pics ? ', ' + m.pics + ' cluster pictures' : '') + (st.via ? ', controls ' + st.via.direct + ' direct / ' + st.via.room + ' through the room' + (st.stale ? ' (' + st.stale + ' late ones left out)' : '') : ''));
+            // 0.10.38: the helper held up (the owner's log of Dec 17 13:20: 740 packets thrown away while he switched the
+            // picture's modes, no stats for 20 s): said at once, whichever 2 s it was in
+            if (m.stall >= 250 || m.qnow > 0) this.log.warn('xbox: the helper held up: its slowest step ' + Math.round(m.stall || 0) + ' ms (' + (m.stall_in || '?') + ')' + (m.qnow ? ', ' + m.qnow + ' packets thrown away (queue full)' : '') + ', the picture ' + m.w + 'x' + m.h);
+            if (st.n++ % 5 === 0) this.log.info('xbox: stream ' + m.fps + ' fps, ' + m.kbps + ' kbit/s, ' + m.ms + ' ms a frame, lost ' + m.lost + ' (re-sent ' + (m.resent || 0) + '), dropped ' + m.dropped + (m.qnow != null ? (m.qnow ? ', queue full ' + m.qnow : '') : m.qdrop ? ', queue full ' + m.qdrop : '') + (m.stall >= 60 ? ', slowest step ' + m.stall + ' ms (' + m.stall_in + ')' : '') + (m.reports != null ? ', ' + m.reports + ' frame reports to the console' : '') + (m.apk != null ? ', sound ' + m.apk + ' packets (lost ' + m.alost + ')' : '') + (m.pics ? ', ' + m.pics + ' cluster pictures' : '') + (st.via ? ', controls ' + st.via.direct + ' direct / ' + st.via.room + ' through the room' + (st.stale ? ' (' + st.stale + ' late ones left out)' : '') : ''));
             if (st.n % 5 === 1) { st.via = null; st.stale = 0; }
             if (Date.now() - st.at < 15000 || m.dropped) this.arcade.redraw && this.arcade.redraw();
             break;

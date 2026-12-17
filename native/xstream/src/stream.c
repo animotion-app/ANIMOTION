@@ -52,6 +52,8 @@ static struct {
     int amode; rtp_pkt *aq; int aqh, aqt, a_have; uint16_t a_next; long a_pkts, a_lost, a_out;
     int pic_w, pic_h, pic_sx, pic_sy, pic_sw, pic_sh, pic_ms, pic_yuv; double pic_at; long pics;
     int wide, sw;                                 /* 0.2.4: the picture widened (percent; 0 or 100 none), the decoder's width */
+    int sh;                                       /* 0.2.8: the decoder's height (a 1080p Stretch is squashed: fewer rows) */
+    double loop_max; const char *loop_what; int qdrop_was;   /* 0.2.8: the loop's slowest step since the last stats, and what it was */
 } S;
 static void on_video(int id, const char *m, int size, void *u);
 static const char *DC_NAMES[4] = { "chat", "control", "input", "message" };
@@ -531,6 +533,40 @@ static void widen(const vfile *a, vfile *b) {
         }
     }
 }
+/* 0.2.8: a tall picture (1080p) is made wide by fewer rows instead (each row from two, linear): the same shape as
+ * widening it, fewer pixels to write (1920x671 in place of 3090x1080, which the renderer couldn't take anyway), and
+ * no less sharp on the car (the app's part of the screen is 640 rows). Used while the rows stay at 640 or more. */
+static int *sq_i; static uint16_t *sq_f; static int sq_for, sq_to;
+static void sq_make(int sh, int H) {
+    if (sq_for == sh && sq_to == H) return;
+    free(sq_i); free(sq_f); sq_i = malloc(sizeof(int) * H); sq_f = malloc(sizeof(uint16_t) * H);
+    for (int y = 0; y < H; y++) {
+        long p = H > 1 ? (long)y * (sh - 1) * 65536L / (H - 1) : 0;
+        int i = (int)(p >> 16); if (i >= sh - 1) { i = sh - 2 < 0 ? 0 : sh - 2; p = (long)i * 65536L + 65535; }
+        sq_i[y] = i; sq_f[y] = (uint16_t)(p & 0xffff);
+    }
+    sq_for = sh; sq_to = H;
+}
+static void row_mix(const uint8_t *a, const uint8_t *b, uint8_t *o, int n, unsigned f) {
+    unsigned g = f >> 8, h = 256 - g;                  /* 8-bit weights: the loop vectorizes */
+    for (int x = 0; x < n; x++) o[x] = (uint8_t)((a[x] * h + b[x] * g) >> 8);
+}
+static void squash(const vfile *a, vfile *b) {
+    int w = a->w, sh = a->h, H = b->h;
+    sq_make(sh, H);
+    for (int y = 0; y < H; y++) { const uint8_t *r = a->buf + (size_t)sq_i[y] * w; row_mix(r, r + w, b->buf + (size_t)y * w, w, sq_f[y]); }
+    const uint8_t *sc = a->buf + (size_t)w * sh; uint8_t *oc = b->buf + (size_t)w * H;
+    sq_make(sh / 2, H / 2);
+    if (a->nv12) {
+        for (int y = 0; y < H / 2; y++) { const uint8_t *r = sc + (size_t)sq_i[y] * w; row_mix(r, r + w, oc + (size_t)y * w, w, sq_f[y]); }
+    } else {
+        for (int pl = 0; pl < 2; pl++) {
+            const uint8_t *P = sc + (size_t)pl * (w / 2) * (sh / 2); uint8_t *Q = oc + (size_t)pl * (w / 2) * (H / 2);
+            for (int y = 0; y < H / 2; y++) { const uint8_t *r = P + (size_t)sq_i[y] * (w / 2); row_mix(r, r + w / 2, Q + (size_t)y * (w / 2), w / 2, sq_f[y]); }
+        }
+    }
+    sq_make(sh, H);                                    /* (back to the luma's table for the next frame) */
+}
 static void wide_cmd(const char *a) {
     int v = atoi(a);
     if (v < 100) v = 100;
@@ -541,24 +577,26 @@ static void wide_cmd(const char *a) {
 
 static void show_frame(void) {
     if (!S.d.w || !S.d.h) return;
-    int sw = S.d.w & ~1, oh = S.d.h & ~1, ow = wide_of(S.d.w);
-    if (!S.v_open || S.w != ow || S.h != oh || S.sw != sw) {
+    int sw = S.d.w & ~1, sh = S.d.h & ~1, oh = sh, ow = wide_of(S.d.w);
+    int sq = S.wide > 100 && (long)sh * 100 / S.wide >= 640;       /* 0.2.8: tall enough: fewer rows in place of wider */
+    if (sq) { ow = sw; oh = (int)((long)sh * 100 / S.wide) & ~1; }
+    if (!S.v_open || S.w != ow || S.h != oh || S.sw != sw || S.sh != sh) {
         if (S.v_open) vf_close(&S.v);
         if (vf_open(&S.v, frames_path, ow, oh, S.nv12) < 0) { pthread_mutex_lock(&ev_mu); ev_error("the frame file"); pthread_mutex_unlock(&ev_mu); return; }
-        S.v_open = 1; S.w = ow; S.h = oh; S.sw = sw;
-        pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"video\",\"path\":\"%s\",\"w\":%d,\"h\":%d,\"sw\":%d,\"sh\":%d,\"dec\":\"%s\",\"after\":%.1f}", frames_path, S.w, S.h, sw, oh, S.d.name, now_s() - S.t0); pthread_mutex_unlock(&ev_mu);
+        S.v_open = 1; S.w = ow; S.h = oh; S.sw = sw; S.sh = sh;
+        pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"video\",\"path\":\"%s\",\"w\":%d,\"h\":%d,\"sw\":%d,\"sh\":%d,\"dec\":\"%s\",\"after\":%.1f}", frames_path, S.w, S.h, sw, sh, S.d.name, now_s() - S.t0); pthread_mutex_unlock(&ev_mu);
     }
     vfile *src = &S.v;
-    if (ow == sw) S.d.show(&S.d, &S.v);
+    if (ow == sw && oh == sh) S.d.show(&S.d, &S.v);
     else {
-        if (tmp_w != sw || tmp_h != oh || tmp_nv != S.nv12 || !tmpv.buf) {
+        if (tmp_w != sw || tmp_h != sh || tmp_nv != S.nv12 || !tmpv.buf) {
             free(tmpv.buf); memset(&tmpv, 0, sizeof tmpv); tmpv.fd = -1;
-            tmpv.w = sw; tmpv.h = oh; tmpv.nv12 = S.nv12; tmpv.fsz = (size_t)sw * oh * 3 / 2; tmpv.buf = malloc(tmpv.fsz);
-            tmp_w = sw; tmp_h = oh; tmp_nv = S.nv12;
+            tmpv.w = sw; tmpv.h = sh; tmpv.nv12 = S.nv12; tmpv.fsz = (size_t)sw * sh * 3 / 2; tmpv.buf = malloc(tmpv.fsz);
+            tmp_w = sw; tmp_h = sh; tmp_nv = S.nv12;
             if (!tmpv.buf) return;
         }
         S.d.show(&S.d, &tmpv);                        /* (its commit writes nowhere: no file) */
-        widen(&tmpv, &S.v);
+        if (oh < sh) squash(&tmpv, &S.v); else widen(&tmpv, &S.v);
         vf_commit(&S.v);
         src = &tmpv;
     }
@@ -833,10 +871,11 @@ static void stream_tick(void) {
     if (t - S.stat_at >= 2) {
         double s = t - S.stat_at;
         pthread_mutex_lock(&ev_mu);
-        ev("{\"ev\":\"stats\",\"any\":%ld,\"pkts\":%ld,\"kbps\":%.0f,\"lost\":%ld,\"aus\":%ld,\"frames\":%ld,\"fps\":%.1f,\"dropped\":%ld,\"ms\":%.2f,\"qdrop\":%d,\"cpu\":%.0f,\"w\":%d,\"h\":%d,\"nacks\":%ld,\"resent\":%ld,\"reports\":%ld,\"pads\":%ld,\"apk\":%ld,\"alost\":%ld,\"aout\":%ld,\"pics\":%ld}",
-            v_any, S.pkts, S.bytes * 8 / s / 1000, S.lost, S.aus, S.frames, S.frames / s, S.dropped, S.frames ? S.dec_ms / S.frames : 0, S.qdrop, 0.0, S.w, S.h, S.nacks, S.rtx, S.reports, S.pads, S.a_pkts, S.a_lost, S.a_out, S.pics);
+        ev("{\"ev\":\"stats\",\"any\":%ld,\"pkts\":%ld,\"kbps\":%.0f,\"lost\":%ld,\"aus\":%ld,\"frames\":%ld,\"fps\":%.1f,\"dropped\":%ld,\"ms\":%.2f,\"qdrop\":%d,\"cpu\":%.0f,\"w\":%d,\"h\":%d,\"nacks\":%ld,\"resent\":%ld,\"reports\":%ld,\"pads\":%ld,\"apk\":%ld,\"alost\":%ld,\"aout\":%ld,\"pics\":%ld,\"stall\":%.0f,\"stall_in\":\"%s\",\"qnow\":%d}",
+            v_any, S.pkts, S.bytes * 8 / s / 1000, S.lost, S.aus, S.frames, S.frames / s, S.dropped, S.frames ? S.dec_ms / S.frames : 0, S.qdrop, 0.0, S.w, S.h, S.nacks, S.rtx, S.reports, S.pads, S.a_pkts, S.a_lost, S.a_out, S.pics,
+            S.loop_max * 1000, S.loop_what ? S.loop_what : "", S.qdrop - S.qdrop_was);
         pthread_mutex_unlock(&ev_mu);
-        S.lost_all += S.lost; S.pkts = S.bytes = S.lost = S.aus = S.frames = S.dropped = S.nacks = S.rtx = S.reports = S.pads = S.a_pkts = S.a_lost = S.a_out = S.pics = 0; S.dec_ms = 0; S.stat_at = t;
+        S.lost_all += S.lost; S.pkts = S.bytes = S.lost = S.aus = S.frames = S.dropped = S.nacks = S.rtx = S.reports = S.pads = S.a_pkts = S.a_lost = S.a_out = S.pics = 0; S.dec_ms = 0; S.stat_at = t; S.loop_max = 0; S.loop_what = NULL; S.qdrop_was = S.qdrop;
     }
 }
 /* the stream's loop: commands from the client, packets from the network, until it ends or the client goes */
@@ -852,13 +891,19 @@ static void run_stream(const char *line) {
             n += (size_t)k; buf[n] = 0;
             char *nl;
             while ((nl = memchr(buf, '\n', n))) {
-                *nl = 0; stream_cmd(buf);
+                *nl = 0;
+                double c0 = now_s(); stream_cmd(buf); double cd = now_s() - c0;
+                if (cd > S.loop_max) { S.loop_max = cd; S.loop_what = "a command"; }
                 size_t used = (size_t)(nl - buf) + 1; memmove(buf, nl + 1, n - used); n -= used; buf[n] = 0;
                 if (!S.on) break;
             }
             if (n >= sizeof buf - 1) n = 0;
         }
-        if (S.on) { drain(); stream_tick(); }
+        if (S.on) {
+            double d0 = now_s(); drain(); double d1 = now_s(); stream_tick(); double d2 = now_s();
+            if (d1 - d0 > S.loop_max) { S.loop_max = d1 - d0; S.loop_what = "the picture"; }
+            if (d2 - d1 > S.loop_max) { S.loop_max = d2 - d1; S.loop_what = "the timers"; }
+        }
     }
     if (S.on) stream_end(quit_all ? "the helper stopping" : "ended");
 }
