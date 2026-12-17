@@ -51,7 +51,7 @@
 #include <dlfcn.h>
 #include "xs_mfx.h"
 
-#define VERSION "0.2.11"
+#define VERSION "0.2.12"
 
 /* ---- the head unit's glibc 2.27: the start of the program and dlopen as that glibc has them ---- */
 #ifndef XS_NATIVE_START
@@ -207,8 +207,9 @@ static void sharpen_y(uint8_t *Y, int w, int h, int amt) {
         uint8_t *t = prev; prev = cur; cur = t;
     }
 }
+static double sh_cpu_ms;                            /* 0.2.12: the last frame's CPU sharpening, ms */
 static void vf_commit(vfile *v) {
-    if (v->sharp > 0 && v->buf) sharpen_y(v->buf, v->w, v->h, v->sharp);
+    if (v->sharp > 0 && v->buf) { struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a); sharpen_y(v->buf, v->w, v->h, v->sharp); clock_gettime(CLOCK_MONOTONIC, &b); sh_cpu_ms += (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6; }
     uint32_t slot = (v->slot + 1) % NSLOT;
     if (pwrite(v->fd, v->buf, v->fsz, 64 + (off_t)slot * (off_t)v->fsz) != (ssize_t)v->fsz) return;
     v->slot = slot; v->seq++;

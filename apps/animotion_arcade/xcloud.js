@@ -587,6 +587,7 @@ class XCloud {
         case 'chan': this.log.info('xbox: channel ' + m.name + ': ' + (m.open ? 'open' : m.server ? 'the console streams ' + m.server : String(m.text || '').slice(0, 200))); break;
         case 'sharp':   // 0.10.41
             if (m.how === 'chip') this.log.info('xbox: the picture sharpened by the car\'s video chip (detail ' + m.amount + (m.warn === 4 ? '; partly on the CPU, the chip said' : '') + ')');
+            else if (m.how === 'off') this.log.warn('xbox: sharpening turned off: it took ' + m.ms + ' ms a frame (' + (m.by === 'chip' ? 'the video chip' : 'the CPU') + '), too long for 60 fps');
             else this.log.info('xbox: the picture sharpened on the CPU (detail ' + m.amount + '): the video chip\'s way not available (' + (m.err || '?') + ')');
             break;
         case 'abr':     // 0.10.41
@@ -893,7 +894,7 @@ class XCloud {
     }
     _setting(k) { try { return this.arcade.ctx.settings && this.arcade.ctx.settings.get(k); } catch (e) { return undefined; } }
     /** 0.10.41: the sharpening (0 off, 40 light, 80 strong): the car's video chip's detail enhancement */
-    _sharpSetting() { const v = parseInt(this._setting('xboxSharp'), 10); return v >= 0 && v <= 100 ? v : 40; }
+    _sharpSetting() { const v = parseInt(this._setting('xboxSharp'), 10); return v >= 0 && v <= 100 ? v : 0; }   // (0.10.42: off unless chosen)
     /** 0.10.40: the picture size from the setting xboxRes ('720', '1080', '1440'; before it, xboxHd false: 720) */
     _resSetting() {
         const g = (k) => { try { return this.arcade.ctx.settings && this.arcade.ctx.settings.get(k); } catch (e) { return undefined; } };

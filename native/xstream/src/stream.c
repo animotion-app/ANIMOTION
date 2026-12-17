@@ -61,7 +61,7 @@ static struct {
     int res_h, res_sent;                          /* 0.2.9: the picture height asked of the console (720/1080/1440; 0: 720), sent again at the first picture */
     /* 0.2.11: sharpening (0-100: the chip's detail enhancement, else the CPU's); each part of a picture timed (the
      * longest of each since the last stats, ms); frames out of date not drawn; the rate asked for lowered on losses */
-    int sharp, sharp_said;
+    int sharp, sharp_said; double sh_sum; int sh_n;   /* 0.2.12: its cost over 60 frames: off if too slow */
     double p_dec, p_sync, p_vpp, p_show, p_pic, p_snd, rx_last, rx_gap; int burst, burst_max, skip_run; long skipped;
     int abr_on, clean; uint32_t abr; long p1, l1; int qdrop1;
 } S;
@@ -611,6 +611,7 @@ static void wide_cmd(const char *a) {
     S.wide = v;
 }
 
+static void sharp_cost(double ms, int chip);   /* 0.2.12 (below) */
 static void show_frame(void) {
     if (!S.d.w || !S.d.h) return;
     int sw = S.d.w & ~1, sh = S.d.h & ~1, oh = sh, ow = wide_of(S.d.w);
@@ -626,6 +627,7 @@ static void show_frame(void) {
     vfile *src = &S.v;
     double t0 = now_s();
     { hw_t *hh = S.dec_hw ? S.d.p : NULL; S.v.sharp = S.sharp && !(hh && hh->vpp_on) ? S.sharp : 0; }   /* 0.2.11: the CPU's when the chip's isn't on */
+    sh_cpu_ms = 0;
     if (ow == sw && oh == sh) S.d.show(&S.d, &S.v);
     else {
         if (tmp_w != sw || tmp_h != sh || tmp_nv != S.nv12 || !tmpv.buf) {
@@ -640,6 +642,7 @@ static void show_frame(void) {
         src = &tmpv;
     }
     S.frames++;
+    if (S.v.sharp) sharp_cost(sh_cpu_ms, 0);
     double t1 = now_s(); if ((t1 - t0) * 1000 > S.p_show) S.p_show = (t1 - t0) * 1000;
     if (S.pic_w) { pic_make(src); double t2 = now_s(); if ((t2 - t1) * 1000 > S.p_pic) S.p_pic = (t2 - t1) * 1000; }
 }
@@ -652,6 +655,18 @@ static int behind(void) {
     S.skip_run = 0; return 0;
 }
 /* the chip's sharpening on the frame just decoded (started, restarted at a new amount, or left off after a failure) */
+/* 0.2.12: sharpening that costs too much per frame is turned off (the owner's log of Dec 17 20:07: the chip's took
+ * 15-27 ms a frame through system memory, over a 60 fps frame's 16.7 ms: the car fell behind, up to 288 frames at a
+ * time). The average over 60 frames against XS_SHARP_MAX ms (6 for the chip, 4 for the CPU, by default). */
+static void sharp_cost(double ms, int chip) {
+    if (!S.sharp) return;
+    S.sh_sum += ms; if (++S.sh_n < 60) return;
+    double avg = S.sh_sum / S.sh_n, mx = chip ? 6 : 4; const char *e = getenv("XS_SHARP_MAX"); if (e) mx = atof(e);
+    S.sh_sum = 0; S.sh_n = 0;
+    if (avg <= mx) return;
+    S.sharp = 0;
+    pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"sharp\",\"how\":\"off\",\"by\":\"%s\",\"ms\":%.1f}", chip ? "chip" : "cpu", avg); pthread_mutex_unlock(&ev_mu);
+}
 static void hw_sharp(hw_t *h) {
     if (!S.sharp) { if (h->vpp_on) vpp_stop(h); return; }
     if (h->vpp_failed) return;
@@ -667,6 +682,8 @@ static void hw_sharp(hw_t *h) {
     double a = now_s();
     mfxFrameSurface1 *o = vpp_run(h, h->last);
     double ms = (now_s() - a) * 1000; if (ms > S.p_vpp) S.p_vpp = ms;
+    sharp_cost(ms, 1);
+    if (!S.sharp) { vpp_stop(h); return; }
     if (o) h->last = o;
     else if (h->vpp_failed) { char j[200]; jstr(j, sizeof j, h->vpp_err); pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"sharp\",\"how\":\"cpu\",\"amount\":%d,\"err\":\"%s\"}", S.sharp, j); pthread_mutex_unlock(&ev_mu); }
 }
