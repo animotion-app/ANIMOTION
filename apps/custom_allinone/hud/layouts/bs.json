@@ -285,6 +285,19 @@
       "outline": "bsLine",
       "sportOutline": "bsLineS",
       "glow": true
+    },
+    {
+      "id": "cruise",
+      "type": "cruise",
+      "class": "content",
+      "z": 12,
+      "x": 600,
+      "y": 400,
+      "w": 240,
+      "h": 110,
+      "font": "badge",
+      "labelFont": "head",
+      "conn": 1
     }
   ]
 }

@@ -99,10 +99,10 @@
  *             window is cut see-through while "holeWhen" is on ("hole", "holeInset", "holeRadius" as fill)
  *   segbar    effect layer; "max" segments, the first round(signal) lit (e.g. "setupLevel:engine"), "slant" px
  *   icon      image layer; a line icon from icons.js ("icon": gauge, shock, wheel, cog, stack, therm, oilcan, fuel)
- *   cruise    image layer; the cruise control as BMW's own HUD shows it (cruise.js, cruise_paint.js): SET between two lines,
- *             the set speed in a round sign (a road sign while it is the speed limit the car has read), the distance bars;
- *             green while it holds the speed, grey on standby; nothing while the cruise control is off. Repainted only when
- *             that changes. "font" the figures, "labelFont" SET (both need their characters), "color" a theme role for
+ *   cruise    image layer; the cruise control in the owner's layout (cruise.js, cruise_paint.js): SET and the set speed on
+ *             the left, the speed limit (and the next one over it) in the middle, the steering wheel (the car steering),
+ *             the speed now and the distance bars on the right; green while it holds the speed, grey on standby; only the
+ *             limit signs while the cruise control is off. Repainted when that changes (the speed at most 4 times a second). "font" the figures, "labelFont" SET (both need their characters), "color" a theme role for
  *             the text (BMW's white without it: a theme's fg can be dark ink), "bars": false leaves the distance bars out. About 3.3:1 wide (220x66).
  *   arc also takes "start" and "sweep" in degrees (clockwise from 12 o'clock; negative = anticlockwise)
  *   grid      calibration: effect layer of lines every "step" px (brighter every "major" steps)
@@ -5990,10 +5990,12 @@ class HudApp {
     /** The cruise control readout ("cruise" widget, cruise_paint.js): painted again only when what it shows changes. */
     _cruisePaint(x, force) {
         const w = x.w, st = cruise.get(), fg = w.color ? color(this.theme, w.color) : cruisePaint.WHITE;   // BMW's white unless the layout says
-        const k = (st.on ? [st.look, st.set, st.bars, st.barsLook, st.atLimit, st.next].join('|') : 'off') + '|' + fg.join(',');
-        if (!force && k === x.last) return;
-        x.last = k;
-        this._blitDiff(x, cruisePaint.paint(w.w, w.h, st, { font: w.font, labelFont: w.labelFont, fg, bars: w.bars }));
+        // the car's speed too while the cruise control is on (the owner's layout, 1.9.101): at most every 250 ms
+        const now = Date.now(), speed = st.on ? this._token('speed') : '';
+        const k = [st.on, st.look, st.set, st.bars, st.barsLook, st.limit, st.next, st.wheel, st.hands, speed].join('|') + '|' + fg.join(',');
+        if (!force && (k === x.last || (x.lastAt && now - x.lastAt < 250 && x.lastSt === [st.on, st.look, st.set, st.limit, st.next, st.wheel].join('|')))) return;
+        x.last = k; x.lastAt = now; x.lastSt = [st.on, st.look, st.set, st.limit, st.next, st.wheel].join('|');
+        this._blitDiff(x, cruisePaint.paint(w.w, w.h, st, { font: w.font, labelFont: w.labelFont, fg, bars: w.bars, speed }));
     }
 
     _paintBadge(w, s, tone, fresh) {

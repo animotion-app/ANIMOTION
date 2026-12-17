@@ -19,6 +19,11 @@
  *                        is in, is "next" (drawn small over the sign, cruise_paint.js), and becomes the limit when it is
  *                        reached (no distance, no offer). Each change of the block is logged ("cruise: speed limit assist")
  *                        so a car's log shows what it sends round a change of limit.
+ *   trafficJamAssist     steeringWheel LDM_STW_OFF / _GREY (steering assistance ready) / _GREEN (steering: the car is doing
+ *                        the steering, as BMW's HUD draws its green wheel; the owner's photo, Dec 17 2026) / _YELLOW /
+ *                        _RED (take the wheel), and ldmHandsSymbol LDM_HANDS_ON (hands on the wheel asked for)
+ * The speed limits show even with the cruise control off, while the car reports one (1.9.101: the owner's layout, the
+ * limit at the foot, the next one over it, SET on the left, the speed and the distance on the right).
  * The newer DisplayDataServer2 never had a provider on his car (1.9.85), so it is not read.
  *
  * Read through signals.watch (one proxy for the app, shared with any other reader). The record comes about ten times a
@@ -35,7 +40,8 @@ const MAX_LINES = 400, LOG_GAP_MS = 1000;
 const LOOK = { LDM_ACTIVE: 'active', LDM_STANDBY: 'standby', LDM_BRAKE_ONLY: 'standby', LDM_UEBERTRETEN: 'override', LDM_CRITICAL: 'critical' };
 const BARS_LOOK = { LDM_ACTIVE: 'active', LDM_STANDBY: 'standby', LDM_PASSOVER: 'override', LDM_CRITICAL: 'critical' };
 
-const OFF = { on: false, look: 'off', set: null, bars: 0, barsLook: 'off', limit: null, atLimit: false, next: null, nextDist: null };
+const OFF = { on: false, look: 'off', set: null, bars: 0, barsLook: 'off', limit: null, atLimit: false, next: null, nextDist: null, wheel: 'off', hands: false };
+const WHEEL = { LDM_STW_GREY: 'grey', LDM_STW_GREEN: 'green', LDM_STW_YELLOW: 'yellow', LDM_STW_RED: 'red' };
 let state = OFF, key = 'off', started = false, lastLimit = null, lastLimitAt = 0, lines = 0, lastLog = 0, logWait = null;
 let next = null, nextDist = null, nextAt = 0, slaKey = '', slaLines = 0;
 
@@ -55,7 +61,8 @@ const num = (v) => typeof v === 'number' && isFinite(v);
 /** The widget's state from one record (pure but for the remembered speed limit). */
 function decode(r, now) {
     if (!r || typeof r !== 'object') return OFF;
-    const acc = r.activeCruiseControl || {}, x = r.xSpeedLimitAssist || {};
+    const acc = r.activeCruiseControl || {}, x = r.xSpeedLimitAssist || {}, tja = r.trafficJamAssist || {};
+    const wheel = WHEEL[String(tja.steeringWheel)] || 'off', hands = String(tja.ldmHandsSymbol) === 'LDM_HANDS_ON';
     const look = LOOK[String(r.ldmSymColor)] || 'off';
     const sp = r.cruiseCtrlSpeedHUD;
     const set = num(sp) && sp !== NONE && sp > 0 && sp < 400 ? Math.round(sp) : null;
@@ -71,15 +78,18 @@ function decode(r, now) {
     }
     const limit = lastLimit !== null && now - lastLimitAt < LIMIT_MS ? lastLimit : null;
     if (next !== null && (now - nextAt >= NEXT_MS || next === limit)) next = null;
-    const on = look !== 'off' || set !== null;
-    if (!on) return OFF;
-    return { on, look, set, bars, barsLook, limit, atLimit: set !== null && set === limit, next, nextDist: next !== null ? nextDist : null };
+    const on = look !== 'off' || set !== null || wheel !== 'off';
+    const nd = next !== null ? nextDist : null;
+    // off: still the limits (and the next one) while the car reports them
+    if (!on) return limit === null && next === null ? OFF : Object.assign({}, OFF, { limit, next, nextDist: nd });
+    return { on, look, set, bars, barsLook, limit, atLimit: set !== null && set === limit, next, nextDist: nd, wheel, hands };
 }
 
-const keyOf = (s) => (s.on ? [s.look, s.set, s.bars, s.barsLook, s.atLimit ? s.limit : '', s.next === null ? '' : s.next].join('|') : 'off');
-const say = (s) => (s.on ? s.look + (s.set !== null ? ', set ' + s.set : ', no set speed') + ', ' + s.bars + ' bars' +
+const keyOf = (s) => [s.on ? 'on' : 'off', s.look, s.set, s.bars, s.barsLook, s.limit === null ? '' : s.limit, s.next === null ? '' : s.next, s.wheel, s.hands].join('|');
+const say = (s) => (s.on ? s.look + (s.set !== null ? ', set ' + s.set : ', no set speed') + ', ' + s.bars + ' bars' : 'off') +
     (s.limit !== null ? ', limit ' + s.limit + (s.atLimit ? ' (set to it)' : '') : '') +
-    (s.next !== null ? ', next limit ' + s.next + (s.nextDist ? ' in ' + s.nextDist : '') : '') : 'off');
+    (s.next !== null ? ', next limit ' + s.next + (s.nextDist ? ' in ' + s.nextDist : '') : '') +
+    (s.wheel !== 'off' ? ', steering ' + s.wheel + (s.hands ? ' (hands on asked)' : '') : '');
 
 /** A record from the car (or the bench): the state, and the listeners told if what shows changed. */
 function feed(r, log) {

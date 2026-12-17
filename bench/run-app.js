@@ -171,7 +171,10 @@ process.on('message', (m) => {
             ldmSymColor: look, statusLimiter: look === 'LDM_OFF' ? 'STATUS_INACTIVE' : 'STATUS_ACTIVE',
             activeCruiseControl: { symbolACC: look === 'LDM_ACTIVE' ? 'LDM_CAR_NORMAL' : 'LDM_CAR_OFF', barsColorACC: look === 'LDM_UEBERTRETEN' ? 'LDM_PASSOVER' : look, accBarsHUD: v.bars || 0 },
             xSpeedLimitAssist: { vSLISymbol: v.limit ? 'LDM_VZA_VSLI_SPEED_LIMIT' : 'LDM_VZA_VSLI_NO_SYMBOL', vSLISpeedValue: v.limit ? Math.round(v.limit / 5) : 0,
-                vSLIDistanceValues: 'LDM_VSLI_DIST_OFF', ldmAdditionalSign: v.limit && v.limit === v.set ? 'TAKEOVER_SET' : 'NO_TAKEOVER_OFFER' } };
+                vSLIDistanceValues: 'LDM_VSLI_DIST_OFF', ldmAdditionalSign: v.limit && v.limit === v.set ? 'TAKEOVER_SET' : 'NO_TAKEOVER_OFFER' },
+            // "wheel": grey | green | yellow | red (the steering assistance), "hands": true (hands on asked for)
+            trafficJamAssist: { steeringWheel: v.wheel ? 'LDM_STW_' + String(v.wheel).toUpperCase() : 'LDM_STW_OFF', ldmHandsSymbol: v.hands ? 'LDM_HANDS_ON' : 'LDM_HANDS_OFF',
+                laneMarkingLeft: 'LDM_LINE_OFF', laneMarkingRight: 'LDM_LINE_OFF' } };
         // "next": the next limit announced ahead ("dist": BMW's distance value, e.g. LDM_VSLI_DIST_0_P_2_MILES): the block
         // alternates between the limit the car is in and the one ahead, so the decoder keeps both
         const ahead = v.next ? Object.assign({}, rec, { xSpeedLimitAssist: Object.assign({}, rec.xSpeedLimitAssist, { vSLISymbol: 'LDM_VZA_VSLI_SPEED_LIMIT',

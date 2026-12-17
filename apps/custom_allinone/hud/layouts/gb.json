@@ -358,6 +358,19 @@
       "align": "center",
       "showWhen": "wazeWait",
       "conn": 0
+    },
+    {
+      "id": "cruise",
+      "type": "cruise",
+      "class": "content",
+      "z": 12,
+      "x": 40,
+      "y": 518,
+      "w": 240,
+      "h": 110,
+      "font": "badge",
+      "labelFont": "head",
+      "conn": 1
     }
   ]
 }
