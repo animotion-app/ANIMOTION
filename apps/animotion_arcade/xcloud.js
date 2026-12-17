@@ -539,7 +539,7 @@ class XCloud {
                     this.log.info('xbox: asking for ' + st.kbps / 1000 + ' Mbit/s at most (' + (smooth ? 'Smooth' : 'Sharp') + ')');
                     // (Stretch from the first frame: the app's part of the full-screen layout, 1836x640)
                     if (this.pmode === 'stretch') st.wideAsk = Math.round((1920 - HMI_LEFT) / (720 - HMI_HEAD) / (16 / 9) * 100);
-                    s.write('stream' + (nv12 ? ' nv12' : '') + (stun ? ' stun=' + stun : '') + ' kbps=' + st.kbps + (st.wideAsk ? ' wide=' + st.wideAsk : '') + '\n');
+                    s.write('stream' + (nv12 ? ' nv12' : '') + (stun ? ' stun=' + stun : '') + ' kbps=' + st.kbps + ' res=' + (wantHd ? 1080 : 720) + (st.wideAsk ? ' wide=' + st.wideAsk : '') + '\n');   // (0.10.39: the size asked of the console)
                 });
             });
             s.on('data', (d) => {
@@ -582,6 +582,7 @@ class XCloud {
             }
             st.vid = m;
             this.log.info('xbox: the picture: ' + m.w + 'x' + m.h + ', ' + m.dec + ' decoder, ' + m.after + ' s after the offer');
+            { const srcH = m.sh || m.h, askH = wantHd ? 1080 : 720; if (srcH > askH + 8) this._sayOnce('toobig', 'xbox: the console sends ' + (m.sw || m.w) + 'x' + srcH + ' though ' + askH + 'p was asked (0.10.39 asks for it at the start and at the first picture)'); }
             R.setVideo(XVID, m.path);
             this.arcade.view = 'xcloud';
             this._set({ session: { title: ses.title, state: 'Playing on the car\'s screen: your phone is the controller and the speaker.', ok: true, playing: true } });

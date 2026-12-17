@@ -20,6 +20,7 @@
  *                   key   (a key frame now)          stop
  *                   pad <buttons> <lx> <ly> <rx> <ry> <lt> <rt>   (0.2.2: the controller)
  *                   audio off|opus|pcm   pic W H SX SY SW SH [ms=N] | pic off   (0.2.3: the sound; the cluster's copy)
+ *                   (0.2.9: res=720|1080|1440 on the stream line: the picture's size asked of the console)
  *                   wide N   (0.2.4: the picture N% as wide, 100-200; also wide=N on the stream line)
  *                   pic ... fmt=yuv   (0.2.5: the cluster's copy as a 4:2:0 atlas, header word 5 = 1)
  * Events: offer, cands, state (the connection's), chan (a data channel opened, or a message on one), video (path,
@@ -54,6 +55,7 @@ static struct {
     int wide, sw;                                 /* 0.2.4: the picture widened (percent; 0 or 100 none), the decoder's width */
     int sh;                                       /* 0.2.8: the decoder's height (a 1080p Stretch is squashed: fewer rows) */
     double loop_max; const char *loop_what; int qdrop_was;   /* 0.2.8: the loop's slowest step since the last stats, and what it was */
+    int res_h, res_sent;                          /* 0.2.9: the picture height asked of the console (720/1080/1440; 0: 720), sent again at the first picture */
 } S;
 static void on_video(int id, const char *m, int size, void *u);
 static const char *DC_NAMES[4] = { "chat", "control", "input", "message" };
@@ -87,6 +89,21 @@ static void msg_send(const char *target, const char *content) {
     char id[40], cj[1024], b[1400]; uuid4(id); jstr(cj, sizeof cj, content);
     snprintf(b, sizeof b, "{\"type\":\"Message\",\"content\":\"%s\",\"id\":\"%s\",\"target\":\"%s\",\"cv\":\"\"}", cj, id, target);
     dc_send(3, b);
+}
+/* 0.2.9: the picture's size asked of the console, as the xbox.com client does when a resolution is chosen (control:
+ * VideoPreference and userRequestedResolutionUpdate; the message channel's dimensionschanged). Without them Xbox picks
+ * the size itself: an Ultimate account as a Windows browser got 2560x1440 (the owner's log, Dec 17 15:18), which the
+ * car shrank in software at about 30 frames a second */
+static void res_send(int dims) {
+    int h = S.res_h ? S.res_h : 720, w = h * 16 / 9; char b[400];
+    snprintf(b, sizeof b, "{\"message\":\"VideoPreference\",\"type\":\"VideoPreference\",\"resolution\":{\"width\":%d,\"height\":%d},\"dimensions\":{\"width\":%d,\"height\":%d},\"maxFPS\":60}", w, h, w, h);
+    dc_send(1, b);
+    snprintf(b, sizeof b, "{\"message\":\"userRequestedResolutionUpdate\",\"resolutionAlias\":\"%d\"}", h);
+    dc_send(1, b);
+    if (dims) {
+        snprintf(b, sizeof b, "{\"horizontal\":%d,\"vertical\":%d,\"preferredWidth\":%d,\"preferredHeight\":%d,\"safeAreaLeft\":0,\"safeAreaTop\":0,\"safeAreaRight\":%d,\"safeAreaBottom\":%d,\"supportsCustomResolution\":true}", w, h, w, h, w, h);
+        msg_send("/streaming/characteristics/dimensionschanged", b);
+    }
 }
 static void on_track_msg(int id, const char *m, int size, void *u) { }
 #define OUR_SSRC 0x58535452u                       /* 'XSTR' */
@@ -291,7 +308,7 @@ static void on_dc_msg(int id, const char *m, int size, void *u) {
             msg_send("/streaming/characteristics/orientationchanged", "{\"orientation\":0}");
             msg_send("/streaming/characteristics/touchinputenabledchanged", "{\"touchInputEnabled\":false}");
             msg_send("/streaming/characteristics/clientdevicecapabilities", "{}");
-            msg_send("/streaming/characteristics/dimensionschanged", "{\"horizontal\":1280,\"vertical\":720,\"preferredWidth\":1280,\"preferredHeight\":720,\"safeAreaLeft\":0,\"safeAreaTop\":0,\"safeAreaRight\":1280,\"safeAreaBottom\":720,\"supportsCustomResolution\":true}");
+            res_send(1);                              /* 0.2.9: the size asked (was dimensionschanged at 1280x720 alone) */
             S.key_every = now_s();
         }
     } else {                                      /* binary (input's reports): its type */
@@ -584,6 +601,7 @@ static void show_frame(void) {
         if (S.v_open) vf_close(&S.v);
         if (vf_open(&S.v, frames_path, ow, oh, S.nv12) < 0) { pthread_mutex_lock(&ev_mu); ev_error("the frame file"); pthread_mutex_unlock(&ev_mu); return; }
         S.v_open = 1; S.w = ow; S.h = oh; S.sw = sw; S.sh = sh;
+        if (!S.res_sent) { S.res_sent = 1; res_send(0); }   /* 0.2.9: again at the first picture, as xbox.com does */
         pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"video\",\"path\":\"%s\",\"w\":%d,\"h\":%d,\"sw\":%d,\"sh\":%d,\"dec\":\"%s\",\"after\":%.1f}", frames_path, S.w, S.h, sw, sh, S.d.name, now_s() - S.t0); pthread_mutex_unlock(&ev_mu);
     }
     vfile *src = &S.v;
@@ -768,6 +786,7 @@ static int stream_start(const char *line) {
     S.nv12 = strstr(line, "nv12") != NULL;
     { const char *k = strstr(line, "kbps="); if (k) S.remb_kbps = (uint32_t)atoi(k + 5); }
     { const char *k = strstr(line, "wide="); if (k) { int v = atoi(k + 5); S.wide = v < 100 ? 100 : v > 200 ? 200 : v; } }
+    { const char *k = strstr(line, "res="); S.res_h = 0; S.res_sent = 0; if (k) { int v = atoi(k + 4); S.res_h = v >= 1440 ? 1440 : v >= 1080 ? 1080 : 720; } }
     S.q = calloc(RQ, sizeof *S.q); S.au_cap = 1 << 20; S.au = malloc(S.au_cap); S.aq = calloc(AQ, sizeof *S.aq);
     a_jn = 0; a_np = 0; a_mn = 0;
     if (opus_d) { o_destroy(opus_d); opus_d = NULL; }
