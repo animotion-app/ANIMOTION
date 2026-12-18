@@ -31,10 +31,13 @@ uniform sampler2D u_tmask;
 uniform vec4 u_tcol;
 uniform vec4 u_nd1;
 uniform vec4 u_nd2;
+// the needle's keep-clear strip: square at its inner end (nothing kept clear behind it), so the number the needle rests
+// by keeps its colour (the owner's photos, Dec 18 2026: the 0 mph and the 1 of the revs stayed white at rest)
 float seg(vec2 p, vec4 s) {
     vec2 pa = p - s.xy, ba = s.zw - s.xy;
-    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1.0), 0.0, 1.0);
-    return length(pa - ba * h);
+    float t = dot(pa, ba) / max(dot(ba, ba), 1.0);
+    if (t < 0.0) return 1e4;
+    return length(pa - ba * min(t, 1.0));
 }
 void main() {
     vec2 p = v_uv * vec2(${W.toFixed(1)}, ${LH.toFixed(1)});
@@ -57,7 +60,7 @@ function needleAt(pts, f, pivot) {
     const x = a[1] + (b[1] - a[1]) * t, y = a[2] + (b[2] - a[2]) * t;
     let nx = x - pivot[0], ny = y - pivot[1];
     const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
-    return [x + nx * 20, y + ny * 20, x + nx * 120, y + ny * 120];
+    return [x + nx * 26, y + ny * 26, x + nx * 120, y + ny * 120];      // from just past the number (1.9.108: was 20, round-ended)
 }
 const SPEED_MID = [600, 470], REV_MID = [1320, 470];
 

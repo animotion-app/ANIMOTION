@@ -146,12 +146,15 @@ function pageGear(buf, st, accent) {
     const g = st.gear || {};
     line(buf, 20, 240, 378, 240, 3, WHITE, [0.1, 0.9]);
     line(buf, 338, 240, 378, 240, 5, accent);
-    const big = g.letter || (isNum(g.num) ? String(g.num) : '-');
-    const w = Math.ceil(textRaster.measure(big, 'om_gear', 0));
-    const x = 150 - w / 2;
+    // P, R, N alone; automatic: D (or S) big and the gear it is in beside it, as the owner asked ("when im not in manual mode
+    // it needs to say D", Dec 18 2026); manual: the gear big, M beside it
+    const auto = g.prog === 'D' || g.prog === 'S';
+    const big = g.letter || (auto ? g.prog : isNum(g.num) ? String(g.num) : '-');
+    const small = g.letter ? '' : auto ? (isNum(g.num) ? String(g.num) : '') : g.prog === 'M' ? 'M' : '';
+    const w = Math.ceil(textRaster.measure(big, 'om_gear', 0)), ws = small ? Math.ceil(textRaster.measure(small, 'om_title', 0)) : 0;
+    const x = 160 - (w + (small ? 12 + ws : 0)) / 2;
     text(buf, big, 'om_gear', x, 188, WHITE, 'left');
-    if (g.prog === 'D') { for (let k = 0; k < 3; k++) line(buf, x + w + 18, 176 + k * 11, x + w + 46 - k * 6, 176 + k * 11, 5, WHITE); }
-    else if (g.prog) text(buf, g.prog, 'om_row', x + w + 14, 200, WHITE, 'left');
+    if (small) text(buf, small, 'om_title', x + w + 12, 204, auto ? DIM : WHITE, 'left');
 }
 
 function pageG(buf, st, accent) {

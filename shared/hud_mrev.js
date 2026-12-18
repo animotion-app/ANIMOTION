@@ -9,7 +9,12 @@
  * 120..350), inside the part of the HUD the driver sees (HUD_WINDOW 120..680 x 100..380), so nothing of BMW's is covered.
  *
  * Its own connection on the HUD target (<app id>_mrev): one effect layer (the bar, driven by uniforms: nothing repainted
- * as the revs move) and one image layer (the numbers, drawn once). Plain Node 8 (the car's 8.16.2).
+ * as the revs move) and one image layer (the numbers, drawn once).
+ *
+ * Waze's map on BMW's own HUD (1.9.108, the owner: "put the waze in a window on the hud right now its overlapping our rev
+ * counter"): hud.js asks Maps on cluster for its map in a window right of BMW's own items (WIN, 40 % of the HUD's width),
+ * under the rev counter, which moves up by WIN_LIFT; this draws the window's frame (a third layer, the counter's cream).
+ * Plain Node 8 (the car's 8.16.2).
  */
 const { ClusterRender } = require('./cluster_render_client');
 const textRaster = require('./hud_text');
@@ -18,6 +23,22 @@ const textRaster = require('./hud_text');
 const X = 360, Y = 150, W = 320, H = 130;
 const P0 = [26, 96], P1 = [86, 34], P2 = [306, 34];
 const BAR_W = 16, CELLS = 32, MAX_RPM = 8000;
+// Waze's map window on BMW's own HUD: 40 % of the HUD's width (Waze's 1088 x 480 shape: 320 x 141), right of BMW's items;
+// under the rev counter in Sport Plus (the counter WIN_LIFT px higher), else higher up. FRAME px of frame round it.
+const WIN = { pct: 40, x: 360, w: 320, h: 141, yRev: 239, yAlone: 170 }, WIN_LIFT = 54, FRAME = 4;
+const FRAME_FS = `precision highp float;
+varying vec2 v_uv;
+uniform vec2 u_size;
+void main() {
+    vec2 p = v_uv * u_size, h = u_size * 0.5;
+    vec2 q = abs(p - h) - (h - vec2(12.0));
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 12.0;      // < 0 inside the rounded box
+    float a = clamp(1.0 - abs(d + 1.5), 0.0, 1.0);
+    gl_FragColor = vec4(0.97, 0.95, 0.84, a * 0.9);
+}
+`;
+/** The window's rect on the HUD: under the rev counter (rev) or higher up. */
+function winRect(rev) { return { x: WIN.x, y: rev ? WIN.yRev : WIN.yAlone, w: WIN.w, h: WIN.h, pct: WIN.pct }; }
 const TICK_MS = 33;
 
 const FS = `precision highp float;
@@ -83,38 +104,62 @@ function labels(font) {
 }
 
 class HudMRev {
-    /** opts: { id, socketPath, log, wanted () => bool, values () => { rpm, redline, shiftBefore }, font } */
+    /** opts: { id, socketPath, log, wanted () => { rev: bool, win: rect or null }, values () => { rpm, redline, shiftBefore }, font } */
     constructor(opts) {
         this.o = opts;
         this.log = opts.log;
         this.c = null;
         this.bar = 0;
         this.num = 0;
+        this.frame = 0;
         this.last = '';
+        this.lay = '';
         this.t = null;
     }
     start() { if (!this.t) this.t = setInterval(() => this._guard(() => this.tick()), TICK_MS); }
     stop() { clearInterval(this.t); this.t = null; this._off(); }
     _guard(f) { try { f(); } catch (e) { this.log.warn('hud rev counter: ' + (e && e.message)); } }
-    info() { return this.c ? 'M rev counter on (Sport Plus)' : ''; }
+    info() { const w = this.c ? this.o.wanted() : null; return !w ? '' : [w.rev ? 'M rev counter on (Sport Plus)' : '', w.win ? 'Waze in a window' : ''].filter(Boolean).join(', '); }
+    /** The rev counter is drawn now. */
+    active() { return !!this.c; }
     tick() {
-        if (!this.o.wanted()) { this._off(); return; }
+        const want = this.o.wanted() || {};
+        if (!want.rev && !want.win) { this._off(); return; }
         if (!this.c) {
             this.c = new ClusterRender(this.o.id + '_mrev', this.o.socketPath);
-            this.c.on('ready', () => { this.bar = 0; this.num = 0; });
-            this.c.on('disconnected', () => { this.bar = 0; this.num = 0; });
+            this.c.on('ready', () => { this.bar = 0; this.num = 0; this.frame = 0; });
+            this.c.on('disconnected', () => { this.bar = 0; this.num = 0; this.frame = 0; });
             this.c.connect();
-            this.log.info('hud rev counter: on (BMW\'s own HUD, Sport Plus)');
+            this.log.info('hud rev counter: on (BMW\'s own HUD' + (want.rev ? ', Sport Plus' : '') + (want.win ? ', Waze in a window' : '') + ')');
             return;
         }
         if (!this.c.ready) return;
         if (!this.bar) {
-            this.bar = this.c.effect({ target: 'hud', klass: 'overlay', z: 40, x: X, y: Y, w: W, h: H, fs: FS });
-            this.num = this.c.image({ target: 'hud', klass: 'overlay', z: 41, x: X, y: Y, w: W, h: H, iw: W, ih: H });
+            this.bar = this.c.effect({ target: 'hud', klass: 'overlay', z: 40, x: X, y: Y, w: W, h: H, fs: FS, visible: false });
+            this.num = this.c.image({ target: 'hud', klass: 'overlay', z: 41, x: X, y: Y, w: W, h: H, iw: W, ih: H, visible: false });
+            const r = winRect(true);
+            this.frame = this.c.effect({ target: 'hud', klass: 'overlay', z: 42, x: r.x - FRAME, y: r.y - FRAME, w: r.w + 2 * FRAME, h: r.h + 2 * FRAME, fs: FRAME_FS, visible: false });
             if (!this.bar) { this.log.warn('hud rev counter: layer refused'); return; }
             if (this.num) this.c.pixels(this.num, null, labels(this.o.font || 'mid'));
-            this.last = '';
+            this.last = ''; this.lay = '';
         }
+        // what shows where: the counter (up WIN_LIFT under a window), the window's frame
+        const lay = (want.rev ? 'r' : '') + (want.win ? want.win.x + ',' + want.win.y + ',' + want.win.w + ',' + want.win.h : '');
+        if (lay !== this.lay) {
+            this.lay = lay;
+            const y = want.win ? Y - WIN_LIFT : Y;
+            this.c.set(this.bar, { visible: !!want.rev, y });
+            if (this.num) this.c.set(this.num, { visible: !!want.rev, y });
+            if (this.frame) {
+                if (want.win) {
+                    const r = want.win;
+                    this.c.set(this.frame, { visible: true, x: r.x - FRAME, y: r.y - FRAME, w: r.w + 2 * FRAME, h: r.h + 2 * FRAME });
+                    this.c.uniform(this.frame, 'u_size', [r.w + 2 * FRAME, r.h + 2 * FRAME]);
+                } else this.c.set(this.frame, { visible: false });
+            }
+            this.log.info('hud rev counter: ' + (want.rev ? 'the counter' + (want.win ? ' over ' : '') : '') + (want.win ? 'Waze\'s map in a window at ' + want.win.x + ',' + want.win.y + ' ' + want.win.w + 'x' + want.win.h : ''));
+        }
+        if (!want.rev) return;
         const v = this.o.values(), rpm = Number(v.rpm) || 0, red = Number(v.redline) || 7000, before = Number(v.shiftBefore) || 0;
         const r = Math.max(0, Math.min(1, rpm / MAX_RPM)), rr = Math.max(0, Math.min(1, red / MAX_RPM));
         const flash = rpm >= red - before && rpm > 1000 ? (Math.floor(Date.now() / 90) % 2) : 0;
@@ -127,8 +172,8 @@ class HudMRev {
     }
     _off() {
         if (this.c) { try { this.c.close(); } catch (e) { /* gone */ } this.log.info('hud rev counter: off'); }
-        this.c = null; this.bar = 0; this.num = 0; this.last = '';
+        this.c = null; this.bar = 0; this.num = 0; this.frame = 0; this.last = ''; this.lay = '';
     }
 }
 
-module.exports = { HudMRev, FS, labels, X, Y, W, H };
+module.exports = { HudMRev, FS, labels, winRect, X, Y, W, H, WIN };
