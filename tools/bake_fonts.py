@@ -109,6 +109,12 @@ CLUSTER_FONTS = [
     ('b_unit', 'Outfit[wght].ttf', 26, UPPER + LOWER + '/', 0, 'Medium'),
     ('b_gear', 'Outfit[wght].ttf', 32, DIGITS + 'PRNDSM-', 0, 'SemiBold'),
     ('b_scale', 'Outfit[wght].ttf', 20, DIGITS, 0, 'Medium'),
+    # BMW's own cluster: our right-hand menu in the place of BMW's (shared/oem_menu_paint.js), Barlow condensed as BMW's
+    ('om_title', 'BarlowSemiCondensed-SemiBold.ttf', 50, ''.join(chr(i) for i in range(32, 127)) + '°'),
+    ('om_text', 'BarlowSemiCondensed-Medium.ttf', 38, ''.join(chr(i) for i in range(32, 127)) + '°·'),
+    ('om_small', 'BarlowSemiCondensed-Medium.ttf', 27, DIGITS + UPPER + LOWER + ' .:-+/%°'),
+    ('om_row', 'BarlowCondensed-SemiBold.ttf', 42, UPPER + DIGITS + ' .-+°'),
+    ('om_gear', 'BarlowCondensed-SemiBold.ttf', 112, DIGITS + 'PRNDSM-'),
 ]
 FONTS = {'hudw': HUD_FONTS, 'hud': CLUSTER_FONTS}       # All-in-One's data folders: hud/ the cluster's, hudw/ the HUD's
 PAD = 2

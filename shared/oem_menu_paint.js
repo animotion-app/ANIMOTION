@@ -1,0 +1,264 @@
+'use strict';
+/**
+ * oem_menu_paint.js - our right-hand menu on BMW's own cluster (oem_menu.js), drawn on the CPU into one RGBA image.
+ *
+ * BMW takes its own right-hand menu (the media widget, slot 0x200) off the cluster while any layer of ours is on it, so
+ * with BMW colour on (oem_tint.js) the menu was gone (the owner, Dec 18 2026). This draws one in its place, in BMW's own
+ * layout: the places below are BMW's, measured on the owner's five photos of his M cluster (IMG_1303..1311, each fitted to
+ * the panel by the rev numbers to 2-4 px). The image is W x H at PANEL_X, PANEL_Y on the 1920 x 720 panel.
+ *
+ *   media     album tile, the title, the artist, the time, a progress line          (BMW's media page)
+ *   gear      the gear, big, with the gearbox program beside it, over a line          (BMW's gear page)
+ *   g         rings at 0.8 g and 1.2 g and a cross; the dot is a layer of its own      (BMW's g-meter)
+ *   oilboost  engine oil temperature and boost, each a bar on its scale               (BMW's page)
+ *   mode      engine, chassis and steering, each with three bars                      (BMW's drive mode page)
+ *   temps     oil, coolant and outside temperature                                    (the owner's ask)
+ *   tyres     each tyre's pressure and temperature round a car                        (the owner's ask)
+ *   off       nothing (BMW's menu can be emptied too)
+ *
+ * White text as BMW's; bars, rings and lines in the BMW colour picked (accent), red where BMW has its red zones.
+ * paint(page, st) -> straight RGBA Buffer (W*H*4). Plain Node 8.
+ */
+const textRaster = require('./hud_text');
+
+const W = 400, H = 360, PANEL_X = 1200, PANEL_Y = 170;
+const PAGES = ['media', 'gear', 'g', 'oilboost', 'mode', 'temps', 'tyres', 'off'];
+const WHITE = [242, 242, 238, 255], DIM = [168, 172, 182, 255], TRACK = [96, 100, 110, 220], RED = [214, 38, 34, 255];
+const TILE = [26, 30, 40, 235];
+// the g-meter's centre and its scale (px per g) in the image, and the dot's size (oem_menu.js moves it)
+const G = { cx: 220, cy: 173, pxPerG: 92, dot: 24 };
+
+const isNum = (v) => typeof v === 'number' && isFinite(v);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/** Straight-alpha "over" of colour c at coverage a (0..1) onto the pixel at byte i. */
+function over(buf, i, c, a) {
+    const sa = (c[3] / 255) * a;
+    if (sa <= 0) return;
+    const da = buf[i + 3] / 255, oa = sa + da * (1 - sa);
+    for (let k = 0; k < 3; k++) buf[i + k] = Math.round((c[k] * sa + buf[i + k] * da * (1 - sa)) / oa);
+    buf[i + 3] = Math.round(oa * 255);
+}
+/** A segment (x0, y0) - (x1, y1), w wide, round ends, antialiased; fade: alpha from fade[0] at its start to fade[1]. */
+function line(buf, x0, y0, x1, y1, w, c, fade) {
+    const r = w / 2, minX = Math.max(0, Math.floor(Math.min(x0, x1) - r - 1)), maxX = Math.min(W - 1, Math.ceil(Math.max(x0, x1) + r + 1));
+    const minY = Math.max(0, Math.floor(Math.min(y0, y1) - r - 1)), maxY = Math.min(H - 1, Math.ceil(Math.max(y0, y1) + r + 1));
+    const dx = x1 - x0, dy = y1 - y0, L2 = Math.max(1e-6, dx * dx + dy * dy);
+    for (let y = minY; y <= maxY; y++) {
+        for (let x = minX; x <= maxX; x++) {
+            const t = clamp(((x + 0.5 - x0) * dx + (y + 0.5 - y0) * dy) / L2, 0, 1);
+            const d = Math.hypot(x + 0.5 - (x0 + dx * t), y + 0.5 - (y0 + dy * t));
+            const a = clamp(r + 0.5 - d, 0, 1);
+            if (a > 0) over(buf, (y * W + x) * 4, c, fade ? a * (fade[0] + (fade[1] - fade[0]) * t) : a);
+        }
+    }
+}
+/** A ring at (cx, cy), radius r, w wide, between angles a0..a1 (radians, 0 = right, clockwise; all of it if omitted). */
+function arc(buf, cx, cy, r, w, c, a0, a1) {
+    const R = r + w / 2 + 1;
+    for (let y = Math.max(0, Math.floor(cy - R)); y <= Math.min(H - 1, Math.ceil(cy + R)); y++) {
+        for (let x = Math.max(0, Math.floor(cx - R)); x <= Math.min(W - 1, Math.ceil(cx + R)); x++) {
+            const px = x + 0.5 - cx, py = y + 0.5 - cy, d = Math.hypot(px, py);
+            let a = clamp(w / 2 + 0.5 - Math.abs(d - r), 0, 1);
+            if (a <= 0) continue;
+            if (a0 !== undefined) {
+                let t = Math.atan2(py, px); if (t < 0) t += 2 * Math.PI;
+                let s = a0, e = a1; while (s < 0) { s += 2 * Math.PI; e += 2 * Math.PI; }
+                if (!((t >= s && t <= e) || (t + 2 * Math.PI >= s && t + 2 * Math.PI <= e))) continue;
+            }
+            over(buf, (y * W + x) * 4, c, a);
+        }
+    }
+}
+function disc(buf, cx, cy, r, c) {
+    for (let y = Math.max(0, Math.floor(cy - r - 1)); y <= Math.min(H - 1, Math.ceil(cy + r + 1)); y++) {
+        for (let x = Math.max(0, Math.floor(cx - r - 1)); x <= Math.min(W - 1, Math.ceil(cx + r + 1)); x++) {
+            const a = clamp(r + 0.5 - Math.hypot(x + 0.5 - cx, y + 0.5 - cy), 0, 1);
+            if (a > 0) over(buf, (y * W + x) * 4, c, a);
+        }
+    }
+}
+function rect(buf, x, y, w, h, c) {
+    for (let j = Math.max(0, Math.round(y)); j < Math.min(H, Math.round(y + h)); j++) {
+        for (let i = Math.max(0, Math.round(x)); i < Math.min(W, Math.round(x + w)); i++) over(buf, (j * W + i) * 4, c, 1);
+    }
+}
+/** A rounded box, filled (fill) and / or outlined (stroke, sw wide). */
+function rbox(buf, x, y, w, h, r, fill, stroke, sw) {
+    for (let j = Math.max(0, Math.floor(y)); j < Math.min(H, Math.ceil(y + h)); j++) {
+        for (let i = Math.max(0, Math.floor(x)); i < Math.min(W, Math.ceil(x + w)); i++) {
+            const qx = Math.abs(i + 0.5 - (x + w / 2)) - (w / 2 - r), qy = Math.abs(j + 0.5 - (y + h / 2)) - (h / 2 - r);
+            const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;   // < 0 inside
+            if (fill) { const a = clamp(0.5 - d, 0, 1); if (a > 0) over(buf, (j * W + i) * 4, fill, a); }
+            if (stroke) { const a = clamp(sw / 2 + 0.5 - Math.abs(d + sw / 2), 0, 1); if (a > 0) over(buf, (j * W + i) * 4, stroke, a); }
+        }
+    }
+}
+/** Text s in font, its cell centred on cy; x is its left, centre or right (align). Returns its width. */
+function text(buf, s, font, x, cy, c, align) {
+    s = String(s);
+    const f = textRaster.loadFont(font), tw = Math.ceil(textRaster.measure(s, font, 0));
+    const left = Math.round(align === 'right' ? x - tw : align === 'center' ? x - tw / 2 : x), top = Math.round(cy - f.metrics.cellHeight / 2);
+    const m = textRaster.mask(W, H, s, { font, align: 'left', offsetY: top, x: left, spacing: 0 });
+    for (let i = 0; i < m.length; i++) if (m[i]) over(buf, i * 4, c, m[i] / 255);
+    return tw;
+}
+/** s cut to fit maxW in font, with "..." where it was cut. */
+function fit(s, font, maxW) {
+    s = String(s || '');
+    if (textRaster.measure(s, font, 0) <= maxW) return s;
+    while (s.length > 1 && textRaster.measure(s + '...', font, 0) > maxW) s = s.slice(0, -1);
+    return s.replace(/\s+$/, '') + '...';
+}
+/** Letters our fonts have: accents dropped (é -> e), anything else out. */
+function plain(s) {
+    let t = String(s || '');
+    if (t.normalize) t = t.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return t.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/[\u2022\u00b7]/g, '\u00b7')
+        .replace(/[^\x20-\x7e\u00b7]/g, '').trim();
+}
+
+/** A bar on a scale: the track, the red zone from red (0..1), the value v (0..1) filled in white (BMW's look). */
+function scaleBar(buf, x0, x1, y, v, red, accent) {
+    line(buf, x0, y, x1, y, 3, TRACK);
+    if (isNum(red)) line(buf, x0 + (x1 - x0) * red, y, x1, y, 4, RED);
+    if (isNum(v)) { const e = x0 + (x1 - x0) * clamp(v, 0, 1); if (e > x0 + 1) line(buf, x0, y, e, y, 6, accent); }
+}
+
+// the pages ---------------------------------------------------------------------------------------------------------
+
+function pageMedia(buf, st, accent) {
+    const m = st.media || {};
+    // the album tile (the car's album art doesn't reach the app): a note in the colour
+    rbox(buf, 154, 22, 132, 132, 10, TILE, accent, 3);
+    disc(buf, 207, 112, 13, accent); disc(buf, 247, 102, 13, accent);
+    line(buf, 219, 112, 219, 58, 5, accent); line(buf, 259, 102, 259, 50, 5, accent); line(buf, 219, 60, 259, 50, 8, accent);
+    if (!m.title) { text(buf, 'No media', 'om_text', 220, 214, DIM, 'center'); return; }
+    text(buf, fit(plain(m.title), 'om_title', 372), 'om_title', 220, 214, WHITE, 'center');
+    if (m.artist) text(buf, fit(plain(m.artist), 'om_text', 372), 'om_text', 220, 258, DIM, 'center');
+    if (isNum(m.elapsed)) text(buf, clockOf(m.elapsed), 'om_small', 340, 310, WHITE, 'right');
+    line(buf, 37, 342, 340, 342, 2, TRACK);
+    if (isNum(m.elapsed) && isNum(m.total) && m.total > 0) line(buf, 37, 342, 37 + 303 * clamp(m.elapsed / m.total, 0, 1), 342, 4, accent);
+}
+function clockOf(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+
+function pageGear(buf, st, accent) {
+    const g = st.gear || {};
+    line(buf, 20, 240, 378, 240, 3, WHITE, [0.1, 0.9]);
+    line(buf, 338, 240, 378, 240, 5, accent);
+    const big = g.letter || (isNum(g.num) ? String(g.num) : '-');
+    const w = Math.ceil(textRaster.measure(big, 'om_gear', 0));
+    const x = 150 - w / 2;
+    text(buf, big, 'om_gear', x, 188, WHITE, 'left');
+    if (g.prog === 'D') { for (let k = 0; k < 3; k++) line(buf, x + w + 18, 176 + k * 11, x + w + 46 - k * 6, 176 + k * 11, 5, WHITE); }
+    else if (g.prog) text(buf, g.prog, 'om_row', x + w + 14, 200, WHITE, 'left');
+}
+
+function pageG(buf, st, accent) {
+    const cx = G.cx, cy = G.cy;
+    line(buf, cx - 133, cy, cx + 133, cy, 2, TRACK); line(buf, cx, cy - 141, cx, cy + 136, 2, TRACK);
+    // 1.2 g: four arcs between the axes, as BMW's; 0.8 g: a thin ring in the same four arcs
+    for (let q = 0; q < 4; q++) {
+        const a = q * Math.PI / 2;
+        arc(buf, cx, cy, 110, 7, accent, a + 0.16, a + Math.PI / 2 - 0.16);
+        arc(buf, cx, cy, 70, 3, TRACK, a + 0.2, a + Math.PI / 2 - 0.2);
+    }
+    text(buf, '1.2g', 'om_small', cx + 4, cy - 117, WHITE, 'center');
+    text(buf, '0.8g', 'om_small', cx + 2, cy - 68, WHITE, 'center');
+}
+
+/** Temperature (C) as shown: C or F. */
+function tC(v, F) { return isNum(v) ? Math.round(F ? v * 9 / 5 + 32 : v) : null; }
+
+function pageOilBoost(buf, st, accent) {
+    const F = st.units && st.units.temp === 'F', psi = st.units && st.units.pressure === 'psi';
+    // oil: 70..130 C, red from 120 (BMW's scale)
+    thermo(buf, 126, 74, WHITE);
+    text(buf, F ? '°F' : '°C', 'om_text', 301, 84, WHITE, 'center');
+    scaleBar(buf, 109, 320, 119, isNum(st.oil) ? (st.oil - 70) / 60 : null, 50 / 60, accent);
+    [[70, 109], [100, 222], [130, 330]].forEach(([c, x]) => text(buf, String(tC(c, F)), 'om_small', x, 150, WHITE, 'center'));
+    // boost: 0..2 bar (0..30 psi)
+    turbo(buf, 127, 205, WHITE);
+    text(buf, psi ? 'psi' : 'bar', 'om_text', 294, 215, WHITE, 'center');
+    const max = psi ? 30 : 2, b = isNum(st.boost) ? (psi ? st.boost * 14.5038 : st.boost) : null;
+    scaleBar(buf, 109, 316, 250, isNum(b) ? Math.max(0, b) / max : null, null, accent);
+    (psi ? [['0', 114], ['15', 222], ['30', 331]] : [['0.0', 114], ['1.0', 222], ['2.0', 331]]).forEach(([s, x]) => text(buf, s, 'om_small', x, 278, WHITE, 'center'));
+}
+function thermo(buf, x, y, c) {
+    line(buf, x, y - 16, x, y + 6, 4, c); disc(buf, x, y + 10, 6, c);
+    for (let k = 0; k < 3; k++) line(buf, x + 6, y - 12 + k * 7, x + 12, y - 12 + k * 7, 2, c);
+    line(buf, x - 13, y + 20, x + 13, y + 20, 2, c);
+}
+function turbo(buf, x, y, c) { arc(buf, x, y, 11, 3, c, 0.6, 2 * Math.PI); disc(buf, x, y, 4, c); line(buf, x + 9, y - 7, x + 18, y - 14, 3, c); }
+
+const ROWS = [105, 171, 240];
+const LEVEL = { EFFICIENT: 1, COMFORT: 1, SPORT: 2, 'SPORT PLUS': 3 };
+
+function pageMode(buf, st, accent) {
+    const s = st.setup;
+    const rows = [['engine', iconEngine], ['chassis', iconChassis], ['steering', iconWheel]];
+    rows.forEach(([k, icon], i) => {
+        const y = ROWS[i], v = s ? s[k] || '' : '--', lit = LEVEL[v] || 0;
+        icon(buf, 56, y + 4, WHITE);
+        text(buf, v, 'om_row', 98, y, WHITE, 'left');
+        for (let b = 0; b < 3; b++) {
+            const x0 = 94 + b * 94, x1 = x0 + 84;
+            line(buf, x0, y + 28, x1, y + 28, 6, b < lit ? accent : TRACK);
+        }
+    });
+}
+function iconEngine(buf, x, y, c) { arc(buf, x, y, 14, 3, c, Math.PI * 0.85, Math.PI * 2.15); line(buf, x, y, x + 8, y - 9, 3, c); disc(buf, x, y, 3, c); }
+function iconChassis(buf, x, y, c) { line(buf, x - 12, y + 12, x + 12, y - 12, 3, c); for (let k = -2; k <= 2; k++) line(buf, x + k * 4 - 5, y - k * 4 - 5, x + k * 4 + 5, y - k * 4 + 5, 2, c); }
+function iconWheel(buf, x, y, c) { arc(buf, x, y, 14, 3, c); disc(buf, x, y, 4, c); line(buf, x - 13, y - 2, x + 13, y - 2, 3, c); line(buf, x, y, x, y + 13, 3, c); }
+
+function pageTemps(buf, st, accent) {
+    const F = st.units && st.units.temp === 'F', u = F ? '°F' : '°C';
+    const rows = [['OIL', st.oil, 70, 130, 120], ['COOLANT', st.coolant, 50, 130, 115], ['OUTSIDE', st.ambient, null]];
+    rows.forEach(([name, v, lo, hi, red], i) => {
+        const y = ROWS[i], out = name === 'OUTSIDE';
+        // outside to a tenth with its sign, as BMW's own (+9.5 C)
+        const t = out ? (isNum(v) ? Math.round((F ? v * 9 / 5 + 32 : v) * 10) / 10 : null) : tC(v, F);
+        text(buf, name, 'om_row', 40, y, WHITE, 'left');
+        text(buf, (t === null ? '--' : (out && t > 0 ? '+' : '') + (out ? t.toFixed(1) : t)) + u, 'om_row', 368, y, WHITE, 'right');
+        if (lo !== null) scaleBar(buf, 40, 368, y + 30, isNum(v) ? (v - lo) / (hi - lo) : null, (red - lo) / (hi - lo), accent);
+    });
+}
+
+function pageTyres(buf, st, accent) {
+    const psi = st.units && st.units.pressure === 'psi', F = st.units && st.units.temp === 'F';
+    const ty = st.tyres || { p: {}, t: {} };
+    // the car from above
+    rbox(buf, 180, 52, 80, 250, 30, null, TRACK, 3);
+    line(buf, 188, 110, 252, 110, 3, TRACK); line(buf, 190, 236, 250, 236, 3, TRACK);
+    [[172, 84], [268, 84], [172, 248], [268, 248]].forEach(([x, y]) => rbox(buf, x - 6, y - 22, 12, 44, 4, accent, null, 0));
+    text(buf, psi ? 'psi' : 'bar', 'om_small', 220, 175, DIM, 'center');
+    [['FL', 120, 84], ['FR', 320, 84], ['RL', 120, 248], ['RR', 320, 248]].forEach(([k, x, y]) => {
+        const p = ty.p[k], t = ty.t[k];
+        text(buf, isNum(p) ? (psi ? String(Math.round(p * 14.5038)) : p.toFixed(1)) : '--', 'om_text', x, y - 12, WHITE, 'center');
+        text(buf, isNum(t) ? tC(t, F) + (F ? '°F' : '°C') : '--', 'om_small', x, y + 24, DIM, 'center');
+    });
+}
+
+const PAINT = { media: pageMedia, gear: pageGear, g: pageG, oilboost: pageOilBoost, mode: pageMode, temps: pageTemps, tyres: pageTyres };
+
+/** The page drawn: page (one of PAGES), st { accent [r,g,b], units {temp, pressure}, media, gear, oil, coolant, ambient, boost, tyres, setup }. */
+function paint(page, st) {
+    const buf = Buffer.alloc(W * H * 4, 0);
+    const f = PAINT[page];
+    if (f) f(buf, st || {}, st && st.accent ? [st.accent[0], st.accent[1], st.accent[2], 255] : WHITE);
+    return buf;
+}
+
+/** The g-meter's dot (G.dot square, red as BMW's). */
+function dot() {
+    const n = G.dot, buf = Buffer.alloc(n * n * 4, 0);
+    for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+            const a = clamp(n / 2 - 3 + 0.5 - Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2), 0, 1);
+            if (a > 0) over(buf, (y * n + x) * 4, [232, 30, 36, 255], a);
+        }
+    }
+    return buf;
+}
+
+module.exports = { paint, dot, PAGES, W, H, PANEL_X, PANEL_Y, G, plain };
