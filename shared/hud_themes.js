@@ -321,6 +321,23 @@ THEMES.dark = Object.assign({}, THEMES.rs, { name: 'Joker', fg: [14, 16, 34, 235
     accent: [205, 220, 255, 255], arc: [145, 240, 203, 255], line: [145, 240, 203, 255], head: [14, 16, 34, 255], gear: [14, 16, 34, 235],
     track: [14, 16, 34, 160], dmSpeed: [145, 240, 203, 255], dmRev: [206, 167, 255, 255], dmAmb: [233, 205, 155, 255], dmRed: [255, 120, 130, 255],
     hot: [255, 120, 130, 255], cityAmber: [233, 205, 155, 255], cityOff: [0, 0, 0, 0], dmSpot: [214, 228, 255, 255], glow: 0 });
+// One Piece Gear 5 (layout g5): two-tone numbers (a fill and an outline) that belong to each picture: Comfort's speed dark in
+// the sun with a sunlit rim, the revs light over the sunset sky, the gear and mode carved in the stone, fuel and oil in
+// dark ink on the castle wall; Sport Plus's light holo text with a dark violet rim. g5Ring the Waze window's rim
+THEMES.g5 = Object.assign({}, THEMES.rs, { name: 'One Piece Gear 5', fg: [255, 238, 210, 255], dim: [200, 170, 140, 220], label: [255, 238, 210, 255],
+    g5Sun: [74, 16, 4, 255], g5SunRim: [255, 236, 170, 255], g5Sky: [255, 240, 214, 255], g5SkyRim: [56, 10, 4, 255],
+    g5Stone: [30, 20, 14, 255], g5StoneRim: [214, 160, 116, 255], g5Wall: [34, 24, 22, 255], g5WallRim: [238, 222, 208, 255],
+    g5Holo: [236, 246, 255, 255], g5HoloL: [150, 230, 255, 255], g5HoloRim: [28, 8, 66, 255], g5Ring: [255, 190, 120, 255],
+    hot: [255, 70, 50, 255], glow: 0 });
+// Attack on Titan (layout aot): the numbers in light stone with a dark rim, the words in the sunset's amber, in both pictures;
+// aotRing the Waze window's ring of fire
+THEMES.aot = Object.assign({}, THEMES.rs, { name: 'Attack on Titan', fg: [248, 236, 214, 255], dim: [200, 170, 140, 220], label: [255, 190, 104, 255],
+    aotInk: [248, 238, 218, 255], aotAmber: [255, 190, 104, 255], aotRim: [20, 10, 6, 255], aotRing: [255, 140, 60, 255],
+    hot: [255, 70, 50, 255], glow: 0 });
+// One Piece Luffy (layout nt, was Night Tree): the numbers in dark ink on the lantern paper (as the kanji on the owner's lantern); ntSpot the
+// Waze window's warm lantern light round it
+THEMES.nt = Object.assign({}, THEMES.rs, { name: 'One Piece Luffy', fg: [34, 10, 4, 240], dim: [60, 24, 10, 220], label: [34, 10, 4, 240],
+    track: [34, 10, 4, 160], hot: [255, 60, 40, 255], ntSpot: [255, 170, 80, 255], glow: 0 });
 // Joker HUD (layouts dark / dark_sport, the Joker cluster's): the Joker colours, the speed and the rev bar in green,
 // the unit, the gear and the labels in purple; Sport a little brighter
 (function () {
@@ -329,6 +346,26 @@ THEMES.dark = Object.assign({}, THEMES.rs, { name: 'Joker', fg: [14, 16, 34, 235
     THEMES.dark_hud = mk('Joker', [57, 255, 120, 255], [178, 70, 255, 255], 0.45);
     THEMES.dark_hud_sport = mk('Joker', [90, 255, 140, 255], [205, 95, 255, 255], 0.6);
 })();
+// One Piece Luffy HUD (layouts nt / nt_sport, the cluster's): the numbers in lantern light (warm paper white), the unit and the
+// gear in the lantern's orange; Sport the light gone red
+(function () {
+    const mk = (name, fg, warm, glow) => Object.assign({}, THEMES.mario, { name, fg, dim: [150, 90, 50, 255], label: warm, gold: fg, arc: fg,
+        line: fg, head: fg, gear: warm, accent: fg, track: [150, 60, 30, 96], glow });
+    THEMES.nt_hud = mk('One Piece Luffy', [255, 226, 168, 255], [255, 140, 60, 255], 0.45);
+    THEMES.nt_hud_sport = mk('One Piece Luffy', [255, 196, 150, 255], [255, 80, 46, 255], 0.6);
+})();
+// One Piece Gear 5 HUD (layout g5, the cluster's): the sunset's numbers in warm sunlight, the unit and the gear in its orange;
+// Sport Plus's (g5hHolo / g5hHoloL) in Egghead's holo light, white-cyan and violet
+THEMES.g5_hud = Object.assign({}, THEMES.mario, { name: 'One Piece Gear 5', fg: [255, 230, 182, 255], dim: [150, 90, 50, 255],
+    label: [255, 150, 70, 255], gold: [255, 230, 182, 255], arc: [255, 230, 182, 255], line: [255, 230, 182, 255], head: [255, 230, 182, 255],
+    gear: [255, 150, 70, 255], accent: [255, 230, 182, 255], track: [150, 60, 30, 96], hot: [255, 70, 50, 255], glow: 0.5,
+    g5hHolo: [214, 246, 255, 255], g5hHoloL: [200, 150, 255, 255] });
+// Attack on Titan HUD (layout aot, the cluster's): Comfort's numbers in light stone, the unit and the gear in the sunset's amber;
+// Sport Plus's (aotHot / aotHotL) in firelight
+THEMES.aot_hud = Object.assign({}, THEMES.mario, { name: 'Attack on Titan', fg: [255, 238, 214, 255], dim: [150, 100, 60, 255],
+    label: [255, 176, 90, 255], gold: [255, 238, 214, 255], arc: [255, 238, 214, 255], line: [255, 238, 214, 255], head: [255, 238, 214, 255],
+    gear: [255, 176, 90, 255], accent: [255, 238, 214, 255], track: [150, 60, 30, 96], hot: [255, 70, 50, 255], glow: 0.5,
+    aotHot: [255, 214, 170, 255], aotHotL: [255, 110, 60, 255] });
 // SpiderMan HUD (layouts spider / spider_sport): the cluster's LED amber, the unit a deeper amber; Sport a little brighter
 (function () {
     const mk = (name, fg, glow) => Object.assign({}, THEMES.mario, { name, fg, dim: [160, 120, 60, 255], label: [220, 168, 90, 255], gold: fg, arc: fg,

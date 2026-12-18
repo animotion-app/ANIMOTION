@@ -40,6 +40,7 @@ const hu = headUnit(stage, { live: true, dataDir, log, image: () => Promise.reso
 const { spec, settings, ui } = hu;
 // a stand-in for BMW's guidance service (the HUD's directions), driven by POST /nav (fake-nav.js)
 const fakeNav = require('./fake-nav').install(hu, log);
+let cruiseTimer = null;                 // the fake cruise control's record, resent (POST /cruise)
 
 // the app's HudApp instance, for the values the page shows (hud.js is loaded by the app's main.js)
 let hud = null;
@@ -161,6 +162,28 @@ process.on('message', (m) => {
         setTimeout(() => hu.feed('de.bmw.body.Light', 'IndicatorSteeringColumn', { operationColumnStalks: 0 }), m.ms || 200);
     }
     else if (m.t === 'nav') fakeNav.set(m.scenario);
+    else if (m.t === 'cruise') {
+        // the record BMW's HUD draws from (DisplayDataServer functionalLibraryData), its cruise control parts, as the car
+        // sends them (1.9.85's probe on the owner's X3); sent twice a second, as the car keeps sending it
+        const v = m.v || {}, L = { active: 'LDM_ACTIVE', standby: 'LDM_STANDBY', override: 'LDM_UEBERTRETEN', critical: 'LDM_CRITICAL' };
+        const look = L[v.look] || 'LDM_OFF';
+        const rec = { cruiseCtrlSpeedHUD: typeof v.set === 'number' ? v.set : 65535, ldmSym: look === 'LDM_OFF' ? 'LDM_SYM_NONE' : 'LDM_SYM_ASSIST_ASSIST',
+            ldmSymColor: look, statusLimiter: look === 'LDM_OFF' ? 'STATUS_INACTIVE' : 'STATUS_ACTIVE',
+            activeCruiseControl: { symbolACC: look === 'LDM_ACTIVE' ? 'LDM_CAR_NORMAL' : 'LDM_CAR_OFF', barsColorACC: look === 'LDM_UEBERTRETEN' ? 'LDM_PASSOVER' : look, accBarsHUD: v.bars || 0 },
+            xSpeedLimitAssist: { vSLISymbol: v.limit ? 'LDM_VZA_VSLI_SPEED_LIMIT' : 'LDM_VZA_VSLI_NO_SYMBOL', vSLISpeedValue: v.limit ? Math.round(v.limit / 5) : 0,
+                vSLIDistanceValues: 'LDM_VSLI_DIST_OFF', ldmAdditionalSign: v.limit && v.limit === v.set ? 'TAKEOVER_SET' : 'NO_TAKEOVER_OFFER' },
+            // "wheel": grey | green | yellow | red (the steering assistance), "hands": true (hands on asked for)
+            trafficJamAssist: { steeringWheel: v.wheel ? 'LDM_STW_' + String(v.wheel).toUpperCase() : 'LDM_STW_OFF', ldmHandsSymbol: v.hands ? 'LDM_HANDS_ON' : 'LDM_HANDS_OFF',
+                laneMarkingLeft: 'LDM_LINE_OFF', laneMarkingRight: 'LDM_LINE_OFF' } };
+        // "next": the next limit announced ahead ("dist": BMW's distance value, e.g. LDM_VSLI_DIST_0_P_2_MILES): the block
+        // alternates between the limit the car is in and the one ahead, so the decoder keeps both
+        const ahead = v.next ? Object.assign({}, rec, { xSpeedLimitAssist: Object.assign({}, rec.xSpeedLimitAssist, { vSLISymbol: 'LDM_VZA_VSLI_SPEED_LIMIT',
+            vSLISpeedValue: Math.round(v.next / 5), vSLIDistanceValues: v.dist || 'LDM_VSLI_DIST_0_P_2_MILES', ldmAdditionalSign: 'TAKEOVER_INCREASE' }) }) : null;
+        clearInterval(cruiseTimer);
+        let n = 0;
+        const send1 = () => hu.feed('de.bmw.infotainment.displaydataserver.DisplayDataServer', 'functionalLibraryData', ahead && n++ % 2 ? ahead : rec);
+        send1(); cruiseTimer = setInterval(send1, 500);
+    }
     else if (m.t === 'pageshot') pageShot(m);
     else if (m.t === 'demo' && hud) { if (m.play) log.info('bench: play demo ' + (hud.playDemo(m.at) ? 'started' : 'refused (' + hud.demoBlocked() + ')')); else hud.stopDemo(); }
 });

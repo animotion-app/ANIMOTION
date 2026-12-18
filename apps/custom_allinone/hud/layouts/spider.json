@@ -270,6 +270,19 @@
       "conn": 0,
       "rate": 100,
       "hotWhen": "now"
+    },
+    {
+      "id": "cruise",
+      "type": "cruise",
+      "class": "content",
+      "z": 12,
+      "x": 1335,
+      "y": 450,
+      "w": 240,
+      "h": 110,
+      "font": "badge",
+      "labelFont": "head",
+      "conn": 1
     }
   ]
 }

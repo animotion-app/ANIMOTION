@@ -15,9 +15,12 @@
  *
  * Layout (setting "layout"):
  *   full      (default) the renderer's surface covers the whole screen right of the HMI's back
- *             arrow. Up top, in the HMI's title strip, a compact header with the app's name and
- *             its page tabs (G.frame); right of it the strip is see-through, so the HMI's own
- *             status (radio station, phone signal, clock, mic, profile) shows. At the bottom a slim 48 px button bar drawn by the kit in
+ *             arrow. Up top the HMI's own title strip shows (its home icon, the app's title in BMW's
+ *             letters, its status: radio station, phone signal, clock, mic, profile); the app's
+ *             page tabs and badges (G.frame), if any, sit at its right, just before the status
+ *             icons ("header": "own" in the screen's app.json entry: the kit's old compact header
+ *             with the app's name over the HMI's title; "header": "bmw": BMW's strip alone, no tabs or
+ *             badges in it: the app draws its own on its page, ANIMOTION beside its Play demo). At the bottom a slim 48 px button bar drawn by the kit in
  *             place of the HMI's 120 px one: each label sits over the HMI button under it, so
  *             taps and controller presses land on the right one, and the HMI's focus events
  *             (Focusable=3 bar buttons) light up the button the iDrive controller is on. The
@@ -287,6 +290,8 @@ class Display {
     hasSettings() { return !!(this.screen && (this.screen.buttons || []).some((b) => b[0] === 'BTN_SETTINGS')); }
     /** The header's tabs: the app's, then Settings. { tabs, sel, badges, settings: index or -1 } */
     _tabList() {
+        // "header": "bmw": BMW's title strip alone: no tabs, no Settings, no badges there (the app's page has its own)
+        if (this.screen && this.screen.header === 'bmw') return { tabs: [], sel: -1, badges: [], settings: -1 };
         const base = this.tabInfo || { tabs: [], sel: -1, badges: [] };
         const tabs = (base.tabs || []).slice();
         const settings = this.own() && this.hasSettings() ? tabs.push('Settings') - 1 : -1;
@@ -558,14 +563,15 @@ class Display {
         const logical = (q) => (r ? q : { i: q.i, x: (q.x - pl.ox) / pl.scale, y: (q.y - pl.oy) / pl.scale, w: q.w / pl.scale, h: q.h / pl.scale });
         this.tabs = (rects || []).map(logical);
         const W = pl.w, hx = HMI.left - pl.x, by = pl.h - this.barH();
+        const hs = this.headStart != null ? this.headStart : hx;   // the header's tabs from here (BMW's title left of them stays the HMI's)
         if (this.own()) {
             // header (tabs), page and the slim bar: the back column and the status corner stay the HMI's
-            this.gpu.claim([{ x: hx, y: 0, w: this.headEnd - hx, h: this.headH() }, { x: hx, y: this.headH(), w: W - hx, h: pl.h - this.headH() }].map(logical));
+            this.gpu.claim([{ x: hs, y: 0, w: this.headEnd - hs, h: this.headH() }, { x: hx, y: this.headH(), w: W - hx, h: pl.h - this.headH() }].filter((q) => q.w > 0).map(logical));
             return;
         }
         if (!this.onTab || this.tabs.length < 2) { this.gpu.claim([]); return; }
         this.gpu.claim(r ? [{ x: 0, y: 0, w: r.w, h: r.h }]
-            : [{ x: hx, y: 0, w: this.headEnd - hx, h: this.headH() }, { x: hx, y: this.headH(), w: W - hx, h: by - this.headH() }].map(logical));
+            : [{ x: hs, y: 0, w: this.headEnd - hs, h: this.headH() }, { x: hx, y: this.headH(), w: W - hx, h: by - this.headH() }].filter((q) => q.w > 0).map(logical));
     }
 
     /** GPU path gone (or off): the HMI's own image shows again - push a frame now. */
@@ -866,17 +872,44 @@ class Display {
         const pl = this.place, t = this.theme(), W = pl.w, H = pl.h;
         const c = this.chromeRec || (this.chromeRec = new Recorder(W, H));
         c.reset();
-        const tb = this.own() ? this._tabList() : r.chrome.tabs || { tabs: [], sel: -1, badges: [] };
-        // compact header in the HMI strip's own black, only as wide as its name, tabs and badges:
-        // right of it the HMI's strip shows through (radio station, phone signal, status icons)
-        const hx = HMI.left - pl.x;
-        const end = G.header(c, Object.assign({}, t, { bg: HMI.headBg }), hx, 0, HMI.status.x - pl.x - hx, FULL.headH,
-            this.screen.title || this.spec.title, tb.tabs, tb.sel, tb.badges, true, true);
-        // the HMI's own title is in the strip under the header: a narrower header (a sheet: no tabs) stays
-        // as wide as the app's widest, so none of that title shows beside it
-        if (!this.sheet) this.headMax = Math.max(this.headMax || 0, end);
-        const sx = this.headEnd = Math.min(HMI.status.x - pl.x, Math.ceil(Math.max(end, this.headMax || 0)));
-        if (sx > end) { c.fillRect(end, 0, sx - end, FULL.headH - 2, HMI.headBg); c.fillRect(end, FULL.headH - 2, sx - end, 2, G.withAlpha('#ffffff', 0.22)); }
+        const tb = this.own() || this.screen.header === 'bmw' ? this._tabList() : r.chrome.tabs || { tabs: [], sel: -1, badges: [] };
+        const hx = HMI.left - pl.x, right = HMI.status.x - pl.x - 24;
+        // the HMI's own title, in its bigger letters (about 26 px a character from x 200 or so), in the strip under ours
+        const nm = Math.max(String(this.spec.title || '').length, String(this.screen.title || '').length);
+        const hmiTitle = Math.round(hx + 140 + nm * 26);
+        let sx;
+        if (this.screen.header === 'own') {
+            // the kit's own compact header (name, tabs, badges) over the HMI's title, as wide as the app's widest
+            const end = G.header(c, Object.assign({}, t, { bg: HMI.headBg }), hx, 0, right + 24 - hx, FULL.headH,
+                this.screen.title || this.spec.title, tb.tabs, tb.sel, tb.badges, true, true);
+            if (!this.sheet) this.headMax = Math.max(this.headMax || 0, end);
+            this.headStart = hx;
+            sx = this.headEnd = Math.min(right, Math.ceil(Math.max(end, this.headMax || 0, hmiTitle)));
+            if (sx > end) { c.fillRect(end, 0, sx - end, FULL.headH - 2, HMI.headBg); c.fillRect(end, FULL.headH - 2, sx - end, 2, G.withAlpha('#ffffff', 0.22)); }
+        } else {
+            // Dec 16 2026 (the owner: "i want it clean no overlap"): BMW's own header shows - its home icon and the app's
+            // title in its own letters - and the kit draws no name over it. The tabs and badges, if any, sit at its right,
+            // ending just before the status icons, so nothing of the HMI's title is ever covered or cut.
+            const has = tb.tabs.length || tb.badges.length;
+            const left = Math.min(right, hmiTitle + 24);
+            const ht = Object.assign({}, t, { bg: HMI.headBg });
+            let bx = right;
+            if (has) {
+                // measured where it would end from `left`, then drawn again moved right by the rest (same width: same layout)
+                const m = this._headScratch || (this._headScratch = new Recorder(W, H));
+                m.reset();
+                const end = G.header(m, ht, left, 0, right - left, FULL.headH, null, tb.tabs, tb.sel, tb.badges, true, true);
+                bx = left + (right - end);
+                G.header(c, ht, bx, 0, right - left, FULL.headH, null, tb.tabs, tb.sel, tb.badges, true, true);
+            } else c.tabRects = [];
+            this.headStart = bx; sx = this.headEnd = right;
+            // left of the tabs the HMI's strip shows through (its title); its bottom edge continues under it
+            if (bx > hx) {
+                c.fillRect(hx, HMI.status.h, bx - hx, FULL.headH - HMI.status.h, HMI.headBg);
+                c.fillRect(hx, FULL.headH - 2, bx - hx, 2, G.withAlpha('#ffffff', 0.22));
+                c.clip(hx, 0, bx - hx, HMI.status.h).clear(0).noclip();
+            }
+        }
         // the tab the controller is on (the kit holds it: Display._ccu)
         const ft = this.focusTab != null && (!this.sheet || this.sheetHead) && (c.tabRects || []).find((q) => q.i === this.focusTab);
         if (ft) c.strokeRoundRect(ft.x + 4, ft.y + 10, ft.w - 8, ft.h - 20, 10, 2, t.sel || t.accent);

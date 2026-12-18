@@ -96,7 +96,7 @@ class OemPicture {
         this.state = 'waiting';
         const base = { target: 'map', klass: 'content', x: PX, y: 0, w: PWD, h: PH, contend: over ? 1 : 0 };
         if (clip) {
-            this.vid = this.c.video(Object.assign({ vw: s.vw, vh: s.vh, fps: this.o.fps || 12, stall_ms: 0, z: 1 }, base));
+            this.vid = this.c.video(Object.assign({ vw: s.vw, vh: s.vh, fps: this.o.fps || 12, stall_ms: 600000, z: 1 }, base));
             if (this.vid) this.layers.push(this.vid);
             this.buf = this.buf && this.buf.length === s.fb ? this.buf : Buffer.alloc(s.fb);
             this.fi = 0;

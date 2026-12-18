@@ -41,8 +41,9 @@ def crop(im, ratio):
 
 
 def enc(im, size):
-    im = crop(im, size[0] / size[1]).resize(size, Image.LANCZOS).convert('RGBA')
-    return {'w': size[0], 'h': size[1], 'z': base64.b64encode(zlib.compress(im.tobytes(), 9)).decode('ascii')}
+    # 256 colours (tools/preview_pal.py): a fifth of RGBA, so the Store's on-car build stays under its 200 MiB of writes
+    from preview_pal import enc as pal
+    return pal(crop(im, size[0] / size[1]).resize(size, Image.LANCZOS))
 
 
 def main():
