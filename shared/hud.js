@@ -335,7 +335,8 @@ const SC = require('./showcase');                    // the Showcase theme: the 
 const optional = (m) => { try { return require(m); } catch (e) { return {}; } };
 const { OemPicture } = optional('./oem_picture');   // that picture in the middle of BMW's own dash (theme off)
 const { OemTint, hueRgb } = optional('./oem_tint');
-const { OemMenu } = optional('./oem_menu');          // BMW's own cluster in a colour: our right-hand menu in place of BMW's, BC steps it         // BMW's own dash in a colour (theme off, the BMW colour wheel)
+const { OemMenu } = optional('./oem_menu');
+const { HudMRev } = optional('./hud_mrev');        // BMW's own HUD in Sport Plus: an M style rev counter of ours over it          // BMW's own cluster in a colour: our right-hand menu in place of BMW's, BC steps it         // BMW's own dash in a colour (theme off, the BMW colour wheel)
 const { ClusterFx } = optional('./cluster_fx');
 const memProbe = optional('./mem_probe');                  // "Measure cluster memory": cluster-render's pixel memory, measured (1.9.40)             // the themes' welcome and goodbye, the weather in the theme (1.7.0)
 const { Weather } = optional('./weather');                  // the weather where the car is (MET Norway)
@@ -891,6 +892,13 @@ class HudApp {
             wanted: () => this._menuWanted(),
             state: () => this._menuState(),
             g: () => { const S = this._gSigns(null), lat = this._raw('gLat'), lon = this._raw('gLong'); return isNum(lat) && isNum(lon) ? [S[0] * lat, S[1] * lon] : null; },
+        }) : null;
+        // BMW's own HUD in Sport Plus: our M style rev counter right of BMW's own items (hud_mrev.js, the owner, Dec 18 2026)
+        this.mrev = this.target === 'hud' && HudMRev ? new HudMRev({
+            id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
+            wanted: () => this.activeName === 'off' && this.driveMode === 'sport' && this.driveVariant === 'plus'
+                && !this.vehHeld && !this.guardHit && !(this.screen && this.screen.yielded),
+            values: () => ({ rpm: isNum(this.rpmF) ? this.rpmF : this._raw('rpm'), redline: this.setting('redline') || 7000, shiftBefore: this.setting('shiftBefore') || 0 }),
         }) : null;
         // the welcome and goodbye animations and the weather in the theme (cluster_fx.js: its own connection, its own layers)
         this.weatherSrc = this.target === 'panel' && Weather && ctx.settings.item('weather') ? new Weather({
@@ -1888,6 +1896,7 @@ class HudApp {
         if (this.oem) this._guard('oem picture', () => this.oem.start());
         if (this.tint) this._guard('bmw colour', () => this.tint.start());
         if (this.menu) this._guard('bmw menu', () => this.menu.start());
+        if (this.mrev) this._guard('hud rev counter', () => this.mrev.start());
         // Auto theme: check for sunrise / sunset once a minute; the status line too
         this.themeTimer = setInterval(() => this._guard('theme check', () => {
             if (this._themeName() !== this.themeName || this._nightDim() !== this.nightOn || this._hudHoliday() !== (this.hudHoliday || null) ||
@@ -2164,6 +2173,7 @@ class HudApp {
         if (this.oem) this._guard('oem picture stop', () => this.oem.stop());
         if (this.tint) this._guard('bmw colour stop', () => this.tint.stop());
         if (this.menu) this._guard('bmw menu stop', () => this.menu.stop());
+        if (this.mrev) this._guard('hud rev counter stop', () => this.mrev.stop());
         this.stallTimers.forEach((t) => clearTimeout(t)); this.stallTimers.clear();
         if (this.popupWatch) this._guard('pop-up watch stop', () => this.popupWatch.stop());
         if (this.relay) this._guard('relay stop', () => this.relay.stop());
@@ -2845,7 +2855,7 @@ class HudApp {
         if (this.activeName === 'off' && this.waitPick) return this.label + ' off: BMW\'s own cluster shows until you start the themes (the welcome on this screen)';
         if (this.activeName === 'off' && this.guardRest) return this.label + ' off: the cluster restarted while ' + this._layoutLabel(this.guardRest) + " showed, so BMW's own cluster shows for the rest of this drive; it comes back lighter next drive, or pick a theme to try now";
         if (this.activeName === 'off' && this.guardHit) return this.label + ' off: ' + this._layoutLabel(this.guardHit) + " made the cluster restart, so BMW's own " + what + ' shows; pick it again to try it again';
-        if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows' + (this.oem && this.oem.info() ? '; ' + this.oem.info() : '') + (this.tint && this.tint.info() ? '; ' + this.tint.info() : '') + (this.menu && this.menu.info() ? '; ' + this.menu.info() : '');
+        if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows' + (this.oem && this.oem.info() ? '; ' + this.oem.info() : '') + (this.tint && this.tint.info() ? '; ' + this.tint.info() : '') + (this.menu && this.menu.info() ? '; ' + this.menu.info() : '') + (this.mrev && this.mrev.info() ? '; ' + this.mrev.info() : '');
         const fxNote = this.fx && this.fx.info() ? '; ' + this.fx.info() : '';
         const name = this._layoutLabel(this.activeName);
         const d = this.car.data();
