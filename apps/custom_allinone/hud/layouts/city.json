@@ -256,6 +256,19 @@
       "color": "label",
       "glow": false,
       "conn": 0
+    },
+    {
+      "id": "cruise",
+      "type": "cruise",
+      "class": "content",
+      "z": 12,
+      "x": 1325,
+      "y": 440,
+      "w": 232,
+      "h": 110,
+      "font": "badge",
+      "labelFont": "head",
+      "conn": 1
     }
   ]
 }

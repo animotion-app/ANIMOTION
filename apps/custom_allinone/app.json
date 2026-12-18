@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "The next generation of custom clusters, HUDs and screens, all at your fingertips. ANIMOTION brings your BMW to life with animated themes that move with the car: speed, revs, gear, drive mode and your music, all live. Pick a world for your cluster: Mario's haunted night sky, Beerus in deep space, Batman's city with a billowing cape, SpiderMan swinging over a sunset skyline, the Joker's neon city under helicopter searchlights, or the Game Boi consoles. Your head-up display matches it in one tap, and the centre screen gets a full-screen design to go with it. Switch to Sport and the themes change with you, with night falling, lights blazing and rev bars appearing. Send your own picture or video from your phone, follow the lyrics of the song playing on your HUD, and open Waze right inside your theme with the BC button. One app. Every screen. Your style.",
-  "version": "1.9.87",
+  "version": "1.9.105",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -47,10 +47,10 @@
     "citydash.js",
     "spiderdash.js",
     "darkdash.js",
+    "ntdash.js",
     "showcase.js",
     "popup_watch.js",
     "relay.js",
-    "dev_key.js",
     "qr.js",
     "lyrics.js",
     "oem_picture.js",
@@ -70,10 +70,16 @@
     "city_screen.js",
     "spider_screen.js",
     "dark_screen.js",
+    "nt_screen.js",
+    "g5_screen.js",
+    "g5dash.js",
+    "aotdash.js",
     "showcase_screen.js",
     "cluster_fx.js",
     "weather.js",
-    "mem_probe.js"
+    "mem_probe.js",
+    "cruise.js",
+    "cruise_paint.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {
@@ -184,6 +190,10 @@
     "de.bmw.infotainment.controlelements.FrontCCU": {
       "statusRotaryEncoderState": "rs",
       "_optional": "the iDrive controller through the car's own messages (when the renderer passes none on)"
+    },
+    "de.bmw.infotainment.displaydataserver.DisplayDataServer": {
+      "functionalLibraryData": "rs",
+      "_optional": "the cruise control as BMW's HUD shows it, for the cluster's cruise readout (shared/cruise.js)"
     }
   },
   "screens": [
@@ -191,6 +201,7 @@
       "name": "MAIN",
       "kind": "canvas",
       "title": "ANIMOTION",
+      "header": "bmw",
       "buttons": [
         [
           "BTN_SETTINGS",
@@ -249,6 +260,18 @@
         [
           "dark",
           "Joker"
+        ],
+        [
+          "nt",
+          "One Piece Luffy"
+        ],
+        [
+          "g5",
+          "One Piece Gear 5"
+        ],
+        [
+          "aot",
+          "Attack on Titan"
         ]
       ]
     },
@@ -313,6 +336,18 @@
         [
           "dark",
           "Joker"
+        ],
+        [
+          "nt",
+          "One Piece Luffy"
+        ],
+        [
+          "g5",
+          "One Piece Gear 5"
+        ],
+        [
+          "aot",
+          "Attack on Titan"
         ]
       ]
     },
@@ -365,6 +400,18 @@
         [
           "dark",
           "Joker"
+        ],
+        [
+          "nt",
+          "One Piece Luffy"
+        ],
+        [
+          "g5",
+          "One Piece Gear 5"
+        ],
+        [
+          "aot",
+          "Attack on Titan"
         ]
       ]
     },
@@ -417,6 +464,18 @@
         [
           "dark",
           "Joker"
+        ],
+        [
+          "nt",
+          "One Piece Luffy"
+        ],
+        [
+          "g5",
+          "One Piece Gear 5"
+        ],
+        [
+          "aot",
+          "Attack on Titan"
         ]
       ]
     },
@@ -1055,6 +1114,14 @@
           "Joker (searchlight gauges, Sport gel, music player)"
         ],
         [
+          "nt",
+          "One Piece Luffy (lantern gauges, leaves)"
+        ],
+        [
+          "g5",
+          "One Piece Gear 5 (sunset sun gauges, Gear 5 in Sport Plus)"
+        ],
+        [
           "gameboi",
           "Game Boi (vitals, music player)"
         ],
@@ -1331,6 +1398,18 @@
           "Joker"
         ],
         [
+          "nt",
+          "One Piece Luffy"
+        ],
+        [
+          "g5",
+          "One Piece Gear 5"
+        ],
+        [
+          "aot",
+          "Attack on Titan"
+        ],
+        [
           "sc",
           "Showcase"
         ],
@@ -1397,6 +1476,18 @@
           "Joker"
         ],
         [
+          "nt",
+          "One Piece Luffy"
+        ],
+        [
+          "g5",
+          "One Piece Gear 5"
+        ],
+        [
+          "aot",
+          "Attack on Titan"
+        ],
+        [
           "sc",
           "Showcase"
         ],
@@ -1457,6 +1548,18 @@
           "Joker"
         ],
         [
+          "nt",
+          "One Piece Luffy"
+        ],
+        [
+          "g5",
+          "One Piece Gear 5"
+        ],
+        [
+          "aot",
+          "Attack on Titan"
+        ],
+        [
           "sc",
           "Showcase"
         ],
@@ -1515,6 +1618,18 @@
         [
           "dark",
           "Joker"
+        ],
+        [
+          "nt",
+          "One Piece Luffy"
+        ],
+        [
+          "g5",
+          "One Piece Gear 5"
+        ],
+        [
+          "aot",
+          "Attack on Titan"
         ],
         [
           "sc",

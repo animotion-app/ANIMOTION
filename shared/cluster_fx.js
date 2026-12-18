@@ -32,6 +32,7 @@ const TICK_MS = 16;
 const LOOKS = {
     city: { style: 'searchlight', color: [1.0, 0.82, 0.45], weather: { rect: [0, 0, 1920, 660], z: 1 } },
     spider: { style: 'web', color: [0.92, 0.95, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1 } },
+    nt: { style: 'iris', color: [1.0, 0.55, 0.22], weather: { rect: [0, 0, 1920, 660], z: 1 } },
     dark: { style: 'spots', color: [0.84, 0.89, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1 } },
     mario: { style: 'ghosts', color: [1.0, 1.0, 1.0], weather: { rect: [0, 0, 1920, 660], z: 25 } },
     bs: { style: 'warp', color: [0.72, 0.36, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1, color: [0.75, 0.6, 1.0] } },

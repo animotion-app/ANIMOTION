@@ -485,6 +485,10 @@ const renderServer = net.createServer((sock) => {
                     if (!(m.iw > 0 && m.ih > 0 && m.iw <= 1920 && m.ih <= 720)) return refuse('layer', m.ref, 'image iw/ih out of range');
                     nl.image = Buffer.alloc(m.iw * m.ih * 4);
                 } else if (m.kind === 'video') {
+                    // the car's checks (PROTOCOL.md video fields; the Arcade's stall_ms 0 was refused on the car, not here)
+                    if (m.vw !== undefined && !(m.vw > 0 && m.vw % 4 === 0)) return refuse('layer', m.ref, 'vw must be a multiple of 4');
+                    if (m.vh !== undefined && !(m.vh > 0 && m.vh % 2 === 0)) return refuse('layer', m.ref, 'vh must be even');
+                    if (m.stall_ms !== undefined && !(m.stall_ms >= 1000 && m.stall_ms <= 600000)) return refuse('layer', m.ref, 'stall_ms must be a number from 1000 to 600000');
                     // drawn as an image of its frame's size: each 4:2:0 frame turned into RGBA here (full-range BT.601, as cluster-render's shader)
                     nl.vw = m.vw || 1088; nl.vh = m.vh || 480; nl.iw = nl.vw; nl.ih = nl.vh; nl.bpp = 4;
                     nl.image = Buffer.alloc(nl.vw * nl.vh * 4);
@@ -686,6 +690,7 @@ const renderServer = net.createServer((sock) => {
 let child = null;
 let signals = { t: 'signals', mode: 'demo', values: {} };
 let drive = { t: 'drive', value: null };
+let fakeCruise = null;                     // the fake cruise control (POST /cruise), replayed to a restarted app
 let fakeNav = null;                         // the fake route (POST /nav, fake-nav.js), replayed to a restarted app   // the drive mode buttons (FES actualValueModeDrivingExperience), null = car hasn't said
 let restartTimer = null;
 let stopping = false;
@@ -718,6 +723,7 @@ function startApp() {
     const c = child;
     if (drive.value !== null) c.send(drive);
     if (fakeNav) c.send(fakeNav);
+    if (fakeCruise) c.send(fakeCruise);
     const pipe = (stream, level) => {
         let rest = '';
         stream.on('data', (d) => {
@@ -814,6 +820,17 @@ const web = http.createServer(async (req, res) => {
         if (child) child.send(signals);
         res.writeHead(204); return res.end();
     }
+    if (req.method === 'POST' && url === '/cruise') {
+        // the cruise control as the car's display data server sends it (shared/cruise.js): {"look": "active" | "standby" |
+        // "override" | "critical" | "off", "set": 30, "bars": 2, "limit": 30, "next": 40, "dist": "LDM_VSLI_DIST_0_P_2_MILES",
+        // "wheel": "green" | "grey" | "yellow" | "red", "hands": true};
+        // replayed to a restarted app
+        const b = await body(req);
+        fakeCruise = { t: 'cruise', v: b || {} };
+        if (child) child.send(fakeCruise);
+        log('info', 'bench: cruise ' + JSON.stringify(fakeCruise.v));
+        res.writeHead(204); return res.end();
+    }
     if (req.method === 'POST' && url === '/drive') {
         const b = await body(req);
         drive = { t: 'drive', value: b.value === null || b.value === undefined ? null : b.value };
@@ -855,6 +872,15 @@ const web = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url === '/restart') {
         restartApp('restart button');
+        res.writeHead(204); return res.end();
+    }
+    if (req.method === 'POST' && url === '/popup') {
+        // BMW's own pop-up taking the cluster for a moment, as the car does on a drive-mode change (owner's log, Dec 14
+        // 2026: "slot locked" for about 0.6 s): the target waits, then is shown again. body { target: 'panel', ms }
+        const b = await body(req), t = b.target || 'panel', ms = Math.max(50, Number(b.ms) || 600);
+        renderSocks.forEach((s) => writeEv(s, { ev: 'target', target: t, state: 'waiting', reason: 'slot locked' }));
+        setTimeout(() => renderSocks.forEach((s) => writeEv(s, { ev: 'target', target: t, state: 'shown', holder: 'us' })), ms);
+        log('info', 'bench: a BMW pop-up holds ' + t + ' for ' + ms + ' ms');
         res.writeHead(204); return res.end();
     }
     if (req.method === 'POST' && url === '/cap') {

@@ -15,6 +15,7 @@ const sensors = require('./sensors');
 
 const TYPES = {
     text: ['text', 'font'],
+    cruise: [],                              // the cruise control readout (cruise_paint.js): "font" the figures, "labelFont" SET
     scale: ['font'],
     stripe: [],
     shiftbar: [],
@@ -43,6 +44,12 @@ const TYPES = {
     citywin: ['signal', 'min', 'max'],
     spidersky: [],
     darksky: [],
+    ntsky: [],
+    g5sky: [],                               // One Piece Gear 5's two pictures (shared/g5dash.js)
+    g5hud: [],                               // One Piece Gear 5's HUD: the sun (or Gear 5's clouds) round the speed (shared/g5dash.js)
+    aotsky: [],                              // Attack on Titan's two pictures (shared/aotdash.js)
+    aothud: [],                              // Attack on Titan's HUD: the wall and its signal fires under the speed (shared/aotdash.js)
+    nthud: ['part'],
     darkring: ['signal', 'min', 'max'],
     bsaura: [],
     bsplanet: ['planet'],

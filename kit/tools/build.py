@@ -25,6 +25,9 @@ KIT = os.path.join(ROOT, 'kit')
 APPS = os.path.join(ROOT, 'apps')
 DIST = os.path.join(ROOT, 'dist')
 SDK = os.path.join(ROOT, 'oap-sdk')
+# the head unit (the MGU Store builds there): only the .tgz the Store installs (main --no-mgu, archives)
+ON_CAR = os.path.isfile('/etc/oap/someip/someip-interfaces.json')
+NO_MGU = ON_CAR
 NS = uuid.UUID('6b1d3a52-8f0e-4c4b-9a77-0d0c4d4e5f10')
 
 LANGS = ['ar_AE', 'cs_CZ', 'da_DK', 'de_DE', 'el_GR', 'en_GB', 'en_US', 'es_ES', 'fi_FI', 'fr_FR', 'he_IL',
@@ -701,15 +704,22 @@ def build(app_id, language='en'):
 
     # --- archives ---
     os.makedirs(DIST, exist_ok=True)
-    bundle = os.path.join(DIST, f'{app_id}@{ver}.mgu')
-    with gz_header_free(bundle) as gz, tarfile.open(fileobj=gz, mode='w') as tf:
-        for n in ('meta.json', 'source', 'rhmiData', 'rhmiDataStartWidget', 'oapgen'):
-            if os.path.exists(os.path.join(stage, n)):
-                tf.add(os.path.join(stage, n), arcname=n)
     npm = os.path.join(DIST, f'{app_id}@{ver}.tgz')
     with gz_header_free(npm) as gz, tarfile.open(fileobj=gz, mode='w') as tf:
         tf.add(src, arcname='package')
-    print(f'{app_id} {ver}: {os.path.relpath(bundle, ROOT)} ({os.path.getsize(bundle) // 1024} KiB), '
+    # the .mgu bundle is for deploy/mgu-app-install.sh from a PC; the MGU Store installs the .tgz (mgu-repo.json "output")
+    # and stops a build that writes more than 200 MiB (Dec 16 2026, ANIMOTION 1.9.90: "Failed: the build wrote more than
+    # 209715200 bytes"), so on the head unit (or with --no-mgu) it is not written: a third less written
+    bundle = os.path.join(DIST, f'{app_id}@{ver}.mgu')
+    if NO_MGU:
+        out = npm
+    else:
+        with gz_header_free(bundle) as gz, tarfile.open(fileobj=gz, mode='w') as tf:
+            for n in ('meta.json', 'source', 'rhmiData', 'rhmiDataStartWidget', 'oapgen'):
+                if os.path.exists(os.path.join(stage, n)):
+                    tf.add(os.path.join(stage, n), arcname=n)
+        out = bundle
+    print(f'{app_id} {ver}: {os.path.relpath(out, ROOT)} ({os.path.getsize(out) // 1024} KiB), '
           f'{len(uidesc["containers"])} screens, states {state_ids}')
 
 
@@ -724,8 +734,11 @@ def main():
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--language', choices=languages(), default='en')
+    parser.add_argument('--no-mgu', action='store_true', help='write only the .tgz (as on the head unit, for the MGU Store)')
     parser.add_argument('apps', nargs='*')
     args = parser.parse_args()
+    global NO_MGU
+    NO_MGU = args.no_mgu or ON_CAR
     ids = args.apps or sorted(d for d in os.listdir(APPS) if os.path.exists(os.path.join(APPS, d, 'app.json')))
     for i in ids:
         build(i, args.language)
@@ -733,7 +746,7 @@ def main():
     # where tools/node8_check.js is (the Store builds on the head unit, which is Node 8 itself)
     import subprocess
     check = os.path.join(ROOT, 'tools', 'node8_check.js')
-    if os.path.isfile(check) and not os.path.isfile('/etc/oap/someip/someip-interfaces.json'):
+    if os.path.isfile(check) and not ON_CAR:
         try:
             r = subprocess.run(['node', check] + ids, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
             out = r.stdout.decode('utf-8', 'replace').strip()
