@@ -896,14 +896,9 @@ class HudApp {
         // BMW's own HUD in Sport Plus: our M style rev counter right of BMW's own items (hud_mrev.js, the owner, Dec 18 2026)
         this.mrev = this.target === 'hud' && HudMRev ? new HudMRev({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
-            wanted: () => {
-                const own = this._ownHud();
-                if (!own) return null;
-                const win = this._wzOffWin();
-                // Waze's own size and place ("hide"): the counter steps aside while the map shows
-                const rev = this.driveMode === 'sport' && this.driveVariant === 'plus' && !(this.wzHud && this.wzHud.showing() && this.setting('wazeOnHud') === 'hide');
-                return { rev, win: win && this.wzHud.showing() ? win : null };
-            },
+            // Waze's map on the HUD at its full size (the owner, Dec 18 2026: "remove our waze window i prefer the full waze
+            // on the hud"): the counter steps aside while the map shows, three BC presses turn the map off and it's back
+            wanted: () => this._ownHud() && this.driveMode === 'sport' && this.driveVariant === 'plus' && !(this.wzHud && this.wzHud.showing()),
             values: () => ({ rpm: isNum(this.rpmF) ? this.rpmF : this._raw('rpm'), redline: this.setting('redline') || 7000, shiftBefore: this.setting('shiftBefore') || 0 }),
         }) : null;
         // the welcome and goodbye animations and the weather in the theme (cluster_fx.js: its own connection, its own layers)
@@ -1153,19 +1148,10 @@ class HudApp {
         if ((this.setting('wazeShow') !== false) !== on) { this.wzShowSync = true; this.ctx.settings.set('wazeShow', on); this.wzShowSync = false; }
     }
     /** The window's size and the rooms for our layout, from the setting (big unless small). */
-    /** BMW's own HUD shows, ours on it (the rev counter, Waze's window): the HUD's layout off, nobody else holding it. */
+    /** BMW's own HUD shows, ours on it (the rev counter): the HUD's layout off, nobody else holding it. */
     _ownHud() {
         return this.target === 'hud' && this.activeName === 'off' && !this.vehHeld && !this.guardHit && !(this.screen && this.screen.yielded)
             && !this.claimBy && !this.mergedYield && this.size[0] === 800 && this.size[1] === 480;
-    }
-    /**
-     * Waze's map window on BMW's own HUD (1.9.108, the owner: "put the waze in a window on the hud right now its overlapping
-     * our rev counter"): right of BMW's own items, under the rev counter in Sport Plus (hud_mrev.js winRect), while Maps on
-     * cluster has its map on the HUD turned on; null for Waze's own size and place (the "hide" setting, or not ours).
-     */
-    _wzOffWin() {
-        if (!this.wzHud || !this.wzHud.known() || !this.wzHud.enabled() || !HudMRev || this.setting('wazeOnHud') === 'hide' || !this._ownHud()) return null;
-        return require('./hud_mrev').winRect(this.driveMode === 'sport' && this.driveVariant === 'plus');
     }
     _wzSize() {
         const z = WZ_HUD.sizes[this.setting('wazeOnHud') === 'small' ? 'small' : 'big'];
@@ -1196,15 +1182,14 @@ class HudApp {
         // the map on the HUD turned off (three BC presses, the setting or the Waze app): the window keeps its size and place,
         // so the map comes back on in it at once, not at the driver's own size first (the owner's car, 1.9.64, Dec 13 2026,
         // 20:53: it came back at his 60 %, moved 0,-50 for 1 to 4 s before the window's 49 %); stop() still gives it back
-        const offWin = n === 'off' ? this._wzOffWin() : null;     // BMW's own HUD: the window right of BMW's items (1.9.108)
-        const keep = this.wzHud.known() && this.size[0] === 800 && this.size[1] === 480 && !!n && (n !== 'off' || !!offWin);
+        const keep = this.wzHud.known() && this.size[0] === 800 && this.size[1] === 480 && !!n && n !== 'off';
         if (!keep && this.wzHud.want) {
             // why (for the car's log: a start-up blip let go of the window for a second, Dec 13 2026)
             this.log.info('waze HUD: our window lets go (' + (!this.wzHud.known() ? 'Maps on cluster not reporting' : !this.wzHud.enabled() ? 'the map on the HUD is off' : !n || n === 'off' ?
                 'our HUD off: ' + (this.screen && this.screen.yielded ? 'another app has the HUD' : this.claimBy ? this.claimBy + ' claims the HUD' :
                     this.mergedYield ? 'the all-in-one app draws it' : this.vstate.hold() ? 'the switch-off guard' : 'layout off') : 'not an 800x480 HUD') + ')');
         }
-        this.wzHud.place(!keep ? null : offWin ? { pct: offWin.pct, x: offWin.x - Math.floor((800 - offWin.w) / 2), y: offWin.y - Math.floor((480 - offWin.h) / 2) } : this._wzPlace());
+        this.wzHud.place(keep ? this._wzPlace() : null);
     }
     /**
      * The window and the rooms for our layout on the HUD, with the driver's Position (hudX / hudY, hudScale) applied to
@@ -5382,11 +5367,6 @@ class HudApp {
         this._mapStep();
         this._marioTick();
         this._smoothRpm(now);
-        // BMW's own HUD: Waze's window moves when the rev counter comes or goes (Sport Plus)
-        if (this.wzHud && this.target === 'hud') {
-            const w = this._wzOffWin(), k = w ? w.x + ',' + w.y : '';
-            if (k !== this.wzOffKey) { this.wzOffKey = k; this._wzWant(); }
-        }
         this._cueTick(now);
         if (now - (this.bumpAt || 0) >= 1000) { this.bumpAt = now; smartTemps.bumpTick(this); }
         // the 0-60 timer only on the car's own data (the demo drive would set a best time)
