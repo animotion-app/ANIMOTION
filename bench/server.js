@@ -874,6 +874,13 @@ const web = http.createServer(async (req, res) => {
         restartApp('restart button');
         res.writeHead(204); return res.end();
     }
+    // BMW's cluster-render restarting (the owner's log, Dec 19 2026 13:02): every app's connection dropped at once, its
+    // layers with it; the apps reconnect and make their layers again
+    if (req.method === 'POST' && url === '/render-restart') {
+        log('info', 'cluster-render restart: ' + renderSocks.size + ' connection(s) dropped');
+        Array.from(renderSocks.values()).forEach((sk) => { try { sk.destroy(); } catch (e) { /* gone */ } });
+        res.writeHead(204); return res.end();
+    }
     if (req.method === 'POST' && url === '/popup') {
         // BMW's own pop-up taking the cluster for a moment, as the car does on a drive-mode change (owner's log, Dec 14
         // 2026: "slot locked" for about 0.6 s): the target waits, then is shown again. body { target: 'panel', ms }

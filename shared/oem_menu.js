@@ -52,8 +52,9 @@ class OemMenu {
         if (!this.o.wanted()) { this._off(); return; }
         if (!this.c) {
             this.c = new ClusterRender(this.o.id + '_menu', this.o.socketPath);
-            this.c.on('ready', () => { this.img = 0; this.dotRef = 0; this.tick(); });
-            this.c.on('disconnected', () => { this.img = 0; this.dotRef = 0; });
+            // after a reconnect the client makes both layers again itself, with their pixels: making them again here too left
+            // a copy frozen on the page it showed (1.9.110: the owner's photo, Dec 19 13:04, the gear page under the g page)
+            this.c.on('ready', () => this.tick());
             this.c.connect();
             this.log.info('bmw menu: on (page ' + this.page + ')');
             return;

@@ -114,12 +114,14 @@ class OemTint {
         if (h < 0) { this._off(); return; }
         if (!this.c) {
             this.c = new ClusterRender(this.o.id + '_tint', this.o.socketPath);
+            // after a reconnect the client makes the layer, the mask and its bind again itself, with its uniforms: making
+            // them again here too left two (1.9.110: the owner's log, Dec 19 13:02, the cluster's renderer restarted; the copy
+            // kept the needles' strips where they were)
             this.c.on('ready', () => {
                 if (!this.c.renderState) { this.state = 'old'; this.log.warn('bmw colour: this cluster-render has no render state (blend min): update it'); return; }
-                this.hue = -1; this.ref = 0; this.sync();
+                this.sync(); this._values(true);
             });
             this.c.on('target', (target, st) => { if (target === 'panel' && this.state !== 'old') this.state = st === 'shown' || st === 'lingering' ? 'showing' : 'waiting'; });
-            this.c.on('disconnected', () => { this.ref = 0; this.mask = 0; this.hue = -1; });
             this.c.connect();
             this.state = 'waiting';
             return;

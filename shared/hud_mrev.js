@@ -101,8 +101,8 @@ class HudMRev {
         if (!this.o.wanted()) { this._off(); return; }
         if (!this.c) {
             this.c = new ClusterRender(this.o.id + '_mrev', this.o.socketPath);
-            this.c.on('ready', () => { this.bar = 0; this.num = 0; });
-            this.c.on('disconnected', () => { this.bar = 0; this.num = 0; });
+            // after a reconnect the client makes both layers again itself, with their pixels and uniforms (1.9.110: not here too)
+            this.c.on('ready', () => { this.last = ''; });
             this.c.connect();
             this.log.info('hud rev counter: on (BMW\'s own HUD, Sport Plus)');
             return;
