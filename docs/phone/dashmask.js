@@ -1,0 +1,497 @@
+/*
+ * dashmask.js - the phone page's "Dash colour" maker (ANIMOTION 1.9.111, Dec 19 2026): an owner's photo of BMW's own
+ * cluster (white, parked) turned into the mask the car's BMW dash colour uses (shared/oem_tint.js), so the colour lines
+ * up on any dash, whatever its scales. The same steps as tools/gen_tint_mask.py, which made the built-in mask from our own
+ * car's photo:
+ *   1. corners: where the panel's corners (1920 x 720) are in the photo, guessed from the screen's lit shape (the panel
+ *      below BMW's hood line, shared/visible.js), then dragged by the owner until the outline sits on the screen's edges
+ *   2. the photo flattened to the panel, BMW's white line art picked out (coloured things left out by their colour), the
+ *      middle, the bottom strip, the big speed, the gear letter and the signs cut out; 960 x 360, one byte a pixel
+ *   3. the numbers on each dial, found from the owner's taps on its 0 and its top number: the needles' path
+ * Plain ES5, no dependencies: runs in any phone browser and in Node (the bench's test, tools/dashmask_test.js).
+ */
+(function (root) {
+  'use strict';
+  var PW = 1920, PH = 720, MW = 960, MH = 360;
+  // keep in step with shared/visible.js (HOOD): the first visible y along each x; the hood hides everything above it
+  var HOOD = [[0, 273], [100, 138], [200, 85], [300, 57], [400, 36], [500, 21], [600, 18], [700, 12], [800, 3], [900, 2],
+    [1000, 1], [1100, 2], [1200, 5], [1300, 10], [1400, 19], [1500, 37], [1600, 67], [1700, 84], [1800, 128], [1900, 196], [1920, 240]];
+  // the dials' pivots, as in shared/oem_tint.js (SPEED_MID, REV_MID)
+  var SPEED_MID = [600, 470], REV_MID = [1320, 470];
+
+  function hoodY(x) {
+    if (x <= 0) return HOOD[0][1];
+    for (var i = 1; i < HOOD.length; i++) { var a = HOOD[i - 1], b = HOOD[i]; if (x <= b[0]) return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); }
+    return HOOD[HOOD.length - 1][1];
+  }
+
+  // ---- the panel to the photo: a homography from the panel's four corners to theirs in the photo -------------------------
+  function solve(A, b) {
+    var n = b.length, i, j, k;
+    for (i = 0; i < n; i++) {
+      var p = i; for (j = i + 1; j < n; j++) if (Math.abs(A[j][i]) > Math.abs(A[p][i])) p = j;
+      var t = A[i]; A[i] = A[p]; A[p] = t; t = b[i]; b[i] = b[p]; b[p] = t;
+      if (Math.abs(A[i][i]) < 1e-12) return null;
+      for (j = i + 1; j < n; j++) { var f = A[j][i] / A[i][i]; for (k = i; k < n; k++) A[j][k] -= f * A[i][k]; b[j] -= f * b[i]; }
+    }
+    var x = new Array(n);
+    for (i = n - 1; i >= 0; i--) { var s = b[i]; for (j = i + 1; j < n; j++) s -= A[i][j] * x[j]; x[i] = s / A[i][i]; }
+    return x;
+  }
+  /** The 3 x 3 (h[8] = 1) taking the four `from` points to the four `to` points. */
+  function homography(from, to) {
+    var A = [], b = [];
+    for (var i = 0; i < 4; i++) {
+      var x = from[i][0], y = from[i][1], u = to[i][0], v = to[i][1];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+    }
+    var h = solve(A, b); if (!h) return null; h.push(1); return h;
+  }
+  var PANEL = [[0, 0], [PW, 0], [PW, PH], [0, PH]];
+  /** corners: the panel's top left, top right, bottom right, bottom left in the photo. The panel to the photo. */
+  function toPhoto(corners) { return homography(PANEL, corners); }
+  function map(h, x, y) { var w = h[6] * x + h[7] * y + h[8]; return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w]; }
+
+  /** The visible screen's outline on the panel (along the hood, down the right, along the bottom, up the left). */
+  function outline() {
+    var pts = [], x;
+    for (x = 0; x <= PW; x += 40) pts.push([x, hoodY(x)]);
+    pts.push([PW, PH], [0, PH]);
+    return pts;
+  }
+
+  // ---- the photo -------------------------------------------------------------------------------------------------------
+  // img: { w, h, data } with data RGBA (a canvas's ImageData) or RGB (rgb: true)
+  function px(img) { return img.rgb ? 3 : 4; }
+  /** The photo made small (about `sw` wide), for finding the screen: its brightest channel and its blue over red. */
+  function small(img, sw) {
+    var s = Math.max(1, img.w / sw), w = Math.floor(img.w / s), h = Math.floor(img.h / s), out = new Float32Array(w * h), blue = new Float32Array(w * h), c = px(img), d = img.data;
+    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+      var sx = Math.floor((x + 0.5) * s), sy = Math.floor((y + 0.5) * s), i = (sy * img.w + sx) * c;
+      out[y * w + x] = Math.max(d[i], d[i + 1], d[i + 2]); blue[y * w + x] = d[i + 2] - d[i];
+    }
+    return { w: w, h: h, v: out, blue: blue, s: s };
+  }
+  function blur3(g, w, h, r) {
+    var t = new Float32Array(w * h), o = new Float32Array(w * h), x, y, k, s, n;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) { s = 0; n = 0; for (k = -r; k <= r; k++) { var xx = x + k; if (xx >= 0 && xx < w) { s += g[y * w + xx]; n++; } } t[y * w + x] = s / n; }
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) { s = 0; n = 0; for (k = -r; k <= r; k++) { var yy = y + k; if (yy >= 0 && yy < h) { s += t[yy * w + x]; n++; } } o[y * w + x] = s / n; }
+    return o;
+  }
+
+  /**
+   * Where the panel's corners probably are: the largest lit area (the screen glows over the dark car at night), then the
+   * panel's lit shape (below the hood line) moved and stretched over it until it fits best.
+   */
+  function guessCorners(img) {
+    var sm = small(img, 360), w = sm.w, h = sm.h, v = sm.v, i;
+    // lit: BMW's dark blue screen glow (blue well over red: the car around it is black or grey) or its bright white line art
+    var sorted = Array.prototype.slice.call(v).sort(function (a, b) { return a - b; });
+    var bright = sorted[Math.floor(sorted.length * 0.995)];
+    var lit = new Uint8Array(w * h);
+    for (i = 0; i < w * h; i++) lit[i] = (sm.blue[i] > 9 && v[i] > 16) || v[i] > bright * 0.55 ? 1 : 0;
+    // closed up (the screen's dark parts between its lit ones), then the largest piece
+    var g = blur3(lit, w, h, 3); for (i = 0; i < w * h; i++) lit[i] = g[i] > 0.2 ? 1 : 0;
+    var lab = new Int32Array(w * h), best = 0, bestN = 0, n = 0, stack = new Int32Array(w * h);
+    for (i = 0; i < w * h; i++) {
+      if (!lit[i] || lab[i]) continue;
+      n++; var sp = 0, cnt = 0; stack[sp++] = i; lab[i] = n;
+      while (sp) { var p = stack[--sp]; cnt++; var x = p % w, y = (p - x) / w;
+        if (x > 0 && lit[p - 1] && !lab[p - 1]) { lab[p - 1] = n; stack[sp++] = p - 1; }
+        if (x < w - 1 && lit[p + 1] && !lab[p + 1]) { lab[p + 1] = n; stack[sp++] = p + 1; }
+        if (y > 0 && lit[p - w] && !lab[p - w]) { lab[p - w] = n; stack[sp++] = p - w; }
+        if (y < h - 1 && lit[p + w] && !lab[p + w]) { lab[p + w] = n; stack[sp++] = p + w; } }
+      if (cnt > bestN) { bestN = cnt; best = n; }
+    }
+    var x0 = w, x1 = 0, y0 = h, y1 = 0;
+    for (i = 0; i < w * h; i++) if (lab[i] === best) { var xx = i % w, yy = (i - xx) / w; if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy; }
+    if (!bestN) { x0 = w * 0.15; x1 = w * 0.85; y0 = h * 0.35; y1 = h * 0.65; }
+    // a first guess: the piece's box is the panel's (its top is the hood's lowest point, at the middle)
+    var c = [[x0, y0], [x1 + 1, y0], [x1 + 1, y1 + 1], [x0, y1 + 1]];
+    // then fitted: the lit shape's inside lit, a band just outside it dark
+    var fit = blur3((function () { var f = new Float32Array(w * h); for (var j = 0; j < w * h; j++) f[j] = lab[j] === best ? 1 : 0; return f; })(), w, h, 1);
+    var ins = [], outs = [], X, Y;
+    for (Y = 20; Y < PH; Y += 40) for (X = 20; X < PW; X += 40) if (Y > hoodY(X) + 15) ins.push([X, Y]);
+    for (X = 0; X <= PW; X += 40) { outs.push([X, hoodY(X) - 60]); outs.push([X, PH + 50]); }
+    for (Y = 280; Y < PH; Y += 40) { outs.push([-60, Y]); outs.push([PW + 60, Y]); }
+    function score(cc) {
+      var hh = homography(PANEL, cc); if (!hh) return -1e9;
+      var s = 0, k, q;
+      for (k = 0; k < ins.length; k++) { q = map(hh, ins[k][0], ins[k][1]); s += sample(fit, w, h, q[0], q[1]); }
+      s /= ins.length; var o = 0;
+      for (k = 0; k < outs.length; k++) { q = map(hh, outs[k][0], outs[k][1]); o += sample(fit, w, h, q[0], q[1]); }
+      return s - o / outs.length;
+    }
+    var cur = score(c), step = Math.max(w, h) / 20;
+    for (var round = 0; round < 7; round++) {
+      var better = true, guard = 0;
+      while (better && guard++ < 30) {
+        better = false;
+        for (var k = 0; k < 8; k++) for (var dir = -1; dir <= 1; dir += 2) {
+          var t = c.map(function (p) { return p.slice(); }); t[k >> 1][k & 1] += dir * step;
+          // whole moves and stretches too (keep the shape while it slides)
+          var sc = score(t); if (sc > cur + 1e-6) { cur = sc; c = t; better = true; }
+        }
+        for (var m = 0; m < 4; m++) for (var d2 = -1; d2 <= 1; d2 += 2) {
+          var t2 = c.map(function (p) { return p.slice(); }), ax = m & 1;
+          if (m < 2) t2.forEach(function (p) { p[ax] += d2 * step; });                 // slide
+          else t2.forEach(function (p, j) { var cx = (c[0][ax] + c[1][ax] + c[2][ax] + c[3][ax]) / 4; p[ax] = cx + (p[ax] - cx) * (1 + d2 * step / (w * 0.5)); });  // stretch
+          var sc2 = score(t2); if (sc2 > cur + 1e-6) { cur = sc2; c = t2; better = true; }
+        }
+      }
+      step /= 2;
+    }
+    return c.map(function (p) { return [p[0] * sm.s, p[1] * sm.s]; });
+  }
+  function sample(g, w, h, x, y) {
+    if (x < 0 || y < 0 || x >= w - 1 || y >= h - 1) return 0;
+    var ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, i = iy * w + ix;
+    return (g[i] * (1 - fx) + g[i + 1] * fx) * (1 - fy) + (g[i + w] * (1 - fx) + g[i + w + 1] * fx) * fy;
+  }
+
+  // ---- snapping onto BMW's outlines -------------------------------------------------------------------------------------
+  function b64bytes(s) {
+    if (typeof atob === 'function') { var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+    return new Uint8Array(Buffer.from(s, 'base64'));
+  }
+  var linesCache = null;
+  function lines(ref) {
+    if (linesCache && linesCache.s === ref.LINES) return linesCache.v;
+    var u = b64bytes(ref.LINES), out = new Uint8Array(MW * MH), p = 0, i = 0;
+    for (var y = 0; y < MH; y++) { var x = 0, v = 0; while (x < MW && i < u.length) { var n = u[i++]; if (v) for (var k = 0; k < n && x + k < MW; k++) out[y * MW + x + k] = 1; x += n; v = 1 - v; } }
+    linesCache = { s: ref.LINES, v: out }; return out;
+  }
+  function pts(s) { var u = b64bytes(s), out = []; for (var i = 0; i + 3 < u.length; i += 4) out.push([u[i] | u[i + 1] << 8, u[i + 2] | u[i + 3] << 8]); return out; }
+  /**
+   * The photo's white (BMW's line art) around the screen, softened by `sg` photo px: for snapping. Kept for the photo's
+   * region the corners cover plus a margin, at 1/ds of the photo's size (ds grows with the softening, so it stays quick).
+   */
+  function whiteImage(img, corners, sg) {
+    var c = px(img), d = img.data, xs = corners.map(function (p) { return p[0]; }), ys = corners.map(function (p) { return p[1]; });
+    var mg = 0.15 * (Math.max.apply(null, xs) - Math.min.apply(null, xs)), ds = Math.max(1, Math.floor(sg / 2));
+    var x0 = Math.max(0, Math.floor(Math.min.apply(null, xs) - mg)), x1 = Math.min(img.w, Math.ceil(Math.max.apply(null, xs) + mg));
+    var y0 = Math.max(0, Math.floor(Math.min.apply(null, ys) - mg)), y1 = Math.min(img.h, Math.ceil(Math.max.apply(null, ys) + mg));
+    var w = Math.floor((x1 - x0) / ds), h = Math.floor((y1 - y0) / ds), mn = new Float32Array(w * h), sat = new Float32Array(w * h), hist = new Uint32Array(256), n = 0, x, y, X, Y;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+      var sa = 0, ss = 0;
+      for (Y = 0; Y < ds; Y++) for (X = 0; X < ds; X++) {
+        var i = ((y * ds + Y + y0) * img.w + x * ds + X + x0) * c, a = Math.min(d[i], d[i + 1], d[i + 2]), b = Math.max(d[i], d[i + 1], d[i + 2]);
+        sa += a; ss += b - a; if (b - a < 60) { hist[a]++; n++; }
+      }
+      mn[y * w + x] = sa / (ds * ds); sat[y * w + x] = ss / (ds * ds);
+    }
+    var k = 255, acc = 0; while (k > 0 && acc < n * 0.004) acc += hist[k--];
+    var top = Math.max(90, k), lo = 108 * top / 240, span = 62 * top / 240, v = new Float32Array(w * h);
+    // softened before the threshold when made small (a line thinner than a cell still counts, in part)
+    for (var j = 0; j < w * h; j++) v[j] = Math.min(1, Math.max(0, (mn[j] - lo * (ds > 1 ? 0.6 : 1)) / span)) * Math.min(1, Math.max(0, 1 - (sat[j] - 70) / 60));
+    if (sg / ds > 0.3) v = gauss(v, w, h, sg / ds);
+    return { x0: x0, y0: y0, w: w, h: h, v: v, ds: ds };
+  }
+  function wsample(wi, x, y) { return sample(wi.v, wi.w, wi.h, (x - wi.x0) / wi.ds - 0.5, (y - wi.y0) / wi.ds - 0.5); }
+  /**
+   * The corners moved until BMW's dial outlines and ticks (dash_ref.js, from our own car's photo) sit on the photo's white
+   * line art: they are the same on every G-series dash, only the numbers differ. From a guess within ~50 px of the panel:
+   * tried from a few starts around it, coarse to fine, the best kept. Returns { corners, fit } (fit: how much of the
+   * outlines found white, less what is white beside them; under ~0.3 it did not find BMW's white dash).
+   */
+  function snap(img, corners, ref) {
+    var P = pts(ref.POS), N = pts(ref.NEG), Pc = P.filter(function (p, i) { return i % 3 === 0; }), Nc = N.filter(function (p, i) { return i % 3 === 0; });
+    var size = Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]) / PW;     // photo px per panel px
+    var cache = {};
+    function white(sg) { var key = Math.round(sg * 10); return cache[key] || (cache[key] = whiteImage(img, corners, sg)); }
+    function scorer(wi, pp, nn) {
+      return function (cc) {
+        var hh = homography(PANEL, cc); if (!hh) return -1;
+        var s = 0, o = 0, k, q;
+        for (k = 0; k < pp.length; k++) { q = map(hh, pp[k][0], pp[k][1]); s += wsample(wi, q[0], q[1]); }
+        for (k = 0; k < nn.length; k++) { q = map(hh, nn[k][0], nn[k][1]); o += wsample(wi, q[0], q[1]); }
+        return s / pp.length - o / nn.length;
+      };
+    }
+    var moves = [];
+    for (var k = 0; k < 8; k++) moves.push(function (k) { return function (t, dd) { t[k >> 1][k & 1] += dd; }; }(k));
+    // the whole outline slid, stretched and turned, as well as each corner on its own
+    moves.push(function (t, dd) { t.forEach(function (p) { p[0] += dd; }); }, function (t, dd) { t.forEach(function (p) { p[1] += dd; }); });
+    moves.push(function (t, dd) { var cx = (t[0][0] + t[1][0] + t[2][0] + t[3][0]) / 4, f = dd / (t[1][0] - t[0][0]); t.forEach(function (p) { p[0] = cx + (p[0] - cx) * (1 + 2 * f); }); });
+    moves.push(function (t, dd) { var cy = (t[0][1] + t[1][1] + t[2][1] + t[3][1]) / 4, f = dd / (t[3][1] - t[0][1]); t.forEach(function (p) { p[1] = cy + (p[1] - cy) * (1 + 2 * f); }); });
+    moves.push(function (t, dd) { var cx = (t[0][0] + t[1][0] + t[2][0] + t[3][0]) / 4, cy = (t[0][1] + t[1][1] + t[2][1] + t[3][1]) / 4, a = dd / (t[1][0] - t[0][0]);
+      t.forEach(function (p) { var x = p[0] - cx, y = p[1] - cy; p[0] = cx + x - y * a; p[1] = cy + y + x * a; }); });
+    function climb(c, score, step0, stepMin) {
+      var best = score(c);
+      for (var step = step0; step > stepMin; step /= 2) {
+        var better = true, guard = 0;
+        while (better && guard++ < 25) {
+          better = false;
+          for (var mv = 0; mv < moves.length; mv++) for (var dir = -1; dir <= 1; dir += 2) {
+            var t = c.map(function (p) { return p.slice(); }); moves[mv](t, dir * step);
+            var sc = score(t); if (sc > best + 1e-5) { best = sc; c = t; better = true; }
+          }
+        }
+      }
+      return { c: c, s: best };
+    }
+    // starts: the guess, a little higher and lower, a little bigger and smaller
+    var H0 = Math.hypot(corners[3][0] - corners[0][0], corners[3][1] - corners[0][1]), starts = [corners];
+    [[0, -0.06, 1], [0, 0.06, 1], [0, 0, 0.95], [0, 0, 1.05]].forEach(function (o) {
+      var cx = (corners[0][0] + corners[1][0] + corners[2][0] + corners[3][0]) / 4, cy = (corners[0][1] + corners[1][1] + corners[2][1] + corners[3][1]) / 4;
+      starts.push(corners.map(function (p) { return [cx + (p[0] - cx) * o[2], cy + (p[1] - cy) * o[2] + o[1] * H0]; }));
+    });
+    var stages = [[14, 24, Pc, Nc], [6, 10, Pc, Nc], [2.5, 4, P, N], [1, 1.5, P, N]];    // [softening, first step (panel px), points]
+    var fine = scorer(white(1 * size * 2), P, N), best = null;
+    starts.forEach(function (c) {
+      stages.forEach(function (st) { c = climb(c, scorer(white(st[0] * size * 2), st[2], st[3]), st[1] * size * 2, st[1] * size * 0.2).c; });
+      var s = fine(c);
+      if (!best || s > best.fit) best = { corners: c, fit: s };
+    });
+    return best;
+  }
+
+  /**
+   * The photo flattened to the panel, at `scale` (1: 1920 x 720): its smallest and largest channel per pixel (BMW's white
+   * has both high; a colour has them apart), and the colour itself (for the preview).
+   */
+  function flatten(img, corners, scale) {
+    scale = scale || 1;
+    var W = Math.round(PW * scale), H = Math.round(PH * scale), hh = toPhoto(corners), c = px(img), d = img.data, iw = img.w, ih = img.h;
+    var mn = new Uint8Array(W * H), mx = new Uint8Array(W * H), rgb = new Uint8Array(W * H * 3);
+    for (var y = 0; y < H; y++) {
+      var Y = (y + 0.5) / scale;
+      for (var x = 0; x < W; x++) {
+        var X = (x + 0.5) / scale, w = hh[6] * X + hh[7] * Y + hh[8];
+        var u = (hh[0] * X + hh[1] * Y + hh[2]) / w - 0.5, v = (hh[3] * X + hh[4] * Y + hh[5]) / w - 0.5, o = y * W + x;
+        if (u < 0 || v < 0 || u >= iw - 1 || v >= ih - 1) continue;
+        var ix = u | 0, iy = v | 0, fx = u - ix, fy = v - iy, i0 = (iy * iw + ix) * c, i1 = i0 + iw * c;
+        var a = (1 - fx) * (1 - fy), b = fx * (1 - fy), e = (1 - fx) * fy, f = fx * fy;
+        var r = d[i0] * a + d[i0 + c] * b + d[i1] * e + d[i1 + c] * f;
+        var g = d[i0 + 1] * a + d[i0 + c + 1] * b + d[i1 + 1] * e + d[i1 + c + 1] * f;
+        var bl = d[i0 + 2] * a + d[i0 + c + 2] * b + d[i1 + 2] * e + d[i1 + c + 2] * f;
+        mn[o] = Math.min(r, g, bl); mx[o] = Math.max(r, g, bl); rgb[o * 3] = r; rgb[o * 3 + 1] = g; rgb[o * 3 + 2] = bl;
+      }
+    }
+    return { w: W, h: H, scale: scale, mn: mn, mx: mx, rgb: rgb };
+  }
+
+  /** The parts of the panel never coloured (as tools/gen_tint_mask.py): at panel x, y. */
+  var MID = [[584, 128], [540, 385], [752, 612], [1168, 612], [1380, 385], [1336, 128]];
+  function inPoly(pts, x, y) {
+    var ins = false;
+    for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      var xi = pts[i][0], yi = pts[i][1], xj = pts[j][0], yj = pts[j][1];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) ins = !ins;
+    }
+    return ins;
+  }
+  function cutOut(x, y) {
+    return inPoly(MID, x, y) ||                                          // the middle (map, badge)
+      (y < 130 && x > 750 && x < 1172) ||                                // the camera housing, LEDs
+      y >= 652 ||                                                        // the bottom strip
+      (y > 310 && y < 410 && x > 510 && x < 720) ||                      // the big speed
+      (y > 310 && y < 410 && x > 1200 && x < 1420) ||                    // the gear letter
+      Math.hypot(x - 537, y - 607) < 58 ||                               // the speed limit sign
+      Math.hypot(x - 1268, y - 622) < 32 ||                              // the check-control triangle
+      y < hoodY(x) - 4;                                                  // under the hood: nothing seen
+  }
+
+  /** How bright BMW's white is in this photo: the line art's level, so a darker or brighter photo picks out the same. */
+  function whiteLevel(fl) {
+    if (fl.top) return fl.top;
+    var hist = new Uint32Array(256), n = 0, s = fl.scale;
+    for (var y = 0; y < fl.h; y += 2) for (var x = 0; x < fl.w; x += 2) {
+      var o = y * fl.w + x; if (cutOut((x + 0.5) / s, (y + 0.5) / s)) continue;
+      if (fl.mx[o] - fl.mn[o] > 60) continue; hist[fl.mn[o]]++; n++;
+    }
+    var k = 255, acc = 0; while (k > 0 && acc < n * 0.004) acc += hist[k--];
+    fl.top = Math.max(90, k);
+    return fl.top;
+  }
+
+  /**
+   * The mask (960 x 360, 0..255) from the flattened photo (full size). level: -1..1 from the owner's slider (more or less
+   * coloured), 0 = as found. As tools/gen_tint_mask.py: white, not coloured, then grown by 2 px and softened.
+   */
+  function makeMask(fl, level) {
+    if (fl.scale !== 1) throw new Error('makeMask needs the full-size panel');
+    var top = whiteLevel(fl);
+    // the built-in mask's numbers (108, 62) were for a photo whose white was ~240: in step with this photo's
+    var lo = 108 * top / 240 - (level || 0) * 45, span = 62 * top / 240;
+    var W = PW, H = PH, m = new Float32Array(W * H), x, y, o;
+    for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+      o = y * W + x; if (cutOut(x + 0.5, y + 0.5)) continue;
+      var a = fl.mn[o], sat = fl.mx[o] - a;
+      var wv = Math.min(1, Math.max(0, (a - lo) / span)) * Math.min(1, Math.max(0, 1 - (sat - 70) / 60));
+      m[o] = wv;
+    }
+    m = maxFilter(m, W, H, 2);
+    m = gauss(m, W, H, 1.6);
+    var out = new Uint8Array(MW * MH);
+    for (y = 0; y < MH; y++) for (x = 0; x < MW; x++) {
+      o = (y * 2) * W + x * 2;
+      var v = (m[o] + m[o + 1] + m[o + W] + m[o + W + 1]) / 4 * 1.4;
+      out[y * MW + x] = Math.round(Math.min(1, v) * 255);
+    }
+    return out;
+  }
+  function maxFilter(g, w, h, r) {
+    var t = new Float32Array(w * h), o = new Float32Array(w * h), x, y, k, v;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) { v = 0; for (k = -r; k <= r; k++) { var xx = x + k; if (xx >= 0 && xx < w && g[y * w + xx] > v) v = g[y * w + xx]; } t[y * w + x] = v; }
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) { v = 0; for (k = -r; k <= r; k++) { var yy = y + k; if (yy >= 0 && yy < h && t[yy * w + x] > v) v = t[yy * w + x]; } o[y * w + x] = v; }
+    return o;
+  }
+  function gauss(g, w, h, sg) {
+    var r = Math.ceil(sg * 3), ker = [], s = 0, k, x, y;
+    for (k = -r; k <= r; k++) { var e = Math.exp(-k * k / (2 * sg * sg)); ker.push(e); s += e; }
+    ker = ker.map(function (e) { return e / s; });
+    var t = new Float32Array(w * h), o = new Float32Array(w * h);
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) { var a = 0; for (k = -r; k <= r; k++) { var xx = Math.min(w - 1, Math.max(0, x + k)); a += g[y * w + xx] * ker[k + r]; } t[y * w + x] = a; }
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) { var b = 0; for (k = -r; k <= r; k++) { var yy = Math.min(h - 1, Math.max(0, y + k)); b += t[yy * w + x] * ker[k + r]; } o[y * w + x] = b; }
+    return o;
+  }
+
+  // ---- the numbers -------------------------------------------------------------------------------------------------------
+  /**
+   * The white marks that look like a dial's numbers: the line art's pieces after the digits of each number are joined,
+   * number-sized and not touching the outlines. BMW's outlines and ticks (dash_ref.js LINES) are taken away first, so a
+   * number touching its tick still comes out. [{ x, y, w, h }] centres on the panel.
+   */
+  function numberMarks(fl, ref) {
+    var W = fl.w, H = fl.h, top = whiteLevel(fl), th = top * 0.62, b = new Uint8Array(W * H), x, y, o, ln = ref && ref.LINES ? lines(ref) : null;
+    for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+      o = y * W + x;
+      b[o] = fl.mn[o] > th && fl.mx[o] - fl.mn[o] < 80 && y >= hoodY(x) && !(ln && ln[(y >> 1) * MW + (x >> 1)]) ? 1 : 0;
+    }
+    // the digits of one number joined (a few px across), not the gaps between numbers
+    var j = new Uint8Array(W * H);
+    for (y = 0; y < H; y++) for (x = 0; x < W; x++) { if (!b[y * W + x]) continue; for (var k = -5; k <= 5; k++) { var xx = x + k; if (xx >= 0 && xx < W) j[y * W + xx] = 1; } }
+    var lab = new Int32Array(W * H), stack = new Int32Array(W * H), marks = [], n = 0;
+    for (var i = 0; i < W * H; i++) {
+      if (!j[i] || lab[i]) continue;
+      n++; var sp = 0, x0 = W, x1 = 0, y0 = H, y1 = 0, cnt = 0, sx = 0, sy = 0; stack[sp++] = i; lab[i] = n;
+      while (sp) {
+        var p = stack[--sp], px0 = p % W, py0 = (p - px0) / W; cnt++;
+        if (b[p]) { sx += px0; sy += py0; }
+        if (px0 < x0) x0 = px0; if (px0 > x1) x1 = px0; if (py0 < y0) y0 = py0; if (py0 > y1) y1 = py0;
+        if (px0 > 0 && j[p - 1] && !lab[p - 1]) { lab[p - 1] = n; stack[sp++] = p - 1; }
+        if (px0 < W - 1 && j[p + 1] && !lab[p + 1]) { lab[p + 1] = n; stack[sp++] = p + 1; }
+        if (py0 > 0 && j[p - W] && !lab[p - W]) { lab[p - W] = n; stack[sp++] = p - W; }
+        if (py0 < H - 1 && j[p + W] && !lab[p + W]) { lab[p + W] = n; stack[sp++] = p + W; }
+      }
+      var bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+      if (bh < 14 || bh > 60 || bw < 12 || bw > 130) continue;
+      var on = 0; for (var yy = y0; yy <= y1; yy++) for (var xx2 = x0; xx2 <= x1; xx2++) on += b[yy * W + xx2];
+      var fill = on / (bw * bh); if (fill < 0.12 || fill > 0.92) continue;     // bold numbers in a soft photo fill most of their box
+      marks.push({ x: (x0 + x1 + 1) / 2, y: (y0 + y1 + 1) / 2, w: bw, h: bh });
+    }
+    return marks;
+  }
+  /** The centre of the white within r of (x, y) on the flattened photo (as tools/gen_tint_mask.py's refine), or null. */
+  function whiteCentre(fl, x, y, r) {
+    var th = whiteLevel(fl) * 0.6, sx = 0, sy = 0, sw = 0;
+    for (var yy = Math.max(0, Math.round(y - r)); yy < Math.min(fl.h, Math.round(y + r)); yy++)
+      for (var xx = Math.max(0, Math.round(x - r)); xx < Math.min(fl.w, Math.round(x + r)); xx++) {
+        var o = yy * fl.w + xx, v = fl.mn[o] - th; if (v <= 0 || fl.mx[o] - fl.mn[o] > 80) continue; sx += xx * v; sy += yy * v; sw += v;
+      }
+    return sw > 0 ? [sx / sw, sy / sw] : null;
+  }
+  /**
+   * A dial's numbers in order, from the owner's taps on its 0 and its top number (panel x, y) and the dial's pivot. The
+   * numbers go round the pivot from the 0 to the top one the outer way (the speedo by its left, the rev counter by its
+   * right), each close to the last in distance from the pivot: of the marks (numberMarks) on that way round, the longest
+   * such chain from the 0 to the top. Where a step is two or more numbers long (a number touching its tick is no clean
+   * mark) the missing ones go in between, at the centre of the white there.
+   * The needles' path: [[fraction, x, y]] with the numbers evenly apart (as BMW's are in value). null if not found.
+   */
+  function dialPath(fl, marks, tap0, tapTop, pivot) {
+    function nearMark(t, r) { var bi = -1, bd = r; marks.forEach(function (m, i) { var d = Math.hypot(m.x - t[0], m.y - t[1]); if (d < bd) { bd = d; bi = i; } }); return bi; }
+    function at(t) { var i = nearMark(t, 60); if (i >= 0) return [marks[i].x, marks[i].y, i]; var c = whiteCentre(fl, t[0], t[1], 36); return c ? [c[0], c[1], -1] : null; }
+    var S = at(tap0), E = at(tapTop);
+    if (!S || !E || Math.hypot(S[0] - E[0], S[1] - E[1]) < 100) return null;
+    function ang(q) { return Math.atan2(q[1] - pivot[1], q[0] - pivot[0]); }
+    function rad(q) { return Math.hypot(q[0] - pivot[0], q[1] - pivot[1]); }
+    // the way round: through the left (180 degrees) for a dial left of the middle, through the right (0) for one right of it
+    var a0 = ang(S), a1 = ang(E), left = pivot[0] < PW / 2;
+    function norm(x) { while (x < 0) x += 2 * Math.PI; while (x >= 2 * Math.PI) x -= 2 * Math.PI; return x; }
+    var ccwSweep = norm(a1 - a0), outer = left ? Math.PI : 0, viaCcw = norm(outer - a0) < ccwSweep, dir = viaCcw ? 1 : -1, sweep = viaCcw ? ccwSweep : 2 * Math.PI - ccwSweep;
+    function t(q) { return norm(dir * (ang(q) - a0)); }
+    var nodes = [{ x: S[0], y: S[1], t: 0 }];
+    marks.forEach(function (m, i) { if (i === S[2] || i === E[2]) return; var tt = t([m.x, m.y]); if (tt > 0.02 && tt < sweep - 0.02) nodes.push({ x: m.x, y: m.y, t: tt }); });
+    nodes.sort(function (p, q) { return p.t - q.t; });
+    nodes.push({ x: E[0], y: E[1], t: sweep });
+    // the longest chain from the 0 to the top one: each step a whole number (1..3) of the last step's number spacing (within
+    // a third), turning by under 50 degrees a number; the steps of more than one number get the missing ones in between
+    var n = nodes.length, i, j, k;
+    function dist(p, q) { return Math.hypot(nodes[p].x - nodes[q].x, nodes[p].y - nodes[q].y); }
+    function dirOf(p, q) { return Math.atan2(nodes[q].y - nodes[p].y, nodes[q].x - nodes[p].x); }
+    // st[j][i]: the best chain ending j -> i: { len, cost, unit, from }
+    var st = [];
+    for (j = 0; j < n; j++) st.push(new Array(n));
+    // one number's spacing: the usual distance from a mark on the way round to its nearest neighbour there
+    var nnd = [];
+    for (i = 0; i < n; i++) { var bd = 1e9; for (j = 0; j < n; j++) if (j !== i) bd = Math.min(bd, dist(i, j)); if (bd >= 60 && bd <= 200) nnd.push(bd); }
+    if (nnd.length < 2) return null;
+    nnd.sort(function (p, q) { return p - q; });
+    var unit = nnd[Math.floor(nnd.length / 2)];
+    for (i = 1; i < n; i++) {
+      var d0 = dist(0, i), m0 = Math.round(d0 / unit);
+      if (m0 >= 1 && m0 <= 3 && Math.abs(d0 / m0 / unit - 1) < 0.25 && nodes[i].t > 0) st[0][i] = { len: 2, cost: Math.abs(d0 / m0 / unit - 1), m: m0, from: -1 };
+    }
+    for (j = 1; j < n; j++) for (i = j + 1; i < n; i++) {
+      if (nodes[i].t <= nodes[j].t) continue;
+      var d = dist(j, i), mult = Math.round(d / unit), dev = Math.abs(d / Math.max(1, mult) / unit - 1);
+      if (mult < 1 || mult > 3 || dev > 0.25) continue;
+      var di = dirOf(j, i);
+      for (k = 0; k < j; k++) {
+        var s0 = st[k][j]; if (!s0) continue;
+        var tu = di - dirOf(k, j); while (tu > Math.PI) tu -= 2 * Math.PI; while (tu < -Math.PI) tu += 2 * Math.PI;
+        if (Math.abs(tu) > 0.6 * (mult + s0.m) / 2) continue;
+        var cand = { len: s0.len + 1, cost: s0.cost + Math.abs(tu) + dev, m: mult, from: k };
+        var cur = st[j][i]; if (!cur || cand.len > cur.len || (cand.len === cur.len && cand.cost < cur.cost)) st[j][i] = cand;
+      }
+    }
+    var bj = -1;
+    for (j = 0; j < n - 1; j++) { var e = st[j][n - 1]; if (e && (bj < 0 || e.len > st[bj][n - 1].len || (e.len === st[bj][n - 1].len && e.cost < st[bj][n - 1].cost))) bj = j; }
+    if (bj < 0) return null;
+    var idx = [n - 1], cj = bj, ci = n - 1;
+    while (cj >= 0) { idx.unshift(cj); var f0 = st[cj][ci].from; ci = cj; cj = f0; }
+    var path = idx.map(function (q) { return [nodes[q].x, nodes[q].y]; });
+    var steps = [];
+    for (k = 1; k < path.length; k++) steps.push(Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]));
+    var med = unit;
+    var full = [path[0]];
+    for (k = 1; k < path.length; k++) {
+      var A = path[k - 1], B = path[k], mm = Math.max(1, Math.round(steps[k - 1] / med));
+      for (var q = 1; q < mm; q++) {
+        // in between round the pivot (angle and distance from it each in step)
+        var f = q / mm, ta = ang(A), tb = ta + dir * norm(dir * (ang(B) - ta)), aa = ta + (tb - ta) * f, ra = rad(A) + (rad(B) - rad(A)) * f;
+        var g = [pivot[0] + ra * Math.cos(aa), pivot[1] + ra * Math.sin(aa)], w = whiteCentre(fl, g[0], g[1], med * 0.3);
+        full.push(w && Math.hypot(w[0] - g[0], w[1] - g[1]) < med * 0.3 ? w : g);
+      }
+      full.push(B);
+    }
+    if (full.length < 3 || full.length > 25) return null;
+    var nn = full.length - 1;
+    return full.map(function (q, kk) { return [Math.round(kk / nn * 1e4) / 1e4, Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]; });
+  }
+
+  /** The preview: the flattened photo with the colour as the car puts it on (blend min), RGBA for a canvas. */
+  function preview(fl, mask, rgb, out) {
+    var W = fl.w, H = fl.h, s = MW / W;
+    out = out || new Uint8ClampedArray(W * H * 4);
+    for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) {
+      var o = y * W + x, mi = Math.min(MH - 1, Math.floor(y * s)) * MW + Math.min(MW - 1, Math.floor(x * s)), m = mask ? mask[mi] / 255 : 0;
+      for (var k = 0; k < 3; k++) { var t = 255 * (1 - m + m * rgb[k]); out[o * 4 + k] = Math.min(fl.rgb[o * 3 + k], t); }
+      out[o * 4 + 3] = 255;
+    }
+    return out;
+  }
+  /** A hue (0..359) as the car's colour (shared/oem_tint.js hueRgb). */
+  function hueRgb(h) {
+    function f(n) { var k = (n + h / 60) % 6; return 1 - Math.max(0, Math.min(k, 4 - k, 1)); }
+    return [f(5), f(3), f(1)].map(function (v) { return 0.15 + 0.85 * v; });
+  }
+
+  var api = { PW: PW, PH: PH, MW: MW, MH: MH, SPEED_MID: SPEED_MID, REV_MID: REV_MID, hoodY: hoodY, homography: homography, toPhoto: toPhoto,
+    map: map, outline: outline, guessCorners: guessCorners, flatten: flatten, makeMask: makeMask, whiteLevel: whiteLevel,
+    numberMarks: numberMarks, snap: snap, dialPath: dialPath, preview: preview, hueRgb: hueRgb, cutOut: cutOut };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DashMask = api;
+})(this);

@@ -17,6 +17,7 @@ canvas{width:100%;border-radius:12px;background:#000;margin-top:10px;display:blo
 .go{width:100%;margin-top:14px;padding:13px;border:0;border-radius:12px;background:var(--blue);color:#06101c;font:inherit;font-weight:700}
 .go:disabled{opacity:.45}.rm{background:#2a1416;color:#ff9d90;border:1px solid #4a2226}.row{display:flex;gap:10px}.row>div{flex:1}
 progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min-height:1.4em;margin-top:8px;font-size:15px}
+.go.alt{background:#151a24;color:var(--text);border:1px solid var(--line);font-weight:600}canvas.tap{touch-action:none}input.num{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:#151a24;color:var(--text);font:inherit}
 .ok{color:var(--ok)}.bad{color:var(--bad)}.hide{display:none}.dim{color:var(--dim);font-size:13px}
 </style></head><body>
 <h1>Send to your cluster</h1>
@@ -24,7 +25,7 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 <div class="tabs hide" id="targets"></div>
 <div id="nolink" class="card hide"><h2>Scan the code in the car first</h2><div class="dim">Open ANIMOTION on the car's centre screen, Phone tab, and scan its QR code with your phone's camera. (Or add the Showcase or Photo Dash theme: the code shows on the cluster.)</div></div>
 <div id="app" class="hide">
-<div class="tabs"><button data-t="pic" class="on">Picture</button><button data-t="clip">Video</button></div>
+<div class="tabs"><button data-t="pic" class="on">Picture</button><button data-t="clip">Video</button><button data-t="dash" id="dashtab" class="hide">Dash colour</button></div>
 
 <div class="card" id="t-pic"><h2 id="pt">A picture for Showcase</h2>
 <input id="pf" type="file" accept="image/*"><canvas id="pc"></canvas>
@@ -39,6 +40,22 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 <label>Length <span id="vlt">10</span> s</label><input id="vl" type="range" min="1" max="10" step="0.5" value="10">
 <button class="go" id="vsend">Make the clip and send it</button><button class="go rm" data-rm="clip">Remove the clip from the car</button></div>
 
+<div class="card hide" id="t-dash"><h2>BMW dash colour for your dash</h2>
+<div class="dim">If BMW dash colour doesn't line up on your dash (other scales, another model), make it from a photo of yours. Park somewhere dark (night is best), turn ANIMOTION's dash colour off so BMW's dash shows white, then take a photo of the dash straight on with the whole screen in it and no glare.</div>
+<input id="df" type="file" accept="image/*">
+<div id="dfit" class="hide"><label>Drag the four dots until the blue outline sits on the edges of your dash screen</label>
+<canvas id="dph" class="tap"></canvas>
+<button class="go alt" id="dsnap">Line it up again</button></div>
+<div id="dres" class="hide"><label id="dnum">The numbers</label>
+<canvas id="dpv" class="tap"></canvas>
+<div class="dim" id="dhow">Each dot should sit on a number, from 0 up. If they don't, tap "Mark the numbers again".</div>
+<button class="go alt" id="dtap">Mark the numbers again</button>
+<div class="row"><div><label>Speedo's top number</label><input id="dstop" class="num" type="number" inputmode="numeric" min="40" max="400" value="200"></div><div><label>Rev counter's top number</label><input id="drtop" class="num" type="number" inputmode="numeric" min="3" max="12" value="8"></div></div>
+<label>More or less colour</label><input id="dlev" type="range" min="-1" max="1" step="0.05" value="0">
+<label>Colour for the preview</label><input id="dhue" type="range" min="0" max="345" step="15" value="285">
+<button class="go" id="dsend">Send to the car</button></div>
+<button class="go rm" data-rm="dashmask">Back to the standard mask</button></div>
+
 <div class="card hide" id="wxcard"><h2>Weather in the theme</h2><div class="dim">The cluster themes show the weather where you are: rain, snow, fog, a storm, shooting stars on a clear night. Send your phone's location once so it's your weather (the car keeps it, rounded to about a kilometre; nothing else is shared). Weather data: MET Norway (CC BY 4.0).</div>
 <button class="go" id="wxsend">Use this phone's location for the weather</button></div>
 
@@ -49,6 +66,8 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 <div class="card"><progress id="prog" max="1" value="0" class="hide"></progress><div id="msg" class="msg dim">Pick a picture or video above, then tap Send. The car must be on and online.</div></div>
 <div class="dim">Sent end to end encrypted through the public relay ntfy.sh, with a key only your car and its QR code have. Nothing is kept on this page's server.</div>
 </div>
+<script src="dash_ref.js"></script>
+<script src="dashmask.js"></script>
 <script>
 'use strict';
 // keep in step with the car: shared/relay.js and shared/showcase.js in ANIMOTION (this repo)
@@ -103,7 +122,7 @@ var OWN = RELAY !== NTFY;
 TARGET = link ? link.target : 'cluster'; PIC = SIZES[TARGET].pic || [16, 16]; VID = SIZES[TARGET].vid || [16, 16];
 function say(t, cls) { var m = $('msg'); m.className = 'msg ' + (cls || ''); m.textContent = t; }
 function prog(v) { var p = $('prog'); if (v === null) { p.classList.add('hide'); return; } p.classList.remove('hide'); p.value = v; }
-function busy(on) { ['psend', 'vsend'].forEach(function (i) { $(i).disabled = on; }); Array.prototype.forEach.call(document.querySelectorAll('.rm'), function (b) { b.disabled = on; }); }
+function busy(on) { ['psend', 'vsend', 'dsend'].forEach(function (i) { $(i).disabled = on; }); Array.prototype.forEach.call(document.querySelectorAll('.rm'), function (b) { b.disabled = on; }); }
 // the whole picture, uncropped (zoom 1), its empty sides a soft blur of the picture itself, darkened (no ctx.filter: the
 // picture drawn tiny, then stretched back up, is blur enough and works in every phone browser)
 var blurC = document.createElement('canvas');
@@ -258,7 +277,7 @@ function send(kind, bytes, extra) {
       }
       return one();
     }).then(function () { say('Sent. Waiting for the car...', 'dim'); prog(0.95); return waitDone(key, id, since); });
-  }).then(function () { prog(1); var where = SIZES[TARGET].name; say(kind === 'loc' ? 'Done: the car shows the weather where you are.' : kind === 'clear' ? 'Removed from the ' + where + '.' : kind === 'clip' ? 'Done: the clip plays on the ' + where + ' in Park.' : 'Done: it is on the ' + where + '.', 'ok'); },
+  }).then(function () { prog(1); var where = SIZES[TARGET].name; say(kind === 'loc' ? 'Done: the car shows the weather where you are.' : kind === 'dashmask' ? 'Done: the car uses your dash\'s own mask. Turn ANIMOTION\'s dash colour back on to see it.' : kind === 'clear' && extra && extra.what === 'dashmask' ? 'Done: the car is back to the standard mask.' : kind === 'clear' ? 'Removed from the ' + where + '.' : kind === 'clip' ? 'Done: the clip plays on the ' + where + ' in Park.' : 'Done: it is on the ' + where + '.', 'ok'); },
     function (e) { prog(null); say(e.message || String(e), 'bad'); }).then(function () { busy(false); });
 }
 function getCatalog(file, saveAs, btn) {
@@ -300,6 +319,124 @@ $('wxsend').onclick = function () {
     send('loc', new TextEncoder().encode(JSON.stringify({ lat: r2(pos.coords.latitude), lon: r2(pos.coords.longitude) })));
   }, function (e) { say(e.code === 1 ? 'Location not allowed: allow it for this page in the browser settings' : 'The phone could not find where it is', 'bad'); }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
 };
+// BMW dash colour from the owner's own photo (ANIMOTION 1.9.111, docs/phone/dashmask.js): the photo lined up on the panel,
+// BMW's white picked out, each dial's numbers found, sent to the car (kind 'dashmask', shared/oem_tint_custom.js)
+var DASH = { img: null, corners: null, fl: null, mask: null, speed: null, rev: null, taps: null, tapping: -1 };
+var dph = $('dph'), dpv = $('dpv');
+function dashSay(t, cls) { say(t, cls); }
+function later(f) { setTimeout(f, 30); }
+// the built-in mask's numbers (shared/oem_tint_mask.js on our own car): where the 0s and the top numbers usually are
+var DASH_TAPS = [[444, 583], [704, 99], [1495, 587], [1225, 108]];
+var TAP_SAY = ['Tap the 0 on the speedo (left dial)', 'Now tap the speedo\'s top number', 'Tap the 0 on the rev counter (right dial)', 'Now tap the rev counter\'s top number'];
+$('df').onchange = function (e) {
+  var f = e.target.files[0]; if (!f || !window.DashMask) return;
+  view = null; DASH.taps = null; DASH.tapping = -1;
+  var im = new Image();
+  im.onload = function () {
+    // at most 2400 px across: plenty for the dash, and kind to the phone's memory
+    var s = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight)), w = Math.round(im.naturalWidth * s), h = Math.round(im.naturalHeight * s);
+    var c = document.createElement('canvas'); c.width = w; c.height = h; var cx = c.getContext('2d', { willReadFrequently: true }); cx.drawImage(im, 0, 0, w, h);
+    DASH.img = { w: w, h: h, data: cx.getImageData(0, 0, w, h).data, el: c };
+    dashSay('Finding your dash in the photo...', 'dim');
+    later(function () {
+      var g = DashMask.guessCorners(DASH.img);
+      dashSnap(g);
+    });
+  };
+  im.onerror = function () { dashSay('This photo did not open: try a JPEG (or a screenshot of it)', 'bad'); };
+  im.src = URL.createObjectURL(f);
+};
+function dashSnap(from) {
+  dashSay('Lining it up with BMW\'s dials...', 'dim');
+  later(function () {
+    var r = DashMask.snap(DASH.img, from, window.DASH_REF);
+    DASH.corners = r.corners; $('dfit').classList.remove('hide');
+    dashDrawPhoto();
+    if (r.fit < 0.3) dashSay('BMW\'s white dash was not found in this photo. Is ANIMOTION\'s dash colour off (BMW\'s dash white)? Is the whole screen in the shot? You can still drag the dots yourself.', 'bad');
+    dashMake(true);
+  });
+}
+// the photo around the dash, the panel's outline on it, the four corners to drag
+var view = null;
+function dashDrawPhoto() {
+  var c = DASH.corners, xs = c.map(function (p) { return p[0]; }), ys = c.map(function (p) { return p[1]; });
+  if (!view) {
+    var mx = 0.12 * (Math.max.apply(null, xs) - Math.min.apply(null, xs)), x0 = Math.max(0, Math.min.apply(null, xs) - mx), y0 = Math.max(0, Math.min.apply(null, ys) - mx);
+    var x1 = Math.min(DASH.img.w, Math.max.apply(null, xs) + mx), y1 = Math.min(DASH.img.h, Math.max.apply(null, ys) + mx);
+    view = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  var W = 1000, s = W / view.w, H = Math.round(view.h * s);
+  dph.width = W; dph.height = H; var cx = dph.getContext('2d');
+  cx.drawImage(DASH.img.el, view.x, view.y, view.w, view.h, 0, 0, W, H);
+  var h = DashMask.toPhoto(c); if (!h) return;
+  cx.strokeStyle = '#3aa0ff'; cx.lineWidth = 3; cx.beginPath();
+  DashMask.outline().forEach(function (p, i) { var q = DashMask.map(h, p[0], p[1]); var X = (q[0] - view.x) * s, Y = (q[1] - view.y) * s; if (i) cx.lineTo(X, Y); else cx.moveTo(X, Y); });
+  cx.closePath(); cx.stroke();
+  cx.setLineDash([8, 8]); cx.lineWidth = 2; cx.beginPath();
+  c.forEach(function (p, i) { var X = (p[0] - view.x) * s, Y = (p[1] - view.y) * s; if (i) cx.lineTo(X, Y); else cx.moveTo(X, Y); }); cx.closePath(); cx.stroke(); cx.setLineDash([]);
+  c.forEach(function (p) { cx.beginPath(); cx.arc((p[0] - view.x) * s, (p[1] - view.y) * s, 16, 0, 7); cx.fillStyle = 'rgba(58,160,255,0.35)'; cx.fill(); cx.lineWidth = 3; cx.strokeStyle = '#fff'; cx.stroke(); });
+}
+// dragging a corner (its photo position follows the finger; the preview is made again when it is let go)
+(function () {
+  var drag = -1;
+  function at(e) { var r = dph.getBoundingClientRect(), s = view.w / r.width; return [view.x + (e.clientX - r.left) * s, view.y + (e.clientY - r.top) * s, s]; }
+  dph.addEventListener('pointerdown', function (e) {
+    if (!DASH.corners) return; var p = at(e), best = -1, bd = 44 * p[2];
+    DASH.corners.forEach(function (c, i) { var d = Math.hypot(c[0] - p[0], c[1] - p[1]); if (d < bd) { bd = d; best = i; } });
+    if (best < 0) return; drag = best; dph.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  dph.addEventListener('pointermove', function (e) { if (drag < 0) return; var p = at(e); DASH.corners[drag] = [p[0], p[1]]; dashDrawPhoto(); e.preventDefault(); });
+  function up() { if (drag < 0) return; drag = -1; dashMake(true); }
+  dph.addEventListener('pointerup', up); dph.addEventListener('pointercancel', up);
+})();
+$('dsnap').onclick = function () { if (DASH.corners) dashSnap(DASH.corners); };
+// the flattened photo, the mask and the numbers (numbers again only when the photo moved)
+function dashMake(numbers) {
+  if (!DASH.img || !DASH.corners) return;
+  dashSay('Making the mask...', 'dim');
+  later(function () {
+    DASH.fl = DashMask.flatten(DASH.img, DASH.corners, 1);
+    DASH.half = DashMask.flatten(DASH.img, DASH.corners, 0.5);
+    DASH.mask = DashMask.makeMask(DASH.fl, +$('dlev').value);
+    if (numbers) { DASH.marks = DashMask.numberMarks(DASH.fl, window.DASH_REF); dashNumbers(DASH.taps || DASH_TAPS); }
+    $('dres').classList.remove('hide'); dashPreview();
+  });
+}
+function dashNumbers(taps) {
+  DASH.speed = DashMask.dialPath(DASH.fl, DASH.marks, taps[0], taps[1], DashMask.SPEED_MID);
+  DASH.rev = DashMask.dialPath(DASH.fl, DASH.marks, taps[2], taps[3], DashMask.REV_MID);
+  var ok = DASH.speed && DASH.rev;
+  $('dnum').textContent = ok ? 'Found ' + DASH.speed.length + ' numbers on the speedo and ' + DASH.rev.length + ' on the rev counter' : 'The numbers were not all found: tap "Mark the numbers again"';
+  if (ok) dashSay('Check the preview: the colour on BMW\'s white, a dot on every number. Then fill in the top numbers and send it.', 'dim');
+  else dashSay('Tap "Mark the numbers again", then tap the 0 and the top number on each dial.', 'bad');
+}
+function dashPreview() {
+  if (!DASH.half || !DASH.mask) return;
+  var W = DASH.half.w, H = DASH.half.h; dpv.width = W; dpv.height = H; var cx = dpv.getContext('2d');
+  var id = cx.createImageData(W, H); DashMask.preview(DASH.half, DASH.mask, DashMask.hueRgb(+$('dhue').value), id.data); cx.putImageData(id, 0, 0);
+  var s = W / DashMask.PW;
+  [DASH.speed, DASH.rev].forEach(function (p) { if (!p) return; p.forEach(function (q, i) {
+    cx.beginPath(); cx.arc(q[1] * s, q[2] * s, i === 0 || i === p.length - 1 ? 7 : 5, 0, 7); cx.fillStyle = i === 0 || i === p.length - 1 ? '#ffd23a' : '#3aa0ff'; cx.fill(); cx.lineWidth = 2; cx.strokeStyle = '#000'; cx.stroke(); }); });
+  if (DASH.tapping >= 0) DASH.taps.slice(0, DASH.tapping).forEach(function (t) { cx.beginPath(); cx.arc(t[0] * s, t[1] * s, 9, 0, 7); cx.strokeStyle = '#ffd23a'; cx.lineWidth = 3; cx.stroke(); });
+}
+$('dlev').oninput = function () { if (!DASH.fl) return; clearTimeout(dashMake.t); dashMake.t = setTimeout(function () { DASH.mask = DashMask.makeMask(DASH.fl, +$('dlev').value); dashPreview(); }, 150); };
+$('dhue').oninput = dashPreview;
+$('dtap').onclick = function () { if (!DASH.fl) return; DASH.taps = []; DASH.tapping = 0; DASH.speed = DASH.rev = null; dashPreview(); $('dnum').textContent = TAP_SAY[0]; dashSay(TAP_SAY[0], 'dim'); };
+dpv.addEventListener('click', function (e) {
+  if (DASH.tapping < 0) return;
+  var r = dpv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * DashMask.PW, y = (e.clientY - r.top) / r.height * DashMask.PH;
+  DASH.taps.push([x, y]); DASH.tapping++;
+  if (DASH.tapping < 4) { $('dnum').textContent = TAP_SAY[DASH.tapping]; dashSay(TAP_SAY[DASH.tapping], 'dim'); dashPreview(); return; }
+  DASH.tapping = -1; dashNumbers(DASH.taps); dashPreview();
+});
+$('dsend').onclick = function () {
+  if (!DASH.mask) return say('Pick a photo of your dash first', 'bad');
+  if (!DASH.speed || !DASH.rev) return say('The numbers are not found yet: tap "Mark the numbers again"', 'bad');
+  var st = +$('dstop').value, rt = +$('drtop').value;
+  if (!(st >= 40 && st <= 400)) return say('Type the speedo\'s top number (the highest number on it, 40 to 400)', 'bad');
+  if (!(rt >= 3 && rt <= 12)) return say('Type the rev counter\'s top number (the highest on it, 3 to 12)', 'bad');
+  send('dashmask', DASH.mask, { speed: DASH.speed, rev: DASH.rev, speedTop: st, revTop: rt });
+};
 $('psend').onclick = function () { var px = picPixels(); if (!px) return say('Pick a picture first', 'bad'); send('pic', px); };
 $('vsend').onclick = function () { if (!vid.src || !vid.duration) return say('Pick a video first', 'bad'); busy(true);
   makeClip().then(function (c) { return send('clip', c.bytes, { frames: c.frames }); }); };
@@ -310,6 +447,8 @@ if (!link) $('nolink').classList.remove('hide'); else {
   // this script); no admin code (Dec 16 2026)
   if (SIZES[TARGET].files) $('devcard').classList.remove('hide');
   if (TARGET === 'cluster' || TARGET === 'hud') $('wxcard').classList.remove('hide');
+  // BMW dash colour is the cluster's: the tab only with the cluster's link
+  if (TARGET === 'cluster' && window.DashMask) $('dashtab').classList.remove('hide');
   if (SIZES[TARGET].data) {   // no pictures for this app: only the developer card
     ['t-pic', 't-clip'].forEach(function (i) { $(i).classList.add('hide'); });
     Array.prototype.forEach.call(document.querySelectorAll('#app > .tabs'), function (t) { t.classList.add('hide'); });

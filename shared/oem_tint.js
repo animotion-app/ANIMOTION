@@ -12,6 +12,9 @@
  * bottom strip, the big speed and gear letter and the speed limit sign are cut out; the moving needles are kept clear
  * where they are now (along the numbers' path, from the speed and revs).
  *
+ * An owner whose dash differs from ours (other scales, another model) sends their own mask from a photo of it (the phone
+ * page's Dash colour tab, oem_tint_custom.js): used in place of the built-in one, with its own needles' path.
+ *
  * While this layer is up the panel target is shown, so the cluster takes BMW's media widget (slot 0x200) off screen, as
  * with any theme. Connection <app id>_tint. Plain Node 8 (the car's 8.16.2).
  */
@@ -81,7 +84,10 @@ function hueRgb(h) {
 }
 
 class OemTint {
-    /** opts: { id, socketPath, log, hue () => -1 (off) or 0..359, wanted () => bool (the theme off), values () => [speed, rpm, red, fuel, oil] 0..1 } */
+    /**
+     * opts: { id, socketPath, log, hue () => -1 (off) or 0..359, wanted () => bool (the theme off), values () => [speed, rpm, red, fuel, oil] 0..1,
+     * custom () => the owner's own mask from their photo (oem_tint_custom.js: { mask, speed, rev }) or null, customVersion () => a number that changes with it }
+     */
     constructor(opts) {
         this.o = opts;
         this.log = opts.log;
@@ -128,7 +134,8 @@ class OemTint {
         }
         if (!this.c.ready || this.state === 'old') return;
         if (!this.ref) {
-            const px = maskPixels();
+            const cu = this._custom(), px = cu ? cu.mask : maskPixels();
+            this.maskVer = this._customVer();
             this.mask = this.c.asset({ target: 'panel', format: 'r8', w: MK.W, h: MK.H, sampling: 'bilinear' });
             if (!this.mask) { this.log.warn('bmw colour: mask refused'); return; }
             this.c.pixels(this.mask, null, px);
@@ -136,7 +143,14 @@ class OemTint {
             if (!this.ref) { this.log.warn('bmw colour: layer refused'); return; }
             this.c.bind(this.ref, 'u_tmask', this.mask);
             this.last = '';
-            this.log.info('bmw colour: on, over BMW\'s own dash (blend min)');
+            this.log.info('bmw colour: on, over BMW\'s own dash (blend min)' + (cu ? ', the owner\'s own mask' : ''));
+        } else if (this._customVer() !== this.maskVer) {
+            // the owner sent a mask from their photo, or went back to the standard one: the same asset, new pixels
+            this.maskVer = this._customVer();
+            const cu = this._custom();
+            this.c.pixels(this.mask, null, cu ? cu.mask : maskPixels());
+            this._values(true);
+            this.log.info('bmw colour: ' + (cu ? 'the owner\'s own mask now' : 'the standard mask now'));
         }
         if (h !== this.hue) {
             this.hue = h;
@@ -147,14 +161,16 @@ class OemTint {
     }
     _values(force) {
         if (!this.ref || !this.c || !this.c.ready) return;
-        const v = this.o.values();
-        const n1 = needleAt(MK.SPEED, v[0] || 0, SPEED_MID).map(Math.round), n2 = needleAt(MK.REV, v[1] || 0, REV_MID).map(Math.round);
+        const v = this.o.values(), cu = this._custom();
+        const n1 = needleAt(cu ? cu.speed : MK.SPEED, v[0] || 0, SPEED_MID).map(Math.round), n2 = needleAt(cu ? cu.rev : MK.REV, v[1] || 0, REV_MID).map(Math.round);
         const key = n1.join(',') + '|' + n2.join(',');
         if (!force && key === this.last) return;
         this.last = key;
         this.c.uniform(this.ref, 'u_nd1', n1, { type: 'vec4' });
         this.c.uniform(this.ref, 'u_nd2', n2, { type: 'vec4' });
     }
+    _custom() { try { return this.o.custom ? this.o.custom() : null; } catch (e) { return null; } }
+    _customVer() { try { return this.o.customVersion ? this.o.customVersion() : 0; } catch (e) { return 0; } }
     _off() {
         if (this.c) { try { this.c.close(); } catch (e) { /* gone */ } this.log.info('bmw colour: off'); }
         this.c = null; this.ref = 0; this.mask = 0; this.hue = -1; this.state = 'off';

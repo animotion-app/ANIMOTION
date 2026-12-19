@@ -335,6 +335,7 @@ const SC = require('./showcase');                    // the Showcase theme: the 
 const optional = (m) => { try { return require(m); } catch (e) { return {}; } };
 const { OemPicture } = optional('./oem_picture');   // that picture in the middle of BMW's own dash (theme off)
 const { OemTint, hueRgb } = optional('./oem_tint');
+const { TintCustom } = optional('./oem_tint_custom');
 const { OemMenu } = optional('./oem_menu');
 const { HudMRev } = optional('./hud_mrev');        // BMW's own HUD in Sport Plus: an M style rev counter of ours over it          // BMW's own cluster in a colour: our right-hand menu in place of BMW's, BC steps it         // BMW's own dash in a colour (theme off, the BMW colour wheel)
 const { ClusterFx } = optional('./cluster_fx');
@@ -874,15 +875,21 @@ class HudApp {
             parked: () => this._parkedNow(),
             overMap: () => this.setting('oemOverMap') === true,
         }) : null;
+        // the owner's own mask from a photo of their dash (the phone page's Dash colour tab, oem_tint_custom.js): other scales
+        this.tintCustom = this.target === 'panel' && OemTint && TintCustom && ctx.settings.item('oemTint') ? new TintCustom(ctx.dataDir, this.log) : null;
         this.tint = this.target === 'panel' && OemTint && ctx.settings.item('oemTint') ? new OemTint({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
+            custom: () => this.tintCustom && this.tintCustom.get(),
+            customVersion: () => this.tintCustom ? this.tintCustom.version : 0,
             hue: () => { const v = this.setting('oemTint'); return isNum(v) ? v : -1; },
             wanted: () => this.activeName === 'off' && !this.vehHeld && !this.guardHit && !this.waitPick && !this.layouts.has('oemcolor'),      // the oemcolor layout redraws BMW's dials in the colour instead
             values: () => {
                 const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), red = this.setting('redline') || 7000;
                 const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw;
                 const fuel = this._raw('fuel'), oil = this._raw('oil');
-                return [isNum(kmh) ? (us ? kmh * 0.621371 / 200 : kmh / 300) : 0, isNum(rpm) ? rpm / 8000 : 0, red / 8000,
+                // the owner's own dash: its speedo's top number (in the car's units) and its rev counter's (thousands)
+                const cu = this.tintCustom && this.tintCustom.get(), sTop = cu ? cu.speedTop : (us ? 200 : 300), rTop = cu ? cu.revTop * 1000 : 8000;
+                return [isNum(kmh) ? (us ? kmh * 0.621371 : kmh) / sTop : 0, isNum(rpm) ? rpm / rTop : 0, red / rTop,
                     isNum(fuel) ? fuel / 100 : -1, isNum(oil) ? (oil - 50) / 100 : -1];
             },
         }) : null;
@@ -5226,9 +5233,16 @@ class HudApp {
         if (kind !== 'clear') { const d = this.car.data(); this.log.info('phone upload (' + kind + '): speed ' + d.speed + ' km/h, gear ' + (d.stage || 'not known') + ', parked check ' + (this._parkedSlow() ? 'passes' : 'fails')); }
         if (kind === 'pic') { if (!this.shows.savePicture(buf)) return 'The picture is the wrong size: update the phone page'; this._hudShowcase(true); return null; }
         if (kind === 'clip') { if (typeof buf !== 'string') return 'Broken clip'; if (!this.shows.takeClip(buf)) return 'The clip is the wrong size: update the phone page'; this._hudShowcase(true); return null; }
+        if (kind === 'dashmask') {
+            // the phone page's Dash colour tab: a mask from the owner's photo of their own dash (oem_tint_custom.js)
+            if (!this.tintCustom) return 'BMW dash colour is on the cluster: scan the cluster\'s code (Phone tab, Cluster)';
+            if (!Buffer.isBuffer(buf)) return 'Broken upload';
+            return this.tintCustom.save(buf, h);
+        }
         if (kind === 'clear') {
-            // the phone's Remove buttons: the picture or the clip
+            // the phone's Remove buttons: the picture or the clip; Dash colour's "Back to the standard mask"
             const what = h && h.what;
+            if (what === 'dashmask') { if (!this.tintCustom) return 'BMW dash colour is on the cluster: scan the cluster\'s code (Phone tab, Cluster)'; this.tintCustom.clear(); return null; }
             if (what === 'pic' || what === 'clip') {
                 this.shows.clear(what === 'pic' ? 'picture' : 'clip');
                 if (!this.shows.hasPicture() && !this.shows.hasClip()) this._hudShowcase(false);
