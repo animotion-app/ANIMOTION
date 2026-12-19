@@ -46,11 +46,12 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 <div id="dfit" class="hide"><label>Drag the four dots until the blue outline sits on the edges of your dash screen</label>
 <canvas id="dph" class="tap"></canvas>
 <button class="go alt" id="dsnap">Line it up again</button></div>
-<div id="dres" class="hide"><label id="dnum">The numbers</label>
+<div id="dres" class="hide"><label id="dnum" style="min-height:2.6em">The numbers</label>
 <canvas id="dpv" class="tap"></canvas>
-<div class="dim" id="dhow">Each dot should sit on a number, from 0 up. If they don't, tap "Mark the numbers again".</div>
-<button class="go alt" id="dtap">Mark the numbers again</button>
-<div class="row"><div><label>Speedo's top number</label><input id="dstop" class="num" type="number" inputmode="numeric" min="40" max="400" value="200"></div><div><label>Rev counter's top number</label><input id="drtop" class="num" type="number" inputmode="numeric" min="3" max="12" value="8"></div></div>
+<div class="dim" id="dhow">Each dot should sit on a number, from 0 up. If they don't, tap "Mark the numbers".</div>
+<button class="go alt" id="dtap">Mark the numbers</button>
+<label>The speedo's numbers, as on your dash</label><input id="dsnums" class="num" type="text" inputmode="numeric" value="0 20 40 60 80 100 120 140 160 180 200">
+<label>The rev counter's numbers</label><input id="drnums" class="num" type="text" inputmode="numeric" value="0 1 2 3 4 5 6 7 8">
 <label>More or less colour</label><input id="dlev" type="range" min="-1" max="1" step="0.05" value="0">
 <label>Colour for the preview</label><input id="dhue" type="range" min="0" max="345" step="15" value="285">
 <button class="go" id="dsend">Send to the car</button></div>
@@ -321,16 +322,15 @@ $('wxsend').onclick = function () {
 };
 // BMW dash colour from the owner's own photo (ANIMOTION 1.9.111, docs/phone/dashmask.js): the photo lined up on the panel,
 // BMW's white picked out, each dial's numbers found, sent to the car (kind 'dashmask', shared/oem_tint_custom.js)
-var DASH = { img: null, corners: null, fl: null, mask: null, speed: null, rev: null, taps: null, tapping: -1 };
+var DASH = { img: null, corners: null, fl: null, mask: null, speed: null, rev: null, marking: null };
 var dph = $('dph'), dpv = $('dpv');
 function dashSay(t, cls) { say(t, cls); }
 function later(f) { setTimeout(f, 30); }
 // the built-in mask's numbers (shared/oem_tint_mask.js on our own car): where the 0s and the top numbers usually are
 var DASH_TAPS = [[444, 583], [704, 99], [1495, 587], [1225, 108]];
-var TAP_SAY = ['Tap the 0 on the speedo (left dial)', 'Now tap the speedo\'s top number', 'Tap the 0 on the rev counter (right dial)', 'Now tap the rev counter\'s top number'];
 $('df').onchange = function (e) {
   var f = e.target.files[0]; if (!f || !window.DashMask) return;
-  view = null; DASH.taps = null; DASH.tapping = -1;
+  view = null; DASH.marking = null; DASH.manual = false;
   var im = new Image();
   im.onload = function () {
     // at most 2400 px across: plenty for the dash, and kind to the phone's memory
@@ -339,8 +339,8 @@ $('df').onchange = function (e) {
     DASH.img = { w: w, h: h, data: cx.getImageData(0, 0, w, h).data, el: c };
     dashSay('Finding your dash in the photo...', 'dim');
     later(function () {
-      var g = DashMask.guessCorners(DASH.img);
-      dashSnap(g);
+      // two guesses: by the dash's shape (any light), by the screen's glow (at night)
+      dashSnap([DashMask.shapeGuess(DASH.img, window.DASH_REF), DashMask.guessCorners(DASH.img)]);
     });
   };
   im.onerror = function () { dashSay('This photo did not open: try a JPEG (or a screenshot of it)', 'bad'); };
@@ -350,6 +350,7 @@ function dashSnap(from) {
   dashSay('Lining it up with BMW\'s dials...', 'dim');
   later(function () {
     var r = DashMask.snap(DASH.img, from, window.DASH_REF);
+    if (!r.corners) { dashSay('Your dash was not found in this photo: try another, straight on, the whole screen in it', 'bad'); return; }
     DASH.corners = r.corners; $('dfit').classList.remove('hide');
     dashDrawPhoto();
     if (r.fit < 0.3) dashSay('BMW\'s white dash was not found in this photo. Is ANIMOTION\'s dash colour off (BMW\'s dash white)? Is the whole screen in the shot? You can still drag the dots yourself.', 'bad');
@@ -398,17 +399,23 @@ function dashMake(numbers) {
     DASH.fl = DashMask.flatten(DASH.img, DASH.corners, 1);
     DASH.half = DashMask.flatten(DASH.img, DASH.corners, 0.5);
     DASH.mask = DashMask.makeMask(DASH.fl, +$('dlev').value);
-    if (numbers) { DASH.marks = DashMask.numberMarks(DASH.fl, window.DASH_REF); dashNumbers(DASH.taps || DASH_TAPS); }
+    if (numbers) { DASH.marks = DashMask.numberMarks(DASH.fl, window.DASH_REF); if (!DASH.manual) dashNumbers(); }
     $('dres').classList.remove('hide'); dashPreview();
   });
 }
-function dashNumbers(taps) {
-  DASH.speed = DashMask.dialPath(DASH.fl, DASH.marks, taps[0], taps[1], DashMask.SPEED_MID);
-  DASH.rev = DashMask.dialPath(DASH.fl, DASH.marks, taps[2], taps[3], DashMask.REV_MID);
+// the numbers found on their own (dashes laid out as ours), or marked by the owner, one tap a number
+function dashNumbers() {
+  var s = DashMask.dialPath(DASH.fl, DASH.marks, DASH_TAPS[0], DASH_TAPS[1], DashMask.SPEED_MID, window.DASH_REF);
+  var r = DashMask.dialPath(DASH.fl, DASH.marks, DASH_TAPS[2], DASH_TAPS[3], DashMask.REV_MID, window.DASH_REF);
+  DASH.speed = s ? s.map(function (q) { return [q[1], q[2]]; }) : null; DASH.rev = r ? r.map(function (q) { return [q[1], q[2]]; }) : null;
+  dashCount();
+}
+function nums(id) { return $(id).value.split(/[^0-9.]+/).filter(Boolean).map(Number); }
+function dashCount() {
   var ok = DASH.speed && DASH.rev;
-  $('dnum').textContent = ok ? 'Found ' + DASH.speed.length + ' numbers on the speedo and ' + DASH.rev.length + ' on the rev counter' : 'The numbers were not all found: tap "Mark the numbers again"';
-  if (ok) dashSay('Check the preview: the colour on BMW\'s white, a dot on every number. Then fill in the top numbers and send it.', 'dim');
-  else dashSay('Tap "Mark the numbers again", then tap the 0 and the top number on each dial.', 'bad');
+  $('dnum').textContent = ok ? 'Found ' + DASH.speed.length + ' numbers on the speedo and ' + DASH.rev.length + ' on the rev counter' : 'The numbers were not found: tap "Mark the numbers"';
+  if (ok) dashSay('Check the preview: the colour on BMW\'s white, a dot on every number. Type the numbers as they are on your dash, then send it.', 'dim');
+  else dashSay('Tap "Mark the numbers", then tap every number on each dial from 0 up.', 'bad');
 }
 function dashPreview() {
   if (!DASH.half || !DASH.mask) return;
@@ -416,26 +423,42 @@ function dashPreview() {
   var id = cx.createImageData(W, H); DashMask.preview(DASH.half, DASH.mask, DashMask.hueRgb(+$('dhue').value), id.data); cx.putImageData(id, 0, 0);
   var s = W / DashMask.PW;
   [DASH.speed, DASH.rev].forEach(function (p) { if (!p) return; p.forEach(function (q, i) {
-    cx.beginPath(); cx.arc(q[1] * s, q[2] * s, i === 0 || i === p.length - 1 ? 7 : 5, 0, 7); cx.fillStyle = i === 0 || i === p.length - 1 ? '#ffd23a' : '#3aa0ff'; cx.fill(); cx.lineWidth = 2; cx.strokeStyle = '#000'; cx.stroke(); }); });
-  if (DASH.tapping >= 0) DASH.taps.slice(0, DASH.tapping).forEach(function (t) { cx.beginPath(); cx.arc(t[0] * s, t[1] * s, 9, 0, 7); cx.strokeStyle = '#ffd23a'; cx.lineWidth = 3; cx.stroke(); });
+    cx.beginPath(); cx.arc(q[0] * s, q[1] * s, i === 0 || i === p.length - 1 ? 7 : 5, 0, 7); cx.fillStyle = i === 0 || i === p.length - 1 ? '#ffd23a' : '#3aa0ff'; cx.fill(); cx.lineWidth = 2; cx.strokeStyle = '#000'; cx.stroke(); }); });
+
 }
 $('dlev').oninput = function () { if (!DASH.fl) return; clearTimeout(dashMake.t); dashMake.t = setTimeout(function () { DASH.mask = DashMask.makeMask(DASH.fl, +$('dlev').value); dashPreview(); }, 150); };
 $('dhue').oninput = dashPreview;
-$('dtap').onclick = function () { if (!DASH.fl) return; DASH.taps = []; DASH.tapping = 0; DASH.speed = DASH.rev = null; dashPreview(); $('dnum').textContent = TAP_SAY[0]; dashSay(TAP_SAY[0], 'dim'); };
+// marking: every number on the speedo from 0 up, then every number on the rev counter
+$('dtap').onclick = function () {
+  if (!DASH.fl) return;
+  if (!DASH.marking) { DASH.marking = 'speed'; DASH.manual = true; DASH.speed = []; DASH.rev = null; $('dtap').textContent = 'Done with the speedo'; $('dnum').textContent = 'Tap every number on the speedo (left), from 0 up'; dashSay('Tap every number on the speedo (left dial), from 0 up to the top one', 'dim'); }
+  else if (DASH.marking === 'speed') { DASH.marking = 'rev'; DASH.rev = []; $('dtap').textContent = 'Done with the rev counter'; $('dnum').textContent = 'Tap every number on the rev counter (right), from 0 up'; dashSay('Now every number on the rev counter (right dial), from 0 up', 'dim'); }
+  else { DASH.marking = null; $('dtap').textContent = 'Mark the numbers'; if (DASH.speed.length < 3 || DASH.rev.length < 3) { DASH.speed = DASH.speed.length >= 3 ? DASH.speed : null; DASH.rev = DASH.rev.length >= 3 ? DASH.rev : null; } dashCount(); }
+  dashPreview();
+};
 dpv.addEventListener('click', function (e) {
-  if (DASH.tapping < 0) return;
-  var r = dpv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * DashMask.PW, y = (e.clientY - r.top) / r.height * DashMask.PH;
-  DASH.taps.push([x, y]); DASH.tapping++;
-  if (DASH.tapping < 4) { $('dnum').textContent = TAP_SAY[DASH.tapping]; dashSay(TAP_SAY[DASH.tapping], 'dim'); dashPreview(); return; }
-  DASH.tapping = -1; dashNumbers(DASH.taps); dashPreview();
+  if (!DASH.marking) return;
+  var r = dpv.getBoundingClientRect(), t = [(e.clientX - r.left) / r.width * DashMask.PW, (e.clientY - r.top) / r.height * DashMask.PH];
+  DASH[DASH.marking].push(DashMask.snapTap(DASH.fl, DASH.marks, t)); dashPreview();
 });
 $('dsend').onclick = function () {
   if (!DASH.mask) return say('Pick a photo of your dash first', 'bad');
-  if (!DASH.speed || !DASH.rev) return say('The numbers are not found yet: tap "Mark the numbers again"', 'bad');
-  var st = +$('dstop').value, rt = +$('drtop').value;
-  if (!(st >= 40 && st <= 400)) return say('Type the speedo\'s top number (the highest number on it, 40 to 400)', 'bad');
-  if (!(rt >= 3 && rt <= 12)) return say('Type the rev counter\'s top number (the highest on it, 3 to 12)', 'bad');
-  send('dashmask', DASH.mask, { speed: DASH.speed, rev: DASH.rev, speedTop: st, revTop: rt });
+  if (DASH.marking) return say('Finish marking the numbers first (the button under the preview)', 'bad');
+  if (!DASH.speed || !DASH.rev) return say('The numbers are not found yet: tap "Mark the numbers"', 'bad');
+  var sv = nums('dsnums'), rv = nums('drnums');
+  function path(p, v, name) {
+    if (v.length !== p.length) { say('There are ' + p.length + ' dots on the ' + name + ' but you typed ' + v.length + ' numbers: type them as on your dash, from 0', 'bad'); return null; }
+    for (var i = 1; i < v.length; i++) if (!(v[i] > v[i - 1])) { say('The ' + name + '\'s numbers must go up from 0', 'bad'); return null; }
+    if (v[0] !== 0) { say('The ' + name + '\'s numbers start at 0', 'bad'); return null; }
+    var top = v[v.length - 1];
+    return p.map(function (q, i) { return [Math.round(v[i] / top * 1e4) / 1e4, Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]; });
+  }
+  var sp = path(DASH.speed, sv, 'speedo'); if (!sp) return;
+  var rp = path(DASH.rev, rv, 'rev counter'); if (!rp) return;
+  var st = sv[sv.length - 1], rt = rv[rv.length - 1];
+  if (!(st >= 40 && st <= 400)) return say('The speedo\'s top number should be 40 to 400', 'bad');
+  if (!(rt >= 3 && rt <= 12)) return say('The rev counter\'s top number should be 3 to 12 (thousands)', 'bad');
+  send('dashmask', DASH.mask, { speed: sp, rev: rp, speedTop: st, revTop: rt });
 };
 $('psend').onclick = function () { var px = picPixels(); if (!px) return say('Pick a picture first', 'bad'); send('pic', px); };
 $('vsend').onclick = function () { if (!vid.src || !vid.duration) return say('Pick a video first', 'bad'); busy(true);

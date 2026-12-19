@@ -191,15 +191,27 @@
   function wsample(wi, x, y) { return sample(wi.v, wi.w, wi.h, (x - wi.x0) / wi.ds - 0.5, (y - wi.y0) / wi.ds - 0.5); }
   /**
    * The corners moved until BMW's dial outlines and ticks (dash_ref.js, from our own car's photo) sit on the photo's white
-   * line art: they are the same on every G-series dash, only the numbers differ. From a guess within ~50 px of the panel:
-   * tried from a few starts around it, coarse to fine, the best kept. Returns { corners, fit } (fit: how much of the
+   * line art: the rings are the same on BMW's G-series dashes, the ticks and numbers are not. `corners`: one guess, or a list
+   * (the first found by the dash's shape, shapeGuess): tried from a few starts around them, coarse to fine, the best kept. Returns { corners, fit } (fit: how much of the
    * outlines found white, less what is white beside them; under ~0.3 it did not find BMW's white dash).
    */
   function snap(img, corners, ref) {
     var P = pts(ref.POS), N = pts(ref.NEG), Pc = P.filter(function (p, i) { return i % 3 === 0; }), Nc = N.filter(function (p, i) { return i % 3 === 0; });
-    var size = Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]) / PW;     // photo px per panel px
     var cache = {};
-    function white(sg) { var key = Math.round(sg * 10); return cache[key] || (cache[key] = whiteImage(img, corners, sg)); }
+    // starts: each guess (the first: found by the dash's shape, a little bigger and smaller too, its size being in steps)
+    var guesses = corners.some(function (g) { return !g || Array.isArray(g[0]); }) ? corners : [corners], starts = [];
+    guesses.forEach(function (g, gi) {
+      if (!g) return;
+      var cx = (g[0][0] + g[1][0] + g[2][0] + g[3][0]) / 4, cy = (g[0][1] + g[1][1] + g[2][1] + g[3][1]) / 4;
+      (gi === 0 ? [1, 0.94, 1.06] : [1]).forEach(function (k) { starts.push(g.map(function (p) { return [cx + (p[0] - cx) * k, cy + (p[1] - cy) * k]; })); });
+    });
+    if (!starts.length) return { corners: null, fit: 0 };
+    corners = starts[0];
+    var all = [];
+    starts.forEach(function (st) { st.forEach(function (p) { all.push(p); }); });
+    var xs = all.map(function (p) { return p[0]; }), ys = all.map(function (p) { return p[1]; });
+    var box = [[Math.min.apply(null, xs), Math.min.apply(null, ys)], [Math.max.apply(null, xs), Math.min.apply(null, ys)], [Math.max.apply(null, xs), Math.max.apply(null, ys)], [Math.min.apply(null, xs), Math.max.apply(null, ys)]];
+    function white(sg) { var key = Math.round(sg * 10); return cache[key] || (cache[key] = whiteImage(img, box, sg)); }
     function scorer(wi, pp, nn) {
       return function (cc) {
         var hh = homography(PANEL, cc); if (!hh) return -1;
@@ -231,20 +243,79 @@
       }
       return { c: c, s: best };
     }
-    // starts: the guess, a little higher and lower, a little bigger and smaller
-    var H0 = Math.hypot(corners[3][0] - corners[0][0], corners[3][1] - corners[0][1]), starts = [corners];
-    [[0, -0.06, 1], [0, 0.06, 1], [0, 0, 0.95], [0, 0, 1.05]].forEach(function (o) {
-      var cx = (corners[0][0] + corners[1][0] + corners[2][0] + corners[3][0]) / 4, cy = (corners[0][1] + corners[1][1] + corners[2][1] + corners[3][1]) / 4;
-      starts.push(corners.map(function (p) { return [cx + (p[0] - cx) * o[2], cy + (p[1] - cy) * o[2] + o[1] * H0]; }));
-    });
-    var stages = [[14, 24, Pc, Nc], [6, 10, Pc, Nc], [2.5, 4, P, N], [1, 1.5, P, N]];    // [softening, first step (panel px), points]
+    var size = Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]) / PW;     // photo px per panel px
+    // coarse: all our dash's outlines and ticks, softened (their spread, not their detail, which differs between dashes);
+    // fine: the rings only
+    var AP = ref.APOS ? pts(ref.APOS) : P, AN = ref.ANEG ? pts(ref.ANEG) : N;
+    var APc = AP.filter(function (p, i) { return i % 3 === 0; }), ANc = AN.filter(function (p, i) { return i % 3 === 0; });
+    // two ways in, both tried from every start, the best by the rings kept: coarse on all our outlines (best for dashes laid
+    // out as ours), or on the rings alone (dashes with other ticks and numbers: an M340i's)
+    var ways = [[[14, 24, APc, ANc], [6, 10, APc, ANc], [2.5, 4, P, N], [1, 1.5, P, N]],
+      [[14, 24, Pc, Nc], [6, 10, Pc, Nc], [2.5, 4, P, N], [1, 1.5, P, N]]];    // [softening, first step (panel px), points]
     var fine = scorer(white(1 * size * 2), P, N), best = null;
-    starts.forEach(function (c) {
-      stages.forEach(function (st) { c = climb(c, scorer(white(st[0] * size * 2), st[2], st[3]), st[1] * size * 2, st[1] * size * 0.2).c; });
-      var s = fine(c);
-      if (!best || s > best.fit) best = { corners: c, fit: s };
+    ways.forEach(function (stages) {
+      starts.forEach(function (c) {
+        stages.forEach(function (st) { c = climb(c, scorer(white(st[0] * size * 2), st[2], st[3]), st[1] * size * 2, st[1] * size * 0.2).c; });
+        var s = fine(c);
+        if (!best || s > best.fit) best = { corners: c, fit: s };
+      });
     });
+    // a last fine step on all our dash's outlines and ticks, kept only if the rings stay on (the dash laid out as ours)
+    if (ref.APOS && best.fit > 0.3) {
+      var c2 = best.corners;
+      [[2.5, 3], [1, 1.5]].forEach(function (st) { c2 = climb(c2, scorer(white(st[0] * size * 2), AP, AN), st[1] * size * 2, st[1] * size * 0.2).c; });
+      var r2 = fine(c2);
+      best.all = r2 >= best.fit - 0.08;
+      if (best.all) best = { corners: c2, fit: r2, all: true };
+    }
     return best;
+  }
+
+  /** How well the points sit on the photo's white at these corners (for tests). */
+  function fitScore(img, corners, posB64, negB64, sg) {
+    var P = pts(posB64), N = pts(negB64), size = Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]) / PW;
+    var wi = whiteImage(img, corners, (sg || 1) * size * 2), hh = homography(PANEL, corners), s = 0, o = 0, k, q;
+    for (k = 0; k < P.length; k++) { q = map(hh, P[k][0], P[k][1]); s += wsample(wi, q[0], q[1]); }
+    for (k = 0; k < N.length; k++) { q = map(hh, N[k][0], N[k][1]); o += wsample(wi, q[0], q[1]); }
+    return [s / P.length, o / N.length];
+  }
+
+  /**
+   * Where the dash probably is, found by its shape (for daylight photos, where the screen's glow doesn't stand out): BMW's
+   * dial rings (dash_ref.js POS) tried over the photo made small, at every place and size, straight on; the best fit.
+   */
+  function shapeGuess(img, ref) {
+    var c = px(img), d = img.data, cw = 240, ds = img.w / cw, w = cw, h = Math.floor(img.h / ds), i, x, y;
+    // the photo's white, each cell the most white within it (thin lines kept)
+    var hist = new Uint32Array(256), n = 0;
+    for (i = 0; i < img.w * img.h; i += 7) { var o = i * c, a = Math.min(d[o], d[o + 1], d[o + 2]), b = Math.max(d[o], d[o + 1], d[o + 2]); if (b - a < 60) { hist[a]++; n++; } }
+    var k = 255, acc = 0; while (k > 0 && acc < n * 0.004) acc += hist[k--];
+    var top = Math.max(90, k), lo = 108 * top / 240, span = 62 * top / 240, v = new Float32Array(w * h);
+    for (y = 0; y < img.h; y++) {
+      var cy = Math.min(h - 1, Math.floor(y / ds));
+      for (x = 0; x < img.w; x++) {
+        var q = (y * img.w + x) * c, mn = Math.min(d[q], d[q + 1], d[q + 2]), sat = Math.max(d[q], d[q + 1], d[q + 2]) - mn;
+        if (mn <= lo || sat > 100) continue;
+        var wv = Math.min(1, (mn - lo) / span) * Math.min(1, Math.max(0, 1 - (sat - 70) / 60)), ci = cy * w + Math.min(w - 1, Math.floor(x / ds));
+        if (wv > v[ci]) v[ci] = wv;
+      }
+    }
+    v = gauss(v, w, h, 0.8);
+    var P = pts(ref.POS).filter(function (p, j) { return j % 3 === 0; }), N = pts(ref.NEG).filter(function (p, j) { return j % 10 === 0; });
+    var best = -1e9, bc = null;
+    for (var sc = 0; sc < 16; sc++) {
+      var Wp = w * 0.3 * Math.pow(1.1 / 0.3, sc / 15), f = Wp / PW, Hp = PH * f;
+      for (var ty = -Hp * 0.1; ty < h - Hp * 0.6; ty += 2) for (var tx = -Wp * 0.1; tx < w - Wp * 0.9; tx += 2) {
+        var sP = 0, sN = 0, j;
+        for (j = 0; j < P.length; j++) sP += sample(v, w, h, tx + P[j][0] * f, ty + P[j][1] * f);
+        if (sP / P.length < 0.15) continue;
+        for (j = 0; j < N.length; j++) sN += sample(v, w, h, tx + N[j][0] * f, ty + N[j][1] * f);
+        var sc2 = sP / P.length - sN / N.length;
+        if (sc2 > best) { best = sc2; bc = [tx, ty, Wp, Hp]; }
+      }
+    }
+    if (!bc) return null;
+    return [[bc[0], bc[1]], [bc[0] + bc[2], bc[1]], [bc[0] + bc[2], bc[1] + bc[3]], [bc[0], bc[1] + bc[3]]].map(function (p) { return [p[0] * ds, p[1] * ds]; });
   }
 
   /**
@@ -287,7 +358,7 @@
       (y < 130 && x > 750 && x < 1172) ||                                // the camera housing, LEDs
       y >= 652 ||                                                        // the bottom strip
       (y > 310 && y < 410 && x > 510 && x < 720) ||                      // the big speed
-      (y > 310 && y < 410 && x > 1200 && x < 1420) ||                    // the gear letter
+      (y > 310 && y < 410 && x > 1200 && x < 1580) ||                    // the gear letter (further right on some dashes: an M340i's)
       Math.hypot(x - 537, y - 607) < 58 ||                               // the speed limit sign
       Math.hypot(x - 1268, y - 622) < 32 ||                              // the check-control triangle
       y < hoodY(x) - 4;                                                  // under the hood: nothing seen
@@ -401,7 +472,7 @@
    * mark) the missing ones go in between, at the centre of the white there.
    * The needles' path: [[fraction, x, y]] with the numbers evenly apart (as BMW's are in value). null if not found.
    */
-  function dialPath(fl, marks, tap0, tapTop, pivot) {
+  function dialPath(fl, marks, tap0, tapTop, pivot, ref) {
     function nearMark(t, r) { var bi = -1, bd = r; marks.forEach(function (m, i) { var d = Math.hypot(m.x - t[0], m.y - t[1]); if (d < bd) { bd = d; bi = i; } }); return bi; }
     function at(t) { var i = nearMark(t, 60); if (i >= 0) return [marks[i].x, marks[i].y, i]; var c = whiteCentre(fl, t[0], t[1], 36); return c ? [c[0], c[1], -1] : null; }
     var S = at(tap0), E = at(tapTop);
@@ -413,8 +484,26 @@
     function norm(x) { while (x < 0) x += 2 * Math.PI; while (x >= 2 * Math.PI) x -= 2 * Math.PI; return x; }
     var ccwSweep = norm(a1 - a0), outer = left ? Math.PI : 0, viaCcw = norm(outer - a0) < ccwSweep, dir = viaCcw ? 1 : -1, sweep = viaCcw ? ccwSweep : 2 * Math.PI - ccwSweep;
     function t(q) { return norm(dir * (ang(q) - a0)); }
+    // the dial's ring (dash_ref.js, the same on every dash): its numbers sit inside it, the fuel and oil gauges outside
+    var ringAt = null;
+    if (ref && ref.POS) {
+      var bins = new Float32Array(72);
+      pts(ref.POS).forEach(function (q) {
+        if ((q[0] < PW / 2) !== left) return;
+        var b = Math.floor(norm(ang(q)) / (2 * Math.PI) * 72) % 72; bins[b] = Math.max(bins[b], rad(q));
+      });
+      // the bins with no ring point (the ring's bottom, left out of dash_ref.js): between the nearest either side
+      var filled = Array.prototype.slice.call(bins);
+      for (var bi = 0; bi < 72; bi++) {
+        if (bins[bi]) continue;
+        var lo = 1, hi = 1; while (lo < 72 && !bins[(bi - lo + 72) % 72]) lo++; while (hi < 72 && !bins[(bi + hi) % 72]) hi++;
+        if (lo < 72 && hi < 72) filled[bi] = bins[(bi - lo + 72) % 72] + (bins[(bi + hi) % 72] - bins[(bi - lo + 72) % 72]) * lo / (lo + hi);
+      }
+      ringAt = function (q) { return filled[Math.floor(norm(ang(q)) / (2 * Math.PI) * 72) % 72] || 0; };
+    }
+    function inside(q) { if (!ringAt) return true; var R = ringAt(q), r = rad(q); return !R || (r < R - 8 && r > R - 190); }
     var nodes = [{ x: S[0], y: S[1], t: 0 }];
-    marks.forEach(function (m, i) { if (i === S[2] || i === E[2]) return; var tt = t([m.x, m.y]); if (tt > 0.02 && tt < sweep - 0.02) nodes.push({ x: m.x, y: m.y, t: tt }); });
+    marks.forEach(function (m, i) { if (i === S[2] || i === E[2] || !inside([m.x, m.y])) return; var tt = t([m.x, m.y]); if (tt > 0.02 && tt < sweep - 0.02) nodes.push({ x: m.x, y: m.y, t: tt }); });
     nodes.sort(function (p, q) { return p.t - q.t; });
     nodes.push({ x: E[0], y: E[1], t: sweep });
     // the longest chain from the 0 to the top one: each step a whole number (1..3) of the last step's number spacing (within
@@ -433,12 +522,12 @@
     var unit = nnd[Math.floor(nnd.length / 2)];
     for (i = 1; i < n; i++) {
       var d0 = dist(0, i), m0 = Math.round(d0 / unit);
-      if (m0 >= 1 && m0 <= 3 && Math.abs(d0 / m0 / unit - 1) < 0.25 && nodes[i].t > 0) st[0][i] = { len: 2, cost: Math.abs(d0 / m0 / unit - 1), m: m0, from: -1 };
+      if (m0 >= 1 && m0 <= 3 && Math.abs(d0 / m0 / unit - 1) < 0.3 && nodes[i].t > 0) st[0][i] = { len: 2, cost: Math.abs(d0 / m0 / unit - 1), m: m0, from: -1 };
     }
     for (j = 1; j < n; j++) for (i = j + 1; i < n; i++) {
       if (nodes[i].t <= nodes[j].t) continue;
       var d = dist(j, i), mult = Math.round(d / unit), dev = Math.abs(d / Math.max(1, mult) / unit - 1);
-      if (mult < 1 || mult > 3 || dev > 0.25) continue;
+      if (mult < 1 || mult > 3 || dev > 0.3) continue;
       var di = dirOf(j, i);
       for (k = 0; k < j; k++) {
         var s0 = st[k][j]; if (!s0) continue;
@@ -473,6 +562,15 @@
     return full.map(function (q, kk) { return [Math.round(kk / nn * 1e4) / 1e4, Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]; });
   }
 
+  /** A tap on a number (panel x, y): the number's centre (the mark under it, or the centre of the white there), or the tap. */
+  function snapTap(fl, marks, t) {
+    var bi = -1, bd = 45;
+    marks.forEach(function (m, i) { var d = Math.hypot(m.x - t[0], m.y - t[1]); if (d < bd) { bd = d; bi = i; } });
+    // a mark much wider than tall a good way from the tap is a number run into its label ("0mph"): the white at the tap
+    if (bi >= 0 && !(marks[bi].w > marks[bi].h * 1.8 && bd > 15)) return [marks[bi].x, marks[bi].y];
+    return whiteCentre(fl, t[0], t[1], bi >= 0 ? 20 : 30) || t;
+  }
+
   /** The preview: the flattened photo with the colour as the car puts it on (blend min), RGBA for a canvas. */
   function preview(fl, mask, rgb, out) {
     var W = fl.w, H = fl.h, s = MW / W;
@@ -492,6 +590,6 @@
 
   var api = { PW: PW, PH: PH, MW: MW, MH: MH, SPEED_MID: SPEED_MID, REV_MID: REV_MID, hoodY: hoodY, homography: homography, toPhoto: toPhoto,
     map: map, outline: outline, guessCorners: guessCorners, flatten: flatten, makeMask: makeMask, whiteLevel: whiteLevel,
-    numberMarks: numberMarks, snap: snap, dialPath: dialPath, preview: preview, hueRgb: hueRgb, cutOut: cutOut };
+    numberMarks: numberMarks, snapTap: snapTap, snap: snap, shapeGuess: shapeGuess, fitScore: fitScore, dialPath: dialPath, preview: preview, hueRgb: hueRgb, cutOut: cutOut };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DashMask = api;
 })(this);
