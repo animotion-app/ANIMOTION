@@ -518,6 +518,8 @@ const PROVE_MS = Number(process.env.ANIMOTION_PROVE_MS) || 10 * 60000;   // caut
 // choppy at 30), fire, heat shimmer, the pictures' sparks, the ghosts (cheap), the HUDs, the needles or the readouts.
 const SLOW_TYPES = { gbcdash: true, bssky: true, bsplanet: true };
 const SLOW_LOW = { gbcdash: true, bsplanet: true };
+// the themes' clock (u_clock) starts again after this long on one drive (see _clockRestart)
+const CLOCK_WRAP_S = 3600;
 const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true, nthud: true, g5sky: true, g5hud: true, aotsky: true, aothud: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const SWOOP_WAIT_MS = 4000;            // a mode change's animation waits at most this long for the cluster back from BMW's pop-up
@@ -2459,7 +2461,13 @@ class HudApp {
         });
     }
     _marioClock() {
-        if (!this.marioT0) this.marioT0 = Date.now();
+        if (!this.marioT0) {
+            this.marioT0 = Date.now();
+            // the bench (tools, not the car): the app as if up for this many seconds (the theme clock long run, a quarter of it in
+            // Sport Plus), for the long-uptime glitches (a customer's Luffy, Dec 20 2026)
+            const ago = +process.env.ANIMOTION_CLOCK_AGO || 0;
+            if (ago > 0) { this.marioT0 -= ago * 1000; this.ntTS = ago * 0.25; this.ntTG = ago / 9; }
+        }
         // how evenly the clock really runs (the head unit's event loop): logged with the speed readings (_speedSample)
         const nowMs = Date.now(), cg = this.clkGap || (this.clkGap = { last: 0, n: 0, sum: 0, max: 0 });
         // how often the clock goes out: "Theme animation" Smooth (every tick, 60), Lighter (30), Low power (20); a theme at
@@ -2480,6 +2488,11 @@ class HudApp {
         // ms steps (not 10 ms: at Beerus Space's 60 Hz that would step unevenly and judder). When the head unit was busy and
         // a tick came late, the clock doesn't jump to the real time (everything would skip forward): it runs at most 1.5x
         // a tick ahead per tick and so catches up over the next few frames; after a long gap (2 s) it jumps.
+        // the clock kept small (1.9.112): it counted from the app's start, and the app lives on across drives (the head unit
+        // sleeps, it doesn't restart), so after days it reached millions of seconds and the shaders' float maths lost the
+        // detail (a customer's Luffy, Dec 20 2026: its blowing leaves as red squares in Sport Plus). It starts again at every
+        // switch-off (_vehicleState) and, on a drive longer than CLOCK_WRAP_S, once then (one step in the motions)
+        if ((Date.now() - this.marioT0) / 1000 > CLOCK_WRAP_S) this._clockRestart('after ' + Math.round((Date.now() - this.marioT0) / 60000) + ' min');
         const real = (Date.now() - this.marioT0) / 1000, step = Math.max(light ? period : 0, this.marioClockMs || 33) / 1000;
         if (lvl >= 2) { /* still: one tick at t = 5 s */ }
         else if (this.marioTs === undefined || real - this.marioTs > 2 || real < this.marioTs) this.marioTs = real;
@@ -2766,8 +2779,14 @@ class HudApp {
         if (!this.vehHeld) this.vehPending = false;
         return false;
     }
+    /** The themes' clock from 0 again (and the Luffy storm's own clocks, which run on it). */
+    _clockRestart(why) {
+        this.marioT0 = Date.now(); this.marioTs = undefined; this.ntClkT = undefined; this.ntTS = 0; this.ntTG = 0;
+        this.log.info('theme clock: from 0 again (' + why + ')');
+    }
     /** The vehicle state changed: drop at switch-off, build again once it is back to normal. */
     _vehicleState() {
+        if (this.vstate.drop() && this.marioT0) this._clockRestart('the car switched off');
         if (this.vstate.drop() && this.guardRest) { this.log.info('theme guard: the car switched off; ' + this.guardRest + ' (lighter) at the next drive'); this.guardRest = null; }
         if (this.vstate.drop()) this._rebuild();
         else if (!this.vstate.hold() && (this.vehHeld || this.vehPending)) { if (this.vehHeld) this.fxWelcome = true; this._rebuild(); }
