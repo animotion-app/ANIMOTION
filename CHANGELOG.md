@@ -2,6 +2,11 @@
 
 Newest first.
 
+## Dec 20 2026 (release 1.9.112: the clock fix only)
+
+- **ANIMOTION 1.9.112 on own-pack: 1.9.105 with only the themes' clock fix from testing (the owner, Dec 20: "push only this fix into own pack").** A customer's One Piece Luffy showed red squares in Sport Plus: the themes' clock counted from the app's start, and the app lives on across drives, so after weeks it reached millions of seconds and the shaders' float maths lost the detail (Luffy's blowing leaves as red blocks). The clock now starts from 0 at every switch-off, and once an hour on a longer drive (hud.js _clockRestart, logged "theme clock: from 0 again"). Every animated theme gets it. ANIMOTION_CLOCK_AGO runs the bench as if the app had been up that long. None of 1.9.106 to 1.9.111 (the menu, the HUD rev counter, the dash colour maker) is in this release; they follow when the owner has tested them.
+  Tested: 1.9.105 as if up 23 days: Luffy's leaves are red blocks in Sport Plus, as in the customer's video; with the fix: leaves, on all five ID7 profiles (strong, older, weak, weakest, oldsoft); all 13 themes (Luffy, Gear 5, Titan, Mario, the Game Bois, Beerus, the city, dark and Spider themes) as if up 23 days, each drawn right, no errors; the switch-off (vehicle state 12, 5, then 10): the clock from 0, Luffy built again; the hourly restart crossed on a run: no errors. Build, Node 8, listing and shader checks pass.
+
 ## Dec 18 2026 (release 1.9.105)
 
 - **Release 1.9.105: ANIMOTION 1.9.88 to 1.9.105 from testing.** ANIMOTION's own files only; the Arcade, the Video helper and the activation server's changes stay on testing. Car: the owner ran 1.9.105 on his car on Dec 18 08:52-09:02 (log 7): all 13 cluster themes switched with no drops and every connection within 8 layers (Mario 8 + 8 + 6), the Waze map opened on Game Boi Pikachu, Batman, Spider-Man, Beerus, Joker and One Piece Luffy with the arrow where 1.9.105 puts it, the cruise display active (set 26-32, the steering wheel green and grey), Game Boi Batman's bats in Comfort, the phone link on ANIMOTION's relay; 1.9.103's wait for BMW's pop-up seen on the car on Dec 17. Bench only: the red ring on the limit sign and the flashing next limit (the car read no sign with the cruise control on). Bench: build, Node 8 check, listing check, shader budget; the five ID7 profiles (strong, older, weak, weakest, oldsoft).
