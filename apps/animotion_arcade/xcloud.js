@@ -340,7 +340,11 @@ class XCloud {
             // 0.10.22: the list goes to the phone now, named from the kept list where it has them; the names and pictures
             // come from the catalogue in the background, 2 requests of 50 at a time, the phone updated as they come
             // (the car's log of 0.10.20/21: the list never came, one of its ~30 catalogue requests at a time hanging)
-            const prev = new Map(((this._cached() || {}).list || []).map((g) => [g.id, g]));
+            const kept = this._cached() || {}, prev = new Map((kept.list || []).map((g) => [g.id, g]));
+            // 0.10.47: names, covers and genres asked of the catalogue only for games the kept list hasn't had from it
+            // (and all of them once a week): the owner's log of Dec 20 showed the app's heap 30 -> 58 MB while the
+            // catalogue's ~60 answers came in during a game, the car closing the app at 173-178 MB
+            const fresh = kept.at && Date.now() - kept.at < 7 * 86400000 && kept.v === 2;
             const info = {};
             // 0.10.43: which games the account can play and how (Greenlight's rule: hasEntitlement, or free, is playable;
             // the rest Xbox will not start: they need buying). Game Pass's are those in its cloud collection (the
@@ -367,7 +371,7 @@ class XCloud {
                 // 0.10.24: the portrait cover first (the phone lays games out as rows of covers)
                 const img = c.Image_Poster && c.Image_Poster.URL ? c.Image_Poster.URL : c.Image_Tile && c.Image_Tile.URL ? c.Image_Tile.URL : '';
                 const gen = genres(c);
-                return { id: t.titleId, n: c.ProductTitle || t.titleId, img: img ? (img.indexOf('//') === 0 ? 'https:' + img : img) : '', mru, own, via, gen: gen.length ? gen : (old && old.gen) || [] };
+                return { id: t.titleId, n: c.ProductTitle || t.titleId, img: img ? (img.indexOf('//') === 0 ? 'https:' + img : img) : '', mru, own, via, gen: gen.length ? gen : (old && old.gen) || [], cat: c.ProductTitle ? 1 : (old && old.cat) || 0 };
             }).filter((g) => g.n !== g.id || g.own)
               .sort((x, y) => (x.mru && y.mru ? x.mru - y.mru : x.mru ? -1 : y.mru ? 1 : x.own !== y.own ? (x.own ? -1 : 1) : x.n.localeCompare(y.n)));
             const publish = (final) => {
@@ -380,7 +384,9 @@ class XCloud {
                 this._sendGames();
             };
             publish(false);
-            const ids = Array.from(new Set(titles.map((t) => t.details.productId)));
+            const need = titles.filter((t) => { const o = prev.get(t.titleId); return !fresh || !o || !o.cat; });
+            const ids = Array.from(new Set(need.map((t) => t.details.productId)));
+            if (fresh) this.log.info('xbox: names kept from before for ' + (titles.length - need.length) + ' games; ' + ids.length + ' to ask the catalogue for');
             const batches = [];
             // 0.10.23: 50 a request, a 5xx answer tried twice more (the car's log of 0.10.22: 30 requests of 100, most
             // answered "HTTP 504" by the catalogue's gateway, 1226 names of 2927 in 179 s)
@@ -397,18 +403,19 @@ class XCloud {
                         if (!(r.status >= 500)) break;
                     }
                     if (r.status === 200 && r.body && r.body.Products) {
-                        Object.assign(info, r.body.Products);
+                        // (only what's used: a whole entry is several KB, ~3000 of them)
+                        Object.keys(r.body.Products).forEach((k) => { const p = r.body.Products[k] || {}; info[k] = { ProductTitle: p.ProductTitle, Image_Poster: p.Image_Poster && { URL: p.Image_Poster.URL }, Image_Tile: p.Image_Tile && { URL: p.Image_Tile.URL }, Categories: genres(p) }; });
                         if (!this._saidCat) { const k = Object.keys(r.body.Products)[0]; if (k) { this._saidCat = 1; const p = r.body.Products[k]; this.log.info('xbox: a catalogue entry has ' + Object.keys(p).join(', ').slice(0, 400) + '; genres: ' + JSON.stringify(genres(p))); } }
                     }
                     else { missed += b.length; this.log.warn('xbox: catalogue: ' + (r.err ? r.err.message : 'HTTP ' + r.status)); }
                     done++;
-                    if (Date.now() - lastPub > 10000 && done < batches.length) { lastPub = Date.now(); publish(false); }
+                    if (Date.now() - lastPub > 10000 && done < batches.length && !this.session) { lastPub = Date.now(); publish(false); }   // (0.10.47: not during a game: 2933 games to the phone every 10 s)
                 }
             };
             await Promise.all([worker(), worker()]);
             this.log.info('xbox: names for ' + Object.keys(info).length + ' of ' + ids.length + ' games in ' + ((Date.now() - c0) / 1000).toFixed(1) + ' s (' + batches.length + ' catalogue requests' + (missed ? ', ' + missed + ' games not answered' : '') + ')');
             publish(true);
-            try { fs.writeFileSync(this.gfile, JSON.stringify({ at: this.gamesAt, list: this.games })); } catch (e) { this.log.warn('xbox: could not keep the games list: ' + e.message); }
+            try { fs.writeFileSync(this.gfile, JSON.stringify({ at: fresh ? kept.at : this.gamesAt, v: 2, list: this.games })); } catch (e) { this.log.warn('xbox: could not keep the games list: ' + e.message); }
             const own = this.games.filter((g) => g.own).length, cnt = (v) => this.games.filter((g) => g.via === v).length;
             this.log.info('xbox: ' + this.games.length + ' cloud games (' + all.body.results.length + ' listed, ' + own + ' playable: ' + cnt('pass') + ' Game Pass, ' + cnt('owned') + ' owned, ' + cnt('free') + ' free' + (cnt('play') ? ', ' + cnt('play') + ' not told apart' : '') + '; ' + cnt('buy') + ' to buy; ' + passIds.size + ' in Game Pass\'s list; ' + this.games.filter((g) => g.gen && g.gen.length).length + ' with a genre; ' + recent.size + ' played lately)');
         } catch (e) {
