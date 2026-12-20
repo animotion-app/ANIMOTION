@@ -357,7 +357,8 @@
     return inPoly(MID, x, y) ||                                          // the middle (map, badge)
       (y < 130 && x > 750 && x < 1172) ||                                // the camera housing, LEDs
       y >= 652 ||                                                        // the bottom strip
-      (y > 310 && y < 410 && x > 510 && x < 720) ||                      // the big speed
+      (y > 300 && y < 450 && x > 450 && x < 720) ||                      // the big speed (further left and lower on the 160 mph dashes)
+      (y > 585 && x > 720 && x < 1200) ||                                // the warning lights under the middle (seat belt, doors)
       (y > 310 && y < 410 && x > 1200 && x < 1580) ||                    // the gear letter (further right on some dashes: an M340i's)
       Math.hypot(x - 537, y - 607) < 58 ||                               // the speed limit sign
       Math.hypot(x - 1268, y - 622) < 32 ||                              // the check-control triangle
@@ -562,6 +563,40 @@
     return full.map(function (q, kk) { return [Math.round(kk / nn * 1e4) / 1e4, Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]; });
   }
 
+  // ---- dials BMW draws the same on many cars -----------------------------------------------------------------------------
+  // the numbers' places on the dial layouts seen so far (the rings are the same on all of them): ours (an X3 M, 200 mph and
+  // 8k), and the 160 mph speedo and 7k rev counter of a customer's M340i (Dec 19 2026), whose speedo a customer's 330e
+  // shares number for number (Dec 20 2026). A photo whose numbers sit on one of them needs no marking.
+  var PRESETS = {
+    speed: [
+      { nums: '0 20 40 60 80 100 120 140 160 180 200', pts: [[444, 583], [342, 583], [276, 515], [220, 427], [186, 342], [246, 253], [322, 189], [410, 140], [510, 116], [610, 102], [704, 99]] },
+      { nums: '0 10 20 40 60 80 120 160', pts: [[390, 586], [286, 558], [204, 457], [160, 338], [249, 225], [368, 141], [527, 107], [699, 94]] }],
+    rev: [
+      { nums: '0 1 2 3 4 5 6 7 8', pts: [[1491, 580], [1608, 558], [1678, 453], [1724, 341], [1672, 246], [1578, 173], [1465, 129], [1346, 107], [1217, 102]] },
+      { nums: '0 1 2 3 4 5 6 7', pts: [[1553, 567], [1667, 533], [1729, 431], [1733, 320], [1696, 224], [1573, 140], [1440, 107], [1287, 97]] }]
+  };
+  /**
+   * The dial layout (PRESETS) this photo's dial has: the one with a number on (nearly) every place, each place moved onto the
+   * number there. { nums, pts } or null. A layout with more numbers wins a tie (its places include the other's). On the
+   * photos so far the right layout scores 0.78 to 1, the wrong ones 0.41 at most: 0.7 to count.
+   */
+  function presetDial(fl, marks, which) {
+    var best = null;
+    PRESETS[which].forEach(function (pr) {
+      var got = 0, pts = pr.pts.map(function (q) {
+        var bi = -1, bd = 22;
+        marks.forEach(function (m, i) { var d = Math.hypot(m.x - q[0], m.y - q[1]); if (d < bd) { bd = d; bi = i; } });
+        if (bi >= 0) { got++; return [marks[bi].x, marks[bi].y]; }
+        // a number run into its label ("0 mph") or its tick: the white at the place
+        var w = whiteCentre(fl, q[0], q[1], 20); if (w && Math.hypot(w[0] - q[0], w[1] - q[1]) < 15) { got += 0.75; return w; }
+        return q;
+      });
+      var score = got / pr.pts.length;
+      if (score >= 0.7 && (!best || score > best.score + 0.02 || (Math.abs(score - best.score) <= 0.02 && pr.pts.length > best.pts.length))) best = { nums: pr.nums, pts: pts, score: score };
+    });
+    return best;
+  }
+
   /** A tap on a number (panel x, y): the number's centre (the mark under it, or the centre of the white there), or the tap. */
   function snapTap(fl, marks, t) {
     var bi = -1, bd = 45;
@@ -590,6 +625,6 @@
 
   var api = { PW: PW, PH: PH, MW: MW, MH: MH, SPEED_MID: SPEED_MID, REV_MID: REV_MID, hoodY: hoodY, homography: homography, toPhoto: toPhoto,
     map: map, outline: outline, guessCorners: guessCorners, flatten: flatten, makeMask: makeMask, whiteLevel: whiteLevel,
-    numberMarks: numberMarks, snapTap: snapTap, snap: snap, shapeGuess: shapeGuess, fitScore: fitScore, dialPath: dialPath, preview: preview, hueRgb: hueRgb, cutOut: cutOut };
+    numberMarks: numberMarks, snapTap: snapTap, presetDial: presetDial, snap: snap, shapeGuess: shapeGuess, fitScore: fitScore, dialPath: dialPath, preview: preview, hueRgb: hueRgb, cutOut: cutOut };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DashMask = api;
 })(this);

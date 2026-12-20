@@ -225,7 +225,10 @@ class OemTint {
     _values(force) {
         if (!this.ref || !this.c || !this.c.ready) return;
         const v = this.o.values(), cu = this._custom();
-        const n1 = needleAt(cu ? cu.speed : MK.SPEED, v[0] || 0, SPEED_MID).map(Math.round), n2 = needleAt(cu ? cu.rev : MK.REV, v[1] || 0, REV_MID).map(Math.round);
+        // a hybrid's power meter on the right (an owner's mask with no rev numbers): its needle not kept clear, as the revs
+        // don't drive it (a strip kept clear at the revs' place would wander over its lines)
+        const n1 = needleAt(cu ? cu.speed : MK.SPEED, v[0] || 0, SPEED_MID).map(Math.round);
+        const n2 = cu && !cu.rev ? [-9999, -9999, -9999, -9998] : needleAt(cu ? cu.rev : MK.REV, v[1] || 0, REV_MID).map(Math.round);
         const key = n1.join(',') + '|' + n2.join(',');
         if (!force && key === this.last) return;
         this.last = key;
