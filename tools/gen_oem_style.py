@@ -60,6 +60,51 @@ for (piv, xr, path) in [((600, 470), (0, 960), nums[0]), ((1320, 470), (960, 192
     g = np.where(ok, glow * ends, 0); z = np.where(ok, zone * ends, 0)
     out[..., 0] = np.maximum(out[..., 0], g); out[..., 2] = np.maximum(out[..., 2], z)
     out[..., 1] = np.where(ok & ((g > 0) | (z > 0)), np.clip(t, 0, 1), out[..., 1])
+# the two small gauges at the bottom corners (the owner, Dec 20 2026: "can also the fuel and hybrid be part of the theme
+# colour"): the fuel gauge on the left; on the right our oil gauge, a hybrid's battery, an M340i's coolant: the same arcs on
+# each. Their arc and ticks take the fade too (red at the gauge's low end, empty or cold, to amber at its top) and a thinner
+# glow inside. Each arc: the largest piece of line art at the panel's edge there, bulging outwards; looked at from a point
+# inside it (GPIV), as the dials' rings from their pivots
+GPIV = {True: (200, 545), False: (1720, 545)}
+for left in (True, False):
+    cand = [i for i in range(1, n) if st[i, cv2.CC_STAT_AREA] > 600 and st[i, cv2.CC_STAT_TOP] + st[i, cv2.CC_STAT_HEIGHT] / 2 > 420
+            and ((st[i, cv2.CC_STAT_LEFT] < 40) if left else (st[i, cv2.CC_STAT_LEFT] + st[i, cv2.CC_STAT_WIDTH] > 1880))]
+    if not cand: continue
+    arc = lab == max(cand, key=lambda i: st[i, cv2.CC_STAT_AREA])
+    piv = GPIV[left]
+    ay, ax = np.nonzero(arc)
+    angs = np.arctan2(ay - piv[1], ax - piv[0]); base = math.pi if left else 0.0
+    un = np.mod(angs - base + math.pi, 2 * math.pi) - math.pi
+    lo, hi = base + np.percentile(un, 0.5), base + np.percentile(un, 99.5)
+    G = np.zeros(NA, np.float32)
+    for k in range(NA):
+        a_ = 2 * math.pi * k / NA
+        if not (np.mod(a_ - lo, 2 * math.pi) <= np.mod(hi - lo, 2 * math.pi)): continue
+        last = 0
+        for r in range(20, 400):
+            x = int(piv[0] + r * math.cos(a_)); y = int(piv[1] + r * math.sin(a_))
+            if x < 0 or x >= 1920 or y < 0 or y >= 720: break
+            if arc[y, x]: last = r
+        G[k] = last
+    Gm = np.array([np.median([v for v in np.take(G, range(k - 8, k + 9), mode='wrap') if v > 0] or [0]) for k in range(NA)], np.float32)
+    G = np.where((G == 0) | (np.abs(G - Gm) > 10), Gm, G)
+    # the low end: the end further down
+    y_lo, y_hi = math.sin(lo), math.sin(hi)
+    a_low, a_top = (lo, hi) if y_lo > y_hi else (hi, lo)
+    span = np.mod(hi - lo, 2 * math.pi); dirg = 1 if a_low == lo else -1
+    ga = np.arctan2(yy - piv[1], xx - piv[0]); grad = np.hypot(xx - piv[0], yy - piv[1])
+    tt = np.mod(dirg * (ga - a_low), 2 * math.pi) / span
+    kk = (np.mod(ga, 2 * math.pi) / (2 * math.pi) * NA).astype(int) % NA
+    inset = G[kk] - grad
+    okg = (tt <= 1.0) & (G[kk] > 0) & (inset > -12) & (inset < 50)
+    gends = np.clip(tt / 0.05, 0, 1) * np.clip((1 - tt) / 0.05, 0, 1)
+    # the arc itself (its line about 9 px of the mask) and its short ticks inside take the fade; the glow just inside it
+    gglow = np.clip((inset - 9) / 4, 0, 1) * np.clip(1 - (inset - 18) / 16, 0, 1) * 0.85
+    gzone = np.clip((inset + 4) / 3, 0, 1) * np.clip(1 - (inset - 26) / 5, 0, 1)
+    gg = np.where(okg, gglow * gends, 0); gz = np.where(okg, gzone * gends, 0)
+    out[..., 0] = np.maximum(out[..., 0], gg); out[..., 2] = np.maximum(out[..., 2], gz)
+    out[..., 1] = np.where(okg & ((gg > 0) | (gz > 0)), 0.95 - 0.7 * np.clip(tt, 0, 1), out[..., 1])
+    print('gauge', 'left' if left else 'right', 'arc', int(arc.sum()), 'px, span', round(math.degrees(span)), 'deg')
 # kept at half that (480 x 180, sampled bilinear: everything in it is soft): the renderer's pixel memory is shared by every
 # app on the cluster (16 MiB, each picture counted twice); 0.35 MB here, as the mask
 img = cv2.resize((np.clip(out, 0, 1) * 255).round().astype(np.uint8), (480, 180), interpolation=cv2.INTER_AREA)
