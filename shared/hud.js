@@ -883,7 +883,9 @@ class HudApp {
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
             custom: () => this.tintCustom && this.tintCustom.get(),
             customVersion: () => this.tintCustom ? this.tintCustom.version : 0,
-            hue: () => { const v = this.setting('oemTint'); return isNum(v) ? v : -1; },
+            // the M fade style alone (no colour picked) draws on BMW's white: 360
+            hue: () => { const v = this.setting('oemTint'); return isNum(v) && v >= 0 ? v : this._oemStyle() === 'mfade' ? 360 : -1; },
+            style: () => this._oemStyle(),
             wanted: () => this.activeName === 'off' && !this.vehHeld && !this.guardHit && !this.waitPick && !this.layouts.has('oemcolor'),      // the oemcolor layout redraws BMW's dials in the colour instead
             values: () => {
                 const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), red = this.setting('redline') || 7000;
@@ -3216,14 +3218,16 @@ class HudApp {
      */
     _menuWanted() {
         const h = this.setting('oemTint'), ts = this.tint && this.tint.state;
-        return this.activeName === 'off' && isNum(h) && h >= 0 && (ts === 'showing' || ts === 'waiting')
+        return this.activeName === 'off' && ((isNum(h) && h >= 0) || this._oemStyle() === 'mfade') && (ts === 'showing' || ts === 'waiting')
             && !this.vehHeld && !this.guardHit && !this.waitPick && !this.layouts.has('oemcolor');
     }
     /** What the menu's pages show (oem_menu_paint.js), rounded to what they draw, so it repaints only on a change. */
     _menuState() {
         const r1 = (v) => (isNum(v) ? Math.round(v * 10) / 10 : null), r0 = (v) => (isNum(v) ? Math.round(v) : null);
         const page = this.menu ? this.menu.page : '';
-        const h = this.setting('oemTint'), c = isNum(h) && h >= 0 && h < 360 && hueRgb ? hueRgb(h) : [1, 1, 1];
+        const h = this.setting('oemTint');
+        // the menu's accent: the colour picked; with the M fade alone, its red
+        const c = isNum(h) && h >= 0 && h < 360 && hueRgb ? hueRgb(h) : this._oemStyle() === 'mfade' ? [1, 0.3, 0.16] : [1, 1, 1];
         const st = { accent: c.map((v) => Math.round(v * 255)), units: { temp: this._us('temp') ? 'F' : 'C', pressure: this._us('pressure') ? 'psi' : 'bar' } };
         if (page === 'media') {
             const m = this.media, e = this._mediaElapsed();
@@ -5462,6 +5466,8 @@ class HudApp {
         return !!g && Math.abs(carX - g.to[3]) > travel / 2;
     }
 
+    /** BMW dash colour's style: 'plain' (one colour) or 'mfade' (red to yellow on the dials, oem_style_map.js). */
+    _oemStyle() { return this.setting('oemStyle') === 'mfade' ? 'mfade' : 'plain'; }
     /** The BMW colour picked (oemTint, a hue 0..359) as rgb 0..1, or null for BMW's own white. */
     _oemRgb() {
         const h = this.setting('oemTint');

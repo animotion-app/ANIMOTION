@@ -12,6 +12,9 @@
  * bottom strip, the big speed and gear letter and the speed limit sign are cut out; the moving needles are kept clear
  * where they are now (along the numbers' path, from the speed and revs).
  *
+ * The "M fade" style (oemStyle) adds a glowing band inside each dial's ring, amber to red, and takes the ticks there from
+ * yellow to red (oem_style_map.js): a second layer under the colour, blended max.
+ *
  * An owner whose dash differs from ours (other scales, another model) sends their own mask from a photo of it (the phone
  * page's Dash colour tab, oem_tint_custom.js): used in place of the built-in one, with its own needles' path.
  *
@@ -50,6 +53,40 @@ void main() {
 }
 `;
 
+// the "M fade" style (oem_style_map.js, tools/gen_oem_style.py; the owner, Dec 20 2026, a photo of an M dash: "can we have
+// the Red / Yellow fades on the dials style"): inside each dial's ring a glowing band, amber at the dial's 0 to red at its
+// top, and the ticks in that strip from yellow to red; the numbers and the rest keep the colour picked (or BMW's white).
+// The ticks: in the colour layer (min), from the map's tick zone (b) and place along the dial (g)
+const TICK_GRAD = `vec3 tickCol(float s) {
+    return mix(mix(vec3(1.0, 0.86, 0.26), vec3(1.0, 0.55, 0.16), smoothstep(0.25, 0.6, s)), vec3(1.0, 0.24, 0.15), smoothstep(0.6, 0.95, s));
+}`;
+const TINT_STYLE_FS = TINT_FS.replace('uniform vec4 u_nd2;', 'uniform vec4 u_nd2;\nuniform sampler2D u_smap;\n' + TICK_GRAD)
+    .replace('gl_FragColor = vec4(mix(vec3(1.0), u_tcol.rgb, m * u_tcol.a), 1.0);',
+        `vec4 sm = texture2D(u_smap, vec2(v_uv.x, v_uv.y * ${(LH / H).toFixed(6)}));
+    vec3 col = mix(u_tcol.rgb, tickCol(sm.g), sm.b);
+    gl_FragColor = vec4(mix(vec3(1.0), col, m), 1.0);`);
+// the band: its own layer under the colour, blended "max" (black adds nothing; over BMW's dark dial it glows), kept off the
+// needles as the colour is. Its colours never above the ticks' (the colour layer's min would cut them)
+const BAND_FS = `precision highp float;
+varying vec2 v_uv;
+uniform sampler2D u_smap;
+uniform vec4 u_nd1;
+uniform vec4 u_nd2;
+float seg(vec2 p, vec4 s) {
+    vec2 pa = p - s.xy, ba = s.zw - s.xy;
+    float t = dot(pa, ba) / max(dot(ba, ba), 1.0);
+    if (t < 0.0) return 1e4;
+    return length(pa - ba * min(t, 1.0));
+}
+void main() {
+    vec2 p = v_uv * vec2(${W.toFixed(1)}, ${LH.toFixed(1)});
+    vec4 sm = texture2D(u_smap, vec2(v_uv.x, v_uv.y * ${(LH / H).toFixed(6)}));
+    float k = sm.r * smoothstep(13.0, 24.0, seg(p, u_nd1)) * smoothstep(13.0, 24.0, seg(p, u_nd2));
+    vec3 band = mix(vec3(0.95, 0.55, 0.05), vec3(0.86, 0.07, 0.03), smoothstep(0.3, 0.85, sm.g));
+    gl_FragColor = vec4(band * k * 0.92, 1.0);
+}
+`;
+
 /**
  * Where a needle is at `f` (0..1 of its scale) along the numbers' path `pts` ([f, x, y]): BMW's needle is a short bar that
  * points away from a pivot inside the dial, from just outside the number out across the outline (measured on the photo:
@@ -66,6 +103,17 @@ function needleAt(pts, f, pivot) {
     return [x + nx * 26, y + ny * 26, x + nx * 120, y + ny * 120];      // from just past the number (1.9.108: was 20, round-ended)
 }
 const SPEED_MID = [600, 470], REV_MID = [1320, 470];
+
+/** The M fade map's pixels (RGBA for the asset), unpacked once. */
+let styleMapPx = null;
+function styleMapPixels() {
+    if (!styleMapPx) {
+        const SM = require('./oem_style_map'), rgb = require('zlib').inflateSync(Buffer.from(SM.MAP, 'base64'));
+        styleMapPx = Buffer.alloc(SM.W * SM.H * 4);
+        for (let i = 0, j = 0; i < rgb.length; i += 3, j += 4) { styleMapPx[j] = rgb[i]; styleMapPx[j + 1] = rgb[i + 1]; styleMapPx[j + 2] = rgb[i + 2]; styleMapPx[j + 3] = 255; }
+    }
+    return styleMapPx;
+}
 
 /** The mask's pixels, unpacked once. */
 let maskPx = null;
@@ -85,7 +133,7 @@ function hueRgb(h) {
 
 class OemTint {
     /**
-     * opts: { id, socketPath, log, hue () => -1 (off) or 0..359, wanted () => bool (the theme off), values () => [speed, rpm, red, fuel, oil] 0..1,
+     * opts: { id, socketPath, log, hue () => -1 (off) or 0..359 (360: white, for a style alone), style () => 'plain' | 'mfade', wanted () => bool (the theme off), values () => [speed, rpm, red, fuel, oil] 0..1,
      * custom () => the owner's own mask from their photo (oem_tint_custom.js: { mask, speed, rev }) or null, customVersion () => a number that changes with it }
      */
     constructor(opts) {
@@ -118,6 +166,10 @@ class OemTint {
     sync() {
         const h = this.o.wanted() ? this.o.hue() : -1;
         if (h < 0) { this._off(); return; }
+        // the style is in the layers' shaders: another style, the layers made again
+        const style = this.o.style ? this.o.style() : 'plain';
+        if (this.c && this.ref && style !== this.style) { this._off(); }
+        this.style = style;
         if (!this.c) {
             this.c = new ClusterRender(this.o.id + '_tint', this.o.socketPath);
             // after a reconnect the client makes the layer, the mask and its bind again itself, with its uniforms: making
@@ -139,11 +191,22 @@ class OemTint {
             this.mask = this.c.asset({ target: 'panel', format: 'r8', w: MK.W, h: MK.H, sampling: 'bilinear' });
             if (!this.mask) { this.log.warn('bmw colour: mask refused'); return; }
             this.c.pixels(this.mask, null, px);
-            this.ref = this.c.effect({ target: 'panel', klass: 'overlay', z: 50, x: 0, y: 0, w: W, h: LH, fs: TINT_FS, blend: 'min' });
+            const mf = this.style === 'mfade';
+            if (mf) {
+                const SM = require('./oem_style_map');
+                this.smap = this.c.asset({ target: 'panel', format: 'rgba8', w: SM.W, h: SM.H, sampling: 'bilinear' });
+                if (this.smap) {
+                    this.c.pixels(this.smap, null, styleMapPixels());
+                    this.band = this.c.effect({ target: 'panel', klass: 'overlay', z: 49, x: 0, y: 0, w: W, h: LH, fs: BAND_FS, blend: 'max' });
+                    if (this.band) this.c.bind(this.band, 'u_smap', this.smap); else this.log.warn('bmw colour: the M fade band refused');
+                } else this.log.warn('bmw colour: the M fade map refused');
+            }
+            this.ref = this.c.effect({ target: 'panel', klass: 'overlay', z: 50, x: 0, y: 0, w: W, h: LH, fs: mf && this.smap ? TINT_STYLE_FS : TINT_FS, blend: 'min' });
             if (!this.ref) { this.log.warn('bmw colour: layer refused'); return; }
             this.c.bind(this.ref, 'u_tmask', this.mask);
+            if (mf && this.smap) this.c.bind(this.ref, 'u_smap', this.smap);
             this.last = '';
-            this.log.info('bmw colour: on, over BMW\'s own dash (blend min)' + (cu ? ', the owner\'s own mask' : ''));
+            this.log.info('bmw colour: on, over BMW\'s own dash (blend min)' + (mf ? ', M fade on the dials' : '') + (cu ? ', the owner\'s own mask' : ''));
         } else if (this._customVer() !== this.maskVer) {
             // the owner sent a mask from their photo, or went back to the standard one: the same asset, new pixels
             this.maskVer = this._customVer();
@@ -168,13 +231,14 @@ class OemTint {
         this.last = key;
         this.c.uniform(this.ref, 'u_nd1', n1, { type: 'vec4' });
         this.c.uniform(this.ref, 'u_nd2', n2, { type: 'vec4' });
+        if (this.band) { this.c.uniform(this.band, 'u_nd1', n1, { type: 'vec4' }); this.c.uniform(this.band, 'u_nd2', n2, { type: 'vec4' }); }
     }
     _custom() { try { return this.o.custom ? this.o.custom() : null; } catch (e) { return null; } }
     _customVer() { try { return this.o.customVersion ? this.o.customVersion() : 0; } catch (e) { return 0; } }
     _off() {
         if (this.c) { try { this.c.close(); } catch (e) { /* gone */ } this.log.info('bmw colour: off'); }
-        this.c = null; this.ref = 0; this.mask = 0; this.hue = -1; this.state = 'off';
+        this.c = null; this.ref = 0; this.mask = 0; this.band = 0; this.smap = 0; this.hue = -1; this.state = 'off';
     }
 }
 
-module.exports = { OemTint, hueRgb, TINT_FS, needleAt, maskPixels };
+module.exports = { OemTint, hueRgb, TINT_FS, TINT_STYLE_FS, BAND_FS, needleAt, maskPixels, styleMapPixels };

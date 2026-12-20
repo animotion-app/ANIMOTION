@@ -353,7 +353,7 @@ class Page {
         if (id === 'alerts') { const n = WARN_KEYS.filter((k) => this.get(k) > 0).length; return n ? n + ' warning' + (n > 1 ? 's' : '') + ' on' : 'warnings off'; }
         if (id === 'gmeter') return this.optLabel('gRange', this.get('gRange')) + ' · trail ' + this.optLabel('gTrail', this.get('gTrail')).toLowerCase();
         if (id === 'colours') return this.valueText('hudTheme').replace(/ \(.*\)$/, '');
-        if (id === 'bmw') { const h = this.get('oemTint'); return isNum(h) && h >= 0 ? this.valueText('oemTint') : 'white (BMW\'s own)'; }
+        if (id === 'bmw') { const h = this.get('oemTint'), mf = this.get('oemStyle') === 'mfade' ? ' · M fade' : ''; return (isNum(h) && h >= 0 ? this.valueText('oemTint') : mf ? 'white' : 'white (BMW\'s own)') + mf; }
         if (id === 'phone') return this.hud.relay ? (this.hud.relay.state === 'on' ? 'ready · scan to send' : this.hud.relay.state === 'offline' ? 'car offline' : 'connecting') : 'off';
         if (id === 'settings') return (this.get('units') === 'metric' ? 'km/h' : 'mph') + ' · ' + fmtInt(this.get('redline')) + ' rpm';
         return '';
@@ -731,10 +731,23 @@ class Page {
         cv.target(cx - 84, cy - 84, 168, 168, () => { this.set('oemTint', -1); this.kick(); }, 'bmw:off', 84);
         // a preview of the dash: the two scales' outlines in the colour
         const px = cx + R + 110, pw = CR - px, py = cy - 150;
+        // the style: one colour, or the M fade (oem_style_map.js: a band inside each dial, amber to red, the ticks yellow to red)
+        const mf = this.get('oemStyle') === 'mfade';
+        let sx = px;
+        [['plain', 'One colour'], ['mfade', 'M fade']].forEach((o) => { sx += chip(cv, sx, py - 62, o[1], (o[0] === 'mfade') === mf, () => { this.set('oemStyle', o[0]); this.kick(); }, 'bmwstyle:' + o[0]) + 10; });
         glass(cv, px, py, pw, 300, false);
         const col = on ? rgb(h) : '#f2f4f7', pcx = px + pw / 2;
         cv.arc(pcx - pw * 0.24, py + 175, 96, 104, 200, 360, col);
         cv.arc(pcx + pw * 0.24, py + 175, 96, 104, 180, 340, col);
+        if (mf) {
+            // the band just inside each scale, amber at its 0 to red at its top, in steps
+            const mix = (a, b, t) => '#' + a.map((v, i) => ('0' + Math.round(v + (b[i] - v) * t).toString(16)).slice(-2)).join('');
+            for (let k = 0; k < 12; k++) {
+                const t = k / 11, c = mix([242, 133, 13], [219, 18, 8], Math.min(1, Math.max(0, (t - 0.2) / 0.5)));
+                cv.arc(pcx - pw * 0.24, py + 175, 80, 93, 200 + k * 160 / 12, 200 + (k + 1) * 160 / 12 + 0.5, c);
+                cv.arc(pcx + pw * 0.24, py + 175, 80, 93, 340 - (k + 1) * 160 / 12 - 0.5, 340 - k * 160 / 12, c);
+            }
+        }
         cv.arc(pcx + pw * 0.24, py + 175, 108, 114, 180, 215, '#ff3b2f');
         cv.text('0', pcx - pw * 0.24, py + 182, 34, '#ffffff', { align: 'center', font: 'bold', literal: true });
         cv.text('P', pcx + pw * 0.24, py + 182, 34, '#ffffff', { align: 'center', font: 'bold', literal: true });
@@ -743,8 +756,8 @@ class Page {
         const offNow = this.hud.activeName !== 'off';
         note(cv, px, py + 330, [
             offNow ? 'Shows when the theme is Off (BMW\'s own cluster) for the drive mode.' : (st || (on ? 'On BMW\'s own dash now.' : 'BMW\'s own white.')),
-            'The white lines, ticks and numbers take the colour; the needles,',
-            'the red zone and the warning lights keep theirs.',
+            mf ? 'M fade: a red glow inside each dial and its ticks yellow to red; the rest' : 'The white lines, ticks and numbers take the colour; the needles,',
+            mf ? (on ? 'takes the colour picked.' : 'stays BMW\'s white (or pick a colour for it).') : 'the red zone and the warning lights keep theirs.',
         ]);
     }
 

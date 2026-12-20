@@ -54,8 +54,10 @@
     "qr.js",
     "lyrics.js",
     "oem_picture.js",
-    "oem_tint.js", "oem_tint_custom.js",
+    "oem_tint.js",
+    "oem_tint_custom.js",
     "oem_tint_mask.js",
+    "oem_style_map.js",
     "oem_menu.js",
     "oem_menu_paint.js",
     "hud_mrev.js",
@@ -1089,6 +1091,22 @@
         "330": "Rose",
         "345": "Crimson"
       }
+    },
+    {
+      "key": "oemStyle",
+      "label": "BMW dash colour style (theme off)",
+      "type": "choice",
+      "default": "plain",
+      "options": [
+        [
+          "plain",
+          "One colour"
+        ],
+        [
+          "mfade",
+          "M fade (red to yellow on the dials)"
+        ]
+      ]
     },
     {
       "key": "screenDesign",
