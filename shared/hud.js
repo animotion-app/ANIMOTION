@@ -908,7 +908,7 @@ class HudApp {
         this.mrev = this.target === 'hud' && HudMRev ? new HudMRev({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
             // Waze's map on the HUD at its full size (the owner, Dec 18 2026: "remove our waze window i prefer the full waze
-            // on the hud"): the counter steps aside while the map shows, three BC presses turn the map off and it's back
+            // on the hud"): the counter steps aside while the map shows
             wanted: () => this._ownHud() && this.driveMode === 'sport' && this.driveVariant === 'plus' && !(this.wzHud && this.wzHud.showing()),
             values: () => ({ rpm: isNum(this.rpmF) ? this.rpmF : this._raw('rpm'), redline: this.setting('redline') || 7000, shiftBefore: this.setting('shiftBefore') || 0 }),
         }) : null;
@@ -3250,11 +3250,14 @@ class HudApp {
         if (v && typeof v === 'object') n = Object.keys(v).map((k) => v[k]).filter((x) => typeof x === 'number')[0];
         if (typeof n !== 'number' || this.target !== 'panel') return;
         // BMW's own cluster: BC does what BMW's does, nothing of ours (the owner, Dec 9 2026); but with BMW colour on BMW's
-        // right-hand menu is gone and ours is there instead (oem_menu.js): each short press steps it (the owner, Dec 18 2026)
-        // Three quick presses on BMW's own cluster too: Waze's map on the HUD on or off (the owner, Dec 18 2026); one press
-        // then waits BC_CLICK_MS to be sure it is one before the menu steps
+        // right-hand menu is gone and ours is there instead (oem_menu.js): each short press steps it (the owner, Dec 18 2026).
+        // No three presses here any more (1.9.114, the owner, Dec 21 2026: "the our waze window in the huds doesnt contain
+        // the waze anymore we need to revert this change i only asked for no waze window on bmw own hud"): 1.9.108's three
+        // presses on BMW's own cluster turned Waze's map on the HUD off in Waze's own app, and stepping the menu three times
+        // quickly did it too; the map stayed off, so our themes' HUD window came up empty. Three presses work in our themes
         if (this.activeName === 'off') {
-            clearTimeout(this.bcTimer);
+            clearTimeout(this.bcTimer); clearTimeout(this.bcClickTimer); this.bcCount = 0;
+            if (!this.menu || !this.menu.active()) { this.bcSig = {}; this.bcDownAt = 0; return; }
             if (!this.bcSig) this.bcSig = {};
             const was0 = Object.keys(this.bcSig).some((k) => this.bcSig[k]);
             this.bcSig[sig] = (n & 0x40) !== 0;
@@ -3263,16 +3266,8 @@ class HudApp {
             const t0 = Date.now();
             if (down0) { if (!(this.bcUpAt && t0 - this.bcUpAt < 150)) this.bcDownAt = t0; return; }   // < 150 ms after a release: a bounce
             this.bcUpAt = t0;
-            const short = this.bcDownAt && t0 - this.bcDownAt < BC_HOLD_MS;
+            if (this.bcDownAt && t0 - this.bcDownAt < BC_HOLD_MS) this._guard('BC menu', () => this.menu.next());
             this.bcDownAt = 0;
-            if (!short) return;
-            this.bcCount = (this.bcCount || 0) + 1;
-            clearTimeout(this.bcClickTimer);
-            if (this.bcCount >= 3) { this.bcCount = 0; this._guard('BC x3', () => this._bcHud()); return; }
-            this.bcClickTimer = setTimeout(() => {
-                const c = this.bcCount; this.bcCount = 0;
-                if (c === 1 && this.menu && this.menu.active()) this._guard('BC menu', () => this.menu.next());
-            }, BC_CLICK_MS);
             return;
         }
         if (!this.bcSig) this.bcSig = {};

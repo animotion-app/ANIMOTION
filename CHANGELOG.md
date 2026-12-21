@@ -2,6 +2,11 @@
 
 Newest first.
 
+## Dec 21 2026
+
+- **ANIMOTION 1.9.114: no three BC presses on BMW's own cluster again (our themes' HUD Waze window had come up empty) (testing).** The owner, Dec 21: "the our waze window in the huds doesnt contain the waze anymore we need to revert this change i only asked for no waze window on bmw own hud". 1.9.108 added three BC presses on BMW's own cluster to turn Waze's map on the HUD on and off, and 1.9.109 kept them; they switch the map in Waze's own app (Maps on cluster's "Show on: HUD"), which stays switched, and on BMW's own cluster a single press waited to see whether more came, so stepping our right-hand menu three times quickly turned the map off too. Back in a theme, our HUD window was placed but the map was off: an empty window. Bench, as it was: a theme's window with the map, BMW's own cluster with three presses (the map turned off in Waze's app), the theme again: the window empty. hud.js: BMW's own cluster's BC handling as at 1.9.107: each short press steps the menu at once, nothing else. Kept from 1.9.109: no window of ours on BMW's own HUD (Waze's own full map) and the rev counter stepping aside while it shows. Three presses in our themes as before.
+  Tested: bench, all five ID7 profiles: a theme's window with the map, BMW's own cluster with three presses, the theme again: the map in the window each time (Waze's app never asked to switch it off), no errors; the menu's eight pages stepped one press each on strong, older, weak and weakest (oldsoft: no colour, no menu, as before). Build, Node 8, listing.
+
 ## Dec 20 2026
 
 - **ANIMOTION 1.9.113 (cont.): M fade on the fuel gauge and the right-hand small gauge too.** The owner, Dec 20: "can also the fuel and hybrid be part of the theme colour". With One colour they already were (their white line art is in the mask: the fuel gauge, our oil gauge, a hybrid's battery gauge all take the colour). M fade now takes them too, as in the owner's M photo: each small gauge's arc and ticks fade from amber at its top to red at its low end (empty, cold, flat), with a thinner glow just inside. tools/gen_oem_style.py: each arc the largest piece of line art at the panel's edge in its corner, looked at from a point inside it, as the dials' rings from their pivots; the same arcs on our dash, the M340i and the 330e.
