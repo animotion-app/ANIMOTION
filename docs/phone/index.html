@@ -141,8 +141,8 @@ function whole(cx, src, sw, sh, W, H, z, ox, oy) {
 function cover(cx, src, sw, sh, W, H, z, ox, oy) { var s = Math.max(W / sw, H / sh) * z, w = W / s, h = H / s, x = (sw - w) / 2 * (1 + ox), y = (sh - h) / 2 * (1 + oy); cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H); cx.drawImage(src, x, y, w, h, 0, 0, W, H); }
 
 // tabs
-Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (b) { b.onclick = function () {
-  Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (o) { o.classList.toggle('on', o === b); $('t-' + o.dataset.t).classList.toggle('hide', o !== b); });
+Array.prototype.forEach.call(document.querySelectorAll('.tabs button[data-t]'), function (b) { b.onclick = function () {
+  Array.prototype.forEach.call(document.querySelectorAll('.tabs button[data-t]'), function (o) { o.classList.toggle('on', o === b); $('t-' + o.dataset.t).classList.toggle('hide', o !== b); });
 }; });
 
 // a still picture (Showcase's)
