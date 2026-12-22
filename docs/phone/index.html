@@ -45,11 +45,13 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 <input id="df" type="file" accept="image/*">
 <div id="dfit" class="hide"><label>Drag the four dots until the blue outline sits on the edges of your dash screen</label>
 <canvas id="dph" class="tap"></canvas>
-<button class="go alt" id="dsnap">Line it up again</button></div>
+<button class="go alt" id="dsnap">Line it up again</button>
+<button class="go alt" id="dreset">Start the line-up again</button></div>
 <div id="dres" class="hide"><label id="dnum" style="min-height:2.6em">The numbers</label>
 <canvas id="dpv" class="tap"></canvas>
 <div class="dim" id="dhow">Each dot should sit on a number, from 0 up. If they don't, tap "Mark the numbers".</div>
 <button class="go alt" id="dtap">Mark the numbers</button>
+<button class="go alt" id="dnreset">Start the numbers again</button>
 <label>The speedo's numbers, as on your dash</label><input id="dsnums" class="num" type="text" inputmode="numeric" value="0 20 40 60 80 100 120 140 160 180 200">
 <label>The right dial</label><select id="dright" class="num"><option value="rev">Rev counter</option><option value="power">Power meter (plug-in hybrid: eDrive, CHARGE)</option></select>
 <div id="drevbox"><label>The rev counter's numbers</label><input id="drnums" class="num" type="text" inputmode="numeric" value="0 1 2 3 4 5 6 7 8"></div>
@@ -141,8 +143,8 @@ function whole(cx, src, sw, sh, W, H, z, ox, oy) {
 function cover(cx, src, sw, sh, W, H, z, ox, oy) { var s = Math.max(W / sw, H / sh) * z, w = W / s, h = H / s, x = (sw - w) / 2 * (1 + ox), y = (sh - h) / 2 * (1 + oy); cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H); cx.drawImage(src, x, y, w, h, 0, 0, W, H); }
 
 // tabs
-Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (b) { b.onclick = function () {
-  Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (o) { o.classList.toggle('on', o === b); $('t-' + o.dataset.t).classList.toggle('hide', o !== b); });
+Array.prototype.forEach.call(document.querySelectorAll('.tabs button[data-t]'), function (b) { b.onclick = function () {
+  Array.prototype.forEach.call(document.querySelectorAll('.tabs button[data-t]'), function (o) { o.classList.toggle('on', o === b); $('t-' + o.dataset.t).classList.toggle('hide', o !== b); });
 }; });
 
 // a still picture (Showcase's)
@@ -341,18 +343,32 @@ $('df').onchange = function (e) {
     dashSay('Finding your dash in the photo...', 'dim');
     later(function () {
       // two guesses: by the dash's shape (any light), by the screen's glow (at night)
-      dashSnap([DashMask.shapeGuess(DASH.img, window.DASH_REF), DashMask.guessCorners(DASH.img)]);
+      DASH.guesses = [DashMask.shapeGuess(DASH.img, window.DASH_REF), DashMask.guessCorners(DASH.img)].filter(Boolean);
+      DASH.first = null;
+      dashSnap(DASH.guesses);
     });
   };
   im.onerror = function () { dashSay('This photo did not open: try a JPEG (or a screenshot of it)', 'bad'); };
   im.src = URL.createObjectURL(f);
 };
+// a line-up whose corners run far off the photo is not kept (the owner, Dec 22 2026: pressing "Line it up again" over and
+// over moved it off the page with no way back)
+function dashSane(c) {
+  if (!c) return false; var mx = 0.25 * DASH.img.w, my = 0.25 * DASH.img.h;
+  return c.every(function (p) { return p[0] > -mx && p[0] < DASH.img.w + mx && p[1] > -my && p[1] < DASH.img.h + my; });
+}
 function dashSnap(from) {
   dashSay('Lining it up with BMW\'s dials...', 'dim');
   later(function () {
     var r = DashMask.snap(DASH.img, from, window.DASH_REF);
-    if (!r.corners) { dashSay('Your dash was not found in this photo: try another, straight on, the whole screen in it', 'bad'); return; }
+    if (!dashSane(r.corners)) {
+      if (DASH.first) { DASH.corners = DASH.first.map(function (p) { return p.slice(); }); view = null; dashDrawPhoto(); dashMake(true); dashSay('That line-up ran off the photo, so it is back to the first one. Drag the dots if it is off.', 'bad'); return; }
+      dashSay('Your dash was not found in this photo: try another, straight on, the whole screen in it', 'bad'); return;
+    }
     DASH.corners = r.corners; $('dfit').classList.remove('hide');
+    if (!DASH.first) DASH.first = r.corners.map(function (p) { return p.slice(); });
+    view = null;   // the photo shown again round where the dash is now
+    DASH.dragged = false;
     dashDrawPhoto();
     if (r.fit < 0.3) dashSay('BMW\'s white dash was not found in this photo. Is ANIMOTION\'s dash colour off (BMW\'s dash white)? Is the whole screen in the shot? You can still drag the dots yourself.', 'bad');
     dashMake(true);
@@ -363,8 +379,12 @@ var view = null;
 function dashDrawPhoto() {
   var c = DASH.corners, xs = c.map(function (p) { return p[0]; }), ys = c.map(function (p) { return p[1]; });
   if (!view) {
+    // round the dots (each dot within the photo for this), never past the photo
+    var cl = function (v, a) { return Math.max(0, Math.min(a, v)); };
+    xs = xs.map(function (v) { return cl(v, DASH.img.w); }); ys = ys.map(function (v) { return cl(v, DASH.img.h); });
     var mx = 0.12 * (Math.max.apply(null, xs) - Math.min.apply(null, xs)), x0 = Math.max(0, Math.min.apply(null, xs) - mx), y0 = Math.max(0, Math.min.apply(null, ys) - mx);
     var x1 = Math.min(DASH.img.w, Math.max.apply(null, xs) + mx), y1 = Math.min(DASH.img.h, Math.max.apply(null, ys) + mx);
+    if (x1 - x0 < 50 || y1 - y0 < 50) { x0 = 0; y0 = 0; x1 = DASH.img.w; y1 = DASH.img.h; }
     view = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
   var W = 1000, s = W / view.w, H = Math.round(view.h * s);
@@ -387,11 +407,26 @@ function dashDrawPhoto() {
     DASH.corners.forEach(function (c, i) { var d = Math.hypot(c[0] - p[0], c[1] - p[1]); if (d < bd) { bd = d; best = i; } });
     if (best < 0) return; drag = best; dph.setPointerCapture(e.pointerId); e.preventDefault();
   });
-  dph.addEventListener('pointermove', function (e) { if (drag < 0) return; var p = at(e); DASH.corners[drag] = [p[0], p[1]]; dashDrawPhoto(); e.preventDefault(); });
-  function up() { if (drag < 0) return; drag = -1; dashMake(true); }
+  dph.addEventListener('pointermove', function (e) { if (drag < 0) return; var p = at(e);
+    DASH.corners[drag] = [Math.max(view.x, Math.min(view.x + view.w, p[0])), Math.max(view.y, Math.min(view.y + view.h, p[1]))]; dashDrawPhoto(); e.preventDefault(); });
+  function up() { if (drag < 0) return; drag = -1; DASH.dragged = true; dashMake(true); }
   dph.addEventListener('pointerup', up); dph.addEventListener('pointercancel', up);
 })();
-$('dsnap').onclick = function () { if (DASH.corners) dashSnap(DASH.corners); };
+// again from the photo's own first guesses (and from where the dots are, if the owner dragged them): the best of them is kept,
+// so pressing it again and again can't walk the outline away
+$('dsnap').onclick = function () { if (DASH.corners) dashSnap((DASH.guesses || []).concat(DASH.dragged ? [DASH.corners.map(function (p) { return p.slice(); })] : [])); };
+// back to the first automatic line-up, and the numbers found again
+$('dreset').onclick = function () {
+  if (!DASH.first) return;
+  DASH.corners = DASH.first.map(function (p) { return p.slice(); }); view = null; DASH.manual = false; DASH.marking = null; $('dtap').textContent = 'Mark the numbers';
+  dashDrawPhoto(); dashMake(true); dashSay('Back to the first line-up', 'dim');
+};
+// the numbers: the taps forgotten, found again on their own
+$('dnreset').onclick = function () {
+  if (!DASH.fl) return;
+  DASH.manual = false; DASH.marking = null; $('dtap').textContent = 'Mark the numbers';
+  dashNumbers(); dashPreview();
+};
 // the flattened photo, the mask and the numbers (numbers again only when the photo moved)
 function dashMake(numbers) {
   if (!DASH.img || !DASH.corners) return;
