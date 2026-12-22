@@ -106,13 +106,13 @@ function readLink() {
   // the link stays in the page's address (Dec 16 2026, the owner: "my phone isn't connected"): it was taken out of it, so a
   // bookmark, a home-screen icon (its own storage on an iPhone), another browser, or Safari clearing a site's storage after
   // a week opened the page with no link: "Scan the code in the car first"
-  if (cur && all[cur] && location.hash.replace(/^#/, '') !== all[cur]) { try { history.replaceState(null, '', location.pathname + '#' + all[cur]); } catch (e) {} }
+  if (cur && all[cur] && location.hash.replace(/^#/, '') !== all[cur]) { try { history.replaceState(null, '', location.pathname + location.search + '#' + all[cur]); } catch (e) {} }
   // a chip for each screen this phone is linked to
   var names = Object.keys(all);
   if (names.length > 1) {
     var box = $('targets'); box.classList.remove('hide');
     ['cluster', 'hud', 'screen'].forEach(function (t) { if (!all[t]) return; var b = document.createElement('button'); b.textContent = t === 'cluster' ? 'Cluster' : t === 'hud' ? 'HUD' : 'Centre screen';
-      if (t === cur) b.className = 'on'; b.onclick = function () { try { localStorage.setItem('cctarget', t); } catch (e) {} location.replace(location.pathname + '#' + all[t]); location.reload(); }; box.appendChild(b); });
+      if (t === cur) b.className = 'on'; b.onclick = function () { try { localStorage.setItem('cctarget', t); } catch (e) {} location.replace(location.pathname + location.search + '#' + all[t]); location.reload(); }; box.appendChild(b); });
   }
   return cur ? parse(all[cur]) : null;
 }
@@ -487,8 +487,12 @@ if (!link) $('nolink').classList.remove('hide'); else {
   // this script); no admin code (Dec 16 2026)
   if (SIZES[TARGET].files) $('devcard').classList.remove('hide');
   if (TARGET === 'cluster' || TARGET === 'hud') $('wxcard').classList.remove('hide');
-  // BMW dash colour is the cluster's: the tab only with the cluster's link
-  if (TARGET === 'cluster' && window.DashMask) $('dashtab').classList.remove('hide');
+  // BMW dash colour is the cluster's: the tab only with the cluster's link.
+  // Until the car app that takes it (1.9.111+) is on own-pack, only with ?dash in the address (the owner's preview);
+  // set DASH_OPEN true with that release.
+  var DASH_OPEN = false, dashPeek = /[?&]dash\b/.test(location.search);
+  try { if (dashPeek) localStorage.setItem('ccdash', '1'); else dashPeek = localStorage.getItem('ccdash') === '1'; } catch (e) {}
+  if (TARGET === 'cluster' && window.DashMask && (DASH_OPEN || dashPeek)) $('dashtab').classList.remove('hide');
   if (SIZES[TARGET].data) {   // no pictures for this app: only the developer card
     ['t-pic', 't-clip'].forEach(function (i) { $(i).classList.add('hide'); });
     Array.prototype.forEach.call(document.querySelectorAll('#app > .tabs'), function (t) { t.classList.add('hide'); });
