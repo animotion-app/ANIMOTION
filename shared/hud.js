@@ -334,7 +334,7 @@ const SC = require('./showcase');                    // the Showcase theme: the 
 // the cluster app's own (the HUD app's package may not hold them: loaded only if there, never at the cost of the app)
 const optional = (m) => { try { return require(m); } catch (e) { return {}; } };
 const { OemPicture } = optional('./oem_picture');   // that picture in the middle of BMW's own dash (theme off)
-const { OemTint, hueRgb } = optional('./oem_tint');
+const { OemTint, hueRgb, PRESETS: OEM_PRESETS } = optional('./oem_tint');
 const { TintCustom } = optional('./oem_tint_custom');
 const { OemMenu } = optional('./oem_menu');
 const { HudMRev } = optional('./hud_mrev');        // BMW's own HUD in Sport Plus: an M style rev counter of ours over it          // BMW's own cluster in a colour: our right-hand menu in place of BMW's, BC steps it         // BMW's own dash in a colour (theme off, the BMW colour wheel)
@@ -888,6 +888,8 @@ class HudApp {
             style: () => this._oemStyle(),
             // the Hue style's two colours: at each dial's 0, at its top (Dec 22 2026)
             fade: () => [this._hueSetting('oemFadeA', 180), this._hueSetting('oemFadeB', 285)],
+            // the Presets style's pick (oemPreset: M fade, M stripes, Ice, Sunset, Aurora, Toxic; Dec 22 2026)
+            preset: () => this._oemPreset(),
             wanted: () => this.activeName === 'off' && !this.vehHeld && !this.guardHit && !this.waitPick && !this.layouts.has('oemcolor'),      // the oemcolor layout redraws BMW's dials in the colour instead
             values: () => {
                 const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), red = this.setting('redline') || 7000;
@@ -3230,7 +3232,7 @@ class HudApp {
         const h = this.setting('oemTint');
         // the menu's accent: the colour picked; with the M fade alone, its red
         const st0 = this._oemStyle();
-        const c = isNum(h) && h >= 0 && h < 360 && hueRgb ? hueRgb(h) : st0 === 'mfade' ? [1, 0.3, 0.16] : st0 === 'hue' && hueRgb ? hueRgb(this._hueSetting('oemFadeB', 285)) : [1, 1, 1];
+        const c = isNum(h) && h >= 0 && h < 360 && hueRgb ? hueRgb(h) : st0 === 'mfade' ? this._presetAccent() : st0 === 'hue' && hueRgb ? hueRgb(this._hueSetting('oemFadeB', 285)) : [1, 1, 1];
         const st = { accent: c.map((v) => Math.round(v * 255)), units: { temp: this._us('temp') ? 'F' : 'C', pressure: this._us('pressure') ? 'psi' : 'bar' } };
         if (page === 'media') {
             const m = this.media, e = this._mediaElapsed();
@@ -5467,6 +5469,10 @@ class HudApp {
     /** BMW dash colour's style: 'plain' (one colour), 'mfade' (red to yellow on the dials, oem_style_map.js) or 'hue' (the same
      * with the owner's two colours, oemFadeA and oemFadeB). */
     _oemStyle() { const v = this.setting('oemStyle'); return v === 'mfade' || v === 'hue' ? v : 'plain'; }
+    /** The Presets style's pick (oemPreset), M fade when unknown. */
+    _oemPreset() { const v = this.setting('oemPreset'), P = OEM_PRESETS; return P && P[v] ? v : 'mfade'; }
+    /** The menu's accent with a preset: its top colour (M fade: its red, as before). */
+    _presetAccent() { const k = this._oemPreset(), P = OEM_PRESETS; return k === 'mfade' || !P ? [1, 0.3, 0.16] : P[k].t2; }
     /** A hue setting (0..345), or d. */
     _hueSetting(k, d) { const v = this.setting(k); return isNum(v) && v >= 0 && v < 360 ? v : d; }
     /** The BMW colour picked (oemTint, a hue 0..359) as rgb 0..1, or null for BMW's own white. */

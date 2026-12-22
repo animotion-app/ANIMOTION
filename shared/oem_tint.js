@@ -100,8 +100,15 @@ void main() {
  * a (hue, at each dial's 0) to colour b (at its top), the middle the hue half way round the shorter way; the band in the
  * colours themselves, the ticks a little lighter (so never under the band, as the min needs).
  */
-function fadeColours(style, a, b) {
-    if (style !== 'hue') return { t0: [1, 0.86, 0.26], t1: [1, 0.55, 0.16], t2: [1, 0.24, 0.15], b0: [0.95, 0.55, 0.05], bm: [0.905, 0.31, 0.04], b1: [0.86, 0.07, 0.03] };
+/**
+ * The Presets (oemStyle 'mfade', oemPreset; the owner, Dec 22 2026: "renam m fade to presets ... add the made as a preset
+ * clickable and create more presets of colour scheme you think look good and name them all create 5"): the band's three
+ * colours from each dial's 0 to its top (b0, bm, b1) and the ticks' (t0, t1, t2, lighter). M fade is the first (the owner's
+ * M photo); the others are three-stop fades picked to read well on BMW's dark dash.
+ */
+const { PRESETS, PRESET_ORDER } = require('./oem_presets');
+function fadeColours(style, a, b, preset) {
+    if (style !== 'hue') { const P = PRESETS[preset] || PRESETS.mfade; return { t0: P.t0, t1: P.t1, t2: P.t2, b0: P.b0, bm: P.bm, b1: P.b1 }; }
     const d = ((b - a + 540) % 360) - 180, mid = (a + d / 2 + 360) % 360;
     const pure = (h) => { const f = (n) => { const k = (n + h / 60) % 6; return 1 - Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5), f(3), f(1)]; };
     const light = (c) => c.map((v) => v + (1 - v) * 0.35);
@@ -230,17 +237,18 @@ class OemTint {
             this.c.bind(this.ref, 'u_tmask', this.mask);
             if (mf && this.smap) this.c.bind(this.ref, 'u_smap', this.smap);
             this.last = '';
-            this.log.info('bmw colour: on, over BMW\'s own dash (blend min)' + (mf ? (this.style === 'hue' ? ', a fade of the owner\'s colours on the dials' : ', M fade on the dials') : '') + (cu ? ', the owner\'s own mask' : ''));
+            this.log.info('bmw colour: on, over BMW\'s own dash (blend min)' + (mf ? (this.style === 'hue' ? ', a fade of the owner\'s colours on the dials' : ', a preset fade on the dials') : '') + (cu ? ', the owner\'s own mask' : ''));
         }
         if (this.band && this.ref) {
             // the fade's colours: set when the layers are made and whenever the owner picks others
-            const fa = this.o.fade ? this.o.fade() : [0, 0], key = this.style + ':' + fa.join(',');
+            const fa = this.o.fade ? this.o.fade() : [0, 0], pr = this.o.preset ? this.o.preset() : 'mfade', key = this.style + ':' + fa.join(',') + ':' + pr;
             if (key !== this.fadeKey) {
                 this.fadeKey = key;
-                const fc = fadeColours(this.style, fa[0], fa[1]), v4 = (c) => [c[0], c[1], c[2], 1];
+                const fc = fadeColours(this.style, fa[0], fa[1], pr), v4 = (c) => [c[0], c[1], c[2], 1];
                 ['t0', 't1', 't2'].forEach((k) => this.c.uniform(this.ref, 'u_' + k, v4(fc[k]), { type: 'vec4' }));
                 ['b0', 'bm', 'b1'].forEach((k) => this.c.uniform(this.band, 'u_' + k, v4(fc[k]), { type: 'vec4' }));
                 if (this.style === 'hue') this.log.info('bmw colour: the fade from hue ' + fa[0] + ' to ' + fa[1]);
+                else this.log.info('bmw colour: preset ' + ((PRESETS[pr] || PRESETS.mfade).name));
             }
         }
         if (!this.ref) return;
@@ -281,4 +289,4 @@ class OemTint {
     }
 }
 
-module.exports = { OemTint, hueRgb, TINT_FS, TINT_STYLE_FS, BAND_FS, fadeColours, needleAt, maskPixels, styleMapPixels };
+module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, BAND_FS, fadeColours, needleAt, maskPixels, styleMapPixels };
