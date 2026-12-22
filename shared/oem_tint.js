@@ -57,8 +57,14 @@ void main() {
 // the Red / Yellow fades on the dials style"): inside each dial's ring a glowing band, amber at the dial's 0 to red at its
 // top, and the ticks in that strip from yellow to red; the numbers and the rest keep the colour picked (or BMW's white).
 // The ticks: in the colour layer (min), from the map's tick zone (b) and place along the dial (g)
-const TICK_GRAD = `vec3 tickCol(float s) {
-    return mix(mix(vec3(1.0, 0.86, 0.26), vec3(1.0, 0.55, 0.16), smoothstep(0.25, 0.6, s)), vec3(1.0, 0.24, 0.15), smoothstep(0.6, 0.95, s));
+// The fade's colours are uniforms (u_t0..u_t2 the ticks' three stops, u_b0, u_bm, u_b1 the band's), so the "Hue" style
+// (the owner, Dec 22 2026: "the same effect as m fade but able for all colours and be able to mix colours") is the same
+// layers with the owner's two colours: fadeColours()
+const TICK_GRAD = `uniform vec4 u_t0;
+uniform vec4 u_t1;
+uniform vec4 u_t2;
+vec3 tickCol(float s) {
+    return mix(mix(u_t0.rgb, u_t1.rgb, smoothstep(0.25, 0.6, s)), u_t2.rgb, smoothstep(0.6, 0.95, s));
 }`;
 const TINT_STYLE_FS = TINT_FS.replace('uniform vec4 u_nd2;', 'uniform vec4 u_nd2;\nuniform sampler2D u_smap;\n' + TICK_GRAD)
     .replace('gl_FragColor = vec4(mix(vec3(1.0), u_tcol.rgb, m * u_tcol.a), 1.0);',
@@ -66,12 +72,15 @@ const TINT_STYLE_FS = TINT_FS.replace('uniform vec4 u_nd2;', 'uniform vec4 u_nd2
     vec3 col = mix(u_tcol.rgb, tickCol(sm.g), sm.b);
     gl_FragColor = vec4(mix(vec3(1.0), col, m), 1.0);`);
 // the band: its own layer under the colour, blended "max" (black adds nothing; over BMW's dark dial it glows), kept off the
-// needles as the colour is. Its colours never above the ticks' (the colour layer's min would cut them)
+// needles as the colour is. Its colours never above the ticks' (the colour layer's min would cut them): fadeColours
 const BAND_FS = `precision highp float;
 varying vec2 v_uv;
 uniform sampler2D u_smap;
 uniform vec4 u_nd1;
 uniform vec4 u_nd2;
+uniform vec4 u_b0;
+uniform vec4 u_bm;
+uniform vec4 u_b1;
 float seg(vec2 p, vec4 s) {
     vec2 pa = p - s.xy, ba = s.zw - s.xy;
     float t = dot(pa, ba) / max(dot(ba, ba), 1.0);
@@ -82,10 +91,23 @@ void main() {
     vec2 p = v_uv * vec2(${W.toFixed(1)}, ${LH.toFixed(1)});
     vec4 sm = texture2D(u_smap, vec2(v_uv.x, v_uv.y * ${(LH / H).toFixed(6)}));
     float k = sm.r * smoothstep(13.0, 24.0, seg(p, u_nd1)) * smoothstep(13.0, 24.0, seg(p, u_nd2));
-    vec3 band = mix(vec3(0.95, 0.55, 0.05), vec3(0.86, 0.07, 0.03), smoothstep(0.3, 0.85, sm.g));
+    vec3 band = mix(mix(u_b0.rgb, u_bm.rgb, smoothstep(0.3, 0.575, sm.g)), u_b1.rgb, smoothstep(0.575, 0.85, sm.g));
     gl_FragColor = vec4(band * k * 0.92, 1.0);
 }
 `;
+/**
+ * The fade's colours: { t0, t1, t2, b0, bm, b1 } (rgb 0..1). M fade: amber to red (the owner's M photo). Hue: from colour
+ * a (hue, at each dial's 0) to colour b (at its top), the middle the hue half way round the shorter way; the band in the
+ * colours themselves, the ticks a little lighter (so never under the band, as the min needs).
+ */
+function fadeColours(style, a, b) {
+    if (style !== 'hue') return { t0: [1, 0.86, 0.26], t1: [1, 0.55, 0.16], t2: [1, 0.24, 0.15], b0: [0.95, 0.55, 0.05], bm: [0.905, 0.31, 0.04], b1: [0.86, 0.07, 0.03] };
+    const d = ((b - a + 540) % 360) - 180, mid = (a + d / 2 + 360) % 360;
+    const pure = (h) => { const f = (n) => { const k = (n + h / 60) % 6; return 1 - Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5), f(3), f(1)]; };
+    const light = (c) => c.map((v) => v + (1 - v) * 0.35);
+    const A = pure(a), M = pure(mid), B = pure(b);
+    return { t0: light(A), t1: light(M), t2: light(B), b0: A, bm: M, b1: B };
+}
 
 /**
  * Where a needle is at `f` (0..1 of its scale) along the numbers' path `pts` ([f, x, y]): BMW's needle is a short bar that
@@ -133,7 +155,8 @@ function hueRgb(h) {
 
 class OemTint {
     /**
-     * opts: { id, socketPath, log, hue () => -1 (off) or 0..359 (360: white, for a style alone), style () => 'plain' | 'mfade', wanted () => bool (the theme off), values () => [speed, rpm, red, fuel, oil] 0..1,
+     * opts: { id, socketPath, log, hue () => -1 (off) or 0..359 (360: white, for a style alone), style () => 'plain' | 'mfade' | 'hue',
+     * fade () => [hue at the dials' 0, hue at their top] (the Hue style), wanted () => bool (the theme off), values () => [speed, rpm, red, fuel, oil] 0..1,
      * custom () => the owner's own mask from their photo (oem_tint_custom.js: { mask, speed, rev }) or null, customVersion () => a number that changes with it }
      */
     constructor(opts) {
@@ -191,8 +214,9 @@ class OemTint {
             this.mask = this.c.asset({ target: 'panel', format: 'r8', w: MK.W, h: MK.H, sampling: 'bilinear' });
             if (!this.mask) { this.log.warn('bmw colour: mask refused'); return; }
             this.c.pixels(this.mask, null, px);
-            const mf = this.style === 'mfade';
+            const mf = this.style === 'mfade' || this.style === 'hue';
             if (mf) {
+                this.fadeKey = '';
                 const SM = require('./oem_style_map');
                 this.smap = this.c.asset({ target: 'panel', format: 'rgba8', w: SM.W, h: SM.H, sampling: 'bilinear' });
                 if (this.smap) {
@@ -206,8 +230,21 @@ class OemTint {
             this.c.bind(this.ref, 'u_tmask', this.mask);
             if (mf && this.smap) this.c.bind(this.ref, 'u_smap', this.smap);
             this.last = '';
-            this.log.info('bmw colour: on, over BMW\'s own dash (blend min)' + (mf ? ', M fade on the dials' : '') + (cu ? ', the owner\'s own mask' : ''));
-        } else if (this._customVer() !== this.maskVer) {
+            this.log.info('bmw colour: on, over BMW\'s own dash (blend min)' + (mf ? (this.style === 'hue' ? ', a fade of the owner\'s colours on the dials' : ', M fade on the dials') : '') + (cu ? ', the owner\'s own mask' : ''));
+        }
+        if (this.band && this.ref) {
+            // the fade's colours: set when the layers are made and whenever the owner picks others
+            const fa = this.o.fade ? this.o.fade() : [0, 0], key = this.style + ':' + fa.join(',');
+            if (key !== this.fadeKey) {
+                this.fadeKey = key;
+                const fc = fadeColours(this.style, fa[0], fa[1]), v4 = (c) => [c[0], c[1], c[2], 1];
+                ['t0', 't1', 't2'].forEach((k) => this.c.uniform(this.ref, 'u_' + k, v4(fc[k]), { type: 'vec4' }));
+                ['b0', 'bm', 'b1'].forEach((k) => this.c.uniform(this.band, 'u_' + k, v4(fc[k]), { type: 'vec4' }));
+                if (this.style === 'hue') this.log.info('bmw colour: the fade from hue ' + fa[0] + ' to ' + fa[1]);
+            }
+        }
+        if (!this.ref) return;
+        if (this._customVer() !== this.maskVer) {
             // the owner sent a mask from their photo, or went back to the standard one: the same asset, new pixels
             this.maskVer = this._customVer();
             const cu = this._custom();
@@ -244,4 +281,4 @@ class OemTint {
     }
 }
 
-module.exports = { OemTint, hueRgb, TINT_FS, TINT_STYLE_FS, BAND_FS, needleAt, maskPixels, styleMapPixels };
+module.exports = { OemTint, hueRgb, TINT_FS, TINT_STYLE_FS, BAND_FS, fadeColours, needleAt, maskPixels, styleMapPixels };

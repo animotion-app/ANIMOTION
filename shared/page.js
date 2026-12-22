@@ -353,7 +353,7 @@ class Page {
         if (id === 'alerts') { const n = WARN_KEYS.filter((k) => this.get(k) > 0).length; return n ? n + ' warning' + (n > 1 ? 's' : '') + ' on' : 'warnings off'; }
         if (id === 'gmeter') return this.optLabel('gRange', this.get('gRange')) + ' · trail ' + this.optLabel('gTrail', this.get('gTrail')).toLowerCase();
         if (id === 'colours') return this.valueText('hudTheme').replace(/ \(.*\)$/, '');
-        if (id === 'bmw') { const h = this.get('oemTint'), mf = this.get('oemStyle') === 'mfade' ? ' · M fade' : ''; return (isNum(h) && h >= 0 ? this.valueText('oemTint') : mf ? 'white' : 'white (BMW\'s own)') + mf; }
+        if (id === 'bmw') { const h = this.get('oemTint'), mf = this.get('oemStyle') === 'mfade' ? ' · M fade' : this.get('oemStyle') === 'hue' ? ' · Hue fade' : ''; return (isNum(h) && h >= 0 ? this.valueText('oemTint') : mf ? 'white' : 'white (BMW\'s own)') + mf; }
         if (id === 'phone') return this.hud.relay ? (this.hud.relay.state === 'on' ? 'ready · scan to send' : this.hud.relay.state === 'offline' ? 'car offline' : 'connecting') : 'off';
         if (id === 'settings') return (this.get('units') === 'metric' ? 'km/h' : 'mph') + ' · ' + fmtInt(this.get('redline')) + ' rpm';
         return '';
@@ -732,31 +732,49 @@ class Page {
         // a preview of the dash: the two scales' outlines in the colour
         const px = cx + R + 110, pw = CR - px, py = cy - 150;
         // the style: one colour, or the M fade (oem_style_map.js: a band inside each dial, amber to red, the ticks yellow to red)
-        const mf = this.get('oemStyle') === 'mfade';
+        // Hue (Dec 22 2026: "the same effect as m fade but able for all colours and be able to mix colours"): the same with
+        // two colours of the owner's, one at each dial's 0, one at its top, picked in two rows over the preview
+        const style = this.get('oemStyle'), mf = style === 'mfade' || style === 'hue', hs = style === 'hue';
         let sx = px;
-        [['plain', 'One colour'], ['mfade', 'M fade']].forEach((o) => { sx += chip(cv, sx, py - 62, o[1], (o[0] === 'mfade') === mf, () => { this.set('oemStyle', o[0]); this.kick(); }, 'bmwstyle:' + o[0]) + 10; });
+        [['plain', 'One colour'], ['mfade', 'M fade'], ['hue', 'Hue']].forEach((o) => { sx += chip(cv, sx, py - 62, o[1], o[0] === (mf ? style : 'plain'), () => { this.set('oemStyle', o[0]); this.kick(); }, 'bmwstyle:' + o[0]) + 10; });
         glass(cv, px, py, pw, 300, false);
+        const fa = isNum(this.get('oemFadeA')) ? this.get('oemFadeA') : 180, fb = isNum(this.get('oemFadeB')) ? this.get('oemFadeB') : 285;
+        if (hs) {
+            [['From', 'oemFadeA', fa], ['To', 'oemFadeB', fb]].forEach((row, ri) => {
+                const ry = py + 28 + ri * 34, x0 = px + 70, step = (pw - 90) / 24;
+                cv.text(row[0], px + 18, ry + 6, 15, C.off, { font: 'bold', literal: true });
+                for (let i = 0; i < 24; i++) {
+                    const hue = i * 15, x = x0 + step * (i + 0.5), sel = row[2] === hue;
+                    if (sel) cv.circle(x, ry, 15, '#ffffff');
+                    cv.circle(x, ry, sel ? 12 : 10, rgb(hue));
+                    cv.target(x - step / 2, ry - 17, step, 34, () => { this.set(row[1], hue); this.kick(); }, 'bmwfade:' + row[1] + ':' + hue, 10);
+                }
+            });
+        }
         const col = on ? rgb(h) : '#f2f4f7', pcx = px + pw / 2;
-        cv.arc(pcx - pw * 0.24, py + 175, 96, 104, 200, 360, col);
-        cv.arc(pcx + pw * 0.24, py + 175, 96, 104, 180, 340, col);
+        const ay = py + (hs ? 187 : 175);
+        cv.arc(pcx - pw * 0.24, ay, 96, 104, 200, 360, col);
+        cv.arc(pcx + pw * 0.24, ay, 96, 104, 180, 340, col);
         if (mf) {
-            // the band just inside each scale, amber at its 0 to red at its top, in steps
+            // the band just inside each scale, from its 0 to its top, in steps: amber to red (M fade), or the two colours
+            // picked, round the colour wheel the shorter way (Hue)
             const mix = (a, b, t) => '#' + a.map((v, i) => ('0' + Math.round(v + (b[i] - v) * t).toString(16)).slice(-2)).join('');
+            const dh = ((fb - fa + 540) % 360) - 180, pure = (hh) => hueRgb(hh).map((v) => Math.round((v - 0.15) / 0.85 * 255));
             for (let k = 0; k < 12; k++) {
-                const t = k / 11, c = mix([242, 133, 13], [219, 18, 8], Math.min(1, Math.max(0, (t - 0.2) / 0.5)));
-                cv.arc(pcx - pw * 0.24, py + 175, 80, 93, 200 + k * 160 / 12, 200 + (k + 1) * 160 / 12 + 0.5, c);
-                cv.arc(pcx + pw * 0.24, py + 175, 80, 93, 340 - (k + 1) * 160 / 12 - 0.5, 340 - k * 160 / 12, c);
+                const t = k / 11, c = hs ? mix(pure((fa + dh * t + 360) % 360), [0, 0, 0], 0.08) : mix([242, 133, 13], [219, 18, 8], Math.min(1, Math.max(0, (t - 0.2) / 0.5)));
+                cv.arc(pcx - pw * 0.24, ay, 80, 93, 200 + k * 160 / 12, 200 + (k + 1) * 160 / 12 + 0.5, c);
+                cv.arc(pcx + pw * 0.24, ay, 80, 93, 340 - (k + 1) * 160 / 12 - 0.5, 340 - k * 160 / 12, c);
             }
         }
-        cv.arc(pcx + pw * 0.24, py + 175, 108, 114, 180, 215, '#ff3b2f');
-        cv.text('0', pcx - pw * 0.24, py + 182, 34, '#ffffff', { align: 'center', font: 'bold', literal: true });
-        cv.text('P', pcx + pw * 0.24, py + 182, 34, '#ffffff', { align: 'center', font: 'bold', literal: true });
-        cv.text('preview', px + 16, py + 28, 15, C.dim, { literal: true });
+        cv.arc(pcx + pw * 0.24, ay, 108, 114, 180, 215, '#ff3b2f');
+        cv.text('0', pcx - pw * 0.24, ay + 7, 34, '#ffffff', { align: 'center', font: 'bold', literal: true });
+        cv.text('P', pcx + pw * 0.24, ay + 7, 34, '#ffffff', { align: 'center', font: 'bold', literal: true });
+        if (!hs) cv.text('preview', px + 16, py + 28, 15, C.dim, { literal: true });
         const st = this.hud.tint ? this.hud.tint.info() : '';
         const offNow = this.hud.activeName !== 'off';
         note(cv, px, py + 330, [
             offNow ? 'Shows when the theme is Off (BMW\'s own cluster) for the drive mode.' : (st || (on ? 'On BMW\'s own dash now.' : 'BMW\'s own white.')),
-            mf ? 'M fade: a red glow inside each dial and its ticks yellow to red; the rest' : 'The white lines, ticks and numbers take the colour; the needles,',
+            hs ? 'Hue: a glow inside each dial and its ticks, from your first colour to your second; the rest' : mf ? 'M fade: a red glow inside each dial and its ticks yellow to red; the rest' : 'The white lines, ticks and numbers take the colour; the needles,',
             mf ? (on ? 'takes the colour picked.' : 'stays BMW\'s white (or pick a colour for it).') : 'the red zone and the warning lights keep theirs.',
         ]);
     }

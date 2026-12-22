@@ -66,7 +66,8 @@ for (piv, xr, path) in [((600, 470), (0, 960), nums[0]), ((1320, 470), (960, 192
 # glow inside. Each arc: the largest piece of line art at the panel's edge there, bulging outwards; looked at from a point
 # inside it (GPIV), as the dials' rings from their pivots
 GPIV = {True: (200, 545), False: (1720, 545)}
-for left in (True, False):
+GAUGE = None
+for left in (True,):
     cand = [i for i in range(1, n) if st[i, cv2.CC_STAT_AREA] > 600 and st[i, cv2.CC_STAT_TOP] + st[i, cv2.CC_STAT_HEIGHT] / 2 > 420
             and ((st[i, cv2.CC_STAT_LEFT] < 40) if left else (st[i, cv2.CC_STAT_LEFT] + st[i, cv2.CC_STAT_WIDTH] > 1880))]
     if not cand: continue
@@ -75,7 +76,8 @@ for left in (True, False):
     ay, ax = np.nonzero(arc)
     angs = np.arctan2(ay - piv[1], ax - piv[0]); base = math.pi if left else 0.0
     un = np.mod(angs - base + math.pi, 2 * math.pi) - math.pi
-    lo, hi = base + np.percentile(un, 0.5), base + np.percentile(un, 99.5)
+    # the ends' last few per cent left out: the arcs hook round there (the right one into its icon)
+    lo, hi = base + np.percentile(un, 4), base + np.percentile(un, 96)
     G = np.zeros(NA, np.float32)
     for k in range(NA):
         a_ = 2 * math.pi * k / NA
@@ -86,8 +88,10 @@ for left in (True, False):
             if x < 0 or x >= 1920 or y < 0 or y >= 720: break
             if arc[y, x]: last = r
         G[k] = last
-    Gm = np.array([np.median([v for v in np.take(G, range(k - 8, k + 9), mode='wrap') if v > 0] or [0]) for k in range(NA)], np.float32)
-    G = np.where((G == 0) | (np.abs(G - Gm) > 10), Gm, G)
+    # smoothed round the gauge (its labels and the fuel pump or battery icon touch the arc here and there), twice
+    for win, lim in ((16, 8), (10, 4)):
+        Gm = np.array([np.median([v for v in np.take(G, range(k - win, k + win + 1), mode='wrap') if v > 0] or [0]) for k in range(NA)], np.float32)
+        G = np.where((G == 0) | (np.abs(G - Gm) > lim), Gm, G)
     # the low end: the end further down
     y_lo, y_hi = math.sin(lo), math.sin(hi)
     a_low, a_top = (lo, hi) if y_lo > y_hi else (hi, lo)
@@ -102,9 +106,15 @@ for left in (True, False):
     gglow = np.clip((inset - 9) / 4, 0, 1) * np.clip(1 - (inset - 18) / 16, 0, 1) * 0.85
     gzone = np.clip((inset + 4) / 3, 0, 1) * np.clip(1 - (inset - 26) / 5, 0, 1)
     gg = np.where(okg, gglow * gends, 0); gz = np.where(okg, gzone * gends, 0)
-    out[..., 0] = np.maximum(out[..., 0], gg); out[..., 2] = np.maximum(out[..., 2], gz)
-    out[..., 1] = np.where(okg & ((gg > 0) | (gz > 0)), 0.95 - 0.7 * np.clip(tt, 0, 1), out[..., 1])
-    print('gauge', 'left' if left else 'right', 'arc', int(arc.sum()), 'px, span', round(math.degrees(span)), 'deg')
+    gs = np.where(okg & ((gg > 0) | (gz > 0)), 0.95 - 0.7 * np.clip(tt, 0, 1), -1)
+    GAUGE = (gg, gz, gs)
+    print('gauge left: arc', int(arc.sum()), 'px, span', round(math.degrees(span)), 'deg')
+# the right gauge is the left one's mirror image (their arcs and ticks match, 3 px apart; only the labels differ, and they
+# touch its arc, which threw its own rays): the left one's, flipped
+if GAUGE:
+    for k, (gg, gz, gs) in enumerate((GAUGE, tuple(np.roll(a[:, ::-1], -1, axis=1) for a in GAUGE))):
+        out[..., 0] = np.maximum(out[..., 0], gg); out[..., 2] = np.maximum(out[..., 2], gz)
+        out[..., 1] = np.where(gs >= 0, gs, out[..., 1])
 # kept at half that (480 x 180, sampled bilinear: everything in it is soft): the renderer's pixel memory is shared by every
 # app on the cluster (16 MiB, each picture counted twice); 0.35 MB here, as the mask
 img = cv2.resize((np.clip(out, 0, 1) * 255).round().astype(np.uint8), (480, 180), interpolation=cv2.INTER_AREA)
