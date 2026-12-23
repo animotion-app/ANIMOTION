@@ -335,6 +335,9 @@ const SC = require('./showcase');                    // the Showcase theme: the 
 const optional = (m) => { try { return require(m); } catch (e) { return {}; } };
 const { OemPicture } = optional('./oem_picture');   // that picture in the middle of BMW's own dash (theme off)
 const { OemTint, hueRgb, PRESETS: OEM_PRESETS } = optional('./oem_tint');
+// the collector after each theme built and past 120 MB (mem_tidy.js: the car stops the app past 192 MB); one per process
+const { MemTidy } = optional('./mem_tidy');
+let memTidy = null;
 const { TintCustom } = optional('./oem_tint_custom');
 const { OemMenu } = optional('./oem_menu');
 const { HudMRev } = optional('./hud_mrev');        // BMW's own HUD in Sport Plus: an M style rev counter of ours over it          // BMW's own cluster in a colour: our right-hand menu in place of BMW's, BC steps it         // BMW's own dash in a colour (theme off, the BMW colour wheel)
@@ -510,6 +513,7 @@ const CB_BS = { bssky: true, bsaura: true };
 const DECOR_TYPES = { marioghost: true, bsaura: true, gbcheat: true, gbstorm: true, gbsfx: true };
 const LEVEL_NAME = ['full', 'light', 'still'];
 const PROVE_MS = Number(process.env.ANIMOTION_PROVE_MS) || 10 * 60000;   // cautious start: how long a theme runs without trouble before it goes full
+const MEM_STOP_MB = Number(process.env.ANIMOTION_MEM_STOP_MB) || 180;   // an orderly exit at or past this: the car's memory threshold (192 MB), not a crash (theme guard)
 // slow-moving backgrounds (1.9.21, the owner Dec 10 2026: lighter on weaker cars). With "Slower background motion" on,
 // these follow a second clock sent on every other tick of the theme clock (evenly, so no judder): in Lighter (30 a second)
 // they move at 15. In Low power, or a theme stepped down to light (20 a second), only the gentlest (SLOW_LOW) slow, to 10:
@@ -996,7 +1000,11 @@ class HudApp {
         this.liveFile = path.join(ctx.dataDir || '.', 'theme_live.json');
         try {
             const lv = JSON.parse(fs.readFileSync(this.liveFile, 'utf8'));
-            if (lv && lv.name && lv.name !== 'off' && lv.target === this.target) {
+            if (lv && lv.name && lv.name !== 'off' && lv.target === this.target && lv.stopMb >= MEM_STOP_MB) {
+                // the car stopped the app at its memory threshold while the theme was new (the owner's log, Dec 23 2026:
+                // themes picked one after another, "exit code 0 rss=224MB"): not the cluster, so the theme stays as it is
+                this.log.info('theme guard: the app was stopped at ' + lv.stopMb + ' MB (the car\'s memory limit) while ' + lv.name + ' was new: not a crash, ' + lv.name + ' stays as it is');
+            } else if (lv && lv.name && lv.name !== 'off' && lv.target === this.target) {
                 this.log.warn('theme guard: ' + lv.name + ' was just showing when the app last stopped (the cluster may have crashed)');
                 this._stepDown(lv.name, true);
                 this.guardRest = lv.name;
@@ -1004,6 +1012,14 @@ class HudApp {
             }
         } catch (e) { /* none: a clean stop */ }
         try { fs.unlinkSync(this.liveFile); } catch (e) { /* none */ }
+        // an orderly stop past the car's memory threshold with a new theme up: said in its marker, so the next start
+        // doesn't take it for a crash of the cluster (a crash that takes the app down runs no exit handler)
+        if (this.target === 'panel') process.on('exit', (code) => {
+            const mb = Math.round(process.memoryUsage().rss / 1048576);
+            if (code !== 0 || mb < MEM_STOP_MB) return;
+            try { const lv = JSON.parse(fs.readFileSync(this.liveFile, 'utf8')); lv.stopMb = mb; fs.writeFileSync(this.liveFile, JSON.stringify(lv)); } catch (e) { /* no new theme up */ }
+        });
+        if (!memTidy && MemTidy) memTidy = new MemTidy(this.log);
         this.slotPicks = {};             // { layout: { slot id: sensor id } }: the readout slots' picks (page.js Readouts)
         try { this.slotPicks = JSON.parse(fs.readFileSync(this.slotsFile, 'utf8')) || {}; } catch (e) { /* none yet */ }
         this.layoutSlots = [];           // the active layout's "slots"
@@ -4075,6 +4091,7 @@ class HudApp {
     _rebuild() {
         this._guard('rebuild', () => this._rebuildInner());
         this._status();
+        if (memTidy) memTidy.soon((this.target === 'panel' ? 'the cluster' : 'the HUD') + ' built (' + (this.activeName || this._layoutName()) + ')');
     }
 
     _rebuildInner() {
