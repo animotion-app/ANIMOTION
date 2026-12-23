@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Dec 23 2026
+
+- **Phone page: the Dash colour tab for everyone (DASH_OPEN true), with the 1.9.116 release to own-pack.** The owner, Dec 23: "Yes goahead with the merge into own pack". The car app that takes a dash mask (1.9.111+) goes to own-pack with it, so the ?dash link is no longer needed.
+
 ## Dec 22 2026
 
 - **ANIMOTION 1.9.116: BMW colour "Presets" (M fade and five more), last in the row (testing).** The owner, Dec 22: "renam m fade to presets move this tab to the end and add the made as a preset clickable and create more presets of colour scheme you think look good and name them all create 5", then "add m fade as one of the present". The style chips are now One colour, Hue, Presets (its value stays 'mfade', so a car set to M fade keeps it). Under Presets, six chips with each preset's three colours: M fade (as before), M stripes (light blue, blue, red), Ice (white to deep blue), Sunset (amber, pink, violet), Aurora (green, teal, violet), Toxic (lime to emerald). New setting oemPreset (default mfade); new shared/oem_presets.js (the table, for oem_tint.js and page.js); the band and ticks take the preset's colours (fadeColours, fadeKey with the preset); the BC menu's accent is the preset's top colour (M fade's red as before); the tab's value reads "white · Sunset".

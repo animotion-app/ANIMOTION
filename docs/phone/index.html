@@ -525,7 +525,7 @@ if (!link) $('nolink').classList.remove('hide'); else {
   // BMW dash colour is the cluster's: the tab only with the cluster's link.
   // Until the car app that takes it (1.9.111+) is on own-pack, only with ?dash in the address (the owner's preview);
   // set DASH_OPEN true with that release.
-  var DASH_OPEN = false, dashPeek = /[?&]dash\b/.test(location.search);
+  var DASH_OPEN = true, dashPeek = /[?&]dash\b/.test(location.search);
   try { if (dashPeek) localStorage.setItem('ccdash', '1'); else dashPeek = localStorage.getItem('ccdash') === '1'; } catch (e) {}
   if (TARGET === 'cluster' && window.DashMask && (DASH_OPEN || dashPeek)) $('dashtab').classList.remove('hide');
   if (SIZES[TARGET].data) {   // no pictures for this app: only the developer card
