@@ -1,0 +1,5 @@
+# Left out of the source download (GitHub archive) the MGU Store fetches to build on the car: it stops past 64 MiB
+# (67108864 bytes, the owner's Store photo, Dec 18 2026). None of these is read by the build; they stay in the repo.
+art-src/ export-ignore
+docs/images/ export-ignore
+marketing/ export-ignore

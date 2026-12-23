@@ -334,7 +334,10 @@ const SC = require('./showcase');                    // the Showcase theme: the 
 // the cluster app's own (the HUD app's package may not hold them: loaded only if there, never at the cost of the app)
 const optional = (m) => { try { return require(m); } catch (e) { return {}; } };
 const { OemPicture } = optional('./oem_picture');   // that picture in the middle of BMW's own dash (theme off)
-const { OemTint, hueRgb } = optional('./oem_tint');         // BMW's own dash in a colour (theme off, the BMW colour wheel)
+const { OemTint, hueRgb, PRESETS: OEM_PRESETS } = optional('./oem_tint');
+const { TintCustom } = optional('./oem_tint_custom');
+const { OemMenu } = optional('./oem_menu');
+const { HudMRev } = optional('./hud_mrev');        // BMW's own HUD in Sport Plus: an M style rev counter of ours over it          // BMW's own cluster in a colour: our right-hand menu in place of BMW's, BC steps it         // BMW's own dash in a colour (theme off, the BMW colour wheel)
 const { ClusterFx } = optional('./cluster_fx');
 const memProbe = optional('./mem_probe');                  // "Measure cluster memory": cluster-render's pixel memory, measured (1.9.40)             // the themes' welcome and goodbye, the weather in the theme (1.7.0)
 const { Weather } = optional('./weather');                  // the weather where the car is (MET Norway)
@@ -874,17 +877,44 @@ class HudApp {
             parked: () => this._parkedNow(),
             overMap: () => this.setting('oemOverMap') === true,
         }) : null;
+        // the owner's own mask from a photo of their dash (the phone page's Dash colour tab, oem_tint_custom.js): other scales
+        this.tintCustom = this.target === 'panel' && OemTint && TintCustom && ctx.settings.item('oemTint') ? new TintCustom(ctx.dataDir, this.log) : null;
         this.tint = this.target === 'panel' && OemTint && ctx.settings.item('oemTint') ? new OemTint({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
-            hue: () => { const v = this.setting('oemTint'); return isNum(v) ? v : -1; },
+            custom: () => this.tintCustom && this.tintCustom.get(),
+            customVersion: () => this.tintCustom ? this.tintCustom.version : 0,
+            // the M fade style alone (no colour picked) draws on BMW's white: 360
+            hue: () => { const v = this.setting('oemTint'); return isNum(v) && v >= 0 ? v : this._oemStyle() !== 'plain' ? 360 : -1; },
+            style: () => this._oemStyle(),
+            // the Hue style's two colours: at each dial's 0, at its top (Dec 22 2026)
+            fade: () => [this._hueSetting('oemFadeA', 180), this._hueSetting('oemFadeB', 285)],
+            // the Presets style's pick (oemPreset: M fade, M stripes, Ice, Sunset, Aurora, Toxic; Dec 22 2026)
+            preset: () => this._oemPreset(),
             wanted: () => this.activeName === 'off' && !this.vehHeld && !this.guardHit && !this.waitPick && !this.layouts.has('oemcolor'),      // the oemcolor layout redraws BMW's dials in the colour instead
             values: () => {
                 const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpmRaw = this._raw('rpm'), red = this.setting('redline') || 7000;
                 const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw;
                 const fuel = this._raw('fuel'), oil = this._raw('oil');
-                return [isNum(kmh) ? (us ? kmh * 0.621371 / 200 : kmh / 300) : 0, isNum(rpm) ? rpm / 8000 : 0, red / 8000,
+                // the owner's own dash: its speedo's top number (in the car's units) and its rev counter's (thousands)
+                const cu = this.tintCustom && this.tintCustom.get(), sTop = cu ? cu.speedTop : (us ? 200 : 300), rTop = cu ? cu.revTop * 1000 : 8000;
+                return [isNum(kmh) ? (us ? kmh * 0.621371 : kmh) / sTop : 0, isNum(rpm) ? rpm / rTop : 0, red / rTop,
                     isNum(fuel) ? fuel / 100 : -1, isNum(oil) ? (oil - 50) / 100 : -1];
             },
+        }) : null;
+        // BMW's own cluster in a colour: BMW takes its right-hand menu away, so ours goes in its place (oem_menu.js, the owner, Dec 18 2026)
+        this.menu = this.tint && OemMenu ? new OemMenu({
+            id: ctx.spec.id, socketPath: this.socketPath, log: this.log, dataDir: ctx.dataDir,
+            wanted: () => this._menuWanted(),
+            state: () => this._menuState(),
+            g: () => { const S = this._gSigns(null), lat = this._raw('gLat'), lon = this._raw('gLong'); return isNum(lat) && isNum(lon) ? [S[0] * lat, S[1] * lon] : null; },
+        }) : null;
+        // BMW's own HUD in Sport Plus: our M style rev counter right of BMW's own items (hud_mrev.js, the owner, Dec 18 2026)
+        this.mrev = this.target === 'hud' && HudMRev ? new HudMRev({
+            id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
+            // Waze's map on the HUD at its full size (the owner, Dec 18 2026: "remove our waze window i prefer the full waze
+            // on the hud"): the counter steps aside while the map shows
+            wanted: () => this._ownHud() && this.driveMode === 'sport' && this.driveVariant === 'plus' && !(this.wzHud && this.wzHud.showing()),
+            values: () => ({ rpm: isNum(this.rpmF) ? this.rpmF : this._raw('rpm'), redline: this.setting('redline') || 7000, shiftBefore: this.setting('shiftBefore') || 0 }),
         }) : null;
         // the welcome and goodbye animations and the weather in the theme (cluster_fx.js: its own connection, its own layers)
         this.weatherSrc = this.target === 'panel' && Weather && ctx.settings.item('weather') ? new Weather({
@@ -1133,6 +1163,11 @@ class HudApp {
         if ((this.setting('wazeShow') !== false) !== on) { this.wzShowSync = true; this.ctx.settings.set('wazeShow', on); this.wzShowSync = false; }
     }
     /** The window's size and the rooms for our layout, from the setting (big unless small). */
+    /** BMW's own HUD shows, ours on it (the rev counter): the HUD's layout off, nobody else holding it. */
+    _ownHud() {
+        return this.target === 'hud' && this.activeName === 'off' && !this.vehHeld && !this.guardHit && !(this.screen && this.screen.yielded)
+            && !this.claimBy && !this.mergedYield && this.size[0] === 800 && this.size[1] === 480;
+    }
     _wzSize() {
         const z = WZ_HUD.sizes[this.setting('wazeOnHud') === 'small' ? 'small' : 'big'];
         return this.wzBand && z.sport ? z.sport : z;                 // a Sport layout's rev bar above the window
@@ -1881,6 +1916,8 @@ class HudApp {
         this.tickTimer = setInterval(() => this._guard('tick', () => this._tick()), TICK_MS);
         if (this.oem) this._guard('oem picture', () => this.oem.start());
         if (this.tint) this._guard('bmw colour', () => this.tint.start());
+        if (this.menu) this._guard('bmw menu', () => this.menu.start());
+        if (this.mrev) this._guard('hud rev counter', () => this.mrev.start());
         // Auto theme: check for sunrise / sunset once a minute; the status line too
         this.themeTimer = setInterval(() => this._guard('theme check', () => {
             if (this._themeName() !== this.themeName || this._nightDim() !== this.nightOn || this._hudHoliday() !== (this.hudHoliday || null) ||
@@ -2156,6 +2193,8 @@ class HudApp {
         this.vstate.stop();
         if (this.oem) this._guard('oem picture stop', () => this.oem.stop());
         if (this.tint) this._guard('bmw colour stop', () => this.tint.stop());
+        if (this.menu) this._guard('bmw menu stop', () => this.menu.stop());
+        if (this.mrev) this._guard('hud rev counter stop', () => this.mrev.stop());
         this.stallTimers.forEach((t) => clearTimeout(t)); this.stallTimers.clear();
         if (this.popupWatch) this._guard('pop-up watch stop', () => this.popupWatch.stop());
         if (this.relay) this._guard('relay stop', () => this.relay.stop());
@@ -2854,7 +2893,7 @@ class HudApp {
         if (this.activeName === 'off' && this.waitPick) return this.label + ' off: BMW\'s own cluster shows until you start the themes (the welcome on this screen)';
         if (this.activeName === 'off' && this.guardRest) return this.label + ' off: the cluster restarted while ' + this._layoutLabel(this.guardRest) + " showed, so BMW's own cluster shows for the rest of this drive; it comes back lighter next drive, or pick a theme to try now";
         if (this.activeName === 'off' && this.guardHit) return this.label + ' off: ' + this._layoutLabel(this.guardHit) + " made the cluster restart, so BMW's own " + what + ' shows; pick it again to try it again';
-        if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows' + (this.oem && this.oem.info() ? '; ' + this.oem.info() : '') + (this.tint && this.tint.info() ? '; ' + this.tint.info() : '');
+        if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows' + (this.oem && this.oem.info() ? '; ' + this.oem.info() : '') + (this.tint && this.tint.info() ? '; ' + this.tint.info() : '') + (this.menu && this.menu.info() ? '; ' + this.menu.info() : '') + (this.mrev && this.mrev.info() ? '; ' + this.mrev.info() : '');
         const fxNote = this.fx && this.fx.info() ? '; ' + this.fx.info() : '';
         const name = this._layoutLabel(this.activeName);
         const d = this.car.data();
@@ -3177,12 +3216,65 @@ class HudApp {
      * Three quick presses (each within BC_CLICK_MS of the last) turn Waze's map on the HUD on or off (the owner, Dec 13 2026),
      * so one press waits BC_CLICK_MS before it opens or closes the window; two quick presses do nothing.
      */
+    /**
+     * Our right-hand menu is wanted: BMW's own cluster with BMW colour on (the colour's own conditions), and the colour
+     * really drawing: on a cluster-render with no render state (the colour can't be drawn) BMW keeps its own menu.
+     */
+    _menuWanted() {
+        const h = this.setting('oemTint'), ts = this.tint && this.tint.state;
+        return this.activeName === 'off' && ((isNum(h) && h >= 0) || this._oemStyle() !== 'plain') && (ts === 'showing' || ts === 'waiting')
+            && !this.vehHeld && !this.guardHit && !this.waitPick && !this.layouts.has('oemcolor');
+    }
+    /** What the menu's pages show (oem_menu_paint.js), rounded to what they draw, so it repaints only on a change. */
+    _menuState() {
+        const r1 = (v) => (isNum(v) ? Math.round(v * 10) / 10 : null), r0 = (v) => (isNum(v) ? Math.round(v) : null);
+        const page = this.menu ? this.menu.page : '';
+        const h = this.setting('oemTint');
+        // the menu's accent: the colour picked; with the M fade alone, its red
+        const st0 = this._oemStyle();
+        const c = isNum(h) && h >= 0 && h < 360 && hueRgb ? hueRgb(h) : st0 === 'mfade' ? this._presetAccent() : st0 === 'hue' && hueRgb ? hueRgb(this._hueSetting('oemFadeB', 285)) : [1, 1, 1];
+        const st = { accent: c.map((v) => Math.round(v * 255)), units: { temp: this._us('temp') ? 'F' : 'C', pressure: this._us('pressure') ? 'psi' : 'bar' } };
+        if (page === 'media') {
+            const m = this.media, e = this._mediaElapsed();
+            st.media = this._mediaOn() ? { title: m.title, artist: m.artist, elapsed: e === null ? null : Math.floor(e), total: m.total || 0 } : {};
+        } else if (page === 'gear') {
+            const d = this.car.data();
+            st.gear = d.stage === 'P' || d.stage === 'R' || d.stage === 'N' ? { letter: d.stage }
+                : { num: isNum(d.gear) && d.gear > 0 ? d.gear : null, prog: d.stage === 'D' ? this._program(d) : '' };
+        } else if (page === 'oilboost') { st.oil = r0(this._raw('oil')); st.boost = isNum(this._raw('boost')) ? Math.round(this._raw('boost') * 50) / 50 : null; }
+        else if (page === 'mode') st.setup = this._setup();
+        else if (page === 'temps') { st.oil = r0(this._raw('oil')); st.coolant = r0(this._raw('coolant')); st.ambient = r1(this._raw('ambient')); }
+        else if (page === 'tyres') {
+            st.tyres = { p: {}, t: {} };
+            ['FL', 'FR', 'RL', 'RR'].forEach((k) => { st.tyres.p[k] = r1(this._tyre('p', k)); st.tyres.t[k] = r0(this._tyre('t', k)); });
+        }
+        return st;
+    }
     _bc(sig, v) {
         let n = v;
         if (v && typeof v === 'object') n = Object.keys(v).map((k) => v[k]).filter((x) => typeof x === 'number')[0];
         if (typeof n !== 'number' || this.target !== 'panel') return;
-        // BMW's own cluster (with or without its colour or picture): BC does what BMW's does, nothing of ours (the owner, Dec 9 2026)
-        if (this.activeName === 'off') { this.bcSig = {}; clearTimeout(this.bcTimer); clearTimeout(this.bcClickTimer); this.bcDownAt = 0; this.bcCount = 0; return; }
+        // BMW's own cluster: BC does what BMW's does, nothing of ours (the owner, Dec 9 2026); but with BMW colour on BMW's
+        // right-hand menu is gone and ours is there instead (oem_menu.js): each short press steps it (the owner, Dec 18 2026).
+        // No three presses here any more (1.9.114, the owner, Dec 21 2026: "the our waze window in the huds doesnt contain
+        // the waze anymore we need to revert this change i only asked for no waze window on bmw own hud"): 1.9.108's three
+        // presses on BMW's own cluster turned Waze's map on the HUD off in Waze's own app, and stepping the menu three times
+        // quickly did it too; the map stayed off, so our themes' HUD window came up empty. Three presses work in our themes
+        if (this.activeName === 'off') {
+            clearTimeout(this.bcTimer); clearTimeout(this.bcClickTimer); this.bcCount = 0;
+            if (!this.menu || !this.menu.active()) { this.bcSig = {}; this.bcDownAt = 0; return; }
+            if (!this.bcSig) this.bcSig = {};
+            const was0 = Object.keys(this.bcSig).some((k) => this.bcSig[k]);
+            this.bcSig[sig] = (n & 0x40) !== 0;
+            const down0 = Object.keys(this.bcSig).some((k) => this.bcSig[k]);
+            if (down0 === was0) return;
+            const t0 = Date.now();
+            if (down0) { if (!(this.bcUpAt && t0 - this.bcUpAt < 150)) this.bcDownAt = t0; return; }   // < 150 ms after a release: a bounce
+            this.bcUpAt = t0;
+            if (this.bcDownAt && t0 - this.bcDownAt < BC_HOLD_MS) this._guard('BC menu', () => this.menu.next());
+            this.bcDownAt = 0;
+            return;
+        }
         if (!this.bcSig) this.bcSig = {};
         const was = Object.keys(this.bcSig).some((k) => this.bcSig[k]);
         this.bcSig[sig] = (n & 0x40) !== 0;
@@ -5164,9 +5256,16 @@ class HudApp {
         if (kind !== 'clear') { const d = this.car.data(); this.log.info('phone upload (' + kind + '): speed ' + d.speed + ' km/h, gear ' + (d.stage || 'not known') + ', parked check ' + (this._parkedSlow() ? 'passes' : 'fails')); }
         if (kind === 'pic') { if (!this.shows.savePicture(buf)) return 'The picture is the wrong size: update the phone page'; this._hudShowcase(true); return null; }
         if (kind === 'clip') { if (typeof buf !== 'string') return 'Broken clip'; if (!this.shows.takeClip(buf)) return 'The clip is the wrong size: update the phone page'; this._hudShowcase(true); return null; }
+        if (kind === 'dashmask') {
+            // the phone page's Dash colour tab: a mask from the owner's photo of their own dash (oem_tint_custom.js)
+            if (!this.tintCustom) return 'BMW dash colour is on the cluster: scan the cluster\'s code (Phone tab, Cluster)';
+            if (!Buffer.isBuffer(buf)) return 'Broken upload';
+            return this.tintCustom.save(buf, h);
+        }
         if (kind === 'clear') {
-            // the phone's Remove buttons: the picture or the clip
+            // the phone's Remove buttons: the picture or the clip; Dash colour's "Back to the standard mask"
             const what = h && h.what;
+            if (what === 'dashmask') { if (!this.tintCustom) return 'BMW dash colour is on the cluster: scan the cluster\'s code (Phone tab, Cluster)'; this.tintCustom.clear(); return null; }
             if (what === 'pic' || what === 'clip') {
                 this.shows.clear(what === 'pic' ? 'picture' : 'clip');
                 if (!this.shows.hasPicture() && !this.shows.hasClip()) this._hudShowcase(false);
@@ -5367,6 +5466,15 @@ class HudApp {
         return !!g && Math.abs(carX - g.to[3]) > travel / 2;
     }
 
+    /** BMW dash colour's style: 'plain' (one colour), 'mfade' (red to yellow on the dials, oem_style_map.js) or 'hue' (the same
+     * with the owner's two colours, oemFadeA and oemFadeB). */
+    _oemStyle() { const v = this.setting('oemStyle'); return v === 'mfade' || v === 'hue' ? v : 'plain'; }
+    /** The Presets style's pick (oemPreset), M fade when unknown. */
+    _oemPreset() { const v = this.setting('oemPreset'), P = OEM_PRESETS; return P && P[v] ? v : 'mfade'; }
+    /** The menu's accent with a preset: its top colour (M fade: its red, as before). */
+    _presetAccent() { const k = this._oemPreset(), P = OEM_PRESETS; return k === 'mfade' || !P ? [1, 0.3, 0.16] : P[k].t2; }
+    /** A hue setting (0..345), or d. */
+    _hueSetting(k, d) { const v = this.setting(k); return isNum(v) && v >= 0 && v < 360 ? v : d; }
     /** The BMW colour picked (oemTint, a hue 0..359) as rgb 0..1, or null for BMW's own white. */
     _oemRgb() {
         const h = this.setting('oemTint');
