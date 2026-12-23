@@ -1,0 +1,125 @@
+'use strict';
+/**
+ * oem_menu.js - our right-hand menu on BMW's own cluster while BMW colour is on (the owner, Dec 18 2026).
+ *
+ * Any layer of ours on the cluster makes BMW take its own right-hand menu off screen (the media widget, slot 0x200), so
+ * with BMW colour on (oem_tint.js) that menu was gone. This puts one of ours in its place (oem_menu_paint.js: BMW's own
+ * pages, in BMW's places): a short press of the BC button steps to the next page (hud.js _bc), as BMW's own does; the
+ * page is kept (oem_menu.json in the data folder). Without the colour BMW's own menu and BC are left alone.
+ *
+ * Two image layers on a connection of its own (<app id>_menu): the page (repainted only when what it shows changes, and
+ * only the rows and columns that changed are sent), and the g-meter's dot, moved rather than repainted.
+ * Plain Node 8 (the car's 8.16.2).
+ */
+const fs = require('fs');
+const path = require('path');
+const { ClusterRender } = require('./cluster_render_client');
+const P = require('./oem_menu_paint');
+
+const TICK_MS = 100;
+
+class OemMenu {
+    /** opts: { id, socketPath, log, dataDir, wanted () => bool, state () => paint state, g () => [x, y] drawn g or null } */
+    constructor(opts) {
+        this.o = opts;
+        this.log = opts.log;
+        this.c = null;
+        this.img = 0;
+        this.dotRef = 0;
+        this.prev = null;
+        this.key = '';
+        this.dotAt = '';
+        this.t = null;
+        this.file = path.join(opts.dataDir || '.', 'oem_menu.json');
+        this.page = 'media';
+        try { const p = JSON.parse(fs.readFileSync(this.file, 'utf8')).page; if (P.PAGES.indexOf(p) >= 0) this.page = p; } catch (e) { /* first run */ }
+    }
+    start() { if (!this.t) this.t = setInterval(() => this._guard(() => this.tick()), TICK_MS); this.tick(); }
+    stop() { clearInterval(this.t); this.t = null; this._off(); }
+    _guard(f) { try { f(); } catch (e) { this.log.warn('bmw menu: ' + (e && e.message)); } }
+    /** The menu is on the cluster (BC steps its pages). */
+    active() { return !!this.c; }
+    info() { return this.c ? 'right-hand menu: ' + this.page : ''; }
+    /** BC: the next page. */
+    next() {
+        this.page = P.PAGES[(P.PAGES.indexOf(this.page) + 1) % P.PAGES.length];
+        this.log.info('bmw menu: page ' + this.page);
+        try { fs.writeFileSync(this.file, JSON.stringify({ page: this.page })); } catch (e) { this.log.warn('bmw menu: page not kept: ' + e.message); }
+        this.key = '';
+        this.tick();
+    }
+    tick() {
+        if (!this.o.wanted()) { this._off(); return; }
+        if (!this.c) {
+            this.c = new ClusterRender(this.o.id + '_menu', this.o.socketPath);
+            // after a reconnect the client makes both layers again itself, with their pixels: making them again here too left
+            // a copy frozen on the page it showed (1.9.110: the owner's photo, Dec 19 13:04, the gear page under the g page)
+            this.c.on('ready', () => this.tick());
+            this.c.connect();
+            this.log.info('bmw menu: on (page ' + this.page + ')');
+            return;
+        }
+        if (!this.c.ready) return;
+        if (!this.img) {
+            this.img = this.c.image({ target: 'panel', klass: 'overlay', z: 60, x: P.PANEL_X, y: P.PANEL_Y, w: P.W, h: P.H, iw: P.W, ih: P.H });
+            this.dotRef = this.c.image({ target: 'panel', klass: 'overlay', z: 61, x: P.PANEL_X, y: P.PANEL_Y, w: P.G.dot, h: P.G.dot, iw: P.G.dot, ih: P.G.dot, visible: false });
+            if (!this.img) { this.log.warn('bmw menu: layer refused'); return; }
+            if (this.dotRef) this.c.pixels(this.dotRef, null, P.dot());
+            this.prev = null; this.key = ''; this.dotAt = '';
+        }
+        const st = this.o.state();
+        const key = this.page + '|' + JSON.stringify(st);
+        if (key !== this.key) {
+            this.key = key;
+            this._send(P.paint(this.page, st));
+        }
+        this._dot();
+    }
+    /** The page's pixels: only the box round what changed since the last (all of it the first time). */
+    _send(buf) {
+        const prev = this.prev;
+        this.prev = buf;
+        if (!prev) { this.c.pixels(this.img, null, buf); return; }
+        let x0 = P.W, y0 = P.H, x1 = -1, y1 = -1;
+        for (let y = 0; y < P.H; y++) {
+            const row = y * P.W * 4;
+            if (buf.compare(prev, row, row + P.W * 4, row, row + P.W * 4) === 0) continue;
+            if (y < y0) y0 = y;
+            y1 = y;
+            for (let x = 0; x < P.W; x++) {
+                const i = row + x * 4;
+                if (buf[i] !== prev[i] || buf[i + 1] !== prev[i + 1] || buf[i + 2] !== prev[i + 2] || buf[i + 3] !== prev[i + 3]) {
+                    if (x < x0) x0 = x;
+                    if (x > x1) x1 = x;
+                }
+            }
+        }
+        if (y1 < 0) return;
+        const w = x1 - x0 + 1, h = y1 - y0 + 1, px = Buffer.alloc(w * h * 4);
+        for (let y = 0; y < h; y++) buf.copy(px, y * w * 4, ((y0 + y) * P.W + x0) * 4, ((y0 + y) * P.W + x1 + 1) * 4);
+        this.c.pixels(this.img, [{ x: x0, y: y0, w, h }], px);
+    }
+    /** The g-meter's dot: shown on the g page, moved with the g (to the 1.2 g ring at most). */
+    _dot() {
+        if (!this.dotRef) return;
+        const g = this.page === 'g' ? this.o.g() : null;
+        let at = 'hidden', x = 0, y = 0;
+        if (g) {
+            let gx = g[0], gy = g[1];
+            const n = Math.hypot(gx, gy);
+            if (n > 1.25) { gx *= 1.25 / n; gy *= 1.25 / n; }
+            x = Math.round(P.PANEL_X + P.G.cx + gx * P.G.pxPerG - P.G.dot / 2);
+            y = Math.round(P.PANEL_Y + P.G.cy + gy * P.G.pxPerG - P.G.dot / 2);
+            at = x + ',' + y;
+        }
+        if (at === this.dotAt) return;
+        this.dotAt = at;
+        this.c.set(this.dotRef, g ? { visible: true, x, y } : { visible: false });
+    }
+    _off() {
+        if (this.c) { try { this.c.close(); } catch (e) { /* gone */ } this.log.info('bmw menu: off'); }
+        this.c = null; this.img = 0; this.dotRef = 0; this.prev = null; this.key = ''; this.dotAt = '';
+    }
+}
+
+module.exports = { OemMenu };
