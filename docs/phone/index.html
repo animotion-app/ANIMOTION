@@ -425,17 +425,21 @@ $('dreset').onclick = function () {
 $('dnreset').onclick = function () {
   if (!DASH.fl) return;
   DASH.manual = false; DASH.marking = null; $('dtap').textContent = 'Mark the numbers';
-  dashNumbers(); dashPreview();
+  dashNumbers(); dashMask(); dashPreview();
 };
 // the flattened photo, the mask and the numbers (numbers again only when the photo moved)
+// the mask, every number (found or tapped) covered whole
+function dashMask() {
+  DASH.mask = DashMask.makeMask(DASH.fl, +$('dlev').value, DashMask.numberBoxes(DASH.fl, DASH.marks || [], window.DASH_REF, [DASH.speed, DASH.rev]));
+}
 function dashMake(numbers) {
   if (!DASH.img || !DASH.corners) return;
   dashSay('Making the mask...', 'dim');
   later(function () {
     DASH.fl = DashMask.flatten(DASH.img, DASH.corners, 1);
     DASH.half = DashMask.flatten(DASH.img, DASH.corners, 0.5);
-    DASH.mask = DashMask.makeMask(DASH.fl, +$('dlev').value);
     if (numbers) { DASH.marks = DashMask.numberMarks(DASH.fl, window.DASH_REF); if (!DASH.manual) dashNumbers(); }
+    dashMask();
     $('dres').classList.remove('hide'); dashPreview();
   });
 }
@@ -475,15 +479,15 @@ function dashPreview() {
     cx.beginPath(); cx.arc(q[0] * s, q[1] * s, i === 0 || i === p.length - 1 ? 7 : 5, 0, 7); cx.fillStyle = i === 0 || i === p.length - 1 ? '#ffd23a' : '#3aa0ff'; cx.fill(); cx.lineWidth = 2; cx.strokeStyle = '#000'; cx.stroke(); }); });
 
 }
-$('dlev').oninput = function () { if (!DASH.fl) return; clearTimeout(dashMake.t); dashMake.t = setTimeout(function () { DASH.mask = DashMask.makeMask(DASH.fl, +$('dlev').value); dashPreview(); }, 150); };
+$('dlev').oninput = function () { if (!DASH.fl) return; clearTimeout(dashMake.t); dashMake.t = setTimeout(function () { dashMask(); dashPreview(); }, 150); };
 $('dhue').oninput = dashPreview;
 // marking: every number on the speedo from 0 up, then every number on the rev counter
 $('dtap').onclick = function () {
   if (!DASH.fl) return;
   if (!DASH.marking) { DASH.marking = 'speed'; DASH.manual = true; DASH.speed = []; DASH.rev = null; $('dtap').textContent = 'Done with the speedo'; $('dnum').textContent = 'Tap every number on the speedo (left), from 0 up'; dashSay('Tap every number on the speedo (left dial), from 0 up to the top one', 'dim'); }
-  else if (DASH.marking === 'speed' && dashPower()) { DASH.marking = null; $('dtap').textContent = 'Mark the numbers'; if (DASH.speed.length < 3) DASH.speed = null; DASH.rev = null; dashCount(); }
+  else if (DASH.marking === 'speed' && dashPower()) { DASH.marking = null; $('dtap').textContent = 'Mark the numbers'; if (DASH.speed.length < 3) DASH.speed = null; DASH.rev = null; dashCount(); dashMask(); }
   else if (DASH.marking === 'speed') { DASH.marking = 'rev'; DASH.rev = []; $('dtap').textContent = 'Done with the rev counter'; $('dnum').textContent = 'Tap every number on the rev counter (right), from 0 up'; dashSay('Now every number on the rev counter (right dial), from 0 up', 'dim'); }
-  else { DASH.marking = null; $('dtap').textContent = 'Mark the numbers'; if (DASH.speed.length < 3 || DASH.rev.length < 3) { DASH.speed = DASH.speed.length >= 3 ? DASH.speed : null; DASH.rev = DASH.rev.length >= 3 ? DASH.rev : null; } dashCount(); }
+  else { DASH.marking = null; $('dtap').textContent = 'Mark the numbers'; if (DASH.speed.length < 3 || DASH.rev.length < 3) { DASH.speed = DASH.speed.length >= 3 ? DASH.speed : null; DASH.rev = DASH.rev.length >= 3 ? DASH.rev : null; } dashCount(); dashMask(); }
   dashPreview();
 };
 dpv.addEventListener('click', function (e) {
@@ -506,11 +510,11 @@ $('dsend').onclick = function () {
   var sp = path(DASH.speed, sv, 'speedo'); if (!sp) return;
   var st = sv[sv.length - 1];
   if (!(st >= 40 && st <= 400)) return say('The speedo\'s top number should be 40 to 400', 'bad');
-  if (dashPower()) return send('dashmask', DASH.mask, { speed: sp, right: 'power', speedTop: st });
+  if (dashPower()) return send('dashmask', DASH.mask, { speed: sp, right: 'power', speedTop: st, pads: 1 });
   var rp = path(DASH.rev, rv, 'rev counter'); if (!rp) return;
   var rt = rv[rv.length - 1];
   if (!(rt >= 3 && rt <= 12)) return say('The rev counter\'s top number should be 3 to 12 (thousands)', 'bad');
-  send('dashmask', DASH.mask, { speed: sp, rev: rp, right: 'rev', speedTop: st, revTop: rt });
+  send('dashmask', DASH.mask, { speed: sp, rev: rp, right: 'rev', speedTop: st, revTop: rt, pads: 1 });
 };
 $('psend').onclick = function () { var px = picPixels(); if (!px) return say('Pick a picture first', 'bad'); send('pic', px); };
 $('vsend').onclick = function () { if (!vid.src || !vid.duration) return say('Pick a video first', 'bad'); busy(true);

@@ -37,6 +37,10 @@ uniform sampler2D u_tmask;
 uniform vec4 u_tcol;
 uniform vec4 u_nd1;
 uniform vec4 u_nd2;
+uniform vec4 u_n1a;
+uniform vec4 u_n1b;
+uniform vec4 u_n2a;
+uniform vec4 u_n2b;
 // the needle's keep-clear strip: square at its inner end (nothing kept clear behind it), so the number the needle rests
 // by keeps its colour (the owner's photos, Dec 18 2026: the 0 mph and the 1 of the revs stayed white at rest)
 float seg(vec2 p, vec4 s) {
@@ -45,10 +49,20 @@ float seg(vec2 p, vec4 s) {
     if (t < 0.0) return 1e4;
     return length(pa - ba * min(t, 1.0));
 }
+// inside a number's box (centre, half size): the strip never cuts a number (the owner, Dec 24 2026: the 1 of the revs was
+// half white at idle, the 20 at 12 mph)
+float inBox(vec2 p, vec4 b) {
+    vec2 d = abs(p - b.xy) - b.zw;
+    return 1.0 - smoothstep(0.0, 3.0, max(d.x, d.y));
+}
 void main() {
     vec2 p = v_uv * vec2(${W.toFixed(1)}, ${LH.toFixed(1)});
     float m = texture2D(u_tmask, vec2(v_uv.x, v_uv.y * ${(LH / H).toFixed(6)})).r;
-    m *= smoothstep(13.0, 24.0, seg(p, u_nd1)) * smoothstep(13.0, 24.0, seg(p, u_nd2));
+    // each dial has its own half of the panel: its needle, and the two numbers the needle is between
+    float k = step(960.0, p.x);
+    float clear = smoothstep(13.0, 24.0, seg(p, mix(u_nd1, u_nd2, k)));
+    clear = max(clear, max(inBox(p, mix(u_n1a, u_n2a, k)), inBox(p, mix(u_n1b, u_n2b, k))));
+    m *= clear;
     gl_FragColor = vec4(mix(vec3(1.0), u_tcol.rgb, m * u_tcol.a), 1.0);
 }
 `;
@@ -132,6 +146,38 @@ function needleAt(pts, f, pivot) {
     return [x + nx * 26, y + ny * 26, x + nx * 120, y + ny * 120];      // from just past the number (1.9.108: was 20, round-ended)
 }
 const SPEED_MID = [600, 470], REV_MID = [1320, 470];
+const NO_BOX = [-9999, -9999, 1, 1];
+
+/**
+ * Each number's box on the panel ([centre x, centre y, half width, half height]) read off a mask: the coloured cells joined
+ * to the number's centre (its digits a cell or two apart), within a number's size. pad: how far past its strokes the mask
+ * colours a number (cells), taken off again.
+ */
+function numberBoxes(mask, pts, pad) {
+    const MW = MK.W, MH = MK.H, RX = 24, RY = 10, w = 2 * RX + 1;
+    return pts.map((q) => {
+        const cx = Math.round(q[1] / 2), cy = Math.round(q[2] / 2), seen = new Uint8Array(w * (2 * RY + 1)), st = [];
+        const on = (i, j) => { const x = cx + i, y = cy + j; return x >= 0 && x < MW && y >= 0 && y < MH && mask[y * MW + x] > 127; };
+        const push = (i, j) => { if (Math.abs(i) > RX || Math.abs(j) > RY) return; const k = (j + RY) * w + i + RX; if (!seen[k] && on(i, j)) { seen[k] = 1; st.push([i, j]); } };
+        for (let j = -4; j <= 4; j++) for (let i = -6; i <= 6; i++) push(i, j);
+        let x0 = 99, x1 = -99, y0 = 99, y1 = -99;
+        while (st.length) {
+            const c = st.pop();
+            x0 = Math.min(x0, c[0]); x1 = Math.max(x1, c[0]); y0 = Math.min(y0, c[1]); y1 = Math.max(y1, c[1]);
+            for (let j = -1; j <= 1; j++) for (let i = -3; i <= 3; i++) push(c[0] + i, c[1] + j);
+        }
+        if (x1 < x0) return NO_BOX;
+        x0 += pad; x1 -= pad; y0 += pad; y1 -= pad;
+        return [cx * 2 + x0 + x1 + 1, cy * 2 + y0 + y1 + 1, Math.max(4, x1 - x0 + 1), Math.max(4, y1 - y0 + 1)];
+    });
+}
+/** The two numbers a needle at `f` is between: their places in pts. */
+function between(pts, f) {
+    f = Math.max(0, Math.min(1, f));
+    let i = 1;
+    while (i < pts.length - 1 && pts[i][0] < f) i++;
+    return [i - 1, i];
+}
 
 /** The M fade map's pixels (RGBA for the asset), unpacked once. */
 let styleMapPx = null;
@@ -274,12 +320,31 @@ class OemTint {
         // don't drive it (a strip kept clear at the revs' place would wander over its lines)
         const n1 = needleAt(cu ? cu.speed : MK.SPEED, v[0] || 0, SPEED_MID).map(Math.round);
         const n2 = cu && !cu.rev ? [-9999, -9999, -9999, -9998] : needleAt(cu ? cu.rev : MK.REV, v[1] || 0, REV_MID).map(Math.round);
+        const b = this._boxes(cu), i1 = between(cu ? cu.speed : MK.SPEED, v[0] || 0), i2 = cu && !cu.rev ? null : between(cu ? cu.rev : MK.REV, v[1] || 0);
         const key = n1.join(',') + '|' + n2.join(',');
         if (!force && key === this.last) return;
         this.last = key;
         this.c.uniform(this.ref, 'u_nd1', n1, { type: 'vec4' });
         this.c.uniform(this.ref, 'u_nd2', n2, { type: 'vec4' });
+        const bk = i1[0] + ',' + (i2 ? i2[0] : -1) + ',' + this.boxVer;
+        if (force || bk !== this.lastBox) {
+            this.lastBox = bk;
+            this.c.uniform(this.ref, 'u_n1a', b.speed[i1[0]], { type: 'vec4' });
+            this.c.uniform(this.ref, 'u_n1b', b.speed[i1[1]], { type: 'vec4' });
+            this.c.uniform(this.ref, 'u_n2a', i2 ? b.rev[i2[0]] : NO_BOX, { type: 'vec4' });
+            this.c.uniform(this.ref, 'u_n2b', i2 ? b.rev[i2[1]] : NO_BOX, { type: 'vec4' });
+        }
         if (this.band) { this.c.uniform(this.band, 'u_nd1', n1, { type: 'vec4' }); this.c.uniform(this.band, 'u_nd2', n2, { type: 'vec4' }); }
+    }
+    /** The numbers' boxes on the mask in use, worked out once for each mask. */
+    _boxes(cu) {
+        const ver = this._customVer();
+        if (!this.box || this.boxVer !== ver) {
+            const m = cu ? cu.mask : maskPixels(), pad = cu ? cu.pad || 0 : 0;
+            this.box = { speed: numberBoxes(m, cu ? cu.speed : MK.SPEED, pad), rev: cu && !cu.rev ? null : numberBoxes(m, cu ? cu.rev : MK.REV, pad) };
+            this.boxVer = ver;
+        }
+        return this.box;
     }
     _custom() { try { return this.o.custom ? this.o.custom() : null; } catch (e) { return null; } }
     _customVer() { try { return this.o.customVersion ? this.o.customVersion() : 0; } catch (e) { return 0; } }
@@ -289,4 +354,4 @@ class OemTint {
     }
 }
 
-module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, BAND_FS, fadeColours, needleAt, maskPixels, styleMapPixels };
+module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, BAND_FS, fadeColours, needleAt, numberBoxes, between, maskPixels, styleMapPixels };

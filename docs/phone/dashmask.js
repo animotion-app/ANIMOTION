@@ -379,10 +379,57 @@
   }
 
   /**
-   * The mask (960 x 360, 0..255) from the flattened photo (full size). level: -1..1 from the owner's slider (more or less
-   * coloured), 0 = as found. As tools/gen_tint_mask.py: white, not coloured, then grown by 2 px and softened.
+   * The numbers to cover whole (1.9.122, the owner, Dec 24 2026: "it still misses some parts of the numbers"): boxes on the
+   * panel, [{ x, y, hx, hy }] centre and half sizes. The marks by BMW's rings (the dials' and the small gauges' numbers, not
+   * menus in the middle), and each number found or tapped (paths: lists of [x, y]), also where the mask is cut out (a
+   * diesel's 6 by the camera housing).
    */
-  function makeMask(fl, level) {
+  function numberBoxes(fl, marks, ref, paths) {
+    var ln = lines(ref), out = [];
+    function nearRing(x, y) {
+      var cx = Math.round(x / 2), cy = Math.round(y / 2);
+      for (var b = -50; b <= 50; b += 2) for (var a = -50; a <= 50; a++) { var X = cx + a, Y = cy + b; if (a * a + b * b <= 2500 && X >= 0 && X < MW && Y >= 0 && Y < MH && ln[Y * MW + X]) return true; }
+      return false;
+    }
+    marks.forEach(function (m) {
+      if (m.h < 16 || m.h > 44 || m.w > 100 || m.y > 640 || cutOut(m.x, m.y) || !nearRing(m.x, m.y)) return;
+      out.push({ x: m.x, y: m.y, hx: m.w / 2 + 3, hy: m.h / 2 + 3 });
+    });
+    (paths || []).forEach(function (p) { (p || []).forEach(function (q) {
+      if (out.some(function (b) { return Math.abs(b.x - q[0]) < b.hx && Math.abs(b.y - q[1]) < b.hy; })) return;
+      var bm = null; marks.forEach(function (m) { if (m.h <= 48 && m.w <= 100 && Math.abs(m.x - q[0]) < 20 && Math.abs(m.y - q[1]) < 14) bm = m; });
+      out.push(bm ? { x: bm.x, y: bm.y, hx: bm.w / 2 + 3, hy: bm.h / 2 + 3 } : { x: q[0], y: q[1], hx: 24, hy: 18 });
+    }); });
+    return out;
+  }
+  /** How far past its strokes a number's colour reaches (panel px): a line-up a little off in the car still covers it. */
+  var PAD = 7;
+  /** Each number's strokes picked out against what is round them (a faint one too), grown by PAD, its gaps filled: into m. */
+  function padNumbers(fl, m, boxes, level) {
+    var W = PW, H = PH;
+    boxes.forEach(function (b) {
+      var x0 = Math.max(0, Math.floor(b.x - b.hx)), x1 = Math.min(W - 1, Math.ceil(b.x + b.hx)), y0 = Math.max(0, Math.floor(b.y - b.hy)), y1 = Math.min(H - 1, Math.ceil(b.y + b.hy)), x, y, o, v = [];
+      for (y = y0; y <= y1; y++) for (x = x0; x <= x1; x++) v.push(fl.mn[y * W + x]);
+      v.sort(function (p, q) { return p - q; });
+      var bg = v[Math.floor(v.length * 0.25)], pk = v[Math.floor(v.length * 0.97)];
+      if (pk - bg < 40) return;                                          // nothing white there
+      var th = bg + (pk - bg) * (0.42 - (level || 0) * 0.12), g = PAD, X0 = Math.max(0, x0 - g - 2), X1 = Math.min(W - 1, x1 + g + 2), Y0 = Math.max(0, y0 - g - 2), Y1 = Math.min(H - 1, y1 + g + 2), w = X1 - X0 + 1, h = Y1 - Y0 + 1, d = new Uint8Array(w * h);
+      for (y = y0; y <= y1; y++) for (x = x0; x <= x1; x++) {
+        o = y * W + x; if (fl.mn[o] < th || fl.mx[o] - fl.mn[o] > 90) continue;
+        for (var j = -g; j <= g; j++) for (var i = -g; i <= g; i++) {
+          if (i * i + j * j > g * g + 1) continue; var xx = x + i - X0, yy = y + j - Y0; if (xx >= 0 && xx < w && yy >= 0 && yy < h) d[yy * w + xx] = 1;
+        }
+      }
+      for (y = 0; y < h; y++) for (x = 0; x < w; x++) if (d[y * w + x]) m[(y + Y0) * W + x + X0] = 1;
+    });
+  }
+
+  /**
+   * The mask (960 x 360, 0..255) from the flattened photo (full size). level: -1..1 from the owner's slider (more or less
+   * coloured), 0 = as found. As tools/gen_tint_mask.py: white, not coloured, then grown by 2 px and softened; the numbers
+   * (boxes: numberBoxes) covered whole.
+   */
+  function makeMask(fl, level, boxes) {
     if (fl.scale !== 1) throw new Error('makeMask needs the full-size panel');
     var top = whiteLevel(fl);
     // the built-in mask's numbers (108, 62) were for a photo whose white was ~240: in step with this photo's
@@ -395,6 +442,7 @@
       m[o] = wv;
     }
     m = maxFilter(m, W, H, 2);
+    if (boxes) padNumbers(fl, m, boxes, level);
     m = gauss(m, W, H, 1.6);
     var out = new Uint8Array(MW * MH);
     for (y = 0; y < MH; y++) for (x = 0; x < MW; x++) {
@@ -624,7 +672,7 @@
   }
 
   var api = { PW: PW, PH: PH, MW: MW, MH: MH, SPEED_MID: SPEED_MID, REV_MID: REV_MID, hoodY: hoodY, homography: homography, toPhoto: toPhoto,
-    map: map, outline: outline, guessCorners: guessCorners, flatten: flatten, makeMask: makeMask, whiteLevel: whiteLevel,
+    map: map, outline: outline, guessCorners: guessCorners, flatten: flatten, makeMask: makeMask, numberBoxes: numberBoxes, PAD: PAD, whiteLevel: whiteLevel,
     numberMarks: numberMarks, snapTap: snapTap, presetDial: presetDial, snap: snap, shapeGuess: shapeGuess, fitScore: fitScore, dialPath: dialPath, preview: preview, hueRgb: hueRgb, cutOut: cutOut };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DashMask = api;
 })(this);
