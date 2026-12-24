@@ -285,7 +285,7 @@ class Page {
         // left of it, the "Settings" button and the badges (ON THE CLUSTER, DEMO DATA), once in BMW's title bar (the owner, Dec 16
         // 2026: "move settings and on the cluster next to play demo"; the kit leaves BMW's bar clear: app.json "header": "bmw")
         let lx = x - (w ? 12 : 0);
-        const sw = cv.textWidth('Settings', 15, { font: 'bold', literal: true }) + 54, onSettings = !this.cfg.host && this.tab === 'settings';
+        const sw = cv.textWidth('Settings', 15, { font: 'bold', literal: true }) + 54, onSettings = this.mainPage() === this && this.tab === 'settings';
         lx -= sw;
         cv.roundRect(lx, y, sw, h, h / 2, onSettings ? C.blue : '#ffffff14');
         cv.strokeRoundRect(lx, y, sw, h, h / 2, 1, A(C.blueHi, 0.45));
@@ -316,11 +316,15 @@ class Page {
         if (!why) cv.target(x, y, w, h, () => { if (hud.demoPlaying()) hud.stopDemo(); else hud.playDemo(); this.kick(); }, 'demo:play', h / 2);
     }
 
+    /** The app's first page: this one, or the page this one is the guest of (the HUD's). cfg.host alone doesn't say: after an
+     *  activation the first page's host is the activation screen, which has no tabs (a customer's log, Dec 24 2026: the
+     *  Settings button did nothing until the app was started again). */
+    mainPage() { const h = this.cfg.host; return h && h.guest === this ? h : this; }
+
     /** The page's own Settings tab (General / Cluster / HUD): on the cluster's page, also from the HUD's (its host). */
     openSettings() {
-        const p = this.cfg.host || this;
+        const p = this.mainPage();
         if (p.cfg.screens && p.cfg.screens.open) p.cfg.screens.close();
-        if (this.cfg.host) this.cfg.host.guestOn = false;
         p.guestOn = false; p.picker = null; p.tab = 'settings'; p.kick();
     }
 
