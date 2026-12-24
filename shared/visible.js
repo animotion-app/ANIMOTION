@@ -18,6 +18,10 @@ const HOOD = [
 ];
 /* BMW's black box over x 1406..1597, y 342..419 (Nov 5 2026 photos) is not checked any more (Nov 15 2026): BMW draws it only
  * while a theme covers its gear letter in the bottom strip, and every theme leaves that letter uncovered (genlib GEAR_WIN). */
+/** The gear letter in BMW's bottom strip (the owner's photo, Dec 24 2026, lined up on the dials' numbers to 4 px): BMW checks
+ *  that it shows, and with a layer of ours over it draws black boxes over its gear box (x 1224..1411, y 323..397 in that
+ *  photo) and the middle (x 804..1044, y 290..386), which stay until the gear changes. [x0, y0, x1, y1] */
+const GEAR_LETTER = [1435, 661, 1500, 705];      // from 661: every theme stops at y 660, and BMW draws no boxes then
 /** BMW's seat-belt warning light is drawn over us here: [x0, y0, x1, y1]. */
 const BELT = [587, 663, 626, 700];
 /** The part of the 800x480 HUD target seen through the windshield: BMW's own height-adjust frame (car photo Nov 7,
@@ -88,6 +92,7 @@ function check(widgets, target) {
                 const worst = under.reduce((a, b) => (b.d > a.d ? b : a));
                 out.push(id + ': ' + worst.what + ' ' + worst.d + ' px under the hood');
             }
+            if (overlaps(w, GEAR_LETTER) && !keepsOut(w, GEAR_LETTER)) out.push(id + ': COVERS BMW\'s gear letter in the bottom strip (BMW draws black boxes on its dash)');
             if (overlaps(w, BELT)) {
                 out.push(id + ': overlaps BMW\'s seat-belt light x' + BELT[0] + '-' + BELT[2] + ' y' + BELT[1] + '-' + BELT[3]);
             }
@@ -108,4 +113,4 @@ function check(widgets, target) {
     return out;
 }
 
-module.exports = { HOOD, BELT, HUD_WINDOW, HUD_BMW, CAMERA, hoodY, check };
+module.exports = { HOOD, BELT, GEAR_LETTER, HUD_WINDOW, HUD_BMW, CAMERA, hoodY, check };

@@ -4097,7 +4097,7 @@ class HudApp {
         clearTimeout(this.screenTestT); this.screenTestT = null;
         const on = this._testing();
         if (this.target === 'panel') {
-            this.log.info('screen test: ' + (on ? 'on for ' + Math.round(SCREEN_TEST_MS / 1000) + ' s (lines every 50 px; each 100 px square named, C12 = x 1200 y 200; drawn at ' + this.size.join('x') + ' on the cluster and 800x480 on the HUD)' : 'off'));
+            this.log.info('screen test: ' + (on ? 'on for ' + Math.round(SCREEN_TEST_MS / 1000) + ' s (lines every 50 px; each 100 px square named, C12 = x 1200 y 200; drawn at ' + this.size.join('x') + ' on the cluster, down to y 660, and 800x480 on the HUD)' : 'off'));
             if (on) {
                 this.log.info('screen test: the car says ' + (this.carScreensLine || 'nothing about its screens yet') + '; drive mode ' + (this.driveMode || 'not known'));
                 this.screenTestT = setTimeout(() => this._guard('screen test off', () => { if (this._testing()) this.ctx.settings.set('screenTest', false); }), SCREEN_TEST_MS);

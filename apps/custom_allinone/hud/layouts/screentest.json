@@ -1,7 +1,7 @@
 {
  "schemaVersion": 2,
  "name": "Screen test",
- "_about": "The screen test (setting screenTest, hud.js _screenTest): a line every 50 px, a brighter one every 100, each 100 px square named as on a battleship board (letter = y / 100, A at the top; number = x / 100), over BMW's own dash, for a photo that shows which part of the screen the driver sees.",
+ "_about": "The screen test (setting screenTest, hud.js _screenTest): a line every 50 px, a brighter one every 100, each 100 px square named as on a battleship board (letter = y / 100, A at the top; number = x / 100), over BMW's own dash, for a photo that shows which part of the screen the driver sees. Down to y 660 only, as every theme: a layer over the gear letter in BMW's bottom strip makes BMW black out its gear box (visible.js GEAR_LETTER).",
  "widgets": [
   {
    "id": "lines",
@@ -9,7 +9,7 @@
    "x": 0,
    "y": 0,
    "w": 1920,
-   "h": 720,
+   "h": 660,
    "step": 50,
    "major": 2
   },
