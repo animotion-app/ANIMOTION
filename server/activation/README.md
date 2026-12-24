@@ -5,7 +5,7 @@ One code, one car. The repo is public, so anyone can install ANIMOTION from the 
 ```
 Shopify order paid ──webhook──▶ activation server ──▶ code ANIM-XXXX-XXXX (email, or the "find your code" page)
 car: ANIMOTION opens ▶ activation screen ▶ code + the car's VIN ──▶ server ties the code to that VIN ──▶ signed licence
-car keeps the licence, checks it with the public key built into the app ▶ works offline from then on
+car keeps the licence, checks it with the public key built into the app ▶ works offline from then on (asks about once a day, when online, whether the code is still on)
 ```
 
 - **Server:** `worker.js`, a Cloudflare Worker with one KV store. Free plan is plenty.
@@ -133,7 +133,14 @@ curl -X POST $W/admin/revoke -H "Authorization: Bearer $K" -d '{"code":"ANIM-XXX
 curl       $W/admin/list     -H "Authorization: Bearer $K"                               # every code
 ```
 
-A revoked code stops new activations. A car that already activated keeps working offline (it has its licence); a reinstall would need the code again.
+Switching a code off stops new activations, and stops the app in the car it is on (ANIMOTION 1.9.121 and newer): the car asks
+about once a day while online (`POST /v1/check`) and goes back to BMW's own screens when it is next switched off. A car with
+no internet, or an older version, keeps working. **Turn on** undoes it: the car notices within the hour.
+
+**Refunds:** with `AUTO_OFF` = `1` (text) a full refund in Shopify switches that order's code off within the hour, once per
+order (a code turned back on by hand stays on). A part refund changes nothing. Shopify only shows the server the last 60
+days of orders: after refunding an older one, switch its code off here. The first run only notes the time, so refunds from
+before it was turned on stay as they are.
 
 ## Tests
 
