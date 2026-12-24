@@ -18,6 +18,7 @@ SHOPIFY_CLIENT_ID = "d459ed4ccc84990eedfa2e58a30dbc3c"   # Dev Dashboard app "AN
 MAIL_FROM = "ANIMOTION <codes@animotionapp.co.uk>"   # sender for code emails and alerts; the domain must be verified in Resend (RESEND_API_KEY is a secret)
 ALERT_EMAIL = "abbas-ahmed@outlook.com"   # the daily orders-vs-codes report emails here when something doesn't match
 # FULFIL_NOTIFY = "1"   # Shopify emails the customer its "fulfilled" email when the car activates (off: they have the code)
+# AUTO_OFF = "1"   # a full refund in Shopify switches the order's code off (hourly); cars hear it at their daily check
 
 # hourly: orders that could not be fulfilled at activation are tried again
 [triggers]
@@ -44,3 +45,4 @@ GUIDE_URL = "https://cdn.shopify.com/s/files/1/1120/4087/0220/files/Animotion_In
 SHOP_DOMAIN = "erdafx-ef.myshopify.com"
 SHOPIFY_CLIENT_ID = "d459ed4ccc84990eedfa2e58a30dbc3c"
 TEST_SERVER = "1"
+AUTO_OFF = "1"
