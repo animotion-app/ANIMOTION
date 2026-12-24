@@ -42,6 +42,8 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 
 <div class="card hide" id="t-dash"><h2>BMW dash colour for your dash</h2>
 <div class="dim">If BMW dash colour doesn't line up on your dash (other scales, another model), make it from a photo of yours. Park somewhere dark (night is best), turn ANIMOTION's dash colour off so BMW's dash shows white, then take a photo of the dash straight on with the whole screen in it and no glare.</div>
+<label>Which drive mode is the photo of?</label><select id="dmode" class="num"><option value="">Any mode (a plug-in hybrid: Sport)</option><option value="hybrid">Hybrid mode (plug-in hybrid)</option><option value="electric">Electric mode (plug-in hybrid)</option></select>
+<div class="dim" id="dmhow">A plug-in hybrid's dash changes with the drive mode: send one photo for each, Sport, Hybrid and Electric. The car switches between them by itself.</div>
 <input id="df" type="file" accept="image/*">
 <div id="dfit" class="hide"><label>Drag the four dots until the blue outline sits on the edges of your dash screen</label>
 <canvas id="dph" class="tap"></canvas>
@@ -281,8 +283,8 @@ function send(kind, bytes, extra) {
       }
       return one();
     }).then(function () { say('Sent. Waiting for the car...', 'dim'); prog(0.95); return waitDone(key, id, since); });
-  }).then(function () { prog(1); var where = SIZES[TARGET].name; say(kind === 'loc' ? 'Done: the car shows the weather where you are.' : kind === 'dashmask' ? 'Done: the car uses your dash\'s own mask. Turn ANIMOTION\'s dash colour back on to see it.' : kind === 'clear' && extra && extra.what === 'dashmask' ? 'Done: the car is back to the standard mask.' : kind === 'clear' ? 'Removed from the ' + where + '.' : kind === 'clip' ? 'Done: the clip plays on the ' + where + ' in Park.' : 'Done: it is on the ' + where + '.', 'ok'); },
-    function (e) { prog(null); say(e.message || String(e), 'bad'); }).then(function () { busy(false); });
+  }).then(function () { prog(1); var where = SIZES[TARGET].name; say(kind === 'loc' ? 'Done: the car shows the weather where you are.' : kind === 'dashmask' ? (extra && extra.mode ? 'Done: the car uses this mask in ' + (extra.mode === 'hybrid' ? 'Hybrid' : 'Electric') + ' mode. Pick the next mode above, or turn ANIMOTION\'s dash colour back on to see it.' : 'Done: the car uses your dash\'s own mask. Turn ANIMOTION\'s dash colour back on to see it.') : kind === 'clear' && extra && extra.what === 'dashmask' ? 'Done: the car is back to the standard mask.' : kind === 'clear' ? 'Removed from the ' + where + '.' : kind === 'clip' ? 'Done: the clip plays on the ' + where + ' in Park.' : 'Done: it is on the ' + where + '.', 'ok'); },
+    function (e) { prog(null); say(extra && extra.mode && /wrong size/.test(e.message) ? 'Update ANIMOTION in the car\'s MGU Store first: a mask for each drive mode needs 1.9.123 or newer' : e.message || String(e), 'bad'); }).then(function () { busy(false); });
 }
 function getCatalog(file, saveAs, btn) {
   // no admin code (the owner, Dec 16 2026; ANIMOTION 1.9.94 asks for none): the box shows only if an older car answers
@@ -344,7 +346,7 @@ $('df').onchange = function (e) {
     later(function () {
       // two guesses: by the dash's shape (any light), by the screen's glow (at night)
       DASH.guesses = [DashMask.shapeGuess(DASH.img, window.DASH_REF), DashMask.guessCorners(DASH.img)].filter(Boolean);
-      DASH.first = null;
+      DASH.first = null; DASH.blue = null; DASH.useBlue = false;
       dashSnap(DASH.guesses);
     });
   };
@@ -360,7 +362,12 @@ function dashSane(c) {
 function dashSnap(from) {
   dashSay('Lining it up with BMW\'s dials...', 'dim');
   later(function () {
-    var r = DashMask.snap(DASH.img, from, window.DASH_REF);
+    var r = DashMask.snap(DASH.useBlue ? DASH.blue : DASH.img, from, window.DASH_REF);
+    // blue rings (a plug-in hybrid in Hybrid or Electric, Dec 24 2026): the white alone isn't enough to line up on
+    if (!DASH.useBlue && !DASH.first && (r.fit < 0.45 || dashMode())) {
+      var bi = DashMask.blueAsWhite(DASH.img), bg = [DashMask.shapeGuess(bi, window.DASH_REF)].concat(DASH.guesses, [r.corners]).filter(Boolean), rb = DashMask.snap(bi, bg, window.DASH_REF);
+      if (rb.corners && rb.fit > r.fit + 0.08) { r = rb; DASH.blue = bi; DASH.useBlue = true; DASH.guesses = bg; }
+    }
     if (!dashSane(r.corners)) {
       if (DASH.first) { DASH.corners = DASH.first.map(function (p) { return p.slice(); }); view = null; dashDrawPhoto(); dashMake(true); dashSay('That line-up ran off the photo, so it is back to the first one. Drag the dots if it is off.', 'bad'); return; }
       dashSay('Your dash was not found in this photo: try another, straight on, the whole screen in it', 'bad'); return;
@@ -429,7 +436,10 @@ $('dnreset').onclick = function () {
 };
 // the flattened photo, the mask and the numbers (numbers again only when the photo moved)
 // the mask, every number (found or tapped) covered whole
+function dashMode() { return $('dmode').value; }
 function dashMask() {
+  // the blue rings' own mask goes with a Hybrid or Electric photo only (the car draws the colour over them)
+  DASH.line = dashMode() ? DashMask.blueLines(DASH.fl) : null;
   DASH.mask = DashMask.makeMask(DASH.fl, +$('dlev').value, DashMask.numberBoxes(DASH.fl, DASH.marks || [], window.DASH_REF, [DASH.speed, DASH.rev]));
 }
 function dashMake(numbers) {
@@ -461,19 +471,26 @@ $('dright').onchange = function () {
   $('drevbox').classList.toggle('hide', dashPower());
   if (DASH.fl && !DASH.marking) { if (dashPower()) DASH.rev = null; else if (!DASH.manual) dashNumbers(); dashCount(); dashPreview(); }
 };
+// the photo's drive mode: Hybrid and Electric have the power meter on the right
+$('dmode').onchange = function () {
+  if (dashMode()) $('dright').value = 'power'; else if (!DASH.fl) $('dright').value = 'rev';
+  $('dright').onchange();
+  if (DASH.fl && !DASH.marking) { dashMask(); dashPreview(); }
+};
 function nums(id) { return $(id).value.split(/[^0-9.]+/).filter(Boolean).map(Number); }
 function dashCount() {
   var ok = DASH.speed && (DASH.rev || dashPower());
   $('dnum').textContent = !ok ? 'The numbers were not found: tap "Mark the numbers"' : 'Found ' + DASH.speed.length + ' numbers on the speedo'
     + (dashPower() ? ' (the power meter has none to mark)' : ' and ' + DASH.rev.length + ' on the rev counter');
-  if (ok) dashSay('Check the preview: the colour on BMW\'s white, a dot on every number. Type the numbers as they are on your dash, then send it.', 'dim');
+  if (ok && !dashMode() && DASH.useBlue) dashSay('BMW\'s rings are blue in this photo. A plug-in hybrid? Pick Hybrid or Electric under "Which drive mode". If not, switch the car to Comfort or Sport and take the photo again.', 'bad');
+  else if (ok) dashSay('Check the preview: the colour on BMW\'s white, a dot on every number. Type the numbers as they are on your dash, then send it.' + (dashMode() === 'electric' ? ' Dots past the last number shown are fine.' : ''), 'dim');
   else if (DASH.speed && !dashPower()) dashSay('The speedo\'s numbers are found, the right dial\'s not. A plug-in hybrid? Pick "Power meter" under The right dial. If not, tap "Mark the numbers".', 'bad');
   else dashSay('Tap "Mark the numbers", then tap every number on each dial from 0 up.', 'bad');
 }
 function dashPreview() {
   if (!DASH.half || !DASH.mask) return;
   var W = DASH.half.w, H = DASH.half.h; dpv.width = W; dpv.height = H; var cx = dpv.getContext('2d');
-  var id = cx.createImageData(W, H); DashMask.preview(DASH.half, DASH.mask, DashMask.hueRgb(+$('dhue').value), id.data); cx.putImageData(id, 0, 0);
+  var id = cx.createImageData(W, H); DashMask.preview(DASH.half, DASH.mask, DashMask.hueRgb(+$('dhue').value), id.data, DASH.line); cx.putImageData(id, 0, 0);
   var s = W / DashMask.PW;
   [DASH.speed, DASH.rev].forEach(function (p) { if (!p) return; p.forEach(function (q, i) {
     cx.beginPath(); cx.arc(q[0] * s, q[1] * s, i === 0 || i === p.length - 1 ? 7 : 5, 0, 7); cx.fillStyle = i === 0 || i === p.length - 1 ? '#ffd23a' : '#3aa0ff'; cx.fill(); cx.lineWidth = 2; cx.strokeStyle = '#000'; cx.stroke(); }); });
@@ -510,7 +527,16 @@ $('dsend').onclick = function () {
   var sp = path(DASH.speed, sv, 'speedo'); if (!sp) return;
   var st = sv[sv.length - 1];
   if (!(st >= 40 && st <= 400)) return say('The speedo\'s top number should be 40 to 400', 'bad');
-  if (dashPower()) return send('dashmask', DASH.mask, { speed: sp, right: 'power', speedTop: st, pads: 1 });
+  if (dashPower()) {
+    var extra = { speed: sp, right: 'power', speedTop: st, pads: 1 };
+    if (!dashMode()) return send('dashmask', DASH.mask, extra);
+    // Hybrid, Electric: the mask, then the blue rings' (twice the size, so a car app before 1.9.123, which knows no modes,
+    // refuses it rather than using it for every mode)
+    var two = new Uint8Array(DASH.mask.length * 2); two.set(DASH.mask); if (DASH.line) two.set(DASH.line, DASH.mask.length);
+    extra.mode = dashMode(); extra.line = 1;
+    return send('dashmask', two, extra);
+  }
+  if (dashMode()) return say('In Hybrid and Electric the right dial is the power meter: pick it under The right dial', 'bad');
   var rp = path(DASH.rev, rv, 'rev counter'); if (!rp) return;
   var rt = rv[rv.length - 1];
   if (!(rt >= 3 && rt <= 12)) return say('The rev counter\'s top number should be 3 to 12 (thousands)', 'bad');

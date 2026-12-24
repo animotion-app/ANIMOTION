@@ -85,6 +85,36 @@ const TINT_STYLE_FS = TINT_FS.replace('uniform vec4 u_nd2;', 'uniform vec4 u_nd2
         `vec4 sm = texture2D(u_smap, vec2(v_uv.x, v_uv.y * ${(LH / H).toFixed(6)}));
     vec3 col = mix(u_tcol.rgb, tickCol(sm.g), sm.b);
     gl_FragColor = vec4(mix(vec3(1.0), col, m), 1.0);`);
+// BMW's blue rings (a plug-in hybrid in Hybrid and Electric mode; 1.9.123, a customer's 530e, Dec 24 2026). The colour can
+// only darken what BMW draws, so blue never becomes another colour: with a mask that has the rings' own plane (u_lmask,
+// oem_tint_custom.js), the colour layer takes them down to black, and a layer above it (LINE_FS, blended "max") draws them
+// in the colour. Both off round the needle, as the colour is. Only on a car with such a mask: others keep the shaders above
+const withLine = (fs_) => fs_.replace('uniform vec4 u_nd2;', 'uniform vec4 u_nd2;\nuniform sampler2D u_lmask;')
+    .replace(/, 1\.0\);\s*\}\s*$/, `, 1.0);
+    float ln = texture2D(u_lmask, vec2(v_uv.x, v_uv.y * ${(LH / H).toFixed(6)})).r;
+    gl_FragColor.rgb *= 1.0 - smoothstep(0.1, 0.4, ln) * clear;
+}
+`);
+const LINE_FS = `precision highp float;
+varying vec2 v_uv;
+uniform sampler2D u_lmask;
+uniform vec4 u_tcol;
+uniform vec4 u_nd1;
+uniform vec4 u_nd2;
+float seg(vec2 p, vec4 s) {
+    vec2 pa = p - s.xy, ba = s.zw - s.xy;
+    float t = dot(pa, ba) / max(dot(ba, ba), 1.0);
+    if (t < 0.0) return 1e4;
+    return length(pa - ba * min(t, 1.0));
+}
+void main() {
+    vec2 p = v_uv * vec2(${W.toFixed(1)}, ${LH.toFixed(1)});
+    float ln = texture2D(u_lmask, vec2(v_uv.x, v_uv.y * ${(LH / H).toFixed(6)})).r;
+    float k = smoothstep(0.45, 0.85, ln) * smoothstep(13.0, 24.0, seg(p, mix(u_nd1, u_nd2, step(960.0, p.x))));
+    gl_FragColor = vec4(u_tcol.rgb * k, 1.0);
+}
+`;
+const TINT_LINE_FS = withLine(TINT_FS), TINT_STYLE_LINE_FS = withLine(TINT_STYLE_FS);
 // the band: its own layer under the colour, blended "max" (black adds nothing; over BMW's dark dial it glows), kept off the
 // needles as the colour is. Its colours never above the ticks' (the colour layer's min would cut them): fadeColours
 const BAND_FS = `precision highp float;
@@ -210,7 +240,8 @@ class OemTint {
     /**
      * opts: { id, socketPath, log, hue () => -1 (off) or 0..359 (360: white, for a style alone), style () => 'plain' | 'mfade' | 'hue',
      * fade () => [hue at the dials' 0, hue at their top] (the Hue style), wanted () => bool (the theme off), values () => [speed, rpm, red, fuel, oil] 0..1,
-     * custom () => the owner's own mask from their photo (oem_tint_custom.js: { mask, speed, rev }) or null, customVersion () => a number that changes with it }
+     * custom () => the owner's own mask from their photo (oem_tint_custom.js: { mask, speed, rev }) or null, customVersion () => a number that changes with it,
+     * hasLine () => one of the owner's masks has BMW's blue rings to draw over ({ line }) }
      */
     constructor(opts) {
         this.o = opts;
@@ -244,8 +275,12 @@ class OemTint {
         if (h < 0) { this._off(); return; }
         // the style is in the layers' shaders: another style, the layers made again
         const style = this.o.style ? this.o.style() : 'plain';
-        if (this.c && this.ref && style !== this.style) { this._off(); }
+        // so is drawing over BMW's blue rings (kept in place while the car has a mask with them, whatever the mode: a change of
+        // drive mode is new pixels, not new layers)
+        const line = !!(this.o.hasLine && this.o.hasLine());
+        if (this.c && this.ref && (style !== this.style || line !== this.withLine)) { this._off(); }
         this.style = style;
+        this.withLine = line;
         if (!this.c) {
             this.c = new ClusterRender(this.o.id + '_tint', this.o.socketPath);
             // after a reconnect the client makes the layer, the mask and its bind again itself, with its uniforms: making
@@ -278,9 +313,19 @@ class OemTint {
                     if (this.band) this.c.bind(this.band, 'u_smap', this.smap); else this.log.warn('bmw colour: the M fade band refused');
                 } else this.log.warn('bmw colour: the M fade map refused');
             }
-            this.ref = this.c.effect({ target: 'panel', klass: 'overlay', z: 50, x: 0, y: 0, w: W, h: LH, fs: mf && this.smap ? TINT_STYLE_FS : TINT_FS, blend: 'min' });
+            this.ref = this.c.effect({ target: 'panel', klass: 'overlay', z: 50, x: 0, y: 0, w: W, h: LH, fs: mf && this.smap ? (line ? TINT_STYLE_LINE_FS : TINT_STYLE_FS) : line ? TINT_LINE_FS : TINT_FS, blend: 'min' });
             if (!this.ref) { this.log.warn('bmw colour: layer refused'); return; }
             this.c.bind(this.ref, 'u_tmask', this.mask);
+            if (line) {
+                this.lmask = this.c.asset({ target: 'panel', format: 'r8', w: MK.W, h: MK.H, sampling: 'bilinear' });
+                if (this.lmask) {
+                    this.c.pixels(this.lmask, null, cu && cu.line || Buffer.alloc(MK.W * MK.H));
+                    this.c.bind(this.ref, 'u_lmask', this.lmask);
+                    this.lineRef = this.c.effect({ target: 'panel', klass: 'overlay', z: 51, x: 0, y: 0, w: W, h: LH, fs: LINE_FS, blend: 'max' });
+                    if (this.lineRef) this.c.bind(this.lineRef, 'u_lmask', this.lmask);
+                    else { this.log.warn('bmw colour: the rings\' layer refused'); this.c.pixels(this.lmask, null, Buffer.alloc(MK.W * MK.H)); }     // never black with nothing drawn over it
+                } else this.log.warn('bmw colour: the rings\' mask refused');
+            }
             if (mf && this.smap) this.c.bind(this.ref, 'u_smap', this.smap);
             this.last = '';
             this.log.info('bmw colour: on, over BMW\'s own dash (blend min)' + (mf ? (this.style === 'hue' ? ', a fade of the owner\'s colours on the dials' : ', a preset fade on the dials') : '') + (cu ? ', the owner\'s own mask' : ''));
@@ -303,13 +348,15 @@ class OemTint {
             this.maskVer = this._customVer();
             const cu = this._custom();
             this.c.pixels(this.mask, null, cu ? cu.mask : maskPixels());
+            if (this.lmask && this.lineRef) this.c.pixels(this.lmask, null, cu && cu.line || Buffer.alloc(MK.W * MK.H));
             this._values(true);
-            this.log.info('bmw colour: ' + (cu ? 'the owner\'s own mask now' : 'the standard mask now'));
+            this.log.info('bmw colour: ' + (cu ? 'the owner\'s own mask now' + (cu.line ? ', with BMW\'s blue rings in the colour' : '') : 'the standard mask now'));
         }
         if (h !== this.hue) {
             this.hue = h;
             const c = h >= 360 ? [1, 1, 1] : hueRgb(h);
             this.c.uniform(this.ref, 'u_tcol', [c[0], c[1], c[2], 1], { type: 'vec4' });
+            if (this.lineRef) this.c.uniform(this.lineRef, 'u_tcol', [c[0], c[1], c[2], 1], { type: 'vec4' });
             this._values(true);
         }
     }
@@ -318,8 +365,10 @@ class OemTint {
         const v = this.o.values(), cu = this._custom();
         // a hybrid's power meter on the right (an owner's mask with no rev numbers): its needle not kept clear, as the revs
         // don't drive it (a strip kept clear at the revs' place would wander over its lines)
-        const n1 = needleAt(cu ? cu.speed : MK.SPEED, v[0] || 0, SPEED_MID).map(Math.round);
-        const n2 = cu && !cu.rev ? [-9999, -9999, -9999, -9998] : needleAt(cu ? cu.rev : MK.REV, v[1] || 0, REV_MID).map(Math.round);
+        // no needle kept clear in Hybrid and Electric (a mask with the blue rings): BMW's needle there is a white line that takes
+        // the colour, and a strip would leave a gap of blue in the ring
+        const none = [-9999, -9999, -9999, -9998], n1 = cu && cu.line ? none : needleAt(cu ? cu.speed : MK.SPEED, v[0] || 0, SPEED_MID).map(Math.round);
+        const n2 = cu && !cu.rev ? none : needleAt(cu ? cu.rev : MK.REV, v[1] || 0, REV_MID).map(Math.round);
         const b = this._boxes(cu), i1 = between(cu ? cu.speed : MK.SPEED, v[0] || 0), i2 = cu && !cu.rev ? null : between(cu ? cu.rev : MK.REV, v[1] || 0);
         const key = n1.join(',') + '|' + n2.join(',');
         if (!force && key === this.last) return;
@@ -334,6 +383,7 @@ class OemTint {
             this.c.uniform(this.ref, 'u_n2a', i2 ? b.rev[i2[0]] : NO_BOX, { type: 'vec4' });
             this.c.uniform(this.ref, 'u_n2b', i2 ? b.rev[i2[1]] : NO_BOX, { type: 'vec4' });
         }
+        if (this.lineRef) { this.c.uniform(this.lineRef, 'u_nd1', n1, { type: 'vec4' }); this.c.uniform(this.lineRef, 'u_nd2', n2, { type: 'vec4' }); }
         if (this.band) { this.c.uniform(this.band, 'u_nd1', n1, { type: 'vec4' }); this.c.uniform(this.band, 'u_nd2', n2, { type: 'vec4' }); }
     }
     /** The numbers' boxes on the mask in use, worked out once for each mask. */
@@ -350,8 +400,8 @@ class OemTint {
     _customVer() { try { return this.o.customVersion ? this.o.customVersion() : 0; } catch (e) { return 0; } }
     _off() {
         if (this.c) { try { this.c.close(); } catch (e) { /* gone */ } this.log.info('bmw colour: off'); }
-        this.c = null; this.ref = 0; this.mask = 0; this.band = 0; this.smap = 0; this.hue = -1; this.state = 'off';
+        this.c = null; this.ref = 0; this.mask = 0; this.band = 0; this.smap = 0; this.lmask = 0; this.lineRef = 0; this.hue = -1; this.state = 'off';
     }
 }
 
-module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, BAND_FS, fadeColours, needleAt, numberBoxes, between, maskPixels, styleMapPixels };
+module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, TINT_LINE_FS, TINT_STYLE_LINE_FS, LINE_FS, BAND_FS, fadeColours, needleAt, numberBoxes, between, maskPixels, styleMapPixels };

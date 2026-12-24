@@ -271,6 +271,28 @@
     return best;
   }
 
+  /** BMW's eDrive blue (a plug-in hybrid's rings in Hybrid and Electric mode; Eco Pro's). */
+  function isBlue(r, g, b) { return b >= 95 && b - r >= 45 && b >= g - 14; }
+  /**
+   * The photo with BMW's blue lines made white, so snap() and shapeGuess() find a dash whose rings are blue (1.9.123, a
+   * customer's 530e, Dec 24 2026). Only lines: a blue area (the map) is brighter than what is round it nowhere but its edge.
+   */
+  function blueAsWhite(img) {
+    var w = img.w, h = img.h, c = px(img), d = img.data, x, y, i, o, out = new Uint8ClampedArray(w * h * 3), R = Math.max(4, Math.round(w * 0.008));
+    var acc = new Float64Array((w + 1) * (h + 1));
+    for (y = 0; y < h; y++) { var row = 0; for (x = 0; x < w; x++) { i = (y * w + x) * c; row += Math.max(d[i], d[i + 1], d[i + 2]); acc[(y + 1) * (w + 1) + x + 1] = acc[y * (w + 1) + x + 1] + row; } }
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+      i = (y * w + x) * c; o = (y * w + x) * 3;
+      var r = d[i], g = d[i + 1], b = d[i + 2], v;
+      if (isBlue(r, g, b)) {
+        var x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(h, y + R + 1);
+        var mean = (acc[y1 * (w + 1) + x1] - acc[y0 * (w + 1) + x1] - acc[y1 * (w + 1) + x0] + acc[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+        v = Math.max(0, Math.max(r, g, b) - mean) * 2.2;
+        out[o] = out[o + 1] = out[o + 2] = v;
+      } else { out[o] = r; out[o + 1] = g; out[o + 2] = b; }
+    }
+    return { w: w, h: h, data: out, rgb: true };
+  }
   /** How well the points sit on the photo's white at these corners (for tests). */
   function fitScore(img, corners, posB64, negB64, sg) {
     var P = pts(posB64), N = pts(negB64), size = Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]) / PW;
@@ -412,7 +434,7 @@
       for (y = y0; y <= y1; y++) for (x = x0; x <= x1; x++) v.push(fl.mn[y * W + x]);
       v.sort(function (p, q) { return p - q; });
       var bg = v[Math.floor(v.length * 0.25)], pk = v[Math.floor(v.length * 0.97)];
-      if (pk - bg < 40) return;                                          // nothing white there
+      if (pk - bg < 40 || pk < whiteLevel(fl) * 0.45) return;             // nothing white there (a number this mode doesn't show)
       var th = bg + (pk - bg) * (0.42 - (level || 0) * 0.12), g = PAD, X0 = Math.max(0, x0 - g - 2), X1 = Math.min(W - 1, x1 + g + 2), Y0 = Math.max(0, y0 - g - 2), Y1 = Math.min(H - 1, y1 + g + 2), w = X1 - X0 + 1, h = Y1 - Y0 + 1, d = new Uint8Array(w * h);
       for (y = y0; y <= y1; y++) for (x = x0; x <= x1; x++) {
         o = y * W + x; if (fl.mn[o] < th || fl.mx[o] - fl.mn[o] > 90) continue;
@@ -450,6 +472,47 @@
       var v = (m[o] + m[o + 1] + m[o + W] + m[o + W + 1]) / 4 * 1.4;
       out[y * MW + x] = Math.round(Math.min(1, v) * 255);
     }
+    return out;
+  }
+  // the middle of each dial's ring on the panel (the same on every dash seen: dash_ref.js, where the ticks and numbers are in too)
+  var RINGS = [
+    [[718, 48], [583, 62], [459, 74], [336, 99], [233, 162], [151, 236], [107, 295], [89, 343], [93, 391], [123, 453], [185, 542], [254, 620], [288, 641], [500, 645]],
+    [[1204, 48], [1351, 60], [1495, 78], [1591, 103], [1666, 158], [1769, 244], [1817, 302], [1831, 343], [1824, 391], [1790, 459], [1731, 549], [1676, 620], [1645, 640], [1275, 643]]];
+  var nearCache = null;
+  /** The panel within RING_R px of a ring's middle, 960 x 360. */
+  var RING_R = 15;
+  function nearRings() {
+    if (nearCache) return nearCache;
+    var out = new Uint8Array(MW * MH);
+    RINGS.forEach(function (R) { for (var i = 1; i < R.length; i++) {
+      var a = R[i - 1], b = R[i], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+      for (var y = Math.max(0, (Math.min(a[1], b[1]) - RING_R) >> 1); y <= Math.min(MH - 1, (Math.max(a[1], b[1]) + RING_R) >> 1); y++)
+        for (var x = Math.max(0, (Math.min(a[0], b[0]) - RING_R) >> 1); x <= Math.min(MW - 1, (Math.max(a[0], b[0]) + RING_R) >> 1); x++) {
+          var X = x * 2 + 1, Y = y * 2 + 1, t = Math.max(0, Math.min(1, ((X - a[0]) * dx + (Y - a[1]) * dy) / l2));
+          if (Math.hypot(X - a[0] - dx * t, Y - a[1] - dy * t) <= RING_R) out[y * MW + x] = 1;
+        }
+    } });
+    nearCache = out; return out;
+  }
+  /**
+   * The dials' rings where BMW draws them blue (or null: a white dash), 960 x 360, 0..255. The car's colour can only darken
+   * what BMW draws, so blue never becomes another colour: there the car takes the line down to black and draws its own on top
+   * (shared/oem_tint.js), black from about 0.1 of this and the colour from about 0.45. The whole ring, its white parts too,
+   * so it is one colour however far BMW's blue reaches.
+   */
+  function blueLines(fl) {
+    if (fl.scale !== 1) throw new Error('blueLines needs the full-size panel');
+    var near = nearRings(), x, y, o, n = 0, m = new Float32Array(PW * PH), lo = 108 * whiteLevel(fl) / 240;
+    for (y = 0; y < 652; y++) for (x = 0; x < PW; x++) {
+      if (!near[(y >> 1) * MW + (x >> 1)] ) continue;
+      o = y * PW + x; var r = fl.rgb[o * 3], g = fl.rgb[o * 3 + 1], b = fl.rgb[o * 3 + 2];
+      if (isBlue(r, g, b) && b >= 130) { m[o] = Math.min(1, (b - 110) / 60); n++; }
+      else if (fl.mn[o] > lo && fl.mx[o] - fl.mn[o] < 80) m[o] = Math.min(1, (fl.mn[o] - lo) / 60);
+    }
+    if (n < 2500) return null;
+    m = gauss(maxFilter(m, PW, PH, 1), PW, PH, 2);
+    var out = new Uint8Array(MW * MH);
+    for (y = 0; y < MH; y++) for (x = 0; x < MW; x++) { o = (y * 2) * PW + x * 2; out[y * MW + x] = Math.round(Math.min(1, (m[o] + m[o + 1] + m[o + PW] + m[o + PW + 1]) / 4) * 255); }
     return out;
   }
   function maxFilter(g, w, h, r) {
@@ -642,6 +705,14 @@
       var score = got / pr.pts.length;
       if (score >= 0.7 && (!best || score > best.score + 0.02 || (Math.abs(score - best.score) <= 0.02 && pr.pts.length > best.pts.length))) best = { nums: pr.nums, pts: pts, score: score };
     });
+    // the same places with km/h numbers (a customer's 530e: 0 20 40 60 100 140 200 260): its fifth and sixth numbers are as
+    // wide as its seventh, where a mph dash has 60 and 80 before its 120
+    if (best && which === 'speed' && best.pts.length === 8) {
+      var wd = [4, 5, 6].map(function (i) { var w = 0; marks.forEach(function (m) { if (Math.hypot(m.x - best.pts[i][0], m.y - best.pts[i][1]) < 8) w = m.w; }); return w; });
+      // against the 40 (two digits) when the seventh isn't shown (Electric mode)
+      var w40 = 0; marks.forEach(function (m) { if (Math.hypot(m.x - best.pts[3][0], m.y - best.pts[3][1]) < 8) w40 = m.w; });
+      if (wd[0] && wd[1] && w40 && wd[0] > w40 * 1.18 && wd[1] > w40 * 1.18) best.nums = '0 20 40 60 100 140 200 260';
+    }
     return best;
   }
 
@@ -654,13 +725,15 @@
     return whiteCentre(fl, t[0], t[1], bi >= 0 ? 20 : 30) || t;
   }
 
-  /** The preview: the flattened photo with the colour as the car puts it on (blend min), RGBA for a canvas. */
-  function preview(fl, mask, rgb, out) {
+  /** The preview: the flattened photo with the colour as the car puts it on (blend min; line: blueLines, drawn on top), RGBA for a canvas. */
+  function step(a, b, v) { var t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); }
+  function preview(fl, mask, rgb, out, line) {
     var W = fl.w, H = fl.h, s = MW / W;
     out = out || new Uint8ClampedArray(W * H * 4);
     for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) {
-      var o = y * W + x, mi = Math.min(MH - 1, Math.floor(y * s)) * MW + Math.min(MW - 1, Math.floor(x * s)), m = mask ? mask[mi] / 255 : 0;
-      for (var k = 0; k < 3; k++) { var t = 255 * (1 - m + m * rgb[k]); out[o * 4 + k] = Math.min(fl.rgb[o * 3 + k], t); }
+      var o = y * W + x, mi = Math.min(MH - 1, Math.floor(y * s)) * MW + Math.min(MW - 1, Math.floor(x * s)), m = mask ? mask[mi] / 255 : 0,
+        l = line ? line[mi] / 255 : 0, dk = l ? 1 - step(0.1, 0.4, l) : 1, dr = l ? step(0.45, 0.85, l) : 0;
+      for (var k = 0; k < 3; k++) { var t = 255 * (1 - m + m * rgb[k]) * dk; out[o * 4 + k] = Math.max(Math.min(fl.rgb[o * 3 + k], t), 255 * rgb[k] * dr); }
       out[o * 4 + 3] = 255;
     }
     return out;
@@ -673,6 +746,6 @@
 
   var api = { PW: PW, PH: PH, MW: MW, MH: MH, SPEED_MID: SPEED_MID, REV_MID: REV_MID, hoodY: hoodY, homography: homography, toPhoto: toPhoto,
     map: map, outline: outline, guessCorners: guessCorners, flatten: flatten, makeMask: makeMask, numberBoxes: numberBoxes, PAD: PAD, whiteLevel: whiteLevel,
-    numberMarks: numberMarks, snapTap: snapTap, presetDial: presetDial, snap: snap, shapeGuess: shapeGuess, fitScore: fitScore, dialPath: dialPath, preview: preview, hueRgb: hueRgb, cutOut: cutOut };
+    numberMarks: numberMarks, snapTap: snapTap, presetDial: presetDial, snap: snap, shapeGuess: shapeGuess, blueAsWhite: blueAsWhite, blueLines: blueLines, fitScore: fitScore, dialPath: dialPath, preview: preview, hueRgb: hueRgb, cutOut: cutOut };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DashMask = api;
 })(this);

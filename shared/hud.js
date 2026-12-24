@@ -886,8 +886,10 @@ class HudApp {
         this.tintCustom = this.target === 'panel' && OemTint && TintCustom && ctx.settings.item('oemTint') ? new TintCustom(ctx.dataDir, this.log) : null;
         this.tint = this.target === 'panel' && OemTint && ctx.settings.item('oemTint') ? new OemTint({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
-            custom: () => this.tintCustom && this.tintCustom.get(),
-            customVersion: () => this.tintCustom ? this.tintCustom.version : 0,
+            // a plug-in hybrid's dash changes with the drive mode: Hybrid's and Electric's own masks (Dec 24 2026)
+            custom: () => this.tintCustom && this.tintCustom.get(this.drivePhev),
+            customVersion: () => this.tintCustom ? this.tintCustom.version(this.drivePhev) : 0,
+            hasLine: () => !!this.tintCustom && this.tintCustom.hasLine(),
             // the M fade style alone (no colour picked) draws on BMW's white: 360
             hue: () => { const v = this.setting('oemTint'); return isNum(v) && v >= 0 ? v : this._oemStyle() !== 'plain' ? 360 : -1; },
             style: () => this._oemStyle(),
@@ -901,7 +903,7 @@ class HudApp {
                 const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw;
                 const fuel = this._raw('fuel'), oil = this._raw('oil');
                 // the owner's own dash: its speedo's top number (in the car's units) and its rev counter's (thousands)
-                const cu = this.tintCustom && this.tintCustom.get(), sTop = cu ? cu.speedTop : (us ? 200 : 300), rTop = cu ? cu.revTop * 1000 : 8000;
+                const cu = this.tintCustom && this.tintCustom.get(this.drivePhev), sTop = cu ? cu.speedTop : (us ? 200 : 300), rTop = cu ? cu.revTop * 1000 : 8000;
                 return [isNum(kmh) ? (us ? kmh * 0.621371 : kmh) / sTop : 0, isNum(rpm) ? rpm / rTop : 0, red / rTop,
                     isNum(fuel) ? fuel / 100 : -1, isNum(oil) ? (oil - 50) / 100 : -1];
             },
