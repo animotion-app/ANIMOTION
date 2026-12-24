@@ -23,6 +23,8 @@
  * - Flags protocol mistakes (bad sizes, unknown refs, ops before hello) in
  *   the log instead of silently drawing something.
  *
+ * - BENCH_ACTIVATE=1: a stand-in licence: the activation screen first, activated by POST /activate; POST /press { key }
+ *   presses a button of the centre screen's page (run-app.js).
  * - BENCH_HOST_LAYERS=1: the hello says host_layers 1 and the bench takes "host" with "into" and "unhost" (PROTOCOL.md
  *   "Hosting from layers", cluster-render 0.8.2): a host is live while a layer of its connection is drawn over its rect,
  *   and the bench sends the "hosting" and "host" events. With WAZE_STATUS set it writes "hosted" (1 or 0) next to that
@@ -868,6 +870,13 @@ const web = http.createServer(async (req, res) => {
         if (!child) { res.writeHead(409); return res.end('app not running'); }
         child.send({ t: 'pageshot', tab: b.tab || 'look', group: b.group, hud: !!b.hud, file: b.file || '/tmp/page.png' });
         log('info', 'bench: page shot of ' + (b.hud ? 'the HUD\'s ' : '') + (b.tab || 'look') + ' to ' + (b.file || '/tmp/page.png'));
+        res.writeHead(204); return res.end();
+    }
+    if (req.method === 'POST' && (url === '/press' || url === '/activate')) {
+        // a button of the page by its key (body { key: "page:settings" }); /activate: the activation screen's (BENCH_ACTIVATE=1)
+        const b = await body(req);
+        if (!child) { res.writeHead(409); return res.end('app not running'); }
+        child.send({ t: url.slice(1), key: String(b.key || '') });
         res.writeHead(204); return res.end();
     }
     if (req.method === 'POST' && url === '/restart') {

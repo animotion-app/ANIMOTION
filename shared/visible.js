@@ -21,7 +21,8 @@ const HOOD = [
 /** The gear letter in BMW's bottom strip (the owner's photo, Dec 24 2026, lined up on the dials' numbers to 4 px): BMW checks
  *  that it shows, and with a layer of ours over it draws black boxes over its gear box (x 1224..1411, y 323..397 in that
  *  photo) and the middle (x 804..1044, y 290..386), which stay until the gear changes. [x0, y0, x1, y1] */
-const GEAR_LETTER = [1435, 661, 1500, 705];      // from 661: every theme stops at y 660, and BMW draws no boxes then
+// From x 1380: an M135i's 10.25" dash (its owner's photo of the grid, Dec 24 2026) has the P at x 1388..1413, the X3 at 1443..1493.
+const GEAR_LETTER = [1380, 661, 1500, 705];      // y from 661: every theme stops at y 660, and BMW draws no boxes then
 /** BMW's seat-belt warning light is drawn over us here: [x0, y0, x1, y1]. */
 const BELT = [587, 663, 626, 700];
 /** The part of the 800x480 HUD target seen through the windshield: BMW's own height-adjust frame (car photo Nov 7,
