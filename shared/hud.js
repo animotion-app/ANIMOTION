@@ -106,7 +106,7 @@
  *             the text (BMW's white without it: a theme's fg can be dark ink), "bars": false leaves the distance bars out. About 3.3:1 wide (220x66).
  *   arc also takes "start" and "sweep" in degrees (clockwise from 12 o'clock; negative = anticlockwise)
  *   grid      calibration: effect layer of lines every "step" px (brighter every "major" steps)
- *   gridlabels  calibration: image layer, "x/y" at every "step" px (only the labels are uploaded)
+ *   gridlabels  calibration: image layer, "x/y" at every "step" px (only the labels are uploaded); "back": on a dark plate; "cells": the square's name (C12) instead
  *   swatch    calibration: effect layer (calibration.js SWATCH), "steps" (11) grey steps 0..1 over the top
  *             half, four dark test colours over the bottom half
  *   swatchimg calibration: image layer, the identical picture painted into pixels (calibration.js
@@ -351,7 +351,8 @@ const qr = require('./qr');    // BMW's pop-ups: a window through the theme whil
 const Mario = require('./mario');                   // the Mario theme's widgets (mariobar, mariosky, mariogl, mariogr, artimg, marioghost)
 const Garland = require('./garland');               // the holiday light string (widget type "garland")
 const DEMO_AMBER = [255, 176, 40];      // the DEMO tag's colour
-const CAL_LAYOUTS = { grid: true, wincal: true, mapcal: true };
+const CAL_LAYOUTS = { grid: true, wincal: true, mapcal: true, screentest: true };
+const SCREEN_TEST_MS = Number(process.env.ANIMOTION_SCREEN_TEST_MS) || 5 * 60000;   // the screen test turns itself off after this
 // sharing the HUD with other kit apps (Redline, issue #4): kit/runtime/hud_claim.js, from cauliflowermossgrape's kit
 // (MIT). HUD Widgets is a "standing" app, like Cluster functions: it gives way while another app holds a fresh
 // claim, and says it is on so that app hands the HUD back at the car's switch-off.
@@ -1062,6 +1063,9 @@ class HudApp {
         this.layouts.onChange(() => this._rebuild());
         this._posViews();
         ctx.settings.onChange((key) => {
+            if (key === 'screenTest') { this._screenTest(); return; }
+            // a theme picked while the screen test shows: the test is over (its own change builds the picked theme)
+            if (this.target === 'panel' && ['hudLayout', 'inComfort', 'inSport', 'inEco'].indexOf(key) >= 0 && this._testing()) this._guard('screen test off', () => ctx.settings.set('screenTest', false));
             // a theme or layout picked anywhere (the page asks first, the kit's All settings list doesn't): no longer stepping aside
             if (['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric', 'byMode'].indexOf(key) >= 0 && this.screen.yielded) this.screen.release();
             if (['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric'].indexOf(key) >= 0 && this.guardBlocked[this.setting(key)]) this._guardClear(this.setting(key));
@@ -1195,7 +1199,7 @@ class HudApp {
         if (!this.wzHud || !this.wzHud.showing()) return false;
         if (this.size[0] !== 800 || this.size[1] !== 480) return false;
         const n = this._layoutName();
-        return !!n && n !== 'off';
+        return !!n && n !== 'off' && n !== 'screentest';
     }
     /**
      * Where we want Waze's HUD map: in our window while its map on the HUD is turned on and a layout of ours shows, also
@@ -1586,6 +1590,7 @@ class HudApp {
     /** The view the Position tab moves now: 'wz' while Waze's map has its window here, else 'plain'. */
     posView() { return this.wzActive && this.ctx.settings.item('wzX') ? 'wz' : 'plain'; }
     _scale(wz) {
+        if (this.activeName === 'screentest') return 1;
         const k = this._posKeys(wz === undefined ? this.wzActive : wz).s;
         if (!this.ctx.settings.item(k)) return 1;
         const v = this.setting(k);
@@ -1599,7 +1604,7 @@ class HudApp {
      */
     _offset() {
         const k = this._posKeys(false);
-        if (!this.ctx.settings.item(k.x)) return { x: 0, y: 0 };
+        if (!this.ctx.settings.item(k.x) || this.activeName === 'screentest') return { x: 0, y: 0 };      // the screen test: the real pixels
         const want = { x: this.setting(k.x) || 0, y: this.setting(k.y) || 0 };
         if (!this.placed.length) return want;
         const b = this._placedBox(), sc = this._scale(false);
@@ -2706,6 +2711,7 @@ class HudApp {
     }
     /** The layout the driver picked for now, before anything that makes us step aside. */
     _chosenName() {
+        if (this._testing()) return 'screentest';
         if (this.target === 'panel' && this.waitPick) { this.guardHit = null; return 'off'; }
         if (this.target === 'panel' && this.guardRest) { this.guardHit = this.guardRest; return 'off'; }
         let n = this._pickedName();
@@ -2926,6 +2932,7 @@ class HudApp {
         if (this.layoutTheme) return this.label + ' on' + mode + ': ' + name + ' theme' + lvlNote + layers + demo + drawn + pop + link + fxNote;
         const theme = THEMES[this.themeName] ? THEMES[this.themeName].name : this.themeName;
         const auto = this.setting('hudTheme') === 'auto' ? ' (Auto)' : '';
+        if (this.activeName === 'screentest') return this.label + ' on: the screen test grid, off by itself after ' + Math.round(SCREEN_TEST_MS / 60000) + ' minutes' + drawn;
         return this.label + ' on' + mode + ': ' + name + ' layout, ' + theme + ' theme' + auto + layers + demo + drawn;
     }
 
@@ -3453,7 +3460,7 @@ class HudApp {
     /** The holiday whose light string (garland.js) this layout gets, or null: not on a calibration layout, nor on a
      *  theme with holiday editions of its own (Ribbon hangs its own bulbs). */
     _garlandHoliday(name, shown) {
-        if (['grid', 'wincal', 'mapcal'].indexOf(name) >= 0 || shown.some((w) => ['grid', 'gridlabels', 'swatch', 'swatchimg'].indexOf(w.type) >= 0)) return null;
+        if (CAL_LAYOUTS[name] || shown.some((w) => ['grid', 'gridlabels', 'swatch', 'swatchimg'].indexOf(w.type) >= 0)) return null;
         const base = this.layoutTheme && THEMES[this.layoutTheme];
         if (base && base.holidays) return null;
         return this.holidayAt || null;
@@ -4077,6 +4084,28 @@ class HudApp {
             .catch((e) => this.log.warn('memory check: ' + e.message))
             .then(() => { this.memChecking = false; off(); });
     }
+    /** The screen test shows now (setting screenTest; both engines read the one setting). */
+    _testing() { return !!this.ctx.settings.item('screenTest') && this.setting('screenTest') === true && this.layouts.has('screentest'); }
+    /**
+     * "Screen test grid" (screenTest; the owner, Dec 24 2026, for a customer's 1 Series, whose cluster is 10.25" where every
+     * theme was made for the 12.3" one): numbered lines over BMW's own cluster and over the HUD, at the real pixels (the HUD's
+     * Position isn't applied), so one photo shows which part of each screen the driver sees. It comes before the picked theme,
+     * the HUD being off and Waze's window; the switch goes off by itself after SCREEN_TEST_MS, when a theme is picked, and at
+     * the app's start (main.js). What the car says about its screens goes in the log with it.
+     */
+    _screenTest() {
+        clearTimeout(this.screenTestT); this.screenTestT = null;
+        const on = this._testing();
+        if (this.target === 'panel') {
+            this.log.info('screen test: ' + (on ? 'on for ' + Math.round(SCREEN_TEST_MS / 1000) + ' s (lines every 50 px; each 100 px square named, C12 = x 1200 y 200; drawn at ' + this.size.join('x') + ' on the cluster and 800x480 on the HUD)' : 'off'));
+            if (on) {
+                this.log.info('screen test: the car says ' + (this.carScreensLine || 'nothing about its screens yet') + '; drive mode ' + (this.driveMode || 'not known'));
+                this.screenTestT = setTimeout(() => this._guard('screen test off', () => { if (this._testing()) this.ctx.settings.set('screenTest', false); }), SCREEN_TEST_MS);
+                if (this.screenTestT.unref) this.screenTestT.unref();
+            }
+        }
+        if (this._layoutName() !== this.activeName) this._rebuild();
+    }
     _weatherPlace() {
         const c = this.config.location;
         if (c && isNum(c.lat) && isNum(c.lon)) return [c.lat, c.lon];
@@ -4101,7 +4130,7 @@ class HudApp {
         // and the new one's are made under the curtain, then it opens in the new theme's style (the owner, Dec 9 2026:
         // smoother than watching the cluster load). Covered before the old layers are dropped.
         const next = this._layoutName();
-        if (this.fx && this.target === 'panel' && this.activeName && next !== this.activeName && next !== 'off' && this.setting('intro') !== false) {
+        if (this.fx && this.target === 'panel' && this.activeName && next !== this.activeName && next !== 'off' && next !== 'screentest' && this.setting('intro') !== false) {
             this.fxWelcome = true;
             this._guard('cover', () => this.fx.cover());
         }
@@ -6242,11 +6271,18 @@ class HudApp {
         const rects = [], parts = [];
         for (let gy = 0; gy < H; gy += step) {
             for (let gx = 0; gx < W; gx += step) {
-                const label = (w.x + gx) + '/' + (w.y + gy);
+                // "cells": the square's name (C12: 1200/200), big enough for a phone photo of a 10" cluster
+                const label = w.cells ? String.fromCharCode(65 + Math.floor((w.y + gy) / step)) + Math.floor((w.x + gx) / step) : (w.x + gx) + '/' + (w.y + gy);
                 const lw = Math.min(W - gx - 2, textRaster.measure(label, font, 0) + 2);
                 const lh = Math.min(H - gy - 2, cell);
                 if (lw <= 0 || lh <= 0) continue;
                 const buf = textRaster.drawText(lw, lh, label, { font, color: [255, 230, 0, 255] });
+                // "back" (0..255): the label on a dark plate, so it reads over BMW's own dash
+                if (w.back) for (let i = 0; i < buf.length; i += 4) {
+                    const a = buf[i + 3] / 255;
+                    buf[i] = Math.round(255 * a); buf[i + 1] = Math.round(230 * a); buf[i + 2] = 0;
+                    buf[i + 3] = Math.max(buf[i + 3], w.back);
+                }
                 rects.push({ x: gx + 2, y: gy + 2, w: lw, h: lh });
                 parts.push(buf);
             }

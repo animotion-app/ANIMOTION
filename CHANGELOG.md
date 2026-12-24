@@ -2,6 +2,12 @@
 
 Newest first.
 
+## Dec 24 2026
+
+- **ANIMOTION 1.9.118: a screen test grid, for cars with another cluster (testing).** For a customer's 1 Series (an M135i: 10.25" cluster; every theme was made on the owner's 12.3" one, at a fixed 1920x720, with the hood and the HUD's window measured on his X3). The owner, Dec 24: "Yes add this". Settings, Developer: "Screen test grid on the cluster and HUD (5 minutes)": a line every 50 px over BMW's own dash and on the HUD, each 100 px square named as on a battleship board (letter = y / 100, A at the top; number = x / 100: C12 is x 1200, y 200), so one photo shows which part of each screen the driver sees. Drawn at the real pixels (the HUD's Position and size aren't applied); no parked check, as the owner asked. Off by itself after 5 minutes, when a theme is picked, and at the app's start; what was up before comes back. The log says "screen test: the car says panel:1920x720, ..." (the sizes cluster-render gives) with it. New setting screenTest, layouts hud/ and hudw/ screentest.json (7 and 6 layers, 3.2 MiB of pixels on the cluster), gridlabels' "cells" and "back".
+  From his video (one frame lined up on our layout by its 16 dial numbers): BMW draws the same layout as on the 12.3" dash (0-160 mph, 7k; average 14 px of 1920 off, about what the video's sharpness gives), so themes most likely come out smaller, not cut off. The pixel size isn't known until his log.
+  Tested: bench, all five ID7 profiles, no errors: over BMW's own dash and over Mario, on the HUD with Waze's map there and Position set (60, 80 %); off by its time, by a theme pick, by the switch; a start with it saved on turns it off. Node 8 check, listing, shader budget. Not on a car yet.
+
 ## Dec 23 2026
 
 - **ANIMOTION 1.9.117: memory kept down while themes are flicked through, and a memory stop is not taken for a crash (testing).** The owner's log of Dec 23 (22:27-22:41, 1.9.116): every theme picked in turn, one every 3-5 s (Mario, the six Game Boi themes, Beerus, Batman, SpiderMan, Joker, One Piece Luffy, Gear 5), then "exit code 0 rss=224MB" and the app back 4 s later: the car stops an app past its memory threshold (192 MB, build.py's memoryThresholdKB), as in the Arcade's Xbox games (0.10.46). On the way back the theme guard took it for a crash of the cluster: "g5 was just showing when the app last stopped", Gear 5 stepped down to light (kept for 1.9.116) and BMW's own cluster until a theme was picked. Now:
