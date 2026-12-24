@@ -2814,6 +2814,7 @@ class HudApp {
     }
     /** The vehicle state changed: drop at switch-off, build again once it is back to normal. */
     _vehicleState() {
+        if (this.vstate.drop() && this.onCarOff) this.onCarOff();          // main.js: a switched-off code counts from here
         if (this.vstate.drop() && this.marioT0) this._clockRestart('the car switched off');
         if (this.vstate.drop() && this.guardRest) { this.log.info('theme guard: the car switched off; ' + this.guardRest + ' (lighter) at the next drive'); this.guardRest = null; }
         if (this.vstate.drop()) this._rebuild();

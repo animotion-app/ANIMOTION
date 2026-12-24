@@ -23,6 +23,7 @@
  * - Flags protocol mistakes (bad sizes, unknown refs, ops before hello) in
  *   the log instead of silently drawing something.
  *
+ * - BENCH_LICENCE=127.0.0.1:<port>: the real licence check against bench/licence-server.mjs; POST /activate { key: code }.
  * - BENCH_ACTIVATE=1: a stand-in licence: the activation screen first, activated by POST /activate; POST /press { key }
  *   presses a button of the centre screen's page (run-app.js).
  * - BENCH_HOST_LAYERS=1: the hello says host_layers 1 and the bench takes "host" with "into" and "unhost" (PROTOCOL.md

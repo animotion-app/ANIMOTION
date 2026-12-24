@@ -11,6 +11,9 @@
  *   GET  /                      "Find your code": order number + email -> the code (for the order confirmation link)
  *   POST /lookup                the form above
  *   POST /v1/activate           { code, vin, app, ver? } -> { licence, sig } | { error }
+ *   POST /v1/check              { licence, sig, nonce } -> { licence, sig }: a signed { v: 2, kind: 'check', app, code, vin,
+ *                               state, nonce, at }: is this car's code still on? state 'ok' | 'off' (switched off) | 'moved' (on
+ *                               another car now) | 'unknown'. Writes nothing. The app asks about once a day (shared/licence.js).
  *   GET  /v1/public-key         the public key (PEM), to build into the app
  *   POST /shopify/orders-paid   Shopify webhook (HMAC checked with SHOPIFY_WEBHOOK_SECRET): one code per order
  *   POST /admin/issue           Bearer ADMIN_KEY; { email?, note? } -> { code }
@@ -37,6 +40,9 @@
  * SHOPIFY_CLIENT_ID + SHOPIFY_CLIENT_SECRET (secret) of a Dev Dashboard app installed on the store with the
  * read_orders, write_merchant_managed_fulfillment_orders scopes. FULFIL_NOTIFY = "1" makes Shopify email the customer
  * its "fulfilled" email (off by default: they already have the code). Without the settings nothing is fulfilled.
+ * Refunds: with AUTO_OFF = "1" the hourly cron switches off the code of an order that was refunded in full (or cancelled
+ * with nothing kept) since it last looked, once per order: a code turned back on by hand stays on. A part refund changes
+ * nothing. Shopify's read_orders covers the last 60 days: an older order's code is switched off on the admin page.
  * Activation never waits for Shopify: the order is fulfilled after the answer, and one that fails is tried again by
  * the hourly cron (wrangler.toml [triggers]) and shown as "to fulfil" in the admin list.
  */
@@ -124,8 +130,8 @@ export function derToRaw(der) {
     raw.set(r, 0); raw.set(s, 32);
     return raw;
 }
-/** A licence from a car checked: signed by this Worker, for this app, its code there and not switched off. -> payload | null */
-async function licenceOk(env, licence, sig) {
+/** A licence from a car: signed by this Worker, for this app. Its code may be switched off since. -> payload | null */
+async function licencePayload(env, licence, sig) {
     try {
         const bytes = unb64(String(licence || ''));
         await signingKey(env);                                        // made on first use
@@ -134,11 +140,28 @@ async function licenceOk(env, licence, sig) {
             { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
         if (!(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, derToRaw(unb64(String(sig || ''))), bytes))) return null;
         const p = JSON.parse(new TextDecoder().decode(bytes));
-        if (p.app !== (env.APP_ID || 'animotion')) return null;
-        const rec = await getCode(env, p.code);
-        if (!rec || rec.revoked || (rec.vin && rec.vin !== p.vin)) return null;
-        return p;
+        return p.v === 1 && p.app === (env.APP_ID || 'animotion') ? p : null;
     } catch (e) { return null; }
+}
+/** The same, and its code is there, not switched off and not on another car. -> payload | null */
+async function licenceOk(env, licence, sig) {
+    const p = await licencePayload(env, licence, sig);
+    if (!p) return null;
+    const rec = await getCode(env, p.code);
+    return !rec || rec.revoked || (rec.vin && rec.vin !== p.vin) ? null : p;
+}
+/** Is this car's code still on? The answer is signed and carries the car's nonce, so an old one can't be played back. It
+ * reads only (KV's free plan has few writes a day, and a write here could undo a switch-off made a moment before). */
+async function check(req, env) {
+    let body;
+    try { body = await req.json(); } catch (e) { return json({ error: 'Bad request' }, 400); }
+    const nonce = String(body.nonce || '');
+    if (!/^[0-9a-f]{16,64}$/.test(nonce)) return json({ error: 'Bad request' }, 400);
+    const p = await licencePayload(env, body.licence, body.sig);
+    if (!p) return json({ error: 'not activated' }, 403);
+    const rec = await getCode(env, p.code);
+    const state = !rec ? 'unknown' : rec.revoked ? 'off' : rec.vin && rec.vin !== p.vin ? 'moved' : 'ok';
+    return json(await signLicence(env, { v: 2, kind: 'check', app: p.app, code: p.code, vin: p.vin, state, nonce, at: new Date().toISOString() }));
 }
 
 /* ---------- lyrics (Musixmatch) ---------- */
@@ -295,6 +318,42 @@ async function fulfilPending(env) {
         cursor = page.list_complete ? null : page.cursor;
     } while (cursor);
     return Object.assign({ tried }, done);
+}
+
+/* ---------- refunds switch the code off ---------- */
+const REFUND_Q = 'query($after:String,$q:String){orders(first:50,after:$after,query:$q,sortKey:UPDATED_AT){'
+    + 'nodes{id name cancelledAt displayFinancialStatus totalPriceSet{shopMoney{amount}} totalRefundedSet{shopMoney{amount}}}pageInfo{hasNextPage endCursor}}}';
+/** Refunded in full, or cancelled with nothing kept. -> 'refunded' | 'cancelled' | null */
+export function goneWhy(o) {
+    if (o.displayFinancialStatus === 'REFUNDED') return 'refunded';
+    if (!o.cancelledAt) return null;
+    return o.displayFinancialStatus === 'VOIDED' || pence(o.totalRefundedSet.shopMoney.amount) >= pence(o.totalPriceSet.shopMoney.amount) ? 'cancelled' : null;
+}
+/** The cron, with AUTO_OFF = "1": the codes of orders refunded since the last look are switched off, once per order. The first
+ * run only notes the time, so nothing from before it was turned on changes. A run that fails looks at the same time again. */
+async function refundsOff(env) {
+    if (env.AUTO_OFF !== '1' || !shopOn(env)) return null;
+    const now = Date.now(), since = await env.LICENCES.get('refunds:since');
+    if (!since) { await env.LICENCES.put('refunds:since', new Date(now).toISOString()); return { off: [] }; }
+    const from = new Date(Date.parse(since) - 3600e3).toISOString();      // an hour of overlap: Shopify's search lags a little
+    const off = [];
+    let after = null, pages = 0;
+    do {
+        const d = await shopGql(env, REFUND_Q, { after, q: "updated_at:>='" + from + "'" });
+        for (const o of d.orders.nodes) {
+            const why = goneWhy(o);
+            if (!why) continue;
+            const code = await env.LICENCES.get('order:' + String(o.id).split('/').pop());
+            const rec = code && await getCode(env, code);
+            if (!rec || rec.autoOff) continue;                             // done before: turned back on by hand, it stays on
+            rec.autoOff = new Date(now).toISOString();
+            if (!rec.revoked) { rec.revoked = true; rec.offWhy = why; off.push(code); }
+            await putCode(env, rec);
+        }
+        after = d.orders.pageInfo.hasNextPage ? d.orders.pageInfo.endCursor : null;
+    } while (after && ++pages < 40);
+    if (!after) await env.LICENCES.put('refunds:since', new Date(now).toISOString());
+    return { off };
 }
 
 /* ---------- the report: Shopify orders against codes and cars (growth playbook, Prompt 04) ----------
@@ -558,7 +617,7 @@ function adminPage(env) {
         + 'if(path.indexOf("report")===0)return show(j.text);'
         + 'if(path==="fulfil-activated")return show("Fulfilled "+j.fulfilled+", already done "+j.already+", still to fulfil "+j.pending+(j.other?", other "+j.other:"")+(j.errors.length?"\\n"+j.errors.join("\\n"):""));'
         + 'if(path==="fulfil")return show(j.code.code+": "+(j.code.fulfil||"nothing to do")+(j.code.fulfilError?" ("+j.code.fulfilError+")":""));'
-        + 'if(path==="list")return show(j.codes.map(function(c){return c.code+"  "+(c.revoked?"OFF ":"")+(c.vin?"car "+c.vin.slice(-6)+" ("+(c.model||c.vin.slice(3,7))+")":"not used")+"  "+(c.order?(c.fulfilled?(c.fulfil==="cancelled"?"order cancelled ":c.fulfil==="gone"?"order gone ":"fulfilled "):c.fulfil==="failed"?"FULFIL FAILED ":c.vin?"to fulfil ":"open "):"")+(c.orderName?"#"+c.orderName+" ":"")+(c.email||c.note||"")}).join("\\n")||"No codes yet");'
+        + 'if(path==="list")return show(j.codes.map(function(c){return c.code+"  "+(c.revoked?"OFF "+(c.offWhy?"("+c.offWhy+") ":""):"")+(c.vin?"car "+c.vin.slice(-6)+" ("+(c.model||c.vin.slice(3,7))+")":"not used")+"  "+(c.order?(c.fulfilled?(c.fulfil==="cancelled"?"order cancelled ":c.fulfil==="gone"?"order gone ":"fulfilled "):c.fulfil==="failed"?"FULFIL FAILED ":c.vin?"to fulfil ":"open "):"")+(c.orderName?"#"+c.orderName+" ":"")+(c.email||c.note||"")}).join("\\n")||"No codes yet");'
         + 'show("Done: "+j.code.code+(j.code.revoked?" is off":" is on")+(j.code.vin?", on car "+j.code.vin.slice(-6):", free"))}).catch(function(e){show("Error: "+e)})}'
         + '$("mk").onclick=function(){var b={note:$("n").value};if($("on")&&$("on").value)b.orderName=$("on").value;call("issue",b)};'
         + '$("rs").onclick=function(){call("reset",{code:$("c").value})};'
@@ -607,6 +666,7 @@ async function admin(req, env, what) {
             if (/^\d+$/.test(id)) Object.assign(fields, { order: id, orderName: name, source: 'test' });
         }
         const rec = await makeCode(env, fields);
+        if (fields.order) await env.LICENCES.put('order:' + fields.order, rec.code);      // (test copy) so a refund finds it
         return json({ code: rec.code });
     }
     if (what === 'fulfil-activated') {
@@ -637,8 +697,8 @@ async function admin(req, env, what) {
         await fulfilCode(env, code, true);
         return json({ ok: true, code: await getCode(env, code) });
     }
-    if (what === 'revoke') rec.revoked = true;
-    if (what === 'unrevoke') rec.revoked = false;
+    if (what === 'revoke') { rec.revoked = true; rec.offWhy = 'by hand'; }
+    if (what === 'unrevoke') { rec.revoked = false; delete rec.offWhy; }
     if (what === 'reset') { rec.vin = null; rec.activated = null; }
     await putCode(env, rec);
     return json({ ok: true, code: rec });
@@ -651,6 +711,7 @@ export default {
             if (m === 'GET' && p === '/') return await form(env);
             if (m === 'POST' && p === '/lookup') return await lookup(req, env);
             if (m === 'POST' && p === '/v1/activate') return await activate(req, env, ctx);
+            if (m === 'POST' && p === '/v1/check') return await check(req, env);
             if (m === 'POST' && p === '/v1/lyrics') return await lyrics(req, env);
             if (m === 'GET' && p === '/v1/public-key') return await new Response(await publicPem(env), { headers: { 'content-type': 'text/plain' } });
             if (m === 'POST' && p === '/shopify/orders-paid') return await ordersPaid(req, env);
@@ -665,6 +726,7 @@ export default {
     },
     async scheduled(event, env, ctx) {
         ctx.waitUntil(fulfilPending(env).catch(() => {}));
-        ctx.waitUntil(dailyReport(env).catch(() => {}));
+        // refunds first: the day's report then doesn't list an order whose code has just been switched off
+        ctx.waitUntil(refundsOff(env).catch(() => {}).then(() => dailyReport(env)).catch(() => {}));
     },
 };

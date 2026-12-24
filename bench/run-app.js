@@ -58,6 +58,17 @@ Module._load = function (req) {
         };
         return Object.assign({}, m, { Licence: L });
     }
+    if (req === './licence' && process.env.BENCH_LICENCE && m && m.Licence) {
+        // BENCH_LICENCE=127.0.0.1:<port> (bench/licence-server.mjs): the real licence code against the real activation Worker
+        // on this machine, with a made-up VIN and a check every few seconds
+        const [h, p] = process.env.BENCH_LICENCE.split(':');
+        const key = require('child_process').execFileSync(process.execPath, ['-e', 'require("http").get({host:"' + h + '",port:' + (+p) + ',path:"/v1/public-key"},r=>r.pipe(process.stdout))']).toString();
+        const L = class extends m.Licence {
+            constructor(o) { super(Object.assign({}, o, { insecure: true, checkFirstMs: 4000, checkEveryMs: 3000, checkDueMs: 0, cfg: { HOST: h + ':' + p, PUBLIC_KEY: key } })); }
+            _readVin() { this.vin = 'WBA5R1C50LFH12345'; }
+        };
+        return Object.assign({}, m, { Licence: L });
+    }
     if (req === './activate_page' && typeof m === 'function' && !m.__bench) {
         const G = class extends m { constructor(...a) { super(...a); gate = this; } };
         G.__bench = true;
@@ -201,7 +212,7 @@ process.on('message', (m) => {
     }
     else if (m.t === 'pageshot') pageShot(m);
     else if (m.t === 'press') pagePress(m);
-    else if (m.t === 'activate') { if (gate && !gate.main) gate.go(); else log.warn('bench: no activation screen open'); }
+    else if (m.t === 'activate') { if (gate && !gate.main) { if (m.key) gate.typed = m.key.replace(/^ANIM|-/g, ''); gate.go(); } else log.warn('bench: no activation screen open'); }
     else if (m.t === 'demo' && hud) { if (m.play) log.info('bench: play demo ' + (hud.playDemo(m.at) ? 'started' : 'refused (' + hud.demoBlocked() + ')')); else hud.stopDemo(); }
 });
 /** POST /pageshot: the cluster's page (or the HUD's, its guest) on a tab, drawn once more and written to a PNG. */

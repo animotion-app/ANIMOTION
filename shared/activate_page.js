@@ -60,7 +60,7 @@ class ActivatePage {
         cv.gradientRect(0, 0, W, bottom + 8, [[0, C.glow], [0.45, C.bg], [1, C.bg]]);
         for (let sy = 0; sy < bottom + 8; sy += 6) cv.fillRect(0, sy, W, 2, '#ffffff05');
         const t = Object.assign({}, this.ctx.theme(), { bg: C.bg, accent: C.pink, sel: C.pink, selText: '#ffffff', dim: C.dim });
-        G.frame(cv, t, [], -1, [{ text: 'NOT ACTIVATED', color: C.warn }]);
+        G.frame(cv, t, [], -1, [{ text: this.lic.off ? 'CODE SWITCHED OFF' : 'NOT ACTIVATED', color: C.warn }]);
         this.left(cv, bottom);
         this.keypad(cv, bottom);
         return this.ctx.ui.image('MAIN_GFX', cv);
