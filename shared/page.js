@@ -122,6 +122,7 @@ class Page {
     layoutName(v) {
         if (v === 'off') return "BMW's own";
         if (v === 'same') return 'Same';
+        if (v === 'screentest') return 'Screen test';
         // a Sport twin (gb_sport ...): not in the list itself, so its theme's name and Sport (it showed "gbk_sport", Dec 14 2026)
         const m = /^(.+)_sport$/.exec(v || ''), l = this.optLabel('hudLayout', v);
         return m && l === v && this.optLabel('hudLayout', m[1]) !== m[1] ? this.optLabel('hudLayout', m[1]) + ' Sport' : l;

@@ -205,6 +205,7 @@ function pageShot(m) {
     };
     if (m.hud && page.guest && page.guest.hud && page.guest.hud.placeInfo) log.info('bench: page shot: placeInfo ' + JSON.stringify(page.guest.hud.placeInfo()));
     page.guestOn = !!m.hud;
+    if (m.group) page.setGroup = m.group;      // the Settings tab's filter
     if (m.hud && page.guest) page.guest.tab = m.tab; else page.tab = m.tab;
     page.picker = null;
     if (page.kick) page.kick();

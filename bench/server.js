@@ -866,7 +866,7 @@ const web = http.createServer(async (req, res) => {
         // page), file }; for checking a tab with the app's live state (Waze's window on the Position tab, Dec 13 2026)
         const b = await body(req);
         if (!child) { res.writeHead(409); return res.end('app not running'); }
-        child.send({ t: 'pageshot', tab: b.tab || 'look', hud: !!b.hud, file: b.file || '/tmp/page.png' });
+        child.send({ t: 'pageshot', tab: b.tab || 'look', group: b.group, hud: !!b.hud, file: b.file || '/tmp/page.png' });
         log('info', 'bench: page shot of ' + (b.hud ? 'the HUD\'s ' : '') + (b.tab || 'look') + ' to ' + (b.file || '/tmp/page.png'));
         res.writeHead(204); return res.end();
     }

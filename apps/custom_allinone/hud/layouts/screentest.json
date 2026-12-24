@@ -1,0 +1,95 @@
+{
+ "schemaVersion": 2,
+ "name": "Screen test",
+ "_about": "The screen test (setting screenTest, hud.js _screenTest): a line every 50 px, a brighter one every 100, each 100 px square named as on a battleship board (letter = y / 100, A at the top; number = x / 100), over BMW's own dash, for a photo that shows which part of the screen the driver sees. Down to y 660 only, as every theme: a layer over the gear letter in BMW's bottom strip makes BMW black out its gear box (visible.js GEAR_LETTER).",
+ "widgets": [
+  {
+   "id": "lines",
+   "type": "grid",
+   "x": 0,
+   "y": 0,
+   "w": 1920,
+   "h": 660,
+   "step": 50,
+   "major": 2
+  },
+  {
+   "id": "r100",
+   "type": "gridlabels",
+   "x": 0,
+   "y": 100,
+   "w": 1920,
+   "h": 36,
+   "step": 100,
+   "font": "s_label",
+   "own": true,
+   "back": 170,
+   "cells": true
+  },
+  {
+   "id": "r200",
+   "type": "gridlabels",
+   "x": 0,
+   "y": 200,
+   "w": 1920,
+   "h": 36,
+   "step": 100,
+   "font": "s_label",
+   "own": true,
+   "back": 170,
+   "cells": true
+  },
+  {
+   "id": "r300",
+   "type": "gridlabels",
+   "x": 0,
+   "y": 300,
+   "w": 1920,
+   "h": 36,
+   "step": 100,
+   "font": "s_label",
+   "own": true,
+   "back": 170,
+   "cells": true
+  },
+  {
+   "id": "r400",
+   "type": "gridlabels",
+   "x": 0,
+   "y": 400,
+   "w": 1920,
+   "h": 36,
+   "step": 100,
+   "font": "s_label",
+   "own": true,
+   "back": 170,
+   "cells": true
+  },
+  {
+   "id": "r500",
+   "type": "gridlabels",
+   "x": 0,
+   "y": 500,
+   "w": 1920,
+   "h": 36,
+   "step": 100,
+   "font": "s_label",
+   "own": true,
+   "back": 170,
+   "cells": true
+  },
+  {
+   "id": "r600",
+   "type": "gridlabels",
+   "x": 0,
+   "y": 600,
+   "w": 1920,
+   "h": 36,
+   "step": 100,
+   "font": "s_label",
+   "own": true,
+   "back": 170,
+   "cells": true
+  }
+ ]
+}
