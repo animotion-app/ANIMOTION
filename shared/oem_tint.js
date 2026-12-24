@@ -37,6 +37,10 @@ uniform sampler2D u_tmask;
 uniform vec4 u_tcol;
 uniform vec4 u_nd1;
 uniform vec4 u_nd2;
+uniform vec4 u_n1a;
+uniform vec4 u_n1b;
+uniform vec4 u_n2a;
+uniform vec4 u_n2b;
 // the needle's keep-clear strip: square at its inner end (nothing kept clear behind it), so the number the needle rests
 // by keeps its colour (the owner's photos, Dec 18 2026: the 0 mph and the 1 of the revs stayed white at rest)
 float seg(vec2 p, vec4 s) {
@@ -45,10 +49,20 @@ float seg(vec2 p, vec4 s) {
     if (t < 0.0) return 1e4;
     return length(pa - ba * min(t, 1.0));
 }
+// inside a number's box (centre, half size): the strip never cuts a number (the owner, Dec 24 2026: the 1 of the revs was
+// half white at idle, the 20 at 12 mph)
+float inBox(vec2 p, vec4 b) {
+    vec2 d = abs(p - b.xy) - b.zw;
+    return 1.0 - smoothstep(0.0, 3.0, max(d.x, d.y));
+}
 void main() {
     vec2 p = v_uv * vec2(${W.toFixed(1)}, ${LH.toFixed(1)});
     float m = texture2D(u_tmask, vec2(v_uv.x, v_uv.y * ${(LH / H).toFixed(6)})).r;
-    m *= smoothstep(13.0, 24.0, seg(p, u_nd1)) * smoothstep(13.0, 24.0, seg(p, u_nd2));
+    // each dial has its own half of the panel: its needle, and the two numbers the needle is between
+    float k = step(960.0, p.x);
+    float clear = smoothstep(13.0, 24.0, seg(p, mix(u_nd1, u_nd2, k)));
+    clear = max(clear, max(inBox(p, mix(u_n1a, u_n2a, k)), inBox(p, mix(u_n1b, u_n2b, k))));
+    m *= clear;
     gl_FragColor = vec4(mix(vec3(1.0), u_tcol.rgb, m * u_tcol.a), 1.0);
 }
 `;
@@ -71,6 +85,36 @@ const TINT_STYLE_FS = TINT_FS.replace('uniform vec4 u_nd2;', 'uniform vec4 u_nd2
         `vec4 sm = texture2D(u_smap, vec2(v_uv.x, v_uv.y * ${(LH / H).toFixed(6)}));
     vec3 col = mix(u_tcol.rgb, tickCol(sm.g), sm.b);
     gl_FragColor = vec4(mix(vec3(1.0), col, m), 1.0);`);
+// BMW's blue rings (a plug-in hybrid in Hybrid and Electric mode; 1.9.123, a customer's 530e, Dec 24 2026). The colour can
+// only darken what BMW draws, so blue never becomes another colour: with a mask that has the rings' own plane (u_lmask,
+// oem_tint_custom.js), the colour layer takes them down to black, and a layer above it (LINE_FS, blended "max") draws them
+// in the colour. Both off round the needle, as the colour is. Only on a car with such a mask: others keep the shaders above
+const withLine = (fs_) => fs_.replace('uniform vec4 u_nd2;', 'uniform vec4 u_nd2;\nuniform sampler2D u_lmask;')
+    .replace(/, 1\.0\);\s*\}\s*$/, `, 1.0);
+    float ln = texture2D(u_lmask, vec2(v_uv.x, v_uv.y * ${(LH / H).toFixed(6)})).r;
+    gl_FragColor.rgb *= 1.0 - smoothstep(0.1, 0.4, ln) * clear;
+}
+`);
+const LINE_FS = `precision highp float;
+varying vec2 v_uv;
+uniform sampler2D u_lmask;
+uniform vec4 u_tcol;
+uniform vec4 u_nd1;
+uniform vec4 u_nd2;
+float seg(vec2 p, vec4 s) {
+    vec2 pa = p - s.xy, ba = s.zw - s.xy;
+    float t = dot(pa, ba) / max(dot(ba, ba), 1.0);
+    if (t < 0.0) return 1e4;
+    return length(pa - ba * min(t, 1.0));
+}
+void main() {
+    vec2 p = v_uv * vec2(${W.toFixed(1)}, ${LH.toFixed(1)});
+    float ln = texture2D(u_lmask, vec2(v_uv.x, v_uv.y * ${(LH / H).toFixed(6)})).r;
+    float k = smoothstep(0.45, 0.85, ln) * smoothstep(13.0, 24.0, seg(p, mix(u_nd1, u_nd2, step(960.0, p.x))));
+    gl_FragColor = vec4(u_tcol.rgb * k, 1.0);
+}
+`;
+const TINT_LINE_FS = withLine(TINT_FS), TINT_STYLE_LINE_FS = withLine(TINT_STYLE_FS);
 // the band: its own layer under the colour, blended "max" (black adds nothing; over BMW's dark dial it glows), kept off the
 // needles as the colour is. Its colours never above the ticks' (the colour layer's min would cut them): fadeColours
 const BAND_FS = `precision highp float;
@@ -132,6 +176,38 @@ function needleAt(pts, f, pivot) {
     return [x + nx * 26, y + ny * 26, x + nx * 120, y + ny * 120];      // from just past the number (1.9.108: was 20, round-ended)
 }
 const SPEED_MID = [600, 470], REV_MID = [1320, 470];
+const NO_BOX = [-9999, -9999, 1, 1];
+
+/**
+ * Each number's box on the panel ([centre x, centre y, half width, half height]) read off a mask: the coloured cells joined
+ * to the number's centre (its digits a cell or two apart), within a number's size. pad: how far past its strokes the mask
+ * colours a number (cells), taken off again.
+ */
+function numberBoxes(mask, pts, pad) {
+    const MW = MK.W, MH = MK.H, RX = 24, RY = 10, w = 2 * RX + 1;
+    return pts.map((q) => {
+        const cx = Math.round(q[1] / 2), cy = Math.round(q[2] / 2), seen = new Uint8Array(w * (2 * RY + 1)), st = [];
+        const on = (i, j) => { const x = cx + i, y = cy + j; return x >= 0 && x < MW && y >= 0 && y < MH && mask[y * MW + x] > 127; };
+        const push = (i, j) => { if (Math.abs(i) > RX || Math.abs(j) > RY) return; const k = (j + RY) * w + i + RX; if (!seen[k] && on(i, j)) { seen[k] = 1; st.push([i, j]); } };
+        for (let j = -4; j <= 4; j++) for (let i = -6; i <= 6; i++) push(i, j);
+        let x0 = 99, x1 = -99, y0 = 99, y1 = -99;
+        while (st.length) {
+            const c = st.pop();
+            x0 = Math.min(x0, c[0]); x1 = Math.max(x1, c[0]); y0 = Math.min(y0, c[1]); y1 = Math.max(y1, c[1]);
+            for (let j = -1; j <= 1; j++) for (let i = -3; i <= 3; i++) push(c[0] + i, c[1] + j);
+        }
+        if (x1 < x0) return NO_BOX;
+        x0 += pad; x1 -= pad; y0 += pad; y1 -= pad;
+        return [cx * 2 + x0 + x1 + 1, cy * 2 + y0 + y1 + 1, Math.max(4, x1 - x0 + 1), Math.max(4, y1 - y0 + 1)];
+    });
+}
+/** The two numbers a needle at `f` is between: their places in pts. */
+function between(pts, f) {
+    f = Math.max(0, Math.min(1, f));
+    let i = 1;
+    while (i < pts.length - 1 && pts[i][0] < f) i++;
+    return [i - 1, i];
+}
 
 /** The M fade map's pixels (RGBA for the asset), unpacked once. */
 let styleMapPx = null;
@@ -164,7 +240,8 @@ class OemTint {
     /**
      * opts: { id, socketPath, log, hue () => -1 (off) or 0..359 (360: white, for a style alone), style () => 'plain' | 'mfade' | 'hue',
      * fade () => [hue at the dials' 0, hue at their top] (the Hue style), wanted () => bool (the theme off), values () => [speed, rpm, red, fuel, oil] 0..1,
-     * custom () => the owner's own mask from their photo (oem_tint_custom.js: { mask, speed, rev }) or null, customVersion () => a number that changes with it }
+     * custom () => the owner's own mask from their photo (oem_tint_custom.js: { mask, speed, rev }) or null, customVersion () => a number that changes with it,
+     * hasLine () => one of the owner's masks has BMW's blue rings to draw over ({ line }) }
      */
     constructor(opts) {
         this.o = opts;
@@ -198,8 +275,12 @@ class OemTint {
         if (h < 0) { this._off(); return; }
         // the style is in the layers' shaders: another style, the layers made again
         const style = this.o.style ? this.o.style() : 'plain';
-        if (this.c && this.ref && style !== this.style) { this._off(); }
+        // so is drawing over BMW's blue rings (kept in place while the car has a mask with them, whatever the mode: a change of
+        // drive mode is new pixels, not new layers)
+        const line = !!(this.o.hasLine && this.o.hasLine());
+        if (this.c && this.ref && (style !== this.style || line !== this.withLine)) { this._off(); }
         this.style = style;
+        this.withLine = line;
         if (!this.c) {
             this.c = new ClusterRender(this.o.id + '_tint', this.o.socketPath);
             // after a reconnect the client makes the layer, the mask and its bind again itself, with its uniforms: making
@@ -232,9 +313,19 @@ class OemTint {
                     if (this.band) this.c.bind(this.band, 'u_smap', this.smap); else this.log.warn('bmw colour: the M fade band refused');
                 } else this.log.warn('bmw colour: the M fade map refused');
             }
-            this.ref = this.c.effect({ target: 'panel', klass: 'overlay', z: 50, x: 0, y: 0, w: W, h: LH, fs: mf && this.smap ? TINT_STYLE_FS : TINT_FS, blend: 'min' });
+            this.ref = this.c.effect({ target: 'panel', klass: 'overlay', z: 50, x: 0, y: 0, w: W, h: LH, fs: mf && this.smap ? (line ? TINT_STYLE_LINE_FS : TINT_STYLE_FS) : line ? TINT_LINE_FS : TINT_FS, blend: 'min' });
             if (!this.ref) { this.log.warn('bmw colour: layer refused'); return; }
             this.c.bind(this.ref, 'u_tmask', this.mask);
+            if (line) {
+                this.lmask = this.c.asset({ target: 'panel', format: 'r8', w: MK.W, h: MK.H, sampling: 'bilinear' });
+                if (this.lmask) {
+                    this.c.pixels(this.lmask, null, cu && cu.line || Buffer.alloc(MK.W * MK.H));
+                    this.c.bind(this.ref, 'u_lmask', this.lmask);
+                    this.lineRef = this.c.effect({ target: 'panel', klass: 'overlay', z: 51, x: 0, y: 0, w: W, h: LH, fs: LINE_FS, blend: 'max' });
+                    if (this.lineRef) this.c.bind(this.lineRef, 'u_lmask', this.lmask);
+                    else { this.log.warn('bmw colour: the rings\' layer refused'); this.c.pixels(this.lmask, null, Buffer.alloc(MK.W * MK.H)); }     // never black with nothing drawn over it
+                } else this.log.warn('bmw colour: the rings\' mask refused');
+            }
             if (mf && this.smap) this.c.bind(this.ref, 'u_smap', this.smap);
             this.last = '';
             this.log.info('bmw colour: on, over BMW\'s own dash (blend min)' + (mf ? (this.style === 'hue' ? ', a fade of the owner\'s colours on the dials' : ', a preset fade on the dials') : '') + (cu ? ', the owner\'s own mask' : ''));
@@ -257,13 +348,15 @@ class OemTint {
             this.maskVer = this._customVer();
             const cu = this._custom();
             this.c.pixels(this.mask, null, cu ? cu.mask : maskPixels());
+            if (this.lmask && this.lineRef) this.c.pixels(this.lmask, null, cu && cu.line || Buffer.alloc(MK.W * MK.H));
             this._values(true);
-            this.log.info('bmw colour: ' + (cu ? 'the owner\'s own mask now' : 'the standard mask now'));
+            this.log.info('bmw colour: ' + (cu ? 'the owner\'s own mask now' + (cu.line ? ', with BMW\'s blue rings in the colour' : '') : 'the standard mask now'));
         }
         if (h !== this.hue) {
             this.hue = h;
             const c = h >= 360 ? [1, 1, 1] : hueRgb(h);
             this.c.uniform(this.ref, 'u_tcol', [c[0], c[1], c[2], 1], { type: 'vec4' });
+            if (this.lineRef) this.c.uniform(this.lineRef, 'u_tcol', [c[0], c[1], c[2], 1], { type: 'vec4' });
             this._values(true);
         }
     }
@@ -272,21 +365,43 @@ class OemTint {
         const v = this.o.values(), cu = this._custom();
         // a hybrid's power meter on the right (an owner's mask with no rev numbers): its needle not kept clear, as the revs
         // don't drive it (a strip kept clear at the revs' place would wander over its lines)
-        const n1 = needleAt(cu ? cu.speed : MK.SPEED, v[0] || 0, SPEED_MID).map(Math.round);
-        const n2 = cu && !cu.rev ? [-9999, -9999, -9999, -9998] : needleAt(cu ? cu.rev : MK.REV, v[1] || 0, REV_MID).map(Math.round);
+        // no needle kept clear in Hybrid and Electric (a mask with the blue rings): BMW's needle there is a white line that takes
+        // the colour, and a strip would leave a gap of blue in the ring
+        const none = [-9999, -9999, -9999, -9998], n1 = cu && cu.line ? none : needleAt(cu ? cu.speed : MK.SPEED, v[0] || 0, SPEED_MID).map(Math.round);
+        const n2 = cu && !cu.rev ? none : needleAt(cu ? cu.rev : MK.REV, v[1] || 0, REV_MID).map(Math.round);
+        const b = this._boxes(cu), i1 = between(cu ? cu.speed : MK.SPEED, v[0] || 0), i2 = cu && !cu.rev ? null : between(cu ? cu.rev : MK.REV, v[1] || 0);
         const key = n1.join(',') + '|' + n2.join(',');
         if (!force && key === this.last) return;
         this.last = key;
         this.c.uniform(this.ref, 'u_nd1', n1, { type: 'vec4' });
         this.c.uniform(this.ref, 'u_nd2', n2, { type: 'vec4' });
+        const bk = i1[0] + ',' + (i2 ? i2[0] : -1) + ',' + this.boxVer;
+        if (force || bk !== this.lastBox) {
+            this.lastBox = bk;
+            this.c.uniform(this.ref, 'u_n1a', b.speed[i1[0]], { type: 'vec4' });
+            this.c.uniform(this.ref, 'u_n1b', b.speed[i1[1]], { type: 'vec4' });
+            this.c.uniform(this.ref, 'u_n2a', i2 ? b.rev[i2[0]] : NO_BOX, { type: 'vec4' });
+            this.c.uniform(this.ref, 'u_n2b', i2 ? b.rev[i2[1]] : NO_BOX, { type: 'vec4' });
+        }
+        if (this.lineRef) { this.c.uniform(this.lineRef, 'u_nd1', n1, { type: 'vec4' }); this.c.uniform(this.lineRef, 'u_nd2', n2, { type: 'vec4' }); }
         if (this.band) { this.c.uniform(this.band, 'u_nd1', n1, { type: 'vec4' }); this.c.uniform(this.band, 'u_nd2', n2, { type: 'vec4' }); }
+    }
+    /** The numbers' boxes on the mask in use, worked out once for each mask. */
+    _boxes(cu) {
+        const ver = this._customVer();
+        if (!this.box || this.boxVer !== ver) {
+            const m = cu ? cu.mask : maskPixels(), pad = cu ? cu.pad || 0 : 0;
+            this.box = { speed: numberBoxes(m, cu ? cu.speed : MK.SPEED, pad), rev: cu && !cu.rev ? null : numberBoxes(m, cu ? cu.rev : MK.REV, pad) };
+            this.boxVer = ver;
+        }
+        return this.box;
     }
     _custom() { try { return this.o.custom ? this.o.custom() : null; } catch (e) { return null; } }
     _customVer() { try { return this.o.customVersion ? this.o.customVersion() : 0; } catch (e) { return 0; } }
     _off() {
         if (this.c) { try { this.c.close(); } catch (e) { /* gone */ } this.log.info('bmw colour: off'); }
-        this.c = null; this.ref = 0; this.mask = 0; this.band = 0; this.smap = 0; this.hue = -1; this.state = 'off';
+        this.c = null; this.ref = 0; this.mask = 0; this.band = 0; this.smap = 0; this.lmask = 0; this.lineRef = 0; this.hue = -1; this.state = 'off';
     }
 }
 
-module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, BAND_FS, fadeColours, needleAt, maskPixels, styleMapPixels };
+module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, TINT_LINE_FS, TINT_STYLE_LINE_FS, LINE_FS, BAND_FS, fadeColours, needleAt, numberBoxes, between, maskPixels, styleMapPixels };

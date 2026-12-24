@@ -22,6 +22,7 @@
  *   extra['de.bmw.infrastructure.VehicleCondition'] = { VehicleCondition: (v) => vs.feed(v) }
  *   vs.hold()  -> true: make no new layer now          vs.drop() -> true: drop the layers that are up
  *   vs.text()  -> "vehicle state 12" for the status line
+ *   vs.lock(on)   the licence (main.js): as if the car were off, whatever it sends, until lock(false)
  * Plain Node 8 (the car's 8.16.2). Never throws out of feed().
  */
 const Car = require('./kit/car');
@@ -34,6 +35,7 @@ class VehicleState {
         this.log = log;
         this.onChange = onChange || (() => {});
         this.state = undefined;      // the last KNOWN state (number)
+        this.locked = false;         // lock(true): held and dropped whatever the car sends
         this.known = null;           // null: nothing sent yet; false: the last one sent isn't a state we know
         this.raw = null;
         this.seen = [];              // raw values logged so far (each once)
@@ -57,26 +59,30 @@ class VehicleState {
             this.raw = raw;
             this.known = n !== undefined;
             if (n !== undefined) this.state = n;
-            const k = this._key();
-            if (k !== this.was) {
-                const before = this.was;
-                this.was = k;
-                this.log.info('vehicle state ' + this.text() + ': ' + (this.drop() ? 'layers dropped (the car is switching off)'
-                    : this.hold() ? 'no new layer until the car is on' : 'layers allowed') + ' (was ' + before + ')');
-                this.onChange();
-            }
+            this._moved();
         } catch (e) { this.log.warn('vehicle state: ' + (e && e.message || e)); }
     }
+
+    _moved() {
+        const k = this._key();
+        if (k === this.was) return;
+        const before = this.was;
+        this.was = k;
+        this.log.info('vehicle state ' + this.text() + ': ' + (this.drop() ? 'layers dropped (' + (this.locked ? 'the licence code is switched off' : 'the car is switching off') + ')'
+            : this.hold() ? 'no new layer until the car is on' : 'layers allowed') + ' (was ' + before + ')');
+        this.onChange();
+    }
+    lock(on) { this.locked = !!on; try { this._moved(); } catch (e) { this.log.warn('vehicle state: ' + (e && e.message || e)); } }
 
     /** No new layer now: off / parked (5 and lower), drive readiness starting (8) or ending (12), or a state we don't know. */
     hold() {
         const c = this.state;
-        return this.known === false || (isNum(c) && (c <= 5 || c === 8 || c === 12));
+        return this.locked || this.known === false || (isNum(c) && (c <= 5 || c === 8 || c === 12));
     }
     /** Drop what is up: drive readiness ending (12) or off (5 and lower), by the last known state (as Redline). */
     drop() {
         const c = this.state;
-        return isNum(c) && (c <= 5 || c === 12);
+        return this.locked || (isNum(c) && (c <= 5 || c === 12));
     }
     text() { return this.known === false ? JSON.stringify(this.raw) + ' (not known)' : isNum(this.state) ? String(this.state) : 'not seen'; }
     _key() { return this.drop() ? 'drop' : this.hold() ? 'hold' : 'free'; }

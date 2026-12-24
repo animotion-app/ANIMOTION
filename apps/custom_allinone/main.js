@@ -67,6 +67,9 @@ function getLicence(ctx) {
     if (!licence) {
         licence = new Licence({ dataDir: ctx.dataDir, log: ctx.log, signals: ctx.signals });
         licence.onChange((st) => {
+            // the code was switched off (a refund): BMW's own cluster and HUD, and the activation screen in place of the page,
+            // from the car's switch-off on; all back when the code is on again or another one is typed (Dec 24 2026)
+            if (engines && (licence.off || locked)) { lockApp(ctx, st === 'need'); return; }
             // a kept licence that turns out to be another car's (a copied file): stop drawing
             if (st === 'need' && engines) {
                 ctx.log.info('licence: not for this car, the cluster and the HUD are off');
@@ -76,6 +79,25 @@ function getLicence(ctx) {
         });
     }
     return licence;
+}
+let locked = false, openedPage = null;
+function lockApp(ctx, on) {
+    if (on === locked) return;
+    locked = on;
+    ctx.log.info('licence: ' + (on ? 'the code is switched off: BMW\'s own cluster and HUD' : 'the code is on: the themes are back'));
+    ['cluster', 'hud'].forEach((k) => { try { if (engines[k]) engines[k].vstate.lock(on); } catch (e) { ctx.log.error('licence lock ' + k + ': ' + (e && e.stack || e)); } });
+    lockPage();
+}
+/** The page shows the activation screen while the code is off (drawn by the page's own loop). */
+function lockPage() {
+    const p = openedPage;
+    if (!p) return;
+    if (locked && !p.locked) {
+        if (p.cfg.screens && p.cfg.screens.open) p.cfg.screens.close();
+        p.locked = new ActivatePage(p.ctx, licence, null);
+        p.locked.loop = { kick: () => p.kick() };
+    } else if (!locked) p.locked = null;
+    p.kick();
 }
 const licensed = (ctx) => getLicence(ctx).state !== 'need';
 
@@ -130,6 +152,8 @@ function startEngines(ctx) {
         return e;
     }, 'HUD');
     engines = { cluster, hud, hctx };
+    // after this turn of the loop: the switch-off's own rebuild first
+    if (cluster) cluster.onCarOff = () => setImmediate(() => { if (licence) licence.applyOff(); });
     return engines;
 }
 
@@ -146,11 +170,14 @@ mgu.run({
     },
     start(ctx) {
         if (!licensed(ctx)) {
-            const gate = new ActivatePage(ctx, getLicence(ctx), () => {
+            const open = () => {
+                if (gate.main || getLicence(ctx).state !== 'ok') return;
                 const e = startEngines(ctx);
                 if (e && e.cluster) openPage(ctx, e, gate);
-            });
+            };
+            const gate = new ActivatePage(ctx, getLicence(ctx), open);
             gate.start();
+            getLicence(ctx).onChange(() => { try { open(); } catch (e) { ctx.log.error('after activation: ' + (e && e.stack || e)); } });   // a switched-off code turned back on
             return;
         }
         const e = ctx.background || startEngines(ctx);
@@ -199,5 +226,7 @@ function openPage(ctx, e, host) {
     };
     if (ctx.onSwipe) ctx.onSwipe((dir) => { if (page.cfg.screens.open) page.cfg.screens.step(dir === 'left' ? 1 : -1); });
     page.start();
+    openedPage = page;
     if (host) { host.main = page; host.kick(); }
+    if (locked) lockPage();
 }

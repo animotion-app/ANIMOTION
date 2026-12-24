@@ -45,10 +45,11 @@ progress{width:100%;height:8px;margin-top:10px;accent-color:var(--blue)}.msg{min
 <label>Which drive mode is the photo of?</label><select id="dmode" class="num"><option value="">Any mode (a plug-in hybrid: Sport)</option><option value="hybrid">Hybrid mode (plug-in hybrid)</option><option value="electric">Electric mode (plug-in hybrid)</option></select>
 <div class="dim" id="dmhow">A plug-in hybrid's dash changes with the drive mode: send one photo for each, Sport, Hybrid and Electric. The car switches between them by itself.</div>
 <input id="df" type="file" accept="image/*">
-<div id="dfit" class="hide"><label>Drag the four dots until the blue outline sits on the edges of your dash screen</label>
+<div id="dfit" class="hide"><label>Lined up automatically</label>
+<div class="dim" id="dauto"><b>We recommend leaving this as it is.</b> The automatic line-up is much better than moving the dots by hand: even a small move leaves white on the numbers. Only drag a dot if the blue outline is clearly off your dash screen.</div>
 <canvas id="dph" class="tap"></canvas>
 <button class="go alt" id="dsnap">Line it up again</button>
-<button class="go alt" id="dreset">Start the line-up again</button></div>
+<button class="go alt" id="dreset">Back to the automatic line-up</button></div>
 <div id="dres" class="hide"><label id="dnum" style="min-height:2.6em">The numbers</label>
 <canvas id="dpv" class="tap"></canvas>
 <div class="dim" id="dhow">Each dot should sit on a number, from 0 up. If they don't, tap "Mark the numbers".</div>
@@ -425,8 +426,8 @@ $('dsnap').onclick = function () { if (DASH.corners) dashSnap((DASH.guesses || [
 // back to the first automatic line-up, and the numbers found again
 $('dreset').onclick = function () {
   if (!DASH.first) return;
-  DASH.corners = DASH.first.map(function (p) { return p.slice(); }); view = null; DASH.manual = false; DASH.marking = null; $('dtap').textContent = 'Mark the numbers';
-  dashDrawPhoto(); dashMake(true); dashSay('Back to the first line-up', 'dim');
+  DASH.corners = DASH.first.map(function (p) { return p.slice(); }); view = null; DASH.dragged = false; DASH.manual = false; DASH.marking = null; $('dtap').textContent = 'Mark the numbers';
+  dashDrawPhoto(); dashMake(true); dashSay('Back to the automatic line-up', 'dim');
 };
 // the numbers: the taps forgotten, found again on their own
 $('dnreset').onclick = function () {
@@ -482,7 +483,8 @@ function dashCount() {
   var ok = DASH.speed && (DASH.rev || dashPower());
   $('dnum').textContent = !ok ? 'The numbers were not found: tap "Mark the numbers"' : 'Found ' + DASH.speed.length + ' numbers on the speedo'
     + (dashPower() ? ' (the power meter has none to mark)' : ' and ' + DASH.rev.length + ' on the rev counter');
-  if (ok && !dashMode() && DASH.useBlue) dashSay('BMW\'s rings are blue in this photo. A plug-in hybrid? Pick Hybrid or Electric under "Which drive mode". If not, switch the car to Comfort or Sport and take the photo again.', 'bad');
+  if (ok && DASH.dragged) dashSay('You moved the line-up by hand. The automatic one is much better on most dashes: tap "Back to the automatic line-up" unless it was clearly off.', 'bad');
+  else if (ok && !dashMode() && DASH.useBlue) dashSay('BMW\'s rings are blue in this photo. A plug-in hybrid? Pick Hybrid or Electric under "Which drive mode". If not, switch the car to Comfort or Sport and take the photo again.', 'bad');
   else if (ok) dashSay('Check the preview: the colour on BMW\'s white, a dot on every number. Type the numbers as they are on your dash, then send it.' + (dashMode() === 'electric' ? ' Dots past the last number shown are fine.' : ''), 'dim');
   else if (DASH.speed && !dashPower()) dashSay('The speedo\'s numbers are found, the right dial\'s not. A plug-in hybrid? Pick "Power meter" under The right dial. If not, tap "Mark the numbers".', 'bad');
   else dashSay('Tap "Mark the numbers", then tap every number on each dial from 0 up.', 'bad');
