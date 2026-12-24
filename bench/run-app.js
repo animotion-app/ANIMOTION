@@ -45,9 +45,24 @@ let cruiseTimer = null;                 // the fake cruise control's record, res
 // the app's HudApp instance, for the values the page shows (hud.js is loaded by the app's main.js)
 let hud = null;
 const pages = [];
+let gate = null;                        // the activation screen (BENCH_ACTIVATE=1)
 const realLoad = Module._load;
 Module._load = function (req) {
     const m = realLoad.apply(this, arguments);
+    if (req === './licence' && process.env.BENCH_ACTIVATE === '1' && m && m.Licence) {
+        // BENCH_ACTIVATE=1: a stand-in licence (no server, nothing kept): the activation screen first, as on a new car, and
+        // activated by POST /activate, so the page opens inside the activation screen as it does for a customer
+        const L = class extends m.Licence {
+            constructor(o) { super(Object.assign({}, o, { cfg: { HOST: '' } })); this.state = 'need'; this.vin = 'WBA00000000000000'; }
+            activate(typed, done) { this.state = 'ok'; log.info('bench: activated (stand-in)'); this._changed(); if (done) done(null); }
+        };
+        return Object.assign({}, m, { Licence: L });
+    }
+    if (req === './activate_page' && typeof m === 'function' && !m.__bench) {
+        const G = class extends m { constructor(...a) { super(...a); gate = this; } };
+        G.__bench = true;
+        return G;
+    }
     if (req === './page' && typeof m === 'function' && !m.__bench) {
         // the pages (the cluster's, the HUD's), for POST /pageshot
         const P = class extends m { constructor(...a) { super(...a); pages.push(this); } };
@@ -185,6 +200,8 @@ process.on('message', (m) => {
         send1(); cruiseTimer = setInterval(send1, 500);
     }
     else if (m.t === 'pageshot') pageShot(m);
+    else if (m.t === 'press') pagePress(m);
+    else if (m.t === 'activate') { if (gate && !gate.main) gate.go(); else log.warn('bench: no activation screen open'); }
     else if (m.t === 'demo' && hud) { if (m.play) log.info('bench: play demo ' + (hud.playDemo(m.at) ? 'started' : 'refused (' + hud.demoBlocked() + ')')); else hud.stopDemo(); }
 });
 /** POST /pageshot: the cluster's page (or the HUD's, its guest) on a tab, drawn once more and written to a PNG. */
@@ -210,6 +227,25 @@ function pageShot(m) {
     page.picker = null;
     if (page.kick) page.kick();
     setTimeout(() => { if (!done) { ui.image = img; log.warn('bench: page shot: no frame drawn'); } }, 4000);
+}
+/** POST /press: a button of the page on the centre screen, by its target's key ('page:settings'), as a finger would press it. */
+function pagePress(m) {
+    const page = pages.find((p) => p.cfg && p.cfg.tabs && p.cfg.tabs.indexOf('hud') >= 0) || pages[0];
+    if (!page) return log.warn('bench: press: no page');
+    const ui = page.ctx.ui, img = ui.image;
+    ui.image = function (id, cv) {
+        const list = cv && cv.targets;
+        if (list && list.length) {
+            ui.image = img;
+            const t = list.find((x) => x.key === m.key);
+            setImmediate(() => {
+                if (!t) return log.warn('bench: press: no button ' + m.key + ' (' + list.map((x) => x.key).join(', ') + ')');
+                try { t.run(); log.info('bench: pressed ' + m.key + ': tab ' + page.tab + ', HUD page ' + (page.guestOn ? 'open' : 'closed')); } catch (e) { log.error('target ' + (e && e.stack || e)); }
+            });
+        }
+        return img.apply(this, arguments);
+    };
+    page.kick();
 }
 process.on('disconnect', () => process.exit(0));
 process.on('SIGTERM', () => process.exit(0));
