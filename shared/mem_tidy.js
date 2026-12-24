@@ -1,0 +1,71 @@
+'use strict';
+/**
+ * mem_tidy.js - keeps ANIMOTION under the car's memory threshold (192 MB: build.py's memoryThresholdKB), past which the
+ * car stops the app and starts it again a few seconds later.
+ *
+ * The owner's log of Dec 23 2026 (1.9.116): every theme picked in turn, one every 3-5 s, for about a minute (Mario, the
+ * six Game Boi themes, Beerus, Batman, SpiderMan, Joker, One Piece Luffy, Gear 5), then "exit code 0 rss=224MB" and the
+ * app back 4 s later. Each theme built decompresses its pictures and makes their pixels (a Game Boi Batman build alone:
+ * 4 MB of sheets, Beerus about 40 MB of art for a moment), and the car's Node 8 hands a Buffer's memory back only when its
+ * collector runs, which a quiet JavaScript heap seldom makes it do: the old themes' pictures piled up. The bench showed
+ * the same climb (137 -> 222 MB in one round of the 13 themes). As the Arcade does in Xbox games (0.10.46), the collector
+ * is now run after each theme is built, and whenever the app is past TIDY_MB (at most every 4 s).
+ */
+const MB = 1048576;
+const TIDY_MB = Number(process.env.ANIMOTION_TIDY_MB) || 120;   // past this, the collector at each check
+const WARN_MB = 170;                                              // past this after tidying, said in the log
+const EVERY_MS = 5000, GAP_MS = 4000;
+
+let gcFn = null;
+function gcNow() {
+    if (!gcFn) {
+        if (typeof global.gc === 'function') gcFn = global.gc;
+        else { try { require('v8').setFlagsFromString('--expose_gc'); gcFn = require('vm').runInNewContext('gc'); } catch (e) { gcFn = () => {}; } }
+    }
+    try { gcFn(); } catch (e) { /* ignore */ }
+}
+function mem() { const m = process.memoryUsage(); return { rss: m.rss / MB, heap: m.heapUsed / MB, ext: m.external / MB }; }
+function memText(m) { m = m || mem(); return Math.round(m.rss) + ' MB (heap ' + Math.round(m.heap) + ', buffers ' + Math.round(m.ext) + ')'; }
+
+class MemTidy {
+    constructor(log) {
+        this.log = log;
+        this.at = 0; this.count = 0; this.warned = 0; this.peak = 0;
+        this.timer = setInterval(() => this.check(), EVERY_MS);
+        if (this.timer.unref) this.timer.unref();
+        this.soonT = [];
+    }
+    /** The collector now (at most every GAP_MS unless forced); returns the memory after it. */
+    tidy(force) {
+        const now = Date.now();
+        if (!force && now - this.at < GAP_MS) return mem();
+        this.at = now; this.count++;
+        gcNow();
+        return mem();
+    }
+    /** Each check: past TIDY_MB, tidied; still past WARN_MB after it, said (once a minute). */
+    check() {
+        let m = mem();
+        if (m.rss > this.peak) this.peak = m.rss;
+        if (m.rss < TIDY_MB) return;
+        const before = m.rss;
+        m = this.tidy(false);
+        if (m.rss > WARN_MB && Date.now() - this.warned > 60000) {
+            this.warned = Date.now();
+            this.log.warn('memory: ' + memText(m) + ' after tidying (was ' + Math.round(before) + ' MB); the car stops the app past 192 MB');
+        }
+    }
+    /** After a theme is built: the old theme's pictures freed now, and once more when the new one's have gone out. */
+    soon(why) {
+        this.soonT.forEach(clearTimeout);
+        this.soonT = [1500, 6000].map((ms) => setTimeout(() => {
+            const b = mem(), a = this.tidy(true);
+            if (ms > 2000) this.log.info('memory after ' + why + ': ' + memText(a) + ' (tidied from ' + Math.round(b.rss) + ' MB, ' + this.count + ' times so far)');
+        }, ms));
+        this.soonT.forEach((t) => t.unref && t.unref());
+    }
+    text() { return memText(); }
+    stop() { clearInterval(this.timer); this.soonT.forEach(clearTimeout); }
+}
+
+module.exports = { MemTidy, gcNow, memText, mem };

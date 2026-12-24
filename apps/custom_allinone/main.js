@@ -109,6 +109,8 @@ function startEngines(ctx) {
             else { ctx.settings.set('hud_follow', true); ctx.log.info('HUD: Match the cluster theme back on (app start)'); }
         }
     } catch (err) { /* settings not ready */ }
+    // the screen test never carries over a restart
+    try { if (ctx.settings.item('screenTest') && ctx.settings.get('screenTest') === true) ctx.settings.set('screenTest', false); } catch (err) { /* settings not ready */ }
     const one = (make, what) => {
         try { const e = make(); e.start(); process.on('exit', () => { try { e.stop(); } catch (err) { /* exiting */ } }); return e; } catch (err) {
             ctx.log.error(what + ' failed to start: ' + (err && err.stack || err));
@@ -163,7 +165,7 @@ function openPage(ctx, e, host) {
         title: ctx.spec.title, what: 'cluster', host: host || undefined,
         look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', gbk: 'handheld · black · bats', gbs: 'handheld · magic · portal in Sport', bs: 'space · purple fire in Sport', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport', dark: 'neon city · searchlights', nt: 'moonlit shore · lantern gauges · leaves on mode change', g5: 'sunset at Enies Lobby · Gear 5 in Sport Plus' } },
         tabs: ['look', 'hud', 'screens', 'bmw', 'map', 'phone', 'settings'],
-        settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'oemStyle', 'oemPreset', 'oemFadeA', 'oemFadeB', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'slowBg', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'demo', 'memCheck', 'wazePark'],
+        settings: ['screenTest', 'units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'oemStyle', 'oemPreset', 'oemFadeA', 'oemFadeB', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'slowBg', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'demo', 'memCheck', 'wazePark'],
         // the Settings tab's filters (page.js settingsTab); the HUD's settings are here too (its page has no Settings tab)
         settingGroups: [
             { id: 'general', name: 'General', keys: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'shiftBefore', 'coldGuard'] },
@@ -171,7 +173,7 @@ function openPage(ctx, e, host) {
             { id: 'hud', name: 'HUD', strip: /^HUD: /, keys: ['hud_on', 'hud_follow', 'hud_gbkBats', 'hud_wazeShow', 'hud_wazeOnHud', 'hud_navDirections', 'hud_lyricShift'] },
             // tools for testing and checking a car (the owner, Dec 11 2026: kept apart from the everyday settings): the
             // memory check, demo data (made-up readings without a car) and Start with the car (off only for testing)
-            { id: 'dev', name: 'Developer', keys: ['memCheck', 'wazePark', 'demo', 'autoStart'] },
+            { id: 'dev', name: 'Developer', keys: ['screenTest', 'memCheck', 'wazePark', 'demo', 'autoStart'] },
         ],
         screens: new Screens(ctx, e.cluster),
         pair: { go: () => { page.guestOn = true; }, value: () => (hudPage ? hudPage.layoutName(hudPage.shownName()) : 'not running') + (e.hud && e.hctx.settings.get('follow') ? ' · follows' : '') },
