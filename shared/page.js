@@ -210,6 +210,7 @@ class Page {
 
     /* ---------- drawing ---------- */
     render() {
+        if (this.locked) return this.locked.render();                      // the code was switched off: the activation screen (main.js)
         if (this.cfg.screens && this.cfg.screens.open) return this.cfg.screens.render();   // a centre-screen design fills the screen
         if (this.guest && this.guestOn) return this.guest.render();         // the all-in-one app's other page is open
         const cv = this.ctx.canvas(W, H);

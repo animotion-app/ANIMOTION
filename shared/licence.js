@@ -11,6 +11,14 @@
  *   L.vin, L.code, L.why, L.busy
  *   L.activate(code, done)   done(err | null)
  *   L.onChange(fn)
+ *   L.off              true: the server said the code is switched off (state 'need')
+ *   L.applyOff()       main.js, as the car switches off: a switch-off heard during the drive counts from here
+ *
+ * Is the code still on? (Dec 24 2026: a refunded customer kept the app.) About once a day while the car is online the app
+ * asks the server (POST /v1/check). Only a signed "off" for this code, this car and this question counts; no internet, a
+ * server error, an older server or a wrong clock change nothing. An "off" is kept in <data>/licence_off.json and acted on
+ * at the next app start or as the car switches off, never in the middle of a drive. While off it asks every hour, so a code
+ * turned back on brings the app back by itself.
  *
  *   verifyLicence({ licence, sig }, pem, { app, vin }) -> { ok, why, data }   (exported for the tests)
  *
@@ -25,22 +33,41 @@ const CFG = require('./licence_config');
 
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
 const VIN_ECUS = [0x40, 0x12, 0x60, 0x63];       // body (BDC), engine (DME), instrument cluster, head unit: any one will do
+const CHECK_FIRST_MS = 3 * 60000;                // after the start: the car's internet needs a while
+const CHECK_EVERY_MS = 3600000;                  // looks this often whether a check is due (and asks again when it failed)
+const CHECK_DUE_MS = 20 * 3600000;               // one good answer lasts this long
+const OFF_TEXT = 'This code has been switched off. Contact the shop.';
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
+/** What the server signed, or null when the signature is wrong. */
+function signedData(lic, pem) {
+    const bytes = Buffer.from(lic.licence, 'base64'), sig = Buffer.from(lic.sig, 'base64');
+    const v = crypto.createVerify('SHA256');
+    v.update(bytes);
+    return v.verify(pem, sig) ? JSON.parse(bytes.toString('utf8')) : null;
+}
 function verifyLicence(lic, pem, want) {
     try {
         if (!lic || typeof lic.licence !== 'string' || typeof lic.sig !== 'string') return { ok: false, why: 'no licence' };
-        const bytes = Buffer.from(lic.licence, 'base64'), sig = Buffer.from(lic.sig, 'base64');
-        const v = crypto.createVerify('SHA256');
-        v.update(bytes);
-        if (!v.verify(pem, sig)) return { ok: false, why: 'licence signature is wrong' };
-        const data = JSON.parse(bytes.toString('utf8'));
+        const data = signedData(lic, pem);
+        if (!data) return { ok: false, why: 'licence signature is wrong' };
         if (data.v !== 1 || data.app !== want.app) return { ok: false, why: 'licence is for another app' };
         if (want.vin && data.vin !== want.vin) return { ok: false, why: 'licence is for another car', data };
         return { ok: true, data };
     } catch (e) {
         return { ok: false, why: 'licence unreadable: ' + (e && e.message || e) };
     }
+}
+/** The server's answer to a check (v: 2, so it can't pass for a licence): its state for this code and car, or null.
+ *  want.nonce: the question's own; left out for an answer kept from before. */
+function verifyCheck(ans, pem, want) {
+    try {
+        if (!ans || typeof ans.licence !== 'string' || typeof ans.sig !== 'string') return null;
+        const d = signedData(ans, pem);
+        if (!d || d.v !== 2 || d.kind !== 'check' || d.app !== want.app || d.code !== want.code || d.vin !== want.vin) return null;
+        if (want.nonce !== undefined && d.nonce !== want.nonce) return null;
+        return d.state;
+    } catch (e) { return null; }
 }
 /** What the driver typed -> ANIM-XXXX-XXXX, or null. */
 function cleanCode(s) {
@@ -55,30 +82,92 @@ class Licence {
         this.o = opts || {}; this.log = this.o.log || { info() {}, error() {} };
         this.file = path.join(this.o.dataDir || '.', 'licence.json');
         this.vinFile = path.join(this.o.dataDir || '.', 'licence_vin.json');
+        this.offFile = path.join(this.o.dataDir || '.', 'licence_off.json');
+        this.checkFile = path.join(this.o.dataDir || '.', 'licence_check.json');
+        this.off = false;                // the kept "switched off" answer counts (this start, or since the car switched off)
+        this.offPending = false;         // heard during this drive: applyOff() makes it count
+        this.checking = false;
         this.cfg = Object.assign({}, CFG, this.o.cfg || {});
         this.listeners = [];
         this.vin = null; this.code = null; this.why = ''; this.busy = false;
         this.state = this.cfg.HOST && this.cfg.PUBLIC_KEY ? 'need' : 'off';
         if (this.state === 'off') return;
         try { const j = JSON.parse(fs.readFileSync(this.vinFile, 'utf8')); if (VIN_RE.test(j.vin)) this.vin = j.vin; } catch (e) { /* not yet */ }
-        this._check();
+        this._check(true);
         this._readVin();
+        this.checkT = setTimeout(() => { this.checkNow(); this.checkI = setInterval(() => this.checkNow(), this.o.checkEveryMs || CHECK_EVERY_MS); }, this.o.checkFirstMs || CHECK_FIRST_MS);
     }
+    stop() { clearTimeout(this.checkT); clearInterval(this.checkI); }
     onChange(fn) { this.listeners.push(fn); }
     _changed() { this.listeners.forEach((fn) => { try { fn(this.state); } catch (e) { /* a listener's own */ } }); }
 
-    /** The kept licence, checked against the car (once its VIN is known). */
-    _check() {
-        let lic = null;
-        try { lic = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { /* none */ }
+    /** The kept licence, checked against the car (once its VIN is known). start: the app's start, where a kept "off" counts. */
+    _check(start) {
+        const lic = this._kept(this.file);
         const was = this.state;
         if (!lic) { this.state = 'need'; } else {
             const r = verifyLicence(lic, this.cfg.PUBLIC_KEY, { app: this.cfg.APP, vin: this.vin });
             this.state = r.ok ? 'ok' : 'need';
-            if (r.ok) this.code = r.data.code;
-            else { this.why = r.why; this.log.info('licence: ' + r.why); }
+            if (r.ok) {
+                this.code = r.data.code;
+                if (start && verifyCheck(this._kept(this.offFile), this.cfg.PUBLIC_KEY, { app: this.cfg.APP, code: r.data.code, vin: r.data.vin }) === 'off') {
+                    this.off = true;
+                    this.log.info('licence: the code was switched off (kept from an earlier check)');
+                }
+                if (this.off) { this.state = 'need'; this.why = OFF_TEXT; }
+            } else { this.why = r.why; this.log.info('licence: ' + r.why); }
         }
         if (this.state !== was) this._changed();
+    }
+
+    _kept(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return null; } }
+
+    /** Asks the server whether the code is still on, when a check is due (about once a day; every time while it is off). */
+    checkNow(done) {
+        done = done || function () {};
+        const lic = this._kept(this.file);
+        if (this.state === 'off' || this.checking || this.busy || !lic || !this.vin || !this.code) return done(null);
+        const last = this._kept(this.checkFile), ago = last && last.code === this.code ? Math.abs(Date.now() - last.at) : NaN;
+        if (!this.off && !this.offPending && ago < (this.o.checkDueMs === undefined ? CHECK_DUE_MS : this.o.checkDueMs)) return done(null);
+        const code = this.code, nonce = crypto.randomBytes(12).toString('hex');
+        this.checking = true;
+        this._post('/v1/check', { licence: lic.licence, sig: lic.sig, nonce }, (err, st, text) => {
+            this.checking = false;
+            let state = null, j = null;
+            try { if (!err && st === 200) { j = JSON.parse(text); state = verifyCheck(j, this.cfg.PUBLIC_KEY, { app: this.cfg.APP, code, vin: this.vin, nonce }); } } catch (e) { /* not an answer */ }
+            if (code !== this.code) return done(null);                    // another code was typed meanwhile
+            // no clear answer changes nothing; said once per start, or a car without internet fills its log
+            if (!state) {
+                if (!this.checkSaid) { this.checkSaid = true; this.log.info('licence: could not check the code (' + (err ? err.message || err : st) + '): nothing changes'); }
+                return done(null);
+            }
+            try { fs.writeFileSync(this.checkFile, JSON.stringify({ at: Date.now(), code, state })); } catch (e) { /* read-only */ }
+            if (state === 'off') {
+                if (!this.off && !this.offPending) {
+                    this.offPending = true;
+                    try { fs.writeFileSync(this.offFile, JSON.stringify({ licence: j.licence, sig: j.sig })); } catch (e) { /* this run knows it */ }
+                    this.log.info('licence: the code has been switched off; the app stops when the car switches off, or at its next start');
+                }
+            } else {
+                if (state === 'ok' && (this.off || this.offPending)) this._backOn('the code is on again');
+                else this.log.info('licence: checked, ' + (state === 'ok' ? 'the code is on' : state === 'moved' ? 'the code is on another car now (nothing changes here)' : 'the server does not know the code (nothing changes)'));
+            }
+            done(state);
+        });
+    }
+    /** The car is switching off: a switch-off heard since the start counts now. */
+    applyOff() {
+        if (!this.offPending) return;
+        this.offPending = false; this.off = true;
+        this.log.info('licence: the car switched off, so the switched-off code counts now');
+        this._check();
+    }
+    _backOn(why) {
+        const was = this.off;
+        this.off = false; this.offPending = false; this.why = '';
+        try { fs.unlinkSync(this.offFile); } catch (e) { /* none */ }
+        this.log.info('licence: ' + why);
+        if (was) this._check();
     }
 
     /** The VIN (UDS 22 F190) from the first unit that answers, over the kit's read-only link; kept in <data>. */
@@ -181,6 +270,8 @@ class Licence {
                 if (!r.ok) this.why = 'The answer could not be checked (' + r.why + ')';
                 else {
                     try { fs.writeFileSync(this.file, JSON.stringify({ licence: j.licence, sig: j.sig })); } catch (e) { this.log.error('licence: not kept: ' + e.message); }
+                    this.off = false; this.offPending = false;
+                    try { fs.unlinkSync(this.offFile); } catch (e) { /* none */ }
                     this.why = ''; this.code = code; this.state = 'ok';
                     this.log.info('licence: activated with ' + code);
                     this._changed();
@@ -196,4 +287,4 @@ class Licence {
     shopUrl() { return this.cfg.SHOP_URL || (this.cfg.HOST ? 'https://' + this.cfg.HOST + '/' : ''); }
 }
 
-module.exports = { Licence, verifyLicence, cleanCode, ALPHABET };
+module.exports = { Licence, verifyLicence, verifyCheck, cleanCode, ALPHABET };
