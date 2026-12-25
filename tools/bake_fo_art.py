@@ -116,7 +116,8 @@ def strips():
     return out
 
 
-if __name__ == '__main__':
+if __name__ == '__main__' and not os.environ.get('FO_STRIPES_ONLY'):
+    m_stripes()
     src = cv2.imread(SRC)
     rgb_bgr, span = panel(clean(src))
     ycc = np.asarray(Image.fromarray(cv2.cvtColor(rgb_bgr, cv2.COLOR_BGR2RGB)).convert('YCbCr'))
@@ -136,3 +137,30 @@ if __name__ == '__main__':
     if PREVIEW:
         os.makedirs(PREVIEW, exist_ok=True); cv2.imwrite(os.path.join(PREVIEW, 'fo-panel.png'), rgb_bgr)
         cv2.imwrite(os.path.join(PREVIEW, 'fo-strips.png'), st)
+
+
+def m_stripes(w=50, h=26):
+    """The M stripes from the owner's picture (beside "530e" in it), on a clear ground, for any cluster's model badge
+    (hud/art/m-stripes, RGBA; hud.js mBadge). Kept as the owner drew them, only cut out and sized."""
+    import base64, json, zlib
+    a = cv2.cvtColor(cv2.imread(SRC), cv2.COLOR_BGR2RGB)[606:654, 1528:1597].astype(np.float32)
+    chroma = a.max(2) - a.min(2)
+    alpha = np.clip((chroma - 40) / 60, 0, 1)
+    alpha = cv2.GaussianBlur(alpha, (0, 0), 0.6)
+    ys, xs = np.where(alpha > 0.05); y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    rgb = a[y0:y1, x0:x1]; al = alpha[y0:y1, x0:x1]
+    scale = min(w / rgb.shape[1], h / rgb.shape[0])
+    sz = (max(1, int(round(rgb.shape[1] * scale))), max(1, int(round(rgb.shape[0] * scale))))
+    rgb = cv2.resize(rgb * al[..., None], sz, interpolation=cv2.INTER_AREA); al = cv2.resize(al, sz, interpolation=cv2.INTER_AREA)
+    out = np.zeros((h, w, 4), np.float32); ox, oy = (w - sz[0]) // 2, (h - sz[1]) // 2
+    out[oy:oy + sz[1], ox:ox + sz[0], :3] = rgb / np.maximum(al[..., None], 1e-3); out[oy:oy + sz[1], ox:ox + sz[0], 3] = al * 255
+    out = np.clip(out, 0, 255).astype(np.uint8)
+    d = {'w': w, 'h': h, 'z': base64.b64encode(zlib.compress(out.tobytes(), 9)).decode('ascii'), 'fmt': 'rgba'}
+    with open(os.path.join(HERE, '..', 'apps', 'custom_allinone', 'hud', 'art', 'm-stripes.json'), 'w') as f: json.dump(d, f, separators=(',', ':'))
+    print('art m-stripes %dx%d' % (w, h))
+    return out
+
+
+if __name__ == '__main__' and os.environ.get('FO_STRIPES_ONLY'):
+    st = m_stripes()
+    if PREVIEW: cv2.imwrite(os.path.join(PREVIEW, 'm-stripes.png'), cv2.resize(cv2.cvtColor(st, cv2.COLOR_RGBA2BGRA), None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST))

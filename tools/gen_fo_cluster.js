@@ -37,7 +37,11 @@ for (let i = 0; i < 3; i++) {                         // the drive modes in a ro
     text('mode' + i, x, y, 94, 'fo_label', '{{wlTab:' + i + '}}', CY, { showWhen: 'wl:m' + i });
     text('modeD' + i, x, y, 94, 'fo_label', '{{wlTab:' + i + '}}', DIM, { showWhen: 'wl:n' + i });
 }
-text('badge', DR[0], DR[1] + 140, 200, 'fo_val', '{{wlBadge}}', SOFT);
+// the model badge (Settings, Cluster: M badge): the stripes from the owner's picture and the model; or the letter M alone
+const MB = '!mBadge=none&!mBadge=M', by = DR[1] + 140;
+W.push({ id: 'mStripes', type: 'artimg', art: 'm-stripes', class: 'content', z: 10, x: Math.round(DR[0] - 96), y: Math.round(by - 13), w: 50, h: 26, conn: 1, toggle: MB });
+text('badge', DR[0] - 38, by, 216, 'fo_val', '{{mBadge}}', SOFT, { align: 'left', toggle: MB });
+text('badgeM', DR[0], by, 60, 'fo_val', '{{mBadge}}', SOFT, { toggle: 'mBadge=M' });
 // the green screen's right-hand column: icon and value per row (the battery, electric range, total range; a car without a
 // battery: fuel, oil, range); its bars are drawn by the layer
 [[663, 106], [720, 106], [795, 124]].forEach((q, n) => {

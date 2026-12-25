@@ -4016,12 +4016,12 @@ class HudApp {
             case 'hyRange': { const v = this._wl().rangeKm; return fix(isNum(v) ? (us ? v * 0.621371 : v) : v, 0); }   // a plug-in hybrid's electric range
             case 'wlState': return this._wl().state;
             case 'wlScale': return this._wl().engine ? 'x1000 rpm' : 'CHARGE       eDRIVE';       // what the right dial's numbers are
-            case 'wlBadge': return badges.text(this.setting('badge'), false) || '';      // the model, when the driver set one (Fallout)
+            case 'wlBadge': case 'mBadge': { const v = this.setting('mBadge'); return v && v !== 'none' ? v : ''; }   // the model badge (Settings, Cluster: M badge)
             case 'wlMode': {                                                                 // the drive mode in words, a plug-in hybrid's eDrive mode first
                 const ph = this._wl().car && this.driveMode !== 'sport' && this.drivePhev;
                 return ph ? (this.drivePhev === 'electric' ? 'ELECTRIC' : 'HYBRID') : this._token('mode');
             }
-            case 'wlHead': return badges.text(this.setting('badge'), false) || (this._wl().car ? 'Plug-in Hybrid' : this._token('modeTitle'));
+            case 'wlHead': return this._token('mBadge') || (this._wl().car ? 'Plug-in Hybrid' : this._token('modeTitle'));
             case 'fuelPct': { const v = this._raw('fuel'); return isNum(v) ? String(Math.round(v * 100)) : '--'; }
             case 'ambientN': { const v = this._raw('ambient'); return isNum(v) ? String(Math.round(usT ? v * 9 / 5 + 32 : v)) : '--'; }
             case 'ambientH': { const v = this._raw('ambient'); return isNum(v) ? (usT ? String(Math.round(v * 9 / 5 + 32)) : v.toFixed(1)) : '--'; }   // the car's own half degrees
@@ -4563,7 +4563,14 @@ class HudApp {
     }
 
     /** "key" is on while that bool setting is on; "!key" while it is off. */
+    /**
+     * A widget's "toggle": a setting's value, "key=value", "!" for not; several joined by "&" must all hold. The model badge
+     * any cluster can show (Settings, Cluster: M badge, Dec 25 2026): the stripes { type: 'artimg', art: 'm-stripes',
+     * toggle: '!mBadge=none&!mBadge=M' } beside a text '{{mBadge}}' with the same toggle, and the plain M a text '{{mBadge}}'
+     * with toggle 'mBadge=M' (the layout is built again when the setting changes).
+     */
     _toggleOn(t) {
+        if (t.indexOf('&') > 0) return t.split('&').every((p) => this._toggleOn(p));
         const not = t.charAt(0) === '!';
         const k = not ? t.slice(1) : t, eq = k.indexOf('=');
         if (k === 'gbcSafe') return not ? !this._gbcSafe() : this._gbcSafe();      // Game Boi Charizard's plain console (below)
