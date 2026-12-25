@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "The next generation of custom clusters, HUDs and screens, all at your fingertips. ANIMOTION brings your BMW to life with animated themes that move with the car: speed, revs, gear, drive mode and your music, all live. Pick a world for your cluster: Mario's haunted night sky, Beerus in deep space, Batman's city with a billowing cape, SpiderMan swinging over a sunset skyline, the Joker's neon city under helicopter searchlights, or the Game Boi consoles. Your head-up display matches it in one tap, and the centre screen gets a full-screen design to go with it. Switch to Sport and the themes change with you, with night falling, lights blazing and rev bars appearing. Send your own picture or video from your phone, follow the lyrics of the song playing on your HUD, and open Waze right inside your theme with the BC button. One app. Every screen. Your style.",
-  "version": "1.9.132",
+  "version": "1.9.133",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -85,6 +85,8 @@
     "aotdash.js",
     "wldash.js",
     "fodash.js",
+    "mhdash.js",
+    "mh_geo.js",
     "hybrid.js",
     "showcase_screen.js",
     "cluster_fx.js",
@@ -300,6 +302,10 @@
         [
           "fo",
           "Fallout"
+        ],
+        [
+          "mh",
+          "M Hybrid"
         ]
       ]
     },
@@ -385,6 +391,10 @@
         [
           "fo",
           "Fallout"
+        ],
+        [
+          "mh",
+          "M Hybrid"
         ]
       ]
     },
@@ -458,6 +468,10 @@
         [
           "fo",
           "Fallout"
+        ],
+        [
+          "mh",
+          "M Hybrid"
         ]
       ]
     },
@@ -531,6 +545,10 @@
         [
           "fo",
           "Fallout"
+        ],
+        [
+          "mh",
+          "M Hybrid"
         ]
       ]
     },
@@ -608,6 +626,10 @@
         [
           "fo",
           "Fallout"
+        ],
+        [
+          "mh",
+          "M Hybrid"
         ]
       ]
     },
@@ -685,6 +707,10 @@
         [
           "fo",
           "Fallout"
+        ],
+        [
+          "mh",
+          "M Hybrid"
         ]
       ]
     },

@@ -322,6 +322,7 @@ const WL = require('./wldash');                     // Wasteland's scales
 const FO = require('./fodash');                     // Fallout's
 // the plug-in hybrids' themes: their layers get the hybrid's uniforms (_wlTick), and the speed scale each one draws
 const WL_TYPES = { wlsky: WL, fosky: FO };
+const MHG = require('./mh_geo');                    // M Hybrid: the owner's X3 M dash, its numbers and needles' paths (tools/bake_mh_art.py)
 const { Hybrid, stateOf: hybridState } = require('./hybrid');   // a plug-in hybrid's battery, electric range and power
 const smartTemps = require('./smart_temps');        // "showWhen": "abnormal", temperature colours, slot bumping
 const hudHoliday = require('./hud_holiday');
@@ -345,6 +346,7 @@ const { MemTidy } = optional('./mem_tidy');
 let memTidy = null;
 const { TintCustom, maskSlot } = optional('./oem_tint_custom');
 const { OemMenu } = optional('./oem_menu');
+const OemMenuPages = optional('./oem_menu_paint');
 const { OemAside } = optional('./oem_aside');
 const { OemModes, slotOf: oemSlotOf } = optional('./oem_modes');
 const { HudMRev } = optional('./hud_mrev');        // BMW's own HUD in Sport Plus: an M style rev counter of ours over it          // BMW's own cluster in a colour: our right-hand menu in place of BMW's, BC steps it         // BMW's own dash in a colour (theme off, the BMW colour wheel)
@@ -506,7 +508,7 @@ const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
 // the Game Boi consoles that widen for the Waze window (u_e.x / u_gbm.z: px each way, hud.js mapShift)
 const GB_CONSOLES = { gbdash: true, gbcdash: true, gbcheat: true };
 // the picture themes' effect layers and the atlas each one samples (Batman, SpiderMan): u_cm, u_cb and the clock as citysky
-const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky' };
+const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky', mhsky: 'mh-sky' };
 /** The two-picture skies that sweep from one picture to the other into and out of Sport Plus (_g5Wipe; u_g5): One Piece
  *  Gear 5's and Attack on Titan's (shared/aotdash.js), and the "showWhen" values of each picture's numbers. */
 const SWEEP_SKY = { g5sky: 'One Piece Gear 5', aotsky: 'Attack on Titan' };
@@ -532,8 +534,10 @@ const SLOW_TYPES = { gbcdash: true, bssky: true, bsplanet: true };
 const SLOW_LOW = { gbcdash: true, bsplanet: true };
 // the themes' clock (u_clock) starts again after this long on one drive (see _clockRestart)
 const CLOCK_WRAP_S = 3600;
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true, nthud: true, g5sky: true, g5hud: true, wlsky: true, fosky: true, aotsky: true, aothud: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true, nthud: true, g5sky: true, g5hud: true, wlsky: true, fosky: true, mhsky: true, aotsky: true, aothud: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
+const MH_READY = 0.25;          // M Hybrid's power meter: READY a quarter up the right dial, CHARGE below, eDRIVE above
+const LITTLE_POWER = 0.03;      // under 3 % of the electric motor's power: nothing to speak of
 const SWOOP_WAIT_MS = 4000;            // a mode change's animation waits at most this long for the cluster back from BMW's pop-up
 // BMW's drive-mode pop-up gives the cluster back for a moment and takes it again for about a second (the owner's log, Dec 17
 // 2026: Sport Plus on Attack on Titan, "slot locked" 56.03, shown 56.75, locked 57.03, shown 57.87; One Piece Luffy, Attack on
@@ -936,6 +940,8 @@ class HudApp {
             wanted: () => this._menuWanted(),
             aside: () => !!this.oemAside && this.oemAside.active(),
             state: () => this._menuState(),
+            // M Hybrid on a plug-in hybrid: its own pages (battery, ranges, power, energy flow, tyres, media)
+            pages: () => (this.activeName === 'mh' && this._wl().car && OemMenuPages ? OemMenuPages.HYBRID_PAGES : null),
             g: () => { const S = this._gSigns(null), lat = this._raw('gLat'), lon = this._raw('gLong'); return isNum(lat) && isNum(lon) ? [S[0] * lat, S[1] * lon] : null; },
         }) : null;
         // BMW's own HUD in Sport Plus: our M style rev counter right of BMW's own items (hud_mrev.js, the owner, Dec 18 2026)
@@ -1172,8 +1178,8 @@ class HudApp {
         const j = JSON.stringify(shown) + ' ' + ids.join(' ');
         this.needsBoost = /boost/.test(j);
         this.needsIntake = /intake/.test(j);
-        this.needsHv = /hvSoc|wlsky|fosky/.test(j); this.wlOn = /wlsky|fosky/.test(j);
-        this.needsFuel = /fuel|wlsky|fosky/i.test(j);
+        this.needsHv = /hvSoc|wlsky|fosky|mhsky/.test(j); this.wlOn = /wlsky|fosky|mhsky/.test(j);
+        this.needsFuel = /fuel|wlsky|fosky|mhsky/i.test(j);
     }
     /** A sensor's value now, as its slot shows it ('--' without one). */
     sensorValue(sn) { return sn ? this._token(sn.tok) : '--'; }
@@ -2443,7 +2449,7 @@ class HudApp {
         let layout = null;
         try { layout = name && name !== 'off' ? this.layouts.load(name) : null; } catch (e) { layout = null; }
         if (!layout) return use;
-        const SKY = { bssky: 'bs-sky', bsaura: 'bs-sky', bsplanet: 'bs-pl', citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky' };
+        const SKY = { bssky: 'bs-sky', bsaura: 'bs-sky', bsplanet: 'bs-pl', citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky', mhsky: 'mh-sky' };
         layout.widgets.forEach((w) => {
             const ci = (w.conn || 0) + ':';
             if (w.font) { use.add(ci + w.font); use.add(ci + 'g:' + w.font + ':' + w.h); }
@@ -2594,6 +2600,7 @@ class HudApp {
             if (x.w.type === 'ntsky' || x.w.type === 'nthud') this._ntTick(x);
             if (SWEEP_SKY[x.w.type]) this._g5Tick(x);
             if (WL_TYPES[x.w.type]) this._wlTick(x);
+            if (x.w.type === 'mhsky') this._mhTick(x);
             if (HUD_SWEEP[x.w.type]) this._g5Hud(x, false);
         });
         if (this.fx && lvl < 2) this.fx.frame();          // the weather in the same frame as the theme (cluster_fx.js frame)
@@ -3187,6 +3194,63 @@ class HudApp {
             x.c.uniform(x.ref, u[0], u[1], { type: 'vec4' });
         });
     }
+    /**
+     * M Hybrid (shared/mhdash.js): which of its texts show ("showWhen": "mh:..."): power (a plug-in hybrid with the engine off:
+     * the right dial is BMW's power meter), revs (otherwise), car (a plug-in hybrid: the battery gauge), oil (not one: the oil
+     * temperature in the battery's place), map / nomap (the Waze window open or shut).
+     */
+    _mhShow() {
+        const o = this._wl(), power = !!o.car && !o.engine;
+        const map = !!((this.mapWinCfg && this._mapGoal()) || this.mapExt > 0 || this.mapWinF > 0);
+        // the gear letter makes way for the right-hand menu's page, which BMW puts in its place (nomenu)
+        const menu = !!(this.menu && this.menu.active() && this.menu.page !== 'off');
+        return { power, revs: !power, car: !!o.car, oil: !o.car, map, nomap: !map, menu, nomenu: !menu };
+    }
+    /** A needle along one of the M Hybrid scales at v (0..1): [ring x, y, end x, y], the end stop px short of the number (len: at most). */
+    _mhNeedle(key, v, stop, len) {
+        const T = MHG.needles[key], i = Math.min(1, Math.max(0, v)) * (T.length - 1), k = Math.min(Math.floor(i), T.length - 2), t = i - k;
+        const g = [0, 1, 2, 3].map((j) => T[k][j] + (T[k + 1][j] - T[k][j]) * t);
+        const dx = g[2] - g[0], dy = g[3] - g[1], L = Math.hypot(dx, dy) || 1, run = Math.max(8, len ? Math.min(len, L - stop) : L - stop);
+        const r = (q) => Math.round(q * 10) / 10;
+        return [r(g[0]), r(g[1]), r(g[0] + dx / L * run), r(g[1] + dy / L * run)];
+    }
+    /**
+     * BMW colour on M Hybrid (the owner, Dec 25 2026: "i also want this to work with the colour wheel"): the same picks as on
+     * BMW's own dash (oemTint, oemStyle, oemPreset, oemFadeA / B, and each drive mode's own setup): one colour, Hue's two from
+     * each dial's 0 to its top, a preset's three; BMW's own white without one. As u_ta / u_tb / u_tc (u_ta.w the kind).
+     */
+    _mhTint() {
+        const st = this._oemStyle(), one = this._oemRgb(), W1 = [1, 1, 1];
+        let a = one || W1, b = W1, c = W1, kind = 0;
+        if (st === 'hue' && hueRgb) { a = hueRgb(this._hueSetting('oemFadeA', 180)); b = hueRgb(this._hueSetting('oemFadeB', 285)); kind = 1; }
+        else if (st === 'mfade' && OEM_PRESETS) { const P = OEM_PRESETS[this._oemPreset()] || OEM_PRESETS.mfade; a = P.t0; b = P.t1; c = P.t2; kind = 2; }
+        const r = (v) => Math.round(v * 1000) / 1000;
+        return [['u_ta', a.map(r).concat([kind])], ['u_tb', b.map(r).concat([0])], ['u_tc', c.map(r).concat([0])]];
+    }
+    /** M Hybrid's layer, at every frame of its clock: the needles eased to their values (the speed, the revs or the electric power, the fuel, the battery or the oil). */
+    _mhTick(x, force) {
+        const now = Date.now(), o = this._wl(), first = !x.mh || force;
+        if (!first && now - x.mh.at < 8) return;
+        const dt = first ? 0 : Math.min(0.25, Math.max(0, (now - x.mh.at) / 1000)), cl = (v) => Math.min(1, Math.max(0, v));
+        const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpm = isNum(this.rpmF) ? this.rpmF : this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil');
+        const power = !!o.car && !o.engine, READY = MH_READY;
+        // the power meter: CHARGE below READY, eDRIVE above it (BMW's own, on a plug-in hybrid with the engine off)
+        const pv = o.charge > LITTLE_POWER ? READY * (1 - cl(o.charge)) : READY + (1 - READY) * cl(o.drive);
+        const goal = { sp: cl((isNum(kmh) ? (us ? kmh * 0.621371 : kmh) : 0) / (us ? 200 : 300)), rv: power ? pv : cl((isNum(rpm) ? rpm : 0) / 8000),
+            pw: power ? 1 : 0, dv: o.charge > LITTLE_POWER ? 0 : 1, fu: isNum(fuel) ? cl(fuel) : 0,
+            bt: o.car ? (isNum(o.soc) ? cl(o.soc / 100) : 0) : isNum(oil) ? cl((oil - 50) / 100) : 0 };
+        const T = { sp: 0.09, rv: 0.07, pw: 0.25, dv: 0.3, fu: 0.8, bt: 0.8 }, e = first ? {} : x.mh;
+        Object.keys(goal).forEach((k) => { const c = e[k]; e[k] = first || Math.abs(goal[k] - c) < 0.0008 ? goal[k] : c + (goal[k] - c) * (1 - Math.exp(-dt / T[k])); });
+        e.at = now; x.mh = e;
+        const [red, orange] = this._redMarks(8000), n = (q) => Math.round(q * 1000) / 1000;
+        [['u_ns', this._mhNeedle('speed', e.sp, 30)], ['u_nr', this._mhNeedle('rev', e.rv, 22)], ['u_nf', this._mhNeedle('fuel', e.fu, 20, 36)],
+            ['u_nb', this._mhNeedle('batt', e.bt, 20, 36)], ['u_mh', [n(e.pw), n(e.dv), n(red), n(orange)]], ['u_mg', [o.car ? 1 : 0, us ? 0 : 1, 0, 0]]].concat(this._mhTint()).forEach((u) => {
+            const k = u[1].join('|');
+            if (!first && x['mh' + u[0]] === k) return;
+            x['mh' + u[0]] = k;
+            x.c.uniform(x.ref, u[0], u[1], { type: 'vec4' });
+        });
+    }
     /** The storm a drive mode brings: Comfort 0, Sport 0.45, Sport Plus 1. */
     _ntGoalOf(m, variant) { return m === 'sport' ? (variant === 'plus' ? 1 : 0.45) : 0; }
     /** The storm eased toward its goal over about 2 s; the old goal is held while the leaves wait for BMW's pop-up and until
@@ -3337,6 +3401,8 @@ class HudApp {
      * really drawing: on a cluster-render with no render state (the colour can't be drawn) BMW keeps its own menu.
      */
     _menuWanted() {
+        // M Hybrid: BMW's right-hand menu, ours, on its right dial as on the owner's M dash (the owner, Dec 25 2026)
+        if (this.activeName === 'mh') return !this.vehHeld && !this.guardHit && !this.waitPick;
         const h = this._oemVal('oemTint'), ts = this.tint && this.tint.state;
         return this.activeName === 'off' && ((isNum(h) && h >= 0) || this._oemStyle() !== 'plain') && (ts === 'showing' || ts === 'waiting')
             && !this.vehHeld && !this.guardHit && !this.waitPick && !this.layouts.has('oemcolor');
@@ -3360,6 +3426,12 @@ class HudApp {
         } else if (page === 'oilboost') { st.oil = r0(this._raw('oil')); st.boost = isNum(this._raw('boost')) ? Math.round(this._raw('boost') * 50) / 50 : null; }
         else if (page === 'mode') st.setup = this._setup();
         else if (page === 'temps') { st.oil = r0(this._raw('oil')); st.coolant = r0(this._raw('coolant')); st.ambient = r1(this._raw('ambient')); }
+        else if (page === 'battery' || page === 'ranges' || page === 'power' || page === 'flow') {
+            const o = this._wl(), us = this.setting('units') === 'us', fr = this._raw('range'), mode = this.drivePhev ? String(this.drivePhev).toUpperCase() : this.driveMode === 'sport' ? 'SPORT' : 'HYBRID';
+            st.units.dist = us ? 'mi' : 'km';
+            st.hybrid = { soc: r0(o.soc), eRange: isNum(o.rangeKm) ? Math.round(us ? o.rangeKm * 0.621371 : o.rangeKm) : null, fuelRange: isNum(fr) ? Math.round(us ? fr * 0.621371 : fr) : null,
+                drive: isNum(o.drive) ? Math.round(o.drive * 20) / 20 : null, charge: isNum(o.charge) ? Math.round(o.charge * 20) / 20 : null, engine: !!o.engine, state: o.state || '', mode };
+        }
         else if (page === 'tyres') {
             st.tyres = { p: {}, t: {} };
             ['FL', 'FR', 'RL', 'RR'].forEach((k) => { st.tyres.p[k] = r1(this._tyre('p', k)); st.tyres.t[k] = r0(this._tyre('t', k)); });
@@ -3416,6 +3488,8 @@ class HudApp {
         if (this.bcCount >= 3) { this.bcCount = 0; this._guard('BC x3', () => this._bcHud()); return; }
         this.bcClickTimer = setTimeout(() => {
             const n = this.bcCount; this.bcCount = 0;
+            // M Hybrid: one press steps its right-hand menu (as BMW's own), two open or shut the Waze window
+            if (this.activeName === 'mh' && this.menu && this.menu.active()) { if (n === 1) this._guard('BC menu', () => this.menu.next()); else if (n === 2) this._guard('BC press', () => this._bcWaze()); return; }
             if (n === 1) this._guard('BC press', () => this._bcWaze());
             else this.log.info('BC button: pressed ' + n + ' times (one: the Waze window, three: Waze\'s map on the HUD)');
         }, BC_CLICK_MS);
@@ -3573,6 +3647,7 @@ class HudApp {
     /** Night colours now: Cluster Themes' "nightDim" on Auto, a theme of the layout's own, and the sun down. */
     _nightDim() {
         if (!this.ctx.settings.item('nightDim') || this.setting('nightDim') !== 'auto' || !this.layoutTheme) return false;
+        if (this.activeName === 'mh') return false;      // M Hybrid: BMW's own whites, dimmed by the panel's backlight as BMW's are (its layer isn't dimmed)
         return sun.isNight(Date.now(), ...this._sunPlace());
     }
 
@@ -4333,6 +4408,7 @@ class HudApp {
             if (layout.widgets.some((w) => w.type === 'aotsky')) keep['aot-sky'] = true;
             if (layout.widgets.some((w) => w.type === 'wlsky')) keep['wl-sky'] = true;
             if (layout.widgets.some((w) => w.type === 'fosky')) keep['fo-sky'] = true;
+            if (layout.widgets.some((w) => w.type === 'mhsky')) keep['mh-sky'] = true;
             Array.from(this.bsTex.keys()).forEach((k) => {
                 const ref = this.bsTex.get(k), name = k.slice(k.indexOf(':') + 1);
                 if (keep[name]) return;
@@ -4942,6 +5018,7 @@ class HudApp {
             c.uniform(ref, 'u_cb', [0, 0, 0, 0], { type: 'vec4' });
             if (SWEEP_SKY[w.type]) { c.uniform(ref, 'u_nv', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_g5', [this._g5Plus() ? 1 : 0, -10000, 0, 0], { type: 'vec4' }); x.nv = null; x.g5 = null; }
             if (WL_TYPES[w.type]) { ['u_nv', 'u_hy', 'u_hz', 'u_ha'].forEach((k) => c.uniform(ref, k, [0, 0, 0, 0], { type: 'vec4' })); x.wl = null; }
+            if (w.type === 'mhsky') { ['u_ns', 'u_nr', 'u_nf', 'u_nb', 'u_mh', 'u_mg'].forEach((k) => c.uniform(ref, k, [0, 0, 0, 0], { type: 'vec4' })); ['u_ta', 'u_tb', 'u_tc'].forEach((k) => c.uniform(ref, k, [1, 1, 1, 0], { type: 'vec4' })); x.mh = null; }
             if (w.type === 'ntsky') { c.uniform(ref, 'u_nv', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_ns', [0, this.gtextOff ? 0 : 1, this.ntTS || 0, this.ntTG || 0], { type: 'vec4' }); c.uniform(ref, 'u_nw', [-1, 0, 0, 0], { type: 'vec4' }); x.nv = null; x.ns = null; x.nw = -1; }
             x.last = null; x.cb = null;
             // the clock: the Mario ghosts' (a value shared per connection, else a uniform), 60 times a second as Beerus Space's
@@ -5552,6 +5629,7 @@ class HudApp {
         if (sw === '!mapUp') return this.setting('mapUp') !== true;
         // a "mapWin" theme opened by BC whose map isn't there yet (Game Boi: the widened console says what Waze is doing)
         if (sw in SWEEP_SHOW) return this._g5Side(w) === SWEEP_SHOW[sw];      // One Piece Gear 5: its picture's numbers
+        if (typeof sw === 'string' && sw.indexOf('mh:') === 0) { const o = this._mhShow(); return sw.slice(3).split('+').every((k) => o[k] === true); }      // M Hybrid (_mhShow)
         if (typeof sw === 'string' && sw.indexOf('wl:') === 0) { const o = this._wl(); return sw.slice(3).split('+').every((k) => o.show[k] === true); }      // Wasteland (_wl)
         if (sw === 'wazeWait') return this.wazeView === true && this.setting('mapUp') !== true && this.mapExt >= 1;
         return true;
@@ -6138,6 +6216,7 @@ class HudApp {
             x.cm = !x.cm || force ? goal.slice() : x.cm.map((v, i) => (Math.abs(goal[i] - v) < 0.004 ? goal[i] : v + (goal[i] - v) * k));
             const m = x.cm.map((v) => Math.round(v * 1000) / 1000);
             if (WL_TYPES[w.type]) { m[3] = this._wl().red; this._wlTick(x, force); }
+            if (w.type === 'mhsky') this._mhTick(x, force);
             // Night Tree: its four gauge lanterns' values (speed, revs, fuel, oil; 0..1), eased as the sky's (bands light smoothly)
             if (w.type === 'ntsky' || SWEEP_SKY[w.type]) {
                 const fuel = this._raw('fuel'), oil = this._raw('oil');

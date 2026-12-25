@@ -15,6 +15,11 @@
  *   temps     oil, coolant and outside temperature                                    (the owner's ask)
  *   tyres     each tyre's pressure and temperature round a car                        (the owner's ask)
  *   off       nothing (BMW's menu can be emptied too)
+ * M Hybrid on a plug-in hybrid (HYBRID_PAGES):
+ *   battery   the battery's charge, big, with its bar, and the electric range               (BMW's eDRIVE page)
+ *   ranges    electric, fuel and total range, a row each                                     (BMW's range page)
+ *   power     the electric motor's power: eDRIVE and CHARGE bars, what drives the car        (BMW's power page)
+ *   flow      the energy flow: engine, battery, wheels, arrows lit for what moves where      (BMW's energy flow)
  *
  * White text as BMW's; bars, rings and lines in the BMW colour picked (accent), red where BMW has its red zones.
  * paint(page, st) -> straight RGBA Buffer (W*H*4). Plain Node 8.
@@ -23,6 +28,10 @@ const textRaster = require('./hud_text');
 
 const W = 400, H = 360, PANEL_X = 1200, PANEL_Y = 170;
 const PAGES = ['media', 'gear', 'g', 'oilboost', 'mode', 'temps', 'tyres', 'off'];
+// M Hybrid's menu on a plug-in hybrid (the owner, Dec 25 2026: battery and electric range, fuel and total range, the electric
+// power, the engine and the drive mode, "what ever oem bmw hybrids have for their menu", tyre pressures and media)
+const HYBRID_PAGES = ['media', 'battery', 'ranges', 'power', 'flow', 'tyres', 'off'];
+const BLUE = [64, 150, 255, 255], GREEN = [80, 220, 120, 255];
 const WHITE = [242, 242, 238, 255], DIM = [168, 172, 182, 255], TRACK = [96, 100, 110, 220], RED = [214, 38, 34, 255];
 const TILE = [26, 30, 40, 235];
 // the g-meter's centre and its scale (px per g) in the image, and the dot's size (oem_menu.js moves it)
@@ -242,7 +251,63 @@ function pageTyres(buf, st, accent) {
     });
 }
 
-const PAINT = { media: pageMedia, gear: pageGear, g: pageG, oilboost: pageOilBoost, mode: pageMode, temps: pageTemps, tyres: pageTyres };
+// the hybrid pages ---------------------------------------------------------------------------------------------------
+const dist = (st) => (st.units && st.units.dist) || 'mi';
+const num = (v) => (isNum(v) ? String(Math.round(v)) : '--');
+function battIcon(buf, x, y, w, h, v, c) {
+    rbox(buf, x, y, w, h, 5, null, c, 3);
+    rect(buf, x + w, y + h * 0.3, 6, h * 0.4, c);
+    if (isNum(v)) rbox(buf, x + 5, y + 5, Math.max(0, (w - 10) * clamp(v, 0, 1)), h - 10, 3, v < 0.15 ? RED : c, null, 0);
+}
+// (the gear letter sits at the menu's left middle, x < 210 and y 140..235 of it: the hybrid pages keep clear of it)
+function pageBattery(buf, st, accent) {
+    const h = st.hybrid || {};
+    battIcon(buf, 40, 46, 86, 44, isNum(h.soc) ? h.soc / 100 : null, accent);
+    const w = text(buf, num(h.soc), 'om_gear', 160, 70, WHITE, 'left');
+    text(buf, '%', 'om_title', 168 + w, 86, WHITE, 'left');
+    text(buf, 'BATTERY', 'om_small', 226, 158, DIM, 'left');
+    scaleBar(buf, 226, 368, 196, isNum(h.soc) ? h.soc / 100 : null, null, accent);
+    text(buf, 'ELECTRIC RANGE', 'om_text', 40, 262, DIM, 'left');
+    text(buf, num(h.eRange) + ' ' + dist(st), 'om_title', 368, 312, WHITE, 'right');
+}
+function pageRanges(buf, st, accent) {
+    const h = st.hybrid || {}, u = ' ' + dist(st);
+    const total = isNum(h.eRange) || isNum(h.fuelRange) ? (h.eRange || 0) + (h.fuelRange || 0) : null;
+    [['ELECTRIC', h.eRange, accent, 50], ['FUEL', h.fuelRange, WHITE, 112]].forEach(([name, v, c, y]) => {
+        text(buf, name, 'om_text', 40, y, DIM, 'left'); text(buf, num(v) + u, 'om_text', 368, y, c, 'right');
+        line(buf, 40, y + 28, 368, y + 28, 2, TRACK);
+    });
+    text(buf, 'TOTAL', 'om_text', 40, 268, DIM, 'left');
+    text(buf, num(total) + u, 'om_title', 368, 312, WHITE, 'right');
+}
+function pagePower(buf, st, accent) {
+    const h = st.hybrid || {};
+    text(buf, h.state || '--', 'om_title', 368, 40, WHITE, 'right');
+    text(buf, 'eDRIVE', 'om_text', 40, 96, DIM, 'left'); text(buf, isNum(h.drive) ? Math.round(h.drive * 100) + ' %' : '--', 'om_text', 368, 96, WHITE, 'right');
+    scaleBar(buf, 40, 368, 128, isNum(h.drive) ? h.drive : null, null, accent);
+    text(buf, 'CHARGE', 'om_text', 40, 262, DIM, 'left'); text(buf, isNum(h.charge) ? Math.round(h.charge * 100) + ' %' : '--', 'om_text', 368, 262, WHITE, 'right');
+    scaleBar(buf, 40, 368, 294, isNum(h.charge) ? h.charge : null, null, BLUE);
+}
+function arrow(buf, x0, y0, x1, y1, c) {
+    line(buf, x0, y0, x1, y1, 5, c);
+    const a = Math.atan2(y1 - y0, x1 - x0), k = 16;
+    line(buf, x1, y1, x1 - k * Math.cos(a - 0.5), y1 - k * Math.sin(a - 0.5), 5, c);
+    line(buf, x1, y1, x1 - k * Math.cos(a + 0.5), y1 - k * Math.sin(a + 0.5), 5, c);
+}
+function pageFlow(buf, st, accent) {
+    const h = st.hybrid || {}, on = (b) => (b ? accent : TRACK);
+    // the engine top left, the battery bottom left, the wheels right (BMW's energy flow)
+    rbox(buf, 30, 16, 150, 70, 12, TILE, on(h.engine), 3); text(buf, 'ENGINE', 'om_small', 105, 38, WHITE, 'center'); text(buf, h.engine ? 'ON' : 'OFF', 'om_row', 105, 66, h.engine ? WHITE : DIM, 'center');
+    rbox(buf, 30, 246, 150, 70, 12, TILE, on(h.drive > 0.03 || h.charge > 0.03), 3); battIcon(buf, 50, 266, 50, 28, isNum(h.soc) ? h.soc / 100 : null, accent);
+    text(buf, num(h.soc) + '%', 'om_row', 146, 280, WHITE, 'center');
+    rbox(buf, 262, 138, 116, 80, 12, TILE, WHITE, 3); text(buf, 'WHEELS', 'om_small', 320, 178, WHITE, 'center');
+    if (h.engine) arrow(buf, 186, 60, 262, 150, accent); else line(buf, 186, 60, 262, 150, 3, TRACK);
+    if (h.charge > 0.03) arrow(buf, 262, 206, 186, 270, BLUE);
+    else if (h.drive > 0.03) arrow(buf, 186, 270, 262, 206, GREEN); else line(buf, 186, 270, 262, 206, 3, TRACK);
+    text(buf, h.mode || '', 'om_title', 368, 340, WHITE, 'right');
+}
+
+const PAINT = { battery: pageBattery, ranges: pageRanges, power: pagePower, flow: pageFlow, media: pageMedia, gear: pageGear, g: pageG, oilboost: pageOilBoost, mode: pageMode, temps: pageTemps, tyres: pageTyres };
 
 /** The page drawn: page (one of PAGES), st { accent [r,g,b], units {temp, pressure}, media, gear, oil, coolant, ambient, boost, tyres, setup }. */
 function paint(page, st) {
@@ -264,4 +329,4 @@ function dot() {
     return buf;
 }
 
-module.exports = { paint, dot, PAGES, W, H, PANEL_X, PANEL_Y, G, plain };
+module.exports = { paint, dot, PAGES, HYBRID_PAGES, W, H, PANEL_X, PANEL_Y, G, plain };

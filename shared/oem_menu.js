@@ -9,6 +9,7 @@
  *
  * Two image layers on a connection of its own (<app id>_menu): the page (repainted only when what it shows changes, and
  * only the rows and columns that changed are sent), and the g-meter's dot, moved rather than repainted.
+ * Also M Hybrid's right-hand menu (Dec 25 2026), with its hybrid pages on a plug-in hybrid (opts.pages).
  * Plain Node 8 (the car's 8.16.2).
  */
 const fs = require('fs');
@@ -33,7 +34,8 @@ class OemMenu {
         this.t = null;
         this.file = path.join(opts.dataDir || '.', 'oem_menu.json');
         this.page = 'media';
-        try { const p = JSON.parse(fs.readFileSync(this.file, 'utf8')).page; if (P.PAGES.indexOf(p) >= 0) this.page = p; } catch (e) { /* first run */ }
+        this.pages0 = P.PAGES.concat(P.HYBRID_PAGES.filter((k) => P.PAGES.indexOf(k) < 0));
+        try { const p = JSON.parse(fs.readFileSync(this.file, 'utf8')).page; if (this.pages0.indexOf(p) >= 0) this.page = p; } catch (e) { /* first run */ }
     }
     start() { if (!this.t) this.t = setInterval(() => this._guard(() => this.tick()), TICK_MS); this.tick(); }
     stop() { clearInterval(this.t); this.t = null; this._off(); }
@@ -42,8 +44,11 @@ class OemMenu {
     active() { return !!this.c && !this.hid; }
     info() { return this.c ? 'right-hand menu: ' + this.page : ''; }
     /** BC: the next page. */
+    /** The pages BC steps through now: M Hybrid's on a plug-in hybrid, else BMW's own (opts.pages). */
+    pages() { const l = this.o.pages && this.o.pages(); return Array.isArray(l) && l.length ? l : P.PAGES; }
     next() {
-        this.page = P.PAGES[(P.PAGES.indexOf(this.page) + 1) % P.PAGES.length];
+        const L = this.pages();
+        this.page = L[(L.indexOf(this.page) + 1) % L.length];
         this.log.info('bmw menu: page ' + this.page);
         try { fs.writeFileSync(this.file, JSON.stringify({ page: this.page })); } catch (e) { this.log.warn('bmw menu: page not kept: ' + e.message); }
         this.key = '';
@@ -72,6 +77,8 @@ class OemMenu {
         const hide = !!(this.o.aside && this.o.aside());
         if (hide !== this.hid) { this.hid = hide; this.dotAt = ''; this.c.set(this.img, { visible: !hide }); if (hide && this.dotRef) this.c.set(this.dotRef, { visible: false }); }
         if (hide) return;
+        const L = this.pages();
+        if (L.indexOf(this.page) < 0) this.page = L[0];      // a page the other list has: its first
         const st = this.o.state();
         const key = this.page + '|' + JSON.stringify(st);
         if (key !== this.key) {
