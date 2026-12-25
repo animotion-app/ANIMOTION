@@ -19,13 +19,14 @@ const P = require('./oem_menu_paint');
 const TICK_MS = 100;
 
 class OemMenu {
-    /** opts: { id, socketPath, log, dataDir, wanted () => bool, state () => paint state, g () => [x, y] drawn g or null } */
+    /** opts: { id, socketPath, log, dataDir, wanted () => bool, state () => paint state, aside () => hide for now, g () => [x, y] drawn g or null } */
     constructor(opts) {
         this.o = opts;
         this.log = opts.log;
         this.c = null;
         this.img = 0;
         this.dotRef = 0;
+        this.hid = false;
         this.prev = null;
         this.key = '';
         this.dotAt = '';
@@ -38,7 +39,7 @@ class OemMenu {
     stop() { clearInterval(this.t); this.t = null; this._off(); }
     _guard(f) { try { f(); } catch (e) { this.log.warn('bmw menu: ' + (e && e.message)); } }
     /** The menu is on the cluster (BC steps its pages). */
-    active() { return !!this.c; }
+    active() { return !!this.c && !this.hid; }
     info() { return this.c ? 'right-hand menu: ' + this.page : ''; }
     /** BC: the next page. */
     next() {
@@ -65,8 +66,12 @@ class OemMenu {
             this.dotRef = this.c.image({ target: 'panel', klass: 'overlay', z: 61, x: P.PANEL_X, y: P.PANEL_Y, w: P.G.dot, h: P.G.dot, iw: P.G.dot, ih: P.G.dot, visible: false });
             if (!this.img) { this.log.warn('bmw menu: layer refused'); return; }
             if (this.dotRef) this.c.pixels(this.dotRef, null, P.dot());
-            this.prev = null; this.key = ''; this.dotAt = '';
+            this.prev = null; this.key = ''; this.dotAt = ''; this.hid = false;
         }
+        // aside for BMW's own list (oem_aside.js): hidden, not taken down; BC is BMW's own meanwhile (active())
+        const hide = !!(this.o.aside && this.o.aside());
+        if (hide !== this.hid) { this.hid = hide; this.dotAt = ''; this.c.set(this.img, { visible: !hide }); if (hide && this.dotRef) this.c.set(this.dotRef, { visible: false }); }
+        if (hide) return;
         const st = this.o.state();
         const key = this.page + '|' + JSON.stringify(st);
         if (key !== this.key) {
@@ -118,7 +123,7 @@ class OemMenu {
     }
     _off() {
         if (this.c) { try { this.c.close(); } catch (e) { /* gone */ } this.log.info('bmw menu: off'); }
-        this.c = null; this.img = 0; this.dotRef = 0; this.prev = null; this.key = ''; this.dotAt = '';
+        this.c = null; this.img = 0; this.dotRef = 0; this.prev = null; this.key = ''; this.dotAt = ''; this.hid = false;
     }
 }
 
