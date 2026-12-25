@@ -24,8 +24,14 @@ const path = require('path');
 
 const MW = 960, MH = 360;
 const FILE = 'oem_mask.bin', META = 'oem_mask.json';
-/** The masks kept: '' for every drive mode, a plug-in hybrid's own for Hybrid and Electric; and where each looks when it has none. */
-const SLOTS = { '': [''], hybrid: ['hybrid', 'electric', ''], electric: ['electric', 'hybrid', ''] };
+/**
+ * The masks kept: '' for every drive mode; 'sport' for Sport and Sport Plus (1.9.127, a 1 Series customer, Dec 25 2026: his
+ * right dial is Power % in Comfort and a rev counter in Sport); a plug-in hybrid's own for Hybrid and Electric; and where each
+ * looks when it has none.
+ */
+const SLOTS = { '': ['', 'sport'], sport: ['sport', ''], hybrid: ['hybrid', 'electric', '', 'sport'], electric: ['electric', 'hybrid', '', 'sport'] };
+/** The mask a drive mode uses. */
+const maskSlot = (mode, phev) => phev === 'hybrid' || phev === 'electric' ? phev : mode === 'sport' ? 'sport' : '';
 const named = (f, slot) => slot ? f.replace('.', '_' + slot + '.') : f;
 
 /** A dial's numbers as sent: 3..25 of [fraction, x, y], from 0 to 1 in order, on the panel. A clean copy, or null. */
@@ -67,13 +73,15 @@ function padNumbers(mask, paths) {
 }
 
 /** What oem_tint.js and hud.js use of a kept mask (bytes: the mask, then its blue rings if it has them). */
-function use(bytes, m, id) {
-    const mask = Buffer.from(bytes.slice(0, MW * MH)), power = m.right === 'power';
-    return { id, mask: m.pads ? mask : padNumbers(mask, [m.speed, power ? null : m.rev]), line: bytes.length === 2 * MW * MH ? Buffer.from(bytes.slice(MW * MH)) : null,
+function use(bytes, m, id, slot) {
+    const bare = Buffer.from(bytes.slice(0, MW * MH)), power = m.right === 'power', padded = m.pads ? bare : padNumbers(bare, [m.speed, power ? null : m.rev]);
+    // the rings' outer edge, for a mask from a phone page before 1.9.127
+    const mask = m.edge ? padded : require('./oem_tint').ringEdge(padded);
+    return { id, name: modeName(slot), mask, line: slot !== 'sport' && bytes.length === 2 * MW * MH ? Buffer.from(bytes.slice(MW * MH)) : null,
         pad: PAD, speed: m.speed, rev: power ? null : m.rev, right: power ? 'power' : 'rev', speedTop: m.speedTop, revTop: m.revTop || 8, at: m.at || 0 };
 }
-const about = (m) => m.speed.length + ' speed numbers to ' + m.speedTop + (m.right === 'power' ? ', a hybrid\'s power meter on the right)' : ', ' + m.rev.length + ' rev numbers to ' + m.revTop + 'k)');
-const modeName = (slot) => slot ? ' for ' + (slot === 'hybrid' ? 'Hybrid' : 'Electric') + ' mode' : '';
+const about = (m) => m.speed.length + ' speed numbers to ' + m.speedTop + (m.right === 'power' ? ', a power meter on the right)' : ', ' + m.rev.length + ' rev numbers to ' + m.revTop + 'k)');
+const modeName = (slot) => slot ? ' for ' + ({ sport: 'Sport', hybrid: 'Hybrid', electric: 'Electric' })[slot] + ' mode' : '';
 
 class TintCustom {
     constructor(dataDir, log) {
@@ -89,7 +97,7 @@ class TintCustom {
             const bytes = fs.readFileSync(path.join(this.dir, named(FILE, slot)));
             const v = TintCustom.check(bytes, Object.assign({}, m, { mode: slot }));
             if (v) { this.log.warn('bmw colour: the owner\'s own mask' + modeName(slot) + ' is broken (' + v + '): not used'); return; }
-            this.kept[slot] = use(bytes, m, ++this.n);
+            this.kept[slot] = use(bytes, m, ++this.n, slot);
             this.log.info('bmw colour: the owner\'s own mask' + modeName(slot) + ' (from their photo, ' + about(m));
         } catch (e) { /* none */ }
     }
@@ -105,7 +113,7 @@ class TintCustom {
         return null;
     }
     _slot(slot) { return (SLOTS[slot || ''] || SLOTS['']).filter((k) => this.kept[k])[0]; }
-    /** The owner's mask and scales ({ mask, line, speed, rev, speedTop, revTop }) for the drive mode (slot: 'hybrid', 'electric' or none), or null (the standard one). */
+    /** The owner's mask and scales ({ mask, line, speed, rev, speedTop, revTop }) for the drive mode (slot: maskSlot()), or null (the standard one). */
     get(slot) { const k = this._slot(slot); return k === undefined ? null : this.kept[k]; }
     /** A number that changes with the mask get(slot) gives (0: the standard one). */
     version(slot) { const c = this.get(slot); return c ? c.id : 0; }
@@ -116,12 +124,12 @@ class TintCustom {
         const why = TintCustom.check(mask, h);
         if (why) return 'The car could not use it: ' + why;
         const power = h.right === 'power', slot = h.mode || '', F = path.join(this.dir, named(FILE, slot)), M = path.join(this.dir, named(META, slot));
-        const meta = { speed: cleanPath(h.speed), rev: power ? null : cleanPath(h.rev), right: power ? 'power' : 'rev', speedTop: h.speedTop, revTop: power ? null : h.revTop, pads: h.pads ? 1 : 0, at: Date.now() };
+        const meta = { speed: cleanPath(h.speed), rev: power ? null : cleanPath(h.rev), right: power ? 'power' : 'rev', speedTop: h.speedTop, revTop: power ? null : h.revTop, pads: h.pads ? 1 : 0, edge: h.edge ? 1 : 0, at: Date.now() };
         try {
             fs.writeFileSync(F + '.tmp', mask); fs.renameSync(F + '.tmp', F);
             fs.writeFileSync(M + '.tmp', JSON.stringify(meta)); fs.renameSync(M + '.tmp', M);
         } catch (e) { this.log.warn('bmw colour: could not keep the owner\'s mask: ' + e.message); return 'The car could not keep it'; }
-        this.kept[slot] = use(mask, meta, ++this.n);
+        this.kept[slot] = use(mask, meta, ++this.n, slot);
         this.log.info('bmw colour: the owner\'s own mask' + modeName(slot) + ' kept (' + about(meta));
         return null;
     }
@@ -134,4 +142,4 @@ class TintCustom {
     }
 }
 
-module.exports = { TintCustom, padNumbers, PAD, cleanPath, MW, MH };
+module.exports = { TintCustom, maskSlot, padNumbers, PAD, cleanPath, MW, MH };

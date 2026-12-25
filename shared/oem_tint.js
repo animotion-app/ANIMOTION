@@ -220,10 +220,55 @@ function styleMapPixels() {
     return styleMapPx;
 }
 
+// the middle of each dial's ring on the panel (docs/phone/dashmask.js RINGS: the same on every dash seen)
+const MASK_RINGS = [
+  [[718, 48], [583, 62], [459, 74], [336, 99], [233, 162], [151, 236], [107, 295], [89, 343], [93, 391], [123, 453], [185, 542], [254, 620], [288, 641], [500, 645]],
+  [[1204, 48], [1351, 60], [1495, 78], [1591, 103], [1666, 158], [1769, 244], [1817, 302], [1831, 343], [1824, 391], [1790, 459], [1731, 549], [1676, 620], [1645, 640], [1275, 643]]];
+/**
+ * The rings' colour carried EDGE px further out (1.9.127, a 1 Series customer and the owner's X3 M, Dec 25 2026: a pale edge
+ * 5 to 6 px wide, 8 at most, along the outside of BMK.W's rings, too faint for the mask). Outwards only: inside are the red
+ * zone and the fades' band. Where a ring has no colour (the red zone) none is added. The phone page does the same to the
+ * masks it makes (docs/phone/dashmask.js ringEdge; `edge` in what it sends).
+ */
+const EDGE = 8;
+// worked out each time in three small buffers and let go (1.9.128): kept as a table of lists it took 5 MB of heap and the app
+// from 137 to 165 MB (the owner's log, Dec 25 2026; the car stops an app at 192)
+function ringEdge(mask) {
+    const w = MK.W, h = MK.H, far = 26, near = new Uint8Array(w * h), side = new Uint8Array(w * h), segs = [null];
+    MASK_RINGS.forEach((R, d) => {
+        const cx = d ? 1360 : 560, cy = 350;
+        for (let i = 1; i < R.length - 1; i++) {                          // not the last piece: the line along the bottom
+            const a = R[i - 1], b = R[i], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy);
+            let nx = dy / l, ny = -dx / l;
+            if (nx * ((a[0] + b[0]) / 2 - cx) + ny * ((a[1] + b[1]) / 2 - cy) < 0) { nx = -nx; ny = -ny; }
+            segs.push([nx, ny]);
+            const y1 = Math.min(h - 1, (Math.max(a[1], b[1]) + far) >> 1), x1 = Math.min(w - 1, (Math.max(a[0], b[0]) + far) >> 1);
+            for (let y = Math.max(0, (Math.min(a[1], b[1]) - far) >> 1); y <= y1; y++) for (let x = Math.max(0, (Math.min(a[0], b[0]) - far) >> 1); x <= x1; x++) {
+                const X = x * 2 + 1, Y = y * 2 + 1, t = Math.max(0, Math.min(1, ((X - a[0]) * dx + (Y - a[1]) * dy) / (l * l)));
+                const ex = X - a[0] - dx * t, ey = Y - a[1] - dy * t, dist = Math.round(Math.sqrt(ex * ex + ey * ey) * 8), k = y * w + x;      // in eighths of a px
+                if (dist > far * 8 || ex * nx + ey * ny < -10 || (side[k] && near[k] <= dist)) continue;
+                near[k] = dist; side[k] = segs.length - 1;
+            }
+        }
+    });
+    const src = Buffer.from(mask);
+    for (let k = 0; k < side.length; k++) {
+        if (!side[k]) continue;
+        const n = segs[side[k]], x = k % w, y = (k - x) / w;
+        let v = src[k];
+        for (let s = 1; s <= EDGE; s++) {
+            const X = Math.round(x - n[0] * s / 2), Y = Math.round(y - n[1] * s / 2);
+            if (X >= 0 && X < w && Y >= 0 && Y < h && src[Y * w + X] > v) v = src[Y * w + X];
+        }
+        mask[k] = v;
+    }
+    return mask;
+}
+
 /** The mask's pixels, unpacked once. */
 let maskPx = null;
 function maskPixels() {
-    if (!maskPx) maskPx = require('zlib').inflateSync(Buffer.from(MK.MASK, 'base64'));
+    if (!maskPx) maskPx = ringEdge(require('zlib').inflateSync(Buffer.from(MK.MASK, 'base64')));
     return maskPx;
 }
 
@@ -241,6 +286,7 @@ class OemTint {
      * opts: { id, socketPath, log, hue () => -1 (off) or 0..359 (360: white, for a style alone), style () => 'plain' | 'mfade' | 'hue',
      * fade () => [hue at the dials' 0, hue at their top] (the Hue style), wanted () => bool (the theme off), values () => [speed, rpm, red, fuel, oil] 0..1,
      * custom () => the owner's own mask from their photo (oem_tint_custom.js: { mask, speed, rev }) or null, customVersion () => a number that changes with it,
+     * fades () => a drive mode's own setup has a fade, aside () => hide the layers for now (oem_aside.js),
      * hasLine () => one of the owner's masks has BMW's blue rings to draw over ({ line }) }
      */
     constructor(opts) {
@@ -273,12 +319,16 @@ class OemTint {
     sync() {
         const h = this.o.wanted() ? this.o.hue() : -1;
         if (h < 0) { this._off(); return; }
-        // the style is in the layers' shaders: another style, the layers made again
-        const style = this.o.style ? this.o.style() : 'plain';
+        // the style is in the layers' shaders: another style, the layers made again. With a setup of its own for a drive mode
+        // (oem_modes.js) and a fade in any of them, one colour is drawn by the fade's layers too (its ticks in the colour, its
+        // band black): a change of drive mode is then new colours, not new layers, so BMW's white never shows between
+        const look = this.o.style ? this.o.style() : 'plain';
+        const style = look === 'plain' && this.o.fades && this.o.fades() ? 'mfade' : look;
+        this.look = look;
         // so is drawing over BMW's blue rings (kept in place while the car has a mask with them, whatever the mode: a change of
         // drive mode is new pixels, not new layers)
         const line = !!(this.o.hasLine && this.o.hasLine());
-        if (this.c && this.ref && (style !== this.style || line !== this.withLine)) { this._off(); }
+        if (this.c && this.ref && ((style === 'plain') !== (this.style === 'plain') || line !== this.withLine)) { this._off(); }
         this.style = style;
         this.withLine = line;
         if (!this.c) {
@@ -327,18 +377,20 @@ class OemTint {
                 } else this.log.warn('bmw colour: the rings\' mask refused');
             }
             if (mf && this.smap) this.c.bind(this.ref, 'u_smap', this.smap);
-            this.last = '';
-            this.log.info('bmw colour: on, over BMW\'s own dash (blend min)' + (mf ? (this.style === 'hue' ? ', a fade of the owner\'s colours on the dials' : ', a preset fade on the dials') : '') + (cu ? ', the owner\'s own mask' : ''));
+            this.last = ''; this.hid = false;
+            this.log.info('bmw colour: on, over BMW\'s own dash (blend min)' + (look !== 'plain' ? (look === 'hue' ? ', a fade of the owner\'s colours on the dials' : ', a preset fade on the dials') : '') + (cu ? ', the owner\'s own mask' : ''));
         }
-        if (this.band && this.ref) {
+        if (this.smap && this.ref) {
             // the fade's colours: set when the layers are made and whenever the owner picks others
-            const fa = this.o.fade ? this.o.fade() : [0, 0], pr = this.o.preset ? this.o.preset() : 'mfade', key = this.style + ':' + fa.join(',') + ':' + pr;
+            const fa = this.o.fade ? this.o.fade() : [0, 0], pr = this.o.preset ? this.o.preset() : 'mfade', key = look === 'plain' ? 'plain:' + h : look + ':' + fa.join(',') + ':' + pr;
             if (key !== this.fadeKey) {
                 this.fadeKey = key;
-                const fc = fadeColours(this.style, fa[0], fa[1], pr), v4 = (c) => [c[0], c[1], c[2], 1];
+                const one = h >= 360 ? [1, 1, 1] : hueRgb(h), no = [0, 0, 0];
+                const fc = look === 'plain' ? { t0: one, t1: one, t2: one, b0: no, bm: no, b1: no } : fadeColours(look, fa[0], fa[1], pr), v4 = (c) => [c[0], c[1], c[2], 1];
                 ['t0', 't1', 't2'].forEach((k) => this.c.uniform(this.ref, 'u_' + k, v4(fc[k]), { type: 'vec4' }));
-                ['b0', 'bm', 'b1'].forEach((k) => this.c.uniform(this.band, 'u_' + k, v4(fc[k]), { type: 'vec4' }));
-                if (this.style === 'hue') this.log.info('bmw colour: the fade from hue ' + fa[0] + ' to ' + fa[1]);
+                if (this.band) ['b0', 'bm', 'b1'].forEach((k) => this.c.uniform(this.band, 'u_' + k, v4(fc[k]), { type: 'vec4' }));
+                if (look === 'plain') this.log.info('bmw colour: one colour, no fade');
+                else if (look === 'hue') this.log.info('bmw colour: the fade from hue ' + fa[0] + ' to ' + fa[1]);
                 else this.log.info('bmw colour: preset ' + ((PRESETS[pr] || PRESETS.mfade).name));
             }
         }
@@ -350,7 +402,7 @@ class OemTint {
             this.c.pixels(this.mask, null, cu ? cu.mask : maskPixels());
             if (this.lmask && this.lineRef) this.c.pixels(this.lmask, null, cu && cu.line || Buffer.alloc(MK.W * MK.H));
             this._values(true);
-            this.log.info('bmw colour: ' + (cu ? 'the owner\'s own mask now' + (cu.line ? ', with BMW\'s blue rings in the colour' : '') : 'the standard mask now'));
+            this.log.info('bmw colour: ' + (cu ? 'the owner\'s own mask now' + (cu.name || '') + (cu.line ? ', with BMW\'s blue rings in the colour' : '') : 'the standard mask now'));
         }
         if (h !== this.hue) {
             this.hue = h;
@@ -359,9 +411,16 @@ class OemTint {
             if (this.lineRef) this.c.uniform(this.lineRef, 'u_tcol', [c[0], c[1], c[2], 1], { type: 'vec4' });
             this._values(true);
         }
+        // aside for BMW's own list (oem_aside.js): the layers hidden, not taken down, so nothing is sent again when they are back
+        const hide = !!(this.o.aside && this.o.aside());
+        if (hide !== this.hid) {
+            this.hid = hide;
+            if (!hide) this._values(true);
+            [this.ref, this.band, this.lineRef].forEach((r) => { if (r) this.c.set(r, { visible: !hide }); });
+        }
     }
     _values(force) {
-        if (!this.ref || !this.c || !this.c.ready) return;
+        if (!this.ref || !this.c || !this.c.ready || (this.hid && !force)) return;
         const v = this.o.values(), cu = this._custom();
         // a hybrid's power meter on the right (an owner's mask with no rev numbers): its needle not kept clear, as the revs
         // don't drive it (a strip kept clear at the revs' place would wander over its lines)
@@ -400,8 +459,8 @@ class OemTint {
     _customVer() { try { return this.o.customVersion ? this.o.customVersion() : 0; } catch (e) { return 0; } }
     _off() {
         if (this.c) { try { this.c.close(); } catch (e) { /* gone */ } this.log.info('bmw colour: off'); }
-        this.c = null; this.ref = 0; this.mask = 0; this.band = 0; this.smap = 0; this.lmask = 0; this.lineRef = 0; this.hue = -1; this.state = 'off';
+        this.c = null; this.ref = 0; this.mask = 0; this.band = 0; this.smap = 0; this.lmask = 0; this.lineRef = 0; this.hue = -1; this.hid = false; this.state = 'off';
     }
 }
 
-module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, TINT_LINE_FS, TINT_STYLE_LINE_FS, LINE_FS, BAND_FS, fadeColours, needleAt, numberBoxes, between, maskPixels, styleMapPixels };
+module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, TINT_LINE_FS, TINT_STYLE_LINE_FS, LINE_FS, BAND_FS, fadeColours, needleAt, numberBoxes, between, maskPixels, ringEdge, styleMapPixels };

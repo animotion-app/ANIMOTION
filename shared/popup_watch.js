@@ -22,6 +22,9 @@ const ASK_MS = 1000;            // a status request this often
 const BASELINE_MS = 15000;      // the slots seen this long after the first answer are the cluster's usual ones
 const LINGER_MS = 1200;         // the cut-out stays this long after a pop-up's slot is empty again
 const POPUP_SLOTS = [0x202];
+// BMW's lists on the HUD (cluster-render's README: the media source list, playlists, recent calls): 0x322, the F Series HUD's
+// 0x372. Status 1 or 2 on a car whose HUD is there and on, 0 without one; also 0 for a moment while the car sleeps or locks it
+const HUD_LISTS = [0x322, 0x372], HUD_FRESH_MS = 30000;
 const NOT_POPUPS = [0x100, 0x111, 0x200, 0x203];
 const LOG_MAX = 64 * 1024;
 
@@ -63,7 +66,7 @@ class PopupWatch {
     /** A status request of ours is out: its answer is ours to read (and not worth the whole text in the log). */
     expecting() { return this.waiting; }
     _tick() {
-        if (!this.o.enabled()) { this._set(false, 0); return; }
+        if (!this.o.enabled()) { this._set(false, 0); if (!this.o.report || !this.o.report()) return; }
         this.waiting = true;
         this.o.ask();
         if (this.shown && Date.now() - this.lastSeen > LINGER_MS) this._set(false, 0);
@@ -71,16 +74,23 @@ class PopupWatch {
     /** The answer to a status request. */
     onStatus(text) {
         this.waiting = false;
-        if (!this.o.enabled()) return;
+        const on = this.o.enabled();
+        if (!on && !(this.o.report && this.o.report())) return;
         const slots = parseSlots(text);
         if (!slots.size) return;           // an older service, the bench: no slot lines
         const now = Date.now();
         if (!this.answers++) this.t0 = now;
         this._logChanges(slots);
+        this.at = now;
+        if (HUD_LISTS.some((k) => slots.has(k) && slots.get(k).status > 0)) this.hudAt = now;
+        // 0x202: where BMW's own list opens on the cluster (oem_aside.js)
+        const l = slots.get(0x202);
+        if (l && this.o.list) this.o.list(l.status === 2 && l.contents.some((c) => c));
         if (now - this.t0 < BASELINE_MS) {
             slots.forEach((v, k) => { const b = this.baseline.get(k) || new Set(); v.contents.forEach((c) => b.add(c)); this.baseline.set(k, b); });
             return;
         }
+        if (!on) return;
         let popup = 0;
         slots.forEach((v, k) => {
             if (popup || k >= 0x300 || NOT_POPUPS.indexOf(k) >= 0 || !v.status) return;
@@ -109,6 +119,12 @@ class PopupWatch {
             if (size > LOG_MAX) { const keep = fs.readFileSync(this.file, 'utf8').slice(-LOG_MAX / 2); fs.writeFileSync(this.file, keep); }
             fs.appendFileSync(this.file, lines.map((l) => stamp + ' ' + l).join('\n') + '\n');
         } catch (e) { /* read-only: the log has it */ }
+    }
+    /** BMW's lists open on the HUD (true) or, with no HUD or it off, on the cluster (false); null: the car has not said. */
+    hudLists() {
+        const now = Date.now();
+        if (this.hudAt && now - this.hudAt < HUD_FRESH_MS) return true;
+        return this.at && now - this.at < HUD_FRESH_MS ? false : null;
     }
     /** For the status line. */
     info() {
