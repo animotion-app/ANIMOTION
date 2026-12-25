@@ -51,7 +51,7 @@
 #include <dlfcn.h>
 #include "xs_mfx.h"
 
-#define VERSION "0.2.13"
+#define VERSION "0.2.14"
 
 /* ---- the head unit's glibc 2.27: the start of the program and dlopen as that glibc has them ---- */
 #ifndef XS_NATIVE_START
@@ -719,6 +719,7 @@ int main(int argc, char **argv) {
      * account: the Store's uplink gives the internet by uid, component.json "uids"), with the video group (the
      * decoder's device). --user NAME: an account's uid instead. */
     if (geteuid() == 0) {
+        fw_start(ls);                               /* 0.2.14: the firewall's rules for the Screen Mirroring test (mirror.c) */
         if (vf_make(o.frames) < 0) logf_("the frame file %s: %s", o.frames, strerror(errno));
         uid_t uid = 3917; gid_t gid = 3917;
         if (user && strcmp(user, "-")) { struct passwd *pw = getpwnam(user); if (pw) { uid = pw->pw_uid; gid = pw->pw_gid; } }

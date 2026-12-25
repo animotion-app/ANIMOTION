@@ -21,6 +21,13 @@
  *   mir_query {from, q, n}   (a question for our names reached the car: the first 5, then every 50th)
  *   mir_conn {from, port, line, ua, bytes, n}   mir_end {why, announces, queries, conns, secs}
  * mdns=auto: its own responder, the system's (libdns_sd) only if port 5353 can't be shared; own / sys: that one only.
+ *
+ * 0.2.14: on the owner's car (Dec 25) the phone's questions came over the head unit's own Wi-Fi (wireless CarPlay's,
+ * wlan_bridge), ANIMOTION showed in his list, and tapping it ended in "connection failed" with nothing reaching port
+ * 7001 (7000 is the head unit's own). So the test now also says what lets the phone in: the firewall's rules, read by
+ * a small part of the helper that stays root (fw_start, before the helper gives up root; it only runs iptables-save,
+ * ip6tables-save and nft list ruleset, nothing the app sends), as mir_fw {part, of, text: base64}; and every port
+ * the head unit listens on, with its owner, from /proc/net (mir_ports {tcp, udp}).
  */
 #include <net/if.h>
 
@@ -240,6 +247,133 @@ static int sys_register(char *err, size_t en) {
 }
 static void sys_drop(void) { for (int i = 0; i < 2; i++) if (MS.r[i]) { MS.del(MS.r[i]); MS.r[i] = NULL; MS.fds[i] = -1; } }
 
+/* ---- 0.2.14: what lets the phone in ---- */
+#include <sys/prctl.h>
+#include <sys/wait.h>
+static int fw_fd = -1;                    /* the root reader's end, made at the start (fw_start) */
+/* one command, its output (stdout and stderr) appended to o, at most 4 s */
+static size_t fw_run(const char *const *argv, char *o, size_t cap) {
+    int pp[2]; if (pipe(pp) < 0) return 0;
+    pid_t c = fork();
+    if (c == 0) {
+        dup2(pp[1], 1); dup2(pp[1], 2); close(pp[0]); close(pp[1]);
+        char *envp[] = { (char *)"PATH=/usr/sbin:/usr/bin:/sbin:/bin", (char *)"LC_ALL=C", NULL };
+        execve(argv[0], (char *const *)argv, envp); _exit(127);
+    }
+    close(pp[1]);
+    if (c < 0) { close(pp[0]); return 0; }
+    size_t n = 0; double t0 = now_s();
+    for (;;) {
+        struct pollfd q = { pp[0], POLLIN, 0 };
+        int r = poll(&q, 1, 200);
+        if (now_s() - t0 > 4) { kill(c, SIGKILL); break; }
+        if (r <= 0) continue;
+        ssize_t k = read(pp[0], o + n, n < cap ? cap - n : 0);
+        if (k <= 0) break;
+        n += (size_t)k;
+        if (n >= cap) { kill(c, SIGKILL); break; }
+    }
+    close(pp[0]);
+    int st = 0; waitpid(c, &st, 0);
+    return n;
+}
+static size_t fw_read_all(char *o, size_t cap) {          /* every reader found, each under a heading */
+    static const char *const D[] = { "/usr/sbin/", "/sbin/", "/usr/bin/", "/bin/", "/usr/local/sbin/", NULL };
+    static const char *const C[][4] = { { "iptables-save", NULL }, { "ip6tables-save", NULL }, { "nft", "list", "ruleset", NULL } };
+    size_t n = 0; int any = 0;
+    for (size_t i = 0; i < sizeof C / sizeof C[0]; i++) {
+        for (int d = 0; D[d]; d++) {
+            char path[64]; snprintf(path, sizeof path, "%s%s", D[d], C[i][0]);
+            if (access(path, X_OK)) continue;
+            const char *argv[5] = { path, C[i][1], C[i][2], NULL, NULL };
+            if (n + 200 < cap) n += (size_t)snprintf(o + n, cap - n, "### %s%s%s%s%s\n", path, C[i][1] ? " " : "", C[i][1] ? C[i][1] : "", C[i][2] ? " " : "", C[i][2] ? C[i][2] : "");
+            if (n + 1 < cap) n += fw_run(argv, o + n, cap - n - 1);
+            any = 1; break;
+        }
+    }
+    if (!any && n + 200 < cap) {
+        n += (size_t)snprintf(o + n, cap - n, "### no iptables-save or nft on this head unit; /proc/net/ip_tables_names:\n");
+        FILE *f = fopen("/proc/net/ip_tables_names", "r");
+        if (f) { n += fread(o + n, 1, cap - n - 1, f); fclose(f); }
+    }
+    o[n] = 0;
+    return n;
+}
+/* at the start, as root: a reader that stays root and answers 'r' with the rules (4-byte length, then the text) */
+static void fw_start(int keep_closed) {
+    int sv[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) < 0) return;
+    pid_t c = fork();
+    if (c < 0) { close(sv[0]); close(sv[1]); return; }
+    if (c > 0) { close(sv[1]); fw_fd = sv[0]; return; }
+    close(sv[0]); if (keep_closed >= 0) close(keep_closed);
+    prctl(PR_SET_PDEATHSIG, SIGTERM);
+    signal(SIGTERM, SIG_DFL); signal(SIGINT, SIG_DFL); signal(SIGCHLD, SIG_DFL);
+    static char buf[524288];
+    for (;;) {
+        char q; ssize_t r = read(sv[1], &q, 1);
+        if (r <= 0) _exit(0);
+        if (q != 'r') continue;
+        uint32_t n = (uint32_t)fw_read_all(buf, sizeof buf);
+        uint8_t h[4]; mput32(h, n);
+        if (write(sv[1], h, 4) != 4) _exit(0);
+        for (uint32_t o = 0; o < n; ) { ssize_t w = write(sv[1], buf + o, n - o); if (w <= 0) _exit(0); o += (uint32_t)w; }
+    }
+}
+static void mir_fw(void) {
+    static char t[524288]; size_t n = 0;
+    const char *how = "root reader";
+    if (fw_fd >= 0) {
+        char q = 'r'; uint8_t h[4]; size_t got = 0;
+        if (write(fw_fd, &q, 1) == 1) {
+            double t0 = now_s();
+            while (got < 4 && now_s() - t0 < 15) { struct pollfd z = { fw_fd, POLLIN, 0 }; if (poll(&z, 1, 500) <= 0) continue; ssize_t k = read(fw_fd, h + got, 4 - got); if (k <= 0) break; got += (size_t)k; }
+            size_t want = got == 4 ? ((size_t)h[0] << 24 | (size_t)h[1] << 16 | (size_t)h[2] << 8 | h[3]) : 0;
+            if (want >= sizeof t) want = sizeof t - 1;
+            while (n < want && now_s() - t0 < 15) { struct pollfd z = { fw_fd, POLLIN, 0 }; if (poll(&z, 1, 500) <= 0) continue; ssize_t k = read(fw_fd, t + n, want - n); if (k <= 0) break; n += (size_t)k; }
+        }
+    } else if (geteuid() == 0) { how = "as root"; n = fw_read_all(t, sizeof t); }
+    else { how = "none"; n = (size_t)snprintf(t, sizeof t, "### the helper has no root reader (started without root)\n"); }
+    t[n] = 0;
+    const size_t CH = 24000; int of = (int)((n + CH - 1) / CH); if (!of) of = 1;
+    static char b[32768];
+    for (int i = 0; i < of; i++) {
+        size_t a = (size_t)i * CH, l = n - a < CH ? n - a : CH;
+        b64enc((const uint8_t *)t + a, l, b);
+        ev("{\"ev\":\"mir_fw\",\"how\":\"%s\",\"part\":%d,\"of\":%d,\"bytes\":%zu,\"text\":\"%s\"}", how, i + 1, of, n, b);
+    }
+}
+/* every port the head unit listens on (TCP) or has open (UDP), with its owner: /proc/net/{tcp,tcp6,udp,udp6} */
+static size_t mir_portlist(const char *file, int udp, char *o, size_t cap, size_t n) {
+    FILE *f = fopen(file, "r"); if (!f) return n;
+    char l[512]; int first = 1; int v6 = strstr(file, "6") != NULL;
+    while (fgets(l, sizeof l, f)) {
+        if (first) { first = 0; continue; }
+        char *fld[10]; int k = 0; char *q = l;
+        while (k < 10) { while (*q == ' ') q++; if (!*q) break; fld[k++] = q; while (*q && *q != ' ') q++; if (*q) *q++ = 0; }
+        if (k < 8) continue;
+        if (!udp && strcmp(fld[3], "0A")) continue;                /* TCP: listening only */
+        char *c = strchr(fld[1], ':'); if (!c) continue;
+        unsigned port = 0; for (char *h = c + 1; *h; h++) { int x = *h >= '0' && *h <= '9' ? *h - '0' : *h >= 'A' && *h <= 'F' ? *h - 'A' + 10 : -1; if (x < 0) break; port = port * 16 + (unsigned)x; }
+        char addr[48] = "?";
+        if (!v6 && c - fld[1] == 8) { unsigned a = 0; for (char *h = fld[1]; h < c; h++) { int x = *h >= '0' && *h <= '9' ? *h - '0' : *h - 'A' + 10; a = a * 16 + (unsigned)x; } struct in_addr ia; ia.s_addr = a; inet_ntop(AF_INET, &ia, addr, sizeof addr); }
+        else if (v6) snprintf(addr, sizeof addr, "%s", strncmp(fld[1], "00000000000000000000000000000000", 32) ? "v6" : "::");
+        int uid = num(fld[7], -1);
+        struct passwd *pw = uid >= 0 ? getpwuid((uid_t)uid) : NULL;
+        if (n + 80 < cap) n += (size_t)snprintf(o + n, cap - n, "%s%s:%u %s", n ? ", " : "", addr, port, pw ? pw->pw_name : fld[7]);
+    }
+    fclose(f);
+    return n;
+}
+static void mir_ports(void) {
+    static char tc[12000], ud[12000]; size_t a = 0, b = 0;
+    a = mir_portlist("/proc/net/tcp", 0, tc, sizeof tc, a); a = mir_portlist("/proc/net/tcp6", 0, tc, sizeof tc, a);
+    b = mir_portlist("/proc/net/udp", 1, ud, sizeof ud, b); b = mir_portlist("/proc/net/udp6", 1, ud, sizeof ud, b);
+    tc[a] = 0; ud[b] = 0;
+    static char jt[24000], ju[24000]; jstr(jt, sizeof jt, tc); jstr(ju, sizeof ju, ud);
+    ev("{\"ev\":\"mir_ports\",\"tcp\":\"%s\",\"udp\":\"%s\"}", jt, ju);
+}
+
 /* ---- the test ---- */
 static void rnd(uint8_t *b, size_t n) { int f = open("/dev/urandom", O_RDONLY | O_CLOEXEC); size_t k = 0; if (f >= 0) { ssize_t r = read(f, b, n); k = r > 0 ? (size_t)r : 0; close(f); } for (; k < n; k++) b[k] = (uint8_t)(rand() >> 7); }
 static void mir_ids(void) {
@@ -317,6 +451,7 @@ static void run_mirror(const char *line) {
     { const char *lib = sys_lib(); struct stat st;
       int md = stat("/var/run/mDNSResponder", &st) == 0 || stat("/run/mDNSResponder", &st) == 0, av = stat("/run/avahi-daemon/socket", &st) == 0 || stat("/var/run/avahi-daemon/socket", &st) == 0;
       ev("{\"ev\":\"mir_sys\",\"lib\":\"%s\",\"mdnsd\":%s,\"avahi\":%s}", lib ? lib : "", md ? "true" : "false", av ? "true" : "false"); }
+    mir_ports(); mir_fw();                                  /* 0.2.14: what lets the phone in (before ours are open) */
     mir_listen();
     if (M.tcp >= 0) {
         char err[200] = ""; int own = 0;

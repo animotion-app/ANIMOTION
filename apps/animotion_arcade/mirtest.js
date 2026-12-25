@@ -8,6 +8,10 @@
  * phone's questions (multicast DNS) and the phone connecting when he taps the name (it will then say it couldn't
  * connect: nothing is shown yet). No Park check for now (the owner, Dec 25: leave that setting out until he asks).
  *
+ * 0.10.49 (helper 0.2.14): his first try (Dec 25) showed ANIMOTION in the list, but tapping it failed with nothing
+ * reaching the car. Now the test also logs the head unit's firewall rules (in full) and every port it listens on, and
+ * puts what concerns the phone's networks (wlan_bridge, the car's own Wi-Fi; wlan1, the phone's hotspot) in the box.
+ *
  * From a phone: { t:'mir' } starts it, or sends the lines so far if it runs; { t:'mir', stop:1 } ends it. The lines go
  * to that phone's Car check box ({ t:'probe' }) and to the log.
  */
@@ -32,7 +36,7 @@ class MirTest {
     }
 
     start(p) {
-        this.p = p; this.lines = []; this.n = { q: 0, c: 0 }; this.port = 0;
+        this.p = p; this.lines = []; this.n = { q: 0, c: 0 }; this.port = 0; this.fw = [];
         this._line('Screen Mirroring test: for ' + MINS + ' minutes the car shows itself to phones on its network as "ANIMOTION".');
         if (!fs.existsSync(SOCK)) { this._line('The video helper is not running on this car (the Video test says why).'); this._send(); return; }
         const s = this.sock = net.createConnection(SOCK);
@@ -59,7 +63,31 @@ class MirTest {
 
     _ev(e) {
         switch (e.ev) {
-        case 'mir_ready': this.log.info('mirroring test: helper ' + e.version); return;
+        case 'mir_ready':
+            this.log.info('mirroring test: helper ' + e.version);
+            if (/^0\.2\.13$/.test(e.version)) this._line('(Video helper 0.2.13: update it to 0.2.14 in the Store for the firewall check.)');
+            else return;
+            break;
+        case 'mir_ports': {
+            this.log.info('mirroring test: listening on the head unit, TCP: ' + (e.tcp || 'none'));
+            this.log.info('mirroring test: open on the head unit, UDP: ' + (e.udp || 'none'));
+            const own = (e.tcp || '').split(', ').filter((x) => /:700\d /.test(x));
+            this._line('Ports the head unit already listens on: ' + (e.tcp || '').split(', ').filter(Boolean).length + ' (in the log)' + (own.length ? '; near 7000: ' + own.join(', ') : '') + '.');
+            break;
+        }
+        case 'mir_fw': {
+            this.fw[e.part - 1] = e.text;
+            if (this.fw.filter(Boolean).length < e.of) return;
+            const t = Buffer.from(this.fw.join(''), 'base64').toString('utf8'); this.fw = [];
+            t.split('\n').forEach((l) => { if (l.trim()) this.log.info('mirroring test: fw| ' + l); });
+            const rules = t.split('\n').filter((l) => /^-A |^:[A-Z]/.test(l) || /\b(iif|iifname|policy)\b/.test(l));
+            const pol = rules.filter((l) => /^:(INPUT|FORWARD)\s/.test(l)).map((l) => l.split(' ').slice(0, 2).join(' ').slice(1));
+            const ours = rules.filter((l) => /wlan_bridge|wlan1|wlan\+/.test(l));
+            this._line('The car\'s firewall (' + (e.how || '?') + ', ' + t.length + ' characters, all in the log): ' + (pol.length ? 'incoming ' + pol.join(', ') : 'no iptables policy read') + '; '
+                + ours.length + ' rules name the phone\'s networks' + (ours.length ? ':\n  ' + ours.slice(0, 12).join('\n  ') + (ours.length > 12 ? '\n  … ' + (ours.length - 12) + ' more' : '') : '.'));
+            if (!rules.length) this._line('The firewall said: ' + t.replace(/\s+/g, ' ').slice(0, 300));
+            break;
+        }
         case 'mir_net': this._line((e.changed ? 'The car\'s networks changed: ' : 'The car\'s networks: ') + (e.ifs || 'none') + '.'); break;
         case 'mir_sys': this.log.info('mirroring test: the head unit\'s own mDNS: library ' + (e.lib || 'none') + ', mDNSResponder ' + (e.mdnsd ? 'yes' : 'no') + ', Avahi ' + (e.avahi ? 'yes' : 'no')); return;
         case 'mir_listen':
