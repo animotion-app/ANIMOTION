@@ -6,6 +6,7 @@ one is shot on the bench with fixed demo values and shipped as a picture inside 
 apps/<app>/hud/previews/<layout>.json = { big, small[, full]: {w, h, z} } (full: the HUD's whole 800x480), z = base64 of the
 zlib-deflated RGBA rows (opaque). The build packs hud/ into hud.pack; previews.js inflates them.
 
+    # a layout or more after the port: only those
     # the app's bench must be running (node bench/server.js <app>, BENCH_PORT=...)
     uv run -q --with pillow python -I tools/previews.py cluster_themes 8078
     ... idrive_hud_widgets 8079
@@ -87,6 +88,7 @@ def main():
     target = spec.get('config', {}).get('target', 'hud')
     sz = SIZES['panel' if target == 'panel' else 'hud']
     layouts = [o[0] for o in next(s for s in spec['settings'] if s['key'] == 'hudLayout')['options'] if o[0] not in SKIP]
+    if len(sys.argv) > 3: layouts = [n for n in layouts if n in sys.argv[3:]]      # only these
     data = os.path.join(ROOT, 'bench', '.data', app, 'settings.json')
     saved = json.load(open(data)) if os.path.exists(data) else {}
     defaults = {s['key']: s.get('default') for s in spec['settings']}
@@ -110,6 +112,9 @@ def main():
     try:
         for name in layouts:
             post(port, '/setting', {'key': 'hudLayout', 'value': name})
+            if name in ('wl', 'fo'):         # a plug-in hybrid driving on electricity, in its Electric mode
+                post(port, '/signals', {'mode': 'manual', 'values': dict(SIGNALS, rpm=0, gear=4, eRange=48, eSoc=71, ePower=38, eCharge=0, range=612)})
+                post(port, '/drive', {'value': 20})
             time.sleep(4)
             png = os.path.join(raw, name + '.png')
             shot(port, sz['src'], png)

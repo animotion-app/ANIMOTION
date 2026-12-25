@@ -203,6 +203,9 @@ def build_ui(spec, language='en'):
                 # a drop-down with every value, as BMW's parking app settings: rows = options
                 # (ItemText), HeaderText = the setting, SelectedItem = the chosen row (mgu.js sets it)
                 values, labels = setting_options(s)
+                # "pageOnly": picked on the app's own page only; its rows stay empty in this list (the HMI's strings
+                # are limited, localize.py: 1024, and the theme lists repeat every theme's name)
+                if s.get('pageOnly'): labels = [''] * len(labels)
                 did = nid()
                 items.append((did, [f'            <component id="{did}" type="dropDownMenu"/>'], {
                     'type': 'dropDownMenu', 'name': name,
