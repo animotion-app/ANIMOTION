@@ -26,6 +26,7 @@ const Retro = require('./retro');
 const XTest = require('./xtest');
 const { DlTest } = require('./dltest');
 const { MirTest } = require('./mirtest');
+const { Mirror } = require('./mirror');
 const XCloud = require('./xcloud');
 const CloudView = require('./cloudview');
 const { ClusterHud } = require('./cluster_hud');
@@ -50,6 +51,7 @@ class Arcade {
         this.retro = new Retro(this);
         this.xcloud = new XCloud(this);        // Xbox Cloud Gaming (0.10.15): sign-in, the games, a session
         this.cloud = new CloudView(this.xcloud, this);      // 0.10.28: its section on the car's screen
+        this.mirror = new Mirror(this);        // Screen Mirroring (0.10.51): the iPhone's screen on the centre screen
         this.mirtest = new MirTest(this);      // the Screen Mirroring test (0.10.48): does the iPhone list and reach the car?
         this.dltest = new DlTest(this);        // the Direct link test (0.10.35): phone to car without the internet in between
         this.xtest = new XTest(this);          // the Xbox test (0.10.12): the video helper decodes a test clip, shown full screen
@@ -80,7 +82,7 @@ class Arcade {
         };
     }
 
-    stop() { try { this.mirtest.stop('the app closing'); this.xtest.stop(); this.xcloud.stop('the app closing'); } catch (e) { /* closing */ } try { this.retro.stop(); } catch (e) { /* closing */ } try { this.screens.stop(); } catch (e) { /* closing */ } this.link.stop(); }
+    stop() { try { this.mirror.stop('the app closing'); this.mirtest.stop('the app closing'); this.xtest.stop(); this.xcloud.stop('the app closing'); } catch (e) { /* closing */ } try { this.retro.stop(); } catch (e) { /* closing */ } try { this.screens.stop(); } catch (e) { /* closing */ } this.link.stop(); }
     /** Frames a second the screen is drawn at: the Retro games want every frame of theirs. */
     drawFps() { return this.view === 'retro' ? 60 : 30; }
 
@@ -177,7 +179,8 @@ class Arcade {
         // Xbox Cloud Gaming (0.10.15): sign-in, games and sessions (xcloud.js); a game starts only parked, from the lobby
         if (m.t === 'xbox') {
             if (m.a === 'play' && this.view !== 'lobby' && this.view !== 'xcloud') { this.api.send(p, { t: 'xbox', st: Object.assign({}, this.xcloud.st, { note: 'Go back to the Arcade\'s lobby first (a game is on).' }) }); return; }
-            if (m.a === 'play' && this.mirtest.running) this.mirtest.stop('an Xbox game started');   // (the helper takes one app at a time)
+            if (m.a === 'play' && this.mirtest.running) this.mirtest.stop('an Xbox game started');
+            if (m.a === 'play' && this.mirror.running) { this.api.send(p, { t: 'xbox', st: Object.assign({}, this.xcloud.st, { note: 'Stop Screen Mirroring first.' }) }); return; }   // (the helper takes one app at a time)
             if (m.a === 'signin' && (this.view === 'lobby' || this.view === 'xcloud')) this.view = 'xcloud';
             this.xcloud.on(p, m);
             return;
@@ -185,13 +188,15 @@ class Arcade {
         // the Direct link test (0.10.35): the phone's WebRTC offer, through the video helper
         // 0.10.36: { use: true }: the phone's link for the controls during an Xbox game (xcloud.js, the helper's dpeer)
         // the Screen Mirroring test (0.10.48): { t:'mir' } starts it (or resends its lines), { stop: 1 } ends it
-        if (m.t === 'mir') { this.mirtest.on(p, m); return; }
+        if (m.t === 'mir') { if (!m.stop && this.mirror.running) { this.api.send(p, { t: 'probe', text: 'Not now: Screen Mirroring is on.', links: [] }); return; } this.mirtest.on(p, m); return; }
+        // Screen Mirroring (0.10.51): { t:'mirror' } starts it, { stop: 1 } ends it (mirror.js)
+        if (m.t === 'mirror') { this.mirror.on(p, m); return; }
         if (m.t === 'dl') { if (m.use) this.xcloud.dlOn(p, m); else this.dltest.on(p, m); return; }
         // the Xbox test (0.10.12): parked, from the lobby; { stop: 1 } ends it
         if (m.t === 'xtest') {
             if (m.stop) { this.xtest.stop('stopped from the phone'); return; }
             if (this.xtest.running) { this.api.send(p, { t: 'probe', text: 'The video test is already running.', links: [] }); return; }
-            if (this.mirtest.running) { this.api.send(p, { t: 'probe', text: 'Not now: the Screen Mirroring test is running.', links: [] }); return; }
+            if (this.mirtest.running || this.mirror.running) { this.api.send(p, { t: 'probe', text: 'Not now: Screen Mirroring' + (this.mirtest.running ? ' test' : '') + ' is on.', links: [] }); return; }
             if (!this.parked()) { this.api.send(p, { t: 'probe', text: 'Park the car first: the video test shows on the car\'s screen.', links: [] }); return; }
             if (this.view !== 'lobby') { this.api.send(p, { t: 'probe', text: 'Go back to the Arcade\'s lobby first (a game is on).', links: [] }); return; }
             this.xtest.start(p);
@@ -368,6 +373,7 @@ class Arcade {
             cv.target(qx, qy, 100, 40, () => this.quit(), 'arc:quit', 20);
         } else if (this.view === 'retro') this.retro.render(cv, box);
         else if (this.view === 'xtest') this.xtest.render(cv, box);
+        else if (this.view === 'mirror') this.mirror.render(cv, box);
         else if (this.view === 'xcloud') this.xcloud.render(cv, box, A);
         else if (this.view === 'results' && this.result) this._results(cv, box);
         else this._lobby(cv, box);
@@ -379,7 +385,7 @@ class Arcade {
             try { require('fs').writeFileSync(process.env.ARCADE_TARGETS, JSON.stringify({ place: cv.place, t: (cv.targets || []).map((q) => [q.key, q.x, q.y, q.w, q.h]) })); } catch (e) { /* the bench's */ }
         }
         // (0.10.27: not over an Xbox game: it fills the screen; its controls come with a tap)
-        if (cv.chrome && !(this.view === 'xcloud' && this.xcloud.playing())) G.frame(cv, this.ctx.theme(), [], -1, []);
+        if (cv.chrome && !(this.view === 'xcloud' && this.xcloud.playing()) && !(this.view === 'mirror' && this.mirror.vid)) G.frame(cv, this.ctx.theme(), [], -1, []);
     }
 
     _bg(cv) {

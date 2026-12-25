@@ -1,3 +1,12 @@
+ANIMOTION Video helper 0.3.0: animotion-mirror, installed beside the helper (a separate program it starts)
+
+animotion-mirror (Screen Mirroring) is free software under the GNU General Public License version 3
+(COPYING.animotion-mirror, installed beside it). Its source is native/mirror in https://github.com/animotion-app/ANIMOTION
+(the testing branch), with the pinned versions of: UxPlay (https://github.com/FDH2/UxPlay, commit 026f9ba; GPL-3.0, its
+lib/ mostly LGPL-2.1, playfair GPL-3.0, llhttp MIT), libplist 2.6.0 (https://github.com/libimobiledevice/libplist,
+LGPL-2.1), OpenSSL 3.0.15 (Apache-2.0) and musl libc (MIT), linked statically. The video helper itself contains none
+of it: the two only talk through pipes.
+
 ANIMOTION Video helper (animotion-xstream) 0.2.0: third-party software built into the program
 
 The program links these libraries statically. Their sources are public; the versions are named below.

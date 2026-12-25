@@ -1,9 +1,9 @@
 {
   "id": "animotion-xstream",
   "kind": "tool",
-  "version": "0.2.15",
+  "version": "0.3.0",
   "title": "ANIMOTION Video helper",
-  "description": "For ANIMOTION Arcade's Xbox Cloud Gaming and its Video test: receives the game's video from Xbox over WebRTC (libdatachannel), decodes it with the head unit's hardware video decoder (Intel Media SDK, as the car's own map uses) and shows it on the centre screen through the Store's renderer. A service that waits for the Arcade on a socket; runs as its own uid (3917) with the video group once started. Internet through mgu-uplink (for the game stream only). Takes effect after the next start of the car.",
+  "description": "For ANIMOTION Arcade's Xbox Cloud Gaming and its Video test: receives the game's video from Xbox over WebRTC (libdatachannel), decodes it with the head unit's hardware video decoder (Intel Media SDK, as the car's own map uses) and shows it on the centre screen through the Store's renderer. A service that waits for the Arcade on a socket; runs as its own uid (3917) with the video group once started. Internet through mgu-uplink (for the game stream only). Takes effect after the next start of the car. 0.3.0: Screen Mirroring of an iPhone to the centre screen (animotion-mirror, GPL-3.0, from UxPlay: started by this service, they only talk through pipes).",
   "optional": true,
   "uninstallable": true,
   "requires": {
@@ -19,6 +19,11 @@
       "mode": "0755"
     },
     {
+      "path": "animotion-mirror",
+      "from": "animotion-mirror",
+      "mode": "0755"
+    },
+    {
       "path": "test.h264",
       "from": "test.h264",
       "mode": "0644"
@@ -26,6 +31,11 @@
     {
       "path": "THIRD_PARTY_NOTICES.txt",
       "from": "THIRD_PARTY_NOTICES.txt",
+      "mode": "0644"
+    },
+    {
+      "path": "COPYING.animotion-mirror",
+      "from": "COPYING.animotion-mirror",
       "mode": "0644"
     }
   ],

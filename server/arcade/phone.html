@@ -296,7 +296,7 @@
         Or a .zip with one of those inside. Up to 32 MB each.<br>
         <span style="opacity:.75">Not yet: Nintendo DS, Genesis / Mega Drive, PlayStation, N64. Sound plays on your phone (the speaker button, top right): party games on each player's phone, a retro game's on one phone (tap "Play game sound here" to have it on yours).</span>
       </div><div id="storeline" style="font-size:13px;opacity:.8"></div>
-      <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button> <button id="xboxbtn" style="margin-top:6px;background:#107c10;border:2px solid #107c10;color:#fff;font-size:13px;padding:6px 14px">Xbox</button> <button id="xtestbtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Video test</button><pre id="probeout" class="scrollbox" style="display:none"></pre></div>
+      <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button> <button id="xboxbtn" style="margin-top:6px;background:#107c10;border:2px solid #107c10;color:#fff;font-size:13px;padding:6px 14px">Xbox</button> <button id="xtestbtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Video test</button> <button id="mirplay" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Mirror my iPhone</button> <button id="mirplaystop" style="display:none;margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Stop mirroring</button><pre id="probeout" class="scrollbox" style="display:none"></pre></div>
     <div id="dev"><b>For the developer</b><button id="logbtn">Download the Arcade's log</button><div id="logmsg"></div><button id="dlbtn">Direct link test</button><pre id="dlout" class="scrollbox" style="display:none"></pre><button id="mirbtn">Screen Mirroring test</button> <button id="mirstop" style="display:none">Stop it</button></div>
   </div></div>
 
@@ -1000,6 +1000,9 @@
   $('dlbtn').addEventListener('click', dlStart);
   // the Xbox test (Arcade 0.10.12): the car's video helper decodes a test clip and shows it; its lines come back as 'probe'
   // the Screen Mirroring test (Arcade 0.10.48): the car shows itself as ANIMOTION to the phone's Screen Mirroring list; its lines come back as 'probe'
+  // Screen Mirroring (Arcade 0.10.51): the iPhone's screen on the car's centre screen; its lines come back as 'probe'
+  $('mirplay').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car for Screen Mirroring…'; $('mirplaystop').style.display = ''; send({ t: 'mirror' }); });
+  $('mirplaystop').addEventListener('click', function () { $('mirplaystop').style.display = 'none'; send({ t: 'mirror', stop: 1 }); });
   $('mirbtn').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car for the Screen Mirroring test…'; $('mirstop').style.display = ''; $('probeout').scrollIntoView({ block: 'nearest' }); send({ t: 'mir' }); });
   $('mirstop').addEventListener('click', function () { $('mirstop').style.display = 'none'; send({ t: 'mir', stop: 1 }); });
   $('xtestbtn').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car for the video test…'; send({ t: 'xtest' }); });

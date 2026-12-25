@@ -1,0 +1,139 @@
+'use strict';
+/**
+ * mirror.js (0.10.51) - Screen Mirroring: the owner's iPhone screen full screen on the centre screen.
+ *
+ * The video helper (0.3.0, "mirror_play") starts its receiver (animotion-mirror, GPL-3.0, from UxPlay), shows the car
+ * to the iPhone as "ANIMOTION" (with the car's Wi-Fi address and a port its firewall lets in: the Screen Mirroring
+ * test's findings) and decodes the iPhone's screen in hardware into the renderer's frame file, which this shows as a
+ * video, as the Xbox's. Sound is a later stage.
+ *
+ * From a phone: { t:'mirror' } starts it (or sends the lines so far), { t:'mirror', stop:1 } ends it; Stop on the
+ * screen too. No Park check (the owner, Dec 25: leave that setting out until he asks). The lines go to the phone that
+ * asked (its Car check box) and to the log.
+ */
+const fs = require('fs');
+const net = require('net');
+const R = require('./kit/record');
+const A = require('./art');
+
+const SOCK = process.env.ARCADE_XSTREAM_SOCK || '/run/animotion-xstream/xstream.sock';
+const XVID = 0x4d495230;                 // the helper's frames as a video ('MIR0')
+
+class Mirror {
+    constructor(arcade) { this.arcade = arcade; this.log = arcade.log; this.sock = null; this.lines = []; this.p = 0; this.vid = null; this.st = null; this.who = ''; }
+    get running() { return !!this.sock; }
+
+    on(p, m) {
+        if (m.stop) { this.stop('stopped from the phone'); return; }
+        if (this.sock) { this.p = p; this._send(); return; }
+        const a = this.arcade;
+        const busy = (a.xcloud && a.xcloud.session) ? 'an Xbox game is on (stop it first)' : a.xtest && a.xtest.running ? 'the video test is running'
+            : a.dltest && a.dltest.running ? 'the Direct link test is running' : a.mirtest && a.mirtest.running ? 'the Screen Mirroring test is running' : '';
+        if (busy) { this._phone(p, 'Not now: ' + busy + '.'); return; }
+        if (a.view !== 'lobby') { this._phone(p, 'Go back to the Arcade\'s lobby first (a game is on).'); return; }
+        this.start(p);
+    }
+
+    start(p) {
+        this.p = p; this.lines = []; this.vid = null; this.st = null; this.who = ''; this.at = Date.now(); this.seen = {}; this.lastErr = '';
+        const gpu = this._gpu(); this.can = !!(gpu && gpu.canVideo && gpu.canVideo()); const nv12 = !!(this.can && gpu.info && gpu.info.videoNv12);
+        this._line('Screen Mirroring: starting the car\'s receiver…');
+        if (!this.can) this._line('This car\'s screen renderer takes no video (an older renderer): the picture can\'t be shown.');
+        if (!fs.existsSync(SOCK)) { this._line('The video helper is not running on this car (the Video test says why).'); this._send(); return; }
+        const s = this.sock = net.createConnection(SOCK);
+        let buf = '';
+        s.setEncoding('utf8');
+        s.on('connect', () => { s.write('mirror_play' + (nv12 ? ' nv12' : '') + '\n'); });
+        s.on('data', (d) => {
+            buf += d;
+            let i;
+            while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); let e = null; try { e = JSON.parse(l); } catch (x) { /* not ours */ } if (e) this._ev(e); }
+        });
+        s.on('error', (e) => { this._line('The helper: ' + e.message); this._send(); });
+        s.on('close', () => { if (this.sock === s) { this.sock = null; this._end(); } });
+        this.arcade.view = 'mirror';
+        this.log.info('mirror: started from P' + p);
+    }
+    stop(why) {
+        if (!this.sock) return;
+        if (why) this._line('Stopped: ' + why + '.');
+        const s = this.sock;
+        try { s.write('stop\n'); } catch (e) { /* gone */ }
+        setTimeout(() => { if (this.sock === s) s.destroy(); }, 5000);
+    }
+
+    _ev(e) {
+        const k = (v, n) => (typeof v === 'number' ? v.toFixed(n || 0) : '?');
+        switch (e.ev) {
+        case 'mp_ready':
+            this._line('Ready (helper ' + e.version + '). On your iPhone: open Control Centre, tap Screen Mirroring and choose ANIMOTION.');
+            this.log.info('mirror: ports ' + e.tcp + ' (TCP), ' + e.udp + ' (UDP), key kept ' + e.key);
+            break;
+        case 'mp': {
+            const m = e.m || {};
+            if (m.ev === 'client') { this.who = (m.name || 'An iPhone') + (m.model ? ' (' + m.model + ')' : ''); this._line(this.who + ' is connecting…'); break; }
+            if (m.ev === 'size') { this.log.info('mirror: the phone sends ' + m.w + 'x' + m.h + ' (' + m.codec + ', its screen ' + m.sw + 'x' + m.sh + ')'); return; }
+            if (m.ev === 'mirror') { if (!m.on) { this.vid = null; this._line('The iPhone stopped mirroring. Choose ANIMOTION again to carry on.'); } else return; break; }
+            if (m.ev === 'gone') { this.log.info('mirror: a connection closed (' + m.n + ' left)'); return; }
+            if (m.ev === 'reset') { this.vid = null; this._line('The connection to the iPhone was lost: choose ANIMOTION again.'); break; }
+            if (m.ev === 'log') {
+                // (the same line again and again, as the phone's clock check the car's Wi-Fi won't let out every 3 s: the first 3, then every 50th)
+                const key = String(m.text || '').slice(0, 40); this.seen = this.seen || {}; const n = this.seen[key] = (this.seen[key] || 0) + 1;
+                if (n <= 3 || n % 50 === 0) this.log.info('mirror: receiver: ' + m.level + ' ' + String(m.text || '').slice(0, 300) + (n > 3 ? ' (' + n + ' times)' : ''));
+                if (m.level === 'err') this.lastErr = m.text;
+                return;
+            }
+            if (m.ev === 'conn' || m.ev === 'ready' || m.ev === 'stats' || m.ev === 'video_reset' || m.ev === 'end') { this.log.info('mirror: receiver ' + JSON.stringify(m).slice(0, 200)); return; }
+            return;
+        }
+        case 'decoder': this.log.info('mirror: decoder ' + (e.dec || '') + (e.ok ? ' ' + (e.what || e.note || '') : ': ' + (e.err || ''))); return;
+        case 'video':
+            this.vid = e;
+            this._line('Your iPhone\'s screen is on the centre screen (' + e.w + 'x' + e.h + ', ' + e.dec + ' decoder).');
+            if (this.can) R.setVideo(XVID, e.path);
+            break;
+        case 'mp_stats':
+            this.st = e;
+            if (Date.now() - (this.statAt || 0) > 10000 && e.shown) { this.statAt = Date.now(); this.log.info('mirror: ' + k(e.fps, 1) + ' frames a second, ' + k(e.kbps) + ' kbit/s, ' + e.bad + ' not decrypted, ' + e.dropped + ' dropped, decode ' + k(e.dec_ms, 1) + ' ms'); }
+            return;
+        case 'error': this._line('Helper: ' + e.text + (/unknown command/.test(e.text || '') ? ' (update ANIMOTION Video helper to 0.3.0 in the Store)' : '')); if (/unknown command/.test(e.text || '') && this.sock) this.sock.end(); break;
+        case 'mp_end': {
+            const why = { stopped: 'stopped', 'the app went': 'the Arcade closed', 'no receiver': 'the receiver is not installed (update ANIMOTION Video helper)', 'the receiver ended': 'the receiver stopped' }[e.why] || e.why;
+            this._line('Screen Mirroring ended (' + why + ', ' + e.shown + ' frames shown).' + (this.lastErr && e.why === 'the receiver ended' ? ' Last error: ' + String(this.lastErr).slice(0, 160) : ''));
+            this._send();
+            if (this.sock) this.sock.end();
+            return;
+        }
+        default: return;
+        }
+        this._send();
+    }
+    _end() {
+        R.setVideo(XVID, null);
+        const g = this._gpu(); if (g && g.dropVideo) g.dropVideo(XVID);
+        this.vid = null;
+        this.log.info('mirror: ended');
+        this._send();
+        if (this.arcade.view === 'mirror') { this.arcade.view = 'lobby'; if (this.arcade._lobbyAll) this.arcade._lobbyAll(); }
+    }
+    _gpu() { const d = this.arcade.ctx.display; return d && d.gpu; }
+    _line(t) { this.lines.push(t); if (this.lines.length > 40) this.lines.shift(); this.log.info('mirror: ' + t); }
+    _send() { if (this.p) this.arcade.api.send(this.p, { t: 'probe', text: this.lines.join('\n'), links: [] }); }
+    _phone(p, t) { this.arcade.api.send(p, { t: 'probe', text: t, links: [] }); }
+
+    /** the phone's screen full screen (its shape kept), a small Stop; the steps while nothing comes */
+    render(cv, box) {
+        cv.fillRect(box.x, box.y, box.w, box.h, '#000000');
+        if (this.vid && this.can && cv.video) cv.video(XVID, box.x, box.y, box.w, box.h, 0);
+        else {
+            A.banner(cv, box.x + box.w / 2, box.y + box.h / 2 - 40, 'SCREEN MIRRORING', A.C.cyan, this.who ? this.who + ' is connecting…' : 'On your iPhone: Control Centre, Screen Mirroring, ANIMOTION');
+            const l = this.lines.length ? this.lines[this.lines.length - 1] : '';
+            cv.text(l.slice(0, 110), box.x + box.w / 2, box.y + box.h / 2 + 70, 18, A.C.txt, A.T({ align: 'center' }));
+        }
+        const bx = box.x + box.w - 112, by = box.y + 10;
+        cv.roundRect(bx, by, 100, 36, 18, '#000000a0');
+        cv.text('Stop', bx + 50, by + 24, 17, A.C.txt, A.T({ align: 'center' }));
+        cv.target(bx, by, 100, 36, () => this.stop('Stop pressed on the screen'), 'mirror:stop', 20);
+    }
+}
+module.exports = { Mirror };

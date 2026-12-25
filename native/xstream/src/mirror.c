@@ -49,6 +49,7 @@ typedef struct { int fd; double t0; size_t n; char buf[2048]; char from[48], to[
 static struct {
     char name[64], host[80], inst[160], rinst[200], did[24], didh[16], pk[65], pi[40];
     mir_if ifs[MIR_MAX_IF]; int nif; struct in_addr adv; double qann;
+    uint8_t txa[1024], txr[1024]; int txa_n, txr_n;   /* 0.3.0: the receiver's own TXT records (mirplay.c), in place of ours */
     int udp, tcp, port; long ann, qs, conns;
     mir_cl cl[MIR_MAX_CL];
 } M;
@@ -89,7 +90,7 @@ static size_t txt_raop(uint8_t *o) {
 }
 /* the whole answer for one network: every record, ttl 0 for goodbye */
 static size_t mir_packet(uint8_t *o, struct in_addr a, int bye) {
-    uint8_t d[700]; size_t k = 0, l;
+    uint8_t d[1100]; size_t k = 0, l;
     uint32_t tl = bye ? 0 : 4500, ts = bye ? 0 : 120;
     k += mput16(o + k, 0); k += mput16(o + k, 0x8400);          /* id 0; a response, authoritative */
     k += mput16(o + k, 0); k += mput16(o + k, 9); k += mput16(o + k, 0); k += mput16(o + k, 0);   /* 9 answers */
@@ -100,8 +101,10 @@ static size_t mir_packet(uint8_t *o, struct in_addr a, int bye) {
     l = mput16(d, 0); l += mput16(d + l, 0); l += mput16(d + l, (unsigned)M.port); l += dns_name(d + l, M.host);
     k += rr(o + k, M.inst, 33, 1, ts, d, l);
     k += rr(o + k, M.rinst, 33, 1, ts, d, l);
-    l = txt_airplay(d); k += rr(o + k, M.inst, 16, 1, tl, d, l);
-    l = txt_raop(d);    k += rr(o + k, M.rinst, 16, 1, tl, d, l);
+    if (M.txa_n) { memcpy(d, M.txa, (size_t)M.txa_n); l = (size_t)M.txa_n; } else l = txt_airplay(d);
+    k += rr(o + k, M.inst, 16, 1, tl, d, l);
+    if (M.txr_n) { memcpy(d, M.txr, (size_t)M.txr_n); l = (size_t)M.txr_n; } else l = txt_raop(d);
+    k += rr(o + k, M.rinst, 16, 1, tl, d, l);
     memcpy(d, M.adv.s_addr ? &M.adv.s_addr : &a.s_addr, 4); k += rr(o + k, M.host, 1, 1, ts, d, 4);   /* 0.2.15: the car's Wi-Fi address */
     return k;
 }
