@@ -22,7 +22,8 @@
  */
 const LW = 1920, LH = 660, AT_H = 1815;
 const ALT = require('./mh_geo').alt;                     // where the other numbers were moved to in the atlas (tools/bake_mh_art.py)
-const MAP_RECT = [700, 140, 500, 450];                     // the Waze window: the middle, between the panels' chevrons, clear of the right-hand menu
+const MAP_RECT = [700, 200, 500, 392];                     // the Waze window: the middle, between the panels' chevrons, clear of the right-hand menu and of BADGE
+const BADGE = [860, 145, 210, 48];                         // where BMW's model badge sits on the owner's dash (his photo): left empty, nothing of ours drawn there
 
 const f = (n) => (+n).toFixed(4);
 
@@ -98,4 +99,4 @@ const SKY_FS = [
     '}',
 ].join('\n');
 
-module.exports = { mhsky: SKY_FS, layout: { LW, LH, AT_H, MAP_RECT } };
+module.exports = { mhsky: SKY_FS, layout: { LW, LH, AT_H, MAP_RECT, BADGE } };
