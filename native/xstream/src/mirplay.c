@@ -11,8 +11,9 @@
  *   - our own announcer (mirror.c), with the child's TXT records and server port;
  *   - each frame to the hardware decoder and the renderer's frame file, as Xbox's (stream.c: au_add, au_done).
  *
- * On the socket: "mirror_play [name=ANIMOTION] [addr=IP] [size=WxH] [nv12] [wide=N] [crop=0]", then "crop 0|1" and "stop"
- * (0.3.1: the black bars round the phone's screen are cut off, crop=0 keeps them; size: the shape asked of the phone). Lines back:
+ * On the socket: "mirror_play [name=ANIMOTION] [addr=IP] [size=WxH] [nv12] [bars=0] [fill=0|1|2] [aspect=N]", then
+ * "bars 0|1", "fill 0|1|2", "aspect N" and "stop" (0.3.1: black bars round the phone's screen cut off; 0.3.2: fill 0 the
+ * phone's shape, 1 zoomed to the screen's shape (aspect, w/h x1000: its top and bottom cut), 2 stretched to it). Lines back:
  *   mp_ready {version, ports, key}   mp {m: <the child's event>}   video {path, w, h, ...} (as a stream's)
  *   mp_stats {frames, shown, fps, kbps, bad}   mp_end {why, frames}   error {text}
  * No Park check here (the owner, Dec 25: leave it out until he asks).
@@ -42,7 +43,10 @@ static void run_mirror_play(const char *line) {
     memset(&S, 0, sizeof S); pthread_mutex_init(&S.mu, NULL);
     S.nv12 = strstr(line, "nv12") != NULL;
     { const char *k = strstr(line, "wide="); if (k) { int v = atoi(k + 5); S.wide = v < 100 ? 100 : v > 200 ? 200 : v; } }
-    S.crop_on = strstr(line, "crop=0") == NULL;     /* 0.3.1: the black bars round the phone's screen cut off (stream.c crop_scan) */
+    S.crop_on = 1;                                  /* 0.3.1: the picture cut (stream.c); 0.3.2: bars=0|1, fill=0|1|2, aspect=W/H x1000 */
+    S.bars = strstr(line, "crop=0") == NULL && strstr(line, "bars=0") == NULL;
+    { const char *k = strstr(line, "fill="); S.fill = k ? atoi(k + 5) : 0; if (S.fill < 0 || S.fill > 2) S.fill = 0; }
+    { const char *k = strstr(line, "aspect="); S.aspect = k ? atoi(k + 7) : 2535; if (S.aspect < 500 || S.aspect > 5000) S.aspect = 2535; }
     S.au_cap = 1 << 22; S.au = malloc(S.au_cap); S.q = calloc(4, sizeof *S.q);
     if (!S.au || !S.q || pipe2(S.wake, O_NONBLOCK | O_CLOEXEC) < 0) { ev_error("out of memory"); free(S.au); free(S.q); return; }
     S.t0 = now_s(); S.stat_at = S.t0; S.on = 1; S.need_key = 1;
@@ -88,7 +92,8 @@ static void run_mirror_play(const char *line) {
     if (kid == 0) {
         dup2(pin[0], 0); dup2(pvid[1], 1); dup2(pev[1], 3);
         for (int fd = 4; fd < 1024; fd++) close(fd);
-        const char *argv[] = { exe, "--name", M.name, "--mac", macs, "--tcp", tcps, "--udp", udps, "--key", key, "--size", size, verbose ? "-v" : NULL, NULL };
+        const char *argv[] = { exe, "--name", M.name, "--mac", macs, "--tcp", tcps, "--udp", udps, "--key", key, "--size", size,
+                               strstr(line, "noaudio") ? "--noaudio" : "-q", verbose ? "-v" : NULL, NULL };   /* 0.3.2: noaudio (the sound left on CarPlay) */
         execv(exe, (char *const *)argv); _exit(127);
     }
     close(pin[0]); pin[0] = -1; close(pvid[1]); pvid[1] = -1; close(pev[1]); pev[1] = -1;
@@ -123,7 +128,9 @@ static void run_mirror_play(const char *line) {
                 bn += (size_t)k; buf[bn] = 0;
                 if (strstr(buf, "stop")) break;
                 { char *w = strstr(buf, "wide "); if (w) { int v = atoi(w + 5); S.wide = v < 100 ? 100 : v > 200 ? 200 : v; } }
-                { char *c = strstr(buf, "crop "); if (c) { S.crop_on = atoi(c + 5) != 0; S.crop_sw = 0; } }
+                { char *c = strstr(buf, "bars "); if (c) { S.bars = atoi(c + 5) != 0; S.crop_sw = 0; } }
+                { char *c = strstr(buf, "fill "); if (c) { int v = atoi(c + 5); S.fill = v < 0 || v > 2 ? 0 : v; } }
+                { char *c = strstr(buf, "aspect "); if (c) { int v = atoi(c + 7); if (v >= 500 && v <= 5000) S.aspect = v; } }
                 if (strchr(buf, '\n')) bn = 0;
             }
             if (p[2].revents) {

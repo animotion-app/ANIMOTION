@@ -486,6 +486,11 @@ class Arcade {
             cv.roundRect(tx2, ty2, tw, 40, 20, '#24184a'); cv.strokeRoundRect(tx2, ty2, tw, 40, 20, 1.5, '#4a3a7a');
             cv.text('Test car speakers', tx2 + tw / 2, ty2 + 26, 17, A.C.dim, A.T({ font: 'bold', align: 'center' }));
             cv.target(tx2, ty2, tw, 40, () => this.mirror.speakerTest(this._leader() || 0), 'arc:sndtest', 20);
+            const cl = 'Sound via CarPlay: ' + (this.mirror.carplay ? 'ON (test)' : 'off');      // 0.10.54
+            const cw2 = cv.textWidth(cl, 17, A.T({ font: 'bold' })) + 36, cx2 = b.x + b.w - cw2 - 30, cy2 = ty2 + 52;
+            cv.roundRect(cx2, cy2, cw2, 40, 20, this.mirror.carplay ? A.C.cyan : '#24184a'); cv.strokeRoundRect(cx2, cy2, cw2, 40, 20, 1.5, '#4a3a7a');
+            cv.text(cl, cx2 + cw2 / 2, cy2 + 26, 17, this.mirror.carplay ? '#0d0820' : A.C.dim, A.T({ font: 'bold', align: 'center' }));
+            cv.target(cx2, cy2, cw2, 40, () => this.mirror.setCarplay(!this.mirror.carplay), 'arc:carplay', 20);
         }
         const last = this.mirror.lines.length ? this.mirror.lines[this.mirror.lines.length - 1] : '';
         if (last) cv.text(A.fit(cv, last, b.w - bw - 110, 18), x + bw + 24, by + 40, 18, A.C.dim, A.T());

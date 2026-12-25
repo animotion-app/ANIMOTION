@@ -23,7 +23,7 @@
  *   - stdin: "stop" or its end: the server stops and the program ends.
  *
  *   animotion-mirror --name ANIMOTION --mac 02:00:00:00:00:01 --tcp 5001,5000 --udp 9873,6004,6003
- *                    [--key FILE] [--size 1920x1080] [--fps 60] [-v]
+ *                    [--key FILE] [--size 1920x1080] [--fps 60] [--noaudio] [-v]
  *   --tcp: the mirror's video port, then the server's port (the phone's first connection); --udp: timing, control,
  *   data (sound, a later stage). The car's firewall lets a phone in on its Wi-Fi only on a few ports (the helper picks).
  */
@@ -159,7 +159,7 @@ static int mac_bytes(const char *s, char *o) {
 
 int main(int argc, char **argv) {
     const char *name = "ANIMOTION", *mac = "02:00:00:00:00:01", *key = "", *size = "1920x1080", *tcps = "5001,5000", *udps = "9873,6004,6003";
-    int fps = 60;
+    int fps = 60, noaudio = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
         if (!strcmp(a, "--name") && v) { name = v; i++; }
@@ -170,7 +170,9 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--tcp") && v) { tcps = v; i++; }
         else if (!strcmp(a, "--udp") && v) { udps = v; i++; }
         else if (!strcmp(a, "-v")) verbose = 1;
-        else if (!strcmp(a, "--version")) { puts("animotion-mirror 0.1.0 (UxPlay " UXPLAY_COMMIT ")"); return 0; }
+        else if (!strcmp(a, "--noaudio")) noaudio = 1;
+        else if (!strcmp(a, "-q")) { /* (nothing: the helper's placeholder) */ }
+        else if (!strcmp(a, "--version")) { puts("animotion-mirror 0.1.1 (UxPlay " UXPLAY_COMMIT ")"); return 0; }
         else { fprintf(stderr, "usage: %s --name N --mac XX:XX:XX:XX:XX:XX --tcp video,server --udp timing,control,data [--key FILE] [--size WxH] [--fps N] [-v]\n", argv[0]); return 2; }
     }
     evf = fdopen(3, "w"); if (!evf) evf = stderr;
@@ -185,6 +187,10 @@ int main(int argc, char **argv) {
     static const int F[][2] = { {0,0},{1,1},{2,1},{3,0},{4,0},{5,1},{6,1},{7,1},{8,0},{9,1},{10,1},{11,1},{12,1},{13,1},{14,1},{15,1},
         {16,1},{17,1},{18,1},{19,1},{20,1},{21,1},{22,1},{23,0},{24,0},{25,1},{26,0},{27,1},{28,1},{29,0},{30,1},{31,0} };
     for (size_t i = 0; i < sizeof F / sizeof F[0]; i++) dnssd_set_airplay_features(dn, F[i][0], F[i][1]);
+    /* 0.1.1 --noaudio: the car's speakers are BMW's (its AlsaRoutingAdapter holds the sound card): told this receiver
+     * takes no sound (Audio 9, AudioRedundant 11, metadata 15-17, audio formats 18-21), the iPhone may keep its sound
+     * where it was: wireless CarPlay, which the car plays. A test: whether iOS still mirrors, and where the sound goes */
+    if (noaudio) { static const int A[] = { 9, 11, 15, 16, 17, 18, 19, 20, 21 }; for (size_t i = 0; i < sizeof A / sizeof A[0]; i++) dnssd_set_airplay_features(dn, A[i], 0); }
 
     raop_callbacks_t cb; memset(&cb, 0, sizeof cb);
     cb.video_process = cb_video; cb.audio_process = cb_audio; cb.conn_init = cb_conn_init; cb.conn_destroy = cb_conn_destroy;
@@ -209,7 +215,7 @@ int main(int argc, char **argv) {
     raop_set_port(raop, port);
     raop_set_dnssd(raop, dn);                       /* (gives the announcer the server's key) */
     if (dnssd_register_raop(dn, port) || dnssd_register_airplay(dn, port)) { ev("{\"ev\":\"log\",\"level\":\"err\",\"text\":\"the TXT records\"}"); return 1; }
-    ev("{\"ev\":\"ready\",\"port\":%u,\"data\":%u,\"udp\":[%u,%u,%u],\"size\":\"%dx%d\"}", (unsigned)port, (unsigned)tcp[0], udp[0], udp[1], udp[2], w, h);
+    ev("{\"ev\":\"ready\",\"port\":%u,\"data\":%u,\"udp\":[%u,%u,%u],\"size\":\"%dx%d\",\"audio\":%s}", (unsigned)port, (unsigned)tcp[0], udp[0], udp[1], udp[2], w, h, noaudio ? "false" : "true");
 
     char in[256]; size_t inn = 0; double last = 0; long lf = 0;
     for (;;) {

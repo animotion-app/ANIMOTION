@@ -22,9 +22,30 @@ const XVID = 0x4d495230;                 // the helper's frames as a video ('MIR
 // iPhone is the centre screen's (1920x720, was 1920x1080: a sideways phone came as 1572x1080, a third of the screen
 // black either side); the helper 0.3.1 also cuts off the black bars round the phone's screen
 const SIZE = process.env.ARCADE_MIRROR_SIZE || '1920x720';
+// 0.10.54: his phone (log 3) sends its own screen's shape, sideways 1048x720, with no bars to cut: to fill more of the
+// screen the picture can be zoomed (the screen's shape cut from the middle: its top and bottom lost) or stretched;
+// the Picture button on the screen goes Fit, Zoom, Stretch and is kept (mirror.json)
+const FILLS = ['Fit', 'Zoom', 'Stretch'];
+const path = require('path');
 
 class Mirror {
-    constructor(arcade) { this.arcade = arcade; this.log = arcade.log; this.sock = null; this.lines = []; this.p = 0; this.vid = null; this.st = null; this.who = ''; }
+    constructor(arcade) {
+        this.arcade = arcade; this.log = arcade.log; this.sock = null; this.lines = []; this.p = 0; this.vid = null; this.st = null; this.who = '';
+        this.file = path.join((arcade.ctx && arcade.ctx.dataDir) || '.', 'mirror.json'); this.fill = 0;
+        try { const j = JSON.parse(fs.readFileSync(this.file, 'utf8')); this.fill = j.fill >= 0 && j.fill <= 2 ? j.fill : 0; this.carplay = !!j.carplay; } catch (e) { /* none yet */ }
+    }
+    _keep() { try { fs.writeFileSync(this.file, JSON.stringify({ fill: this.fill, carplay: !!this.carplay })); } catch (e) { /* kept for now */ } }
+    /** 0.10.54: the phone's sound left on wireless CarPlay (the car's speakers are BMW's: its AlsaRoutingAdapter holds the
+     *  sound card, the speaker test found): the receiver says it takes no sound. A test; from the next start. */
+    setCarplay(on) { this.carplay = !!on; this._keep(); this.log.info('mirror: phone sound ' + (on ? 'left on CarPlay (the receiver takes none)' : 'offered to the receiver')); }
+    /** the box the picture goes in, as a w/h x1000 (the helper cuts or stretches to it) */
+    _aspect() { const b = this.box || { w: 1572, h: 620 }; return Math.round(b.w / b.h * 1000); }
+    setFill(f) {
+        this.fill = ((f % 3) + 3) % 3;
+        this._keep();
+        if (this.sock) { try { this.sock.write('fill ' + this.fill + '\naspect ' + this._aspect() + '\n'); } catch (e) { /* gone */ } }
+        this.log.info('mirror: picture ' + FILLS[this.fill]);
+    }
     get running() { return !!this.sock; }
 
     on(p, m) {
@@ -47,7 +68,7 @@ class Mirror {
         const s = this.sock = net.createConnection(SOCK);
         let buf = '';
         s.setEncoding('utf8');
-        s.on('connect', () => { s.write('mirror_play size=' + SIZE + (nv12 ? ' nv12' : '') + '\n'); });
+        s.on('connect', () => { s.write('mirror_play size=' + SIZE + ' fill=' + this.fill + ' aspect=' + this._aspect() + (this.carplay ? ' noaudio' : '') + (nv12 ? ' nv12' : '') + '\n'); });
         s.on('data', (d) => {
             buf += d;
             let i;
@@ -162,6 +183,7 @@ class Mirror {
 
     /** the phone's screen full screen (its shape kept), a small Stop; the steps while nothing comes */
     render(cv, box) {
+        this.box = box;
         cv.fillRect(box.x, box.y, box.w, box.h, '#000000');
         if (this.vid && this.can && cv.video) cv.video(XVID, box.x, box.y, box.w, box.h, 0);
         else {
@@ -173,6 +195,10 @@ class Mirror {
         cv.roundRect(bx, by, 100, 36, 18, '#000000a0');
         cv.text('Stop', bx + 50, by + 24, 17, A.C.txt, A.T({ align: 'center' }));
         cv.target(bx, by, 100, 36, () => this.stop('Stop pressed on the screen'), 'mirror:stop', 20);
+        const fx = bx, fy = by + 46, lab = FILLS[this.fill];                      // 0.10.54: Fit, Zoom, Stretch
+        cv.roundRect(fx, fy, 100, 36, 18, '#000000a0');
+        cv.text(lab, fx + 50, fy + 24, 17, A.C.txt, A.T({ align: 'center' }));
+        cv.target(fx, fy, 100, 36, () => this.setFill(this.fill + 1), 'mirror:fill', 20);
     }
 }
 module.exports = { Mirror };

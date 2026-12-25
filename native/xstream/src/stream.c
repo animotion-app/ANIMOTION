@@ -57,6 +57,7 @@ static struct {
     int pic_w, pic_h, pic_sx, pic_sy, pic_sw, pic_sh, pic_ms, pic_yuv; double pic_at; long pics;
     int wide, sw;                                 /* 0.2.4: the picture widened (percent; 0 or 100 none), the decoder's width */
     int crop_on, cx, cy, cw, ch, crop_n, crop_pend, crop_sw, crop_sh, pcx, pcy, pcw, pch;   /* 0.3.1: black bars cut off (mirplay.c) */
+    int bars, fill, aspect, ex, ey, ew, eh;       /* 0.3.2: bars looked for; fill 0 fit, 1 zoom, 2 stretch; the screen's shape (w/h x1000); the rect shown */
     int sh;                                       /* 0.2.8: the decoder's height (a 1080p Stretch is squashed: fewer rows) */
     double loop_max; const char *loop_what; int qdrop_was;   /* 0.2.8: the loop's slowest step since the last stats, and what it was */
     int res_h, res_sent;                          /* 0.2.9: the picture height asked of the console (720/1080/1440; 0: 720), sent again at the first picture */
@@ -613,18 +614,23 @@ static void wide_cmd(const char *a) {
 }
 
 static void sharp_cost(double ms, int chip);   /* 0.2.12 (below) */
-/* ---- 0.3.1: black bars cut off (Screen Mirroring: the iPhone sends its screen inside a frame of the shape the car
+/* ---- 0.3.1: black bars cut off (Screen Mirroring: an iPhone may send its screen inside a frame of the shape the car
  * asked for, with black bars where the shapes differ). Every 30 frames the decoded picture's edges are scanned for
- * rows and columns that are black all along (luma 26 or less, every 4th pixel); the rest is what goes to the screen.
- * The picture grows back at once (nothing of the phone's is ever cut off for long), shrinks after two scans agree. */
-static int dark_row(const vfile *v, int y, int x0, int x1) { const uint8_t *r = v->buf + (size_t)y * v->w; for (int x = x0; x < x1; x += 4) if (r[x] > 26) return 0; return 1; }
-static int dark_col(const vfile *v, int x, int y0, int y1) { for (int y = y0; y < y1; y += 4) if (v->buf[(size_t)y * v->w + x] > 26) return 0; return 1; }
+ * rows and columns that are black all along (every 4th pixel); the rest is what goes to the screen. The picture grows
+ * back at once (nothing of the phone's is ever cut off for long), shrinks after three scans agree.
+ * 0.3.2: the owner's iPhone sends its own screen's shape with no bars at all (496x720, sideways 1048x720), and 0.3.1
+ * cut dark parts of the picture off its edges (1048x626...). Now black means the encoder's black (luma 18 or less, was
+ * 26), and bars count only in pairs, as a frame's bars are (both sides within 8 pixels, at least 8 each). */
+static int dark_row(const vfile *v, int y, int x0, int x1) { const uint8_t *r = v->buf + (size_t)y * v->w; for (int x = x0; x < x1; x += 4) if (r[x] > 18) return 0; return 1; }
+static int dark_col(const vfile *v, int x, int y0, int y1) { for (int y = y0; y < y1; y += 4) if (v->buf[(size_t)y * v->w + x] > 18) return 0; return 1; }
 static void crop_scan(const vfile *v) {
     int w = v->w, h = v->h, t = 0, b = h, l = 0, r = w;
     while (t < h / 2 && dark_row(v, t, 0, w)) t += 2;
     while (b > t + 2 && dark_row(v, b - 1, 0, w)) b -= 2;
     while (l < w / 2 && dark_col(v, l, t, b)) l += 2;
     while (r > l + 2 && dark_col(v, r - 1, t, b)) r -= 2;
+    if (abs(t - (h - b)) > 8 || t < 8 || h - b < 8) { t = 0; b = h; }       /* (0.3.2: bars come in pairs) */
+    if (abs(l - (w - r)) > 8 || l < 8 || w - r < 8) { l = 0; r = w; }
     if (t > 0) t -= 2;
     if (b < h) b += 2;
     if (l > 0) l -= 2;
@@ -635,22 +641,24 @@ static void crop_scan(const vfile *v) {
     int grows = l < S.cx || t < S.cy || l + nw > S.cx + S.cw || t + nh > S.cy + S.ch;
     int same = abs(l - S.cx) < 12 && abs(t - S.cy) < 12 && abs(nw - S.cw) < 12 && abs(nh - S.ch) < 12;
     if (same) { S.crop_pend = 0; return; }
-    if (!grows && !(S.crop_pend && abs(l - S.pcx) < 12 && abs(t - S.pcy) < 12 && abs(nw - S.pcw) < 12 && abs(nh - S.pch) < 12)) {
-        S.crop_pend = 1; S.pcx = l; S.pcy = t; S.pcw = nw; S.pch = nh; return;           /* (again at the next scan) */
+    if (!grows) {
+        if (S.crop_pend && abs(l - S.pcx) < 12 && abs(t - S.pcy) < 12 && abs(nw - S.pcw) < 12 && abs(nh - S.pch) < 12) { if (++S.crop_pend < 3) return; }
+        else { S.crop_pend = 1; S.pcx = l; S.pcy = t; S.pcw = nw; S.pch = nh; return; }   /* (again at the next scans) */
     }
     S.crop_pend = 0; S.cx = l; S.cy = t; S.cw = nw; S.ch = nh;
     pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"crop\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"of_w\":%d,\"of_h\":%d}", l, t, nw, nh, w, h); pthread_mutex_unlock(&ev_mu);
 }
-static void crop_copy(const vfile *a, vfile *o) {      /* the rect S.cx,cy,cw,ch of a into o (same layout) */
+static void crop_copy(const vfile *a, vfile *o, int cx, int cy) {   /* o's size of a, from cx,cy (same layout) */
     int W = a->w, H = a->h, w = o->w, h = o->h;
-    for (int y = 0; y < h; y++) memcpy(o->buf + (size_t)y * w, a->buf + (size_t)(S.cy + y) * W + S.cx, (size_t)w);
+    for (int y = 0; y < h; y++) memcpy(o->buf + (size_t)y * w, a->buf + (size_t)(cy + y) * W + cx, (size_t)w);
     const uint8_t *ac = a->buf + (size_t)W * H; uint8_t *oc = o->buf + (size_t)w * h;
-    if (a->nv12) { for (int y = 0; y < h / 2; y++) memcpy(oc + (size_t)y * w, ac + (size_t)(S.cy / 2 + y) * W + S.cx, (size_t)w); }
+    if (a->nv12) { for (int y = 0; y < h / 2; y++) memcpy(oc + (size_t)y * w, ac + (size_t)(cy / 2 + y) * W + cx, (size_t)w); }
     else {
         const uint8_t *au = ac, *av = ac + (size_t)(W / 2) * (H / 2); uint8_t *ou = oc, *ov = oc + (size_t)(w / 2) * (h / 2);
-        for (int y = 0; y < h / 2; y++) { memcpy(ou + (size_t)y * (w / 2), au + (size_t)(S.cy / 2 + y) * (W / 2) + S.cx / 2, (size_t)(w / 2)); memcpy(ov + (size_t)y * (w / 2), av + (size_t)(S.cy / 2 + y) * (W / 2) + S.cx / 2, (size_t)(w / 2)); }
+        for (int y = 0; y < h / 2; y++) { memcpy(ou + (size_t)y * (w / 2), au + (size_t)(cy / 2 + y) * (W / 2) + cx / 2, (size_t)(w / 2)); memcpy(ov + (size_t)y * (w / 2), av + (size_t)(cy / 2 + y) * (W / 2) + cx / 2, (size_t)(w / 2)); }
     }
 }
+static vfile crv;                                    /* 0.3.2: the cut picture before it is stretched */
 static void show_frame(void) {
     if (!S.d.w || !S.d.h) return;
     int sw = S.d.w & ~1, sh = S.d.h & ~1, oh = sh, ow = wide_of(S.d.w);
@@ -658,7 +666,17 @@ static void show_frame(void) {
     if (sq) { ow = sw; oh = (int)((long)sh * 100 / S.wide) & ~1; }
     if (S.crop_on) {                                                /* 0.3.1: the black bars cut off */
         if (S.crop_sw != sw || S.crop_sh != sh) { S.crop_sw = sw; S.crop_sh = sh; S.cx = 0; S.cy = 0; S.cw = sw; S.ch = sh; S.crop_n = 0; S.crop_pend = 0; }
-        ow = S.cw; oh = S.ch; sq = 0;
+        int ex = S.cx, ey = S.cy, ew = S.cw, eh = S.ch;
+        if (S.fill == 1 && S.aspect > 0 && eh > 0) {               /* 0.3.2: zoom: the screen's shape cut from the middle */
+            if ((long)ew * 1000 / eh < S.aspect) { int nh = (int)((long)ew * 1000 / S.aspect) & ~1; if (nh < 64) nh = 64; ey += ((eh - nh) / 2) & ~1; eh = nh; }
+            else { int nw = (int)((long)eh * S.aspect / 1000) & ~1; ex += ((ew - nw) / 2) & ~1; ew = nw; }
+        }
+        S.ex = ex; S.ey = ey; S.ew = ew; S.eh = eh;
+        ow = ew; oh = eh; sq = 0;
+        if (S.fill == 2 && S.aspect > 0 && eh > 0) {               /* 0.3.2: stretch: wider to the screen's shape (at most twice) */
+            long t = (long)eh * S.aspect / 1000; if (t > 2L * ew) t = 2L * ew; if (t > 2048) t = 2048;
+            if (t > ew + 8) ow = (int)t & ~3;
+        }
     }
     if (!S.v_open || S.w != ow || S.h != oh || S.sw != sw || S.sh != sh) {
         if (S.v_open) vf_close(&S.v);
@@ -680,7 +698,18 @@ static void show_frame(void) {
             if (!tmpv.buf) return;
         }
         S.d.show(&S.d, &tmpv);                        /* (its commit writes nowhere: no file) */
-        if (S.crop_on) { crop_copy(&tmpv, &S.v); if (S.crop_n++ % 30 == 0) crop_scan(&tmpv); }   /* (a new cut from the next frame) */
+        if (S.crop_on) {
+            if (ow == S.ew) crop_copy(&tmpv, &S.v, S.ex, S.ey);
+            else {                                    /* (0.3.2: stretched: cut, then widened) */
+                if (crv.w != S.ew || crv.h != S.eh || crv.nv12 != S.nv12 || !crv.buf) {
+                    free(crv.buf); memset(&crv, 0, sizeof crv); crv.fd = -1;
+                    crv.w = S.ew; crv.h = S.eh; crv.nv12 = S.nv12; crv.fsz = (size_t)S.ew * S.eh * 3 / 2; crv.buf = malloc(crv.fsz);
+                    if (!crv.buf) return;
+                }
+                crop_copy(&tmpv, &crv, S.ex, S.ey); widen(&crv, &S.v);
+            }
+            if (S.bars && S.crop_n++ % 30 == 0) crop_scan(&tmpv);   /* (a new cut from the next frame) */
+        }
         else if (oh < sh) squash(&tmpv, &S.v); else widen(&tmpv, &S.v);
         vf_commit(&S.v);
         src = &tmpv;
