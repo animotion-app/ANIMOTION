@@ -339,6 +339,12 @@ THEMES.wl = Object.assign({}, THEMES.rs, { name: 'Wasteland', fg: [244, 252, 242
     wlInk: [246, 252, 244, 255], wlRim: [4, 14, 6, 255], wlSoft: [196, 220, 194, 255], wlAcc: [154, 244, 122, 255],
     wlInkS: [255, 246, 238, 255], wlRimS: [18, 6, 3, 255], wlSoftS: [232, 204, 188, 255], wlAccS: [255, 150, 84, 255], wlRing: [140, 236, 104, 255], wlRingS: [255, 130, 60, 255],
     hot: [255, 70, 50, 255], glow: 0 });
+// Fallout (layout fo), the owner's design for plug-in hybrids: the dials' words in the design's amber (Sport: ember), the green
+// screen's in its green, the drive mode it is in in cyan
+THEMES.fo = Object.assign({}, THEMES.rs, { name: 'Fallout', fg: [255, 236, 200, 255], dim: [190, 160, 110, 230], label: [255, 196, 70, 255],
+    foAmb: [255, 198, 72, 255], foAmbS: [255, 128, 64, 255], foRim: [12, 7, 2, 255], foSoft: [232, 206, 150, 255], foDim: [128, 116, 96, 255],
+    foCyan: [96, 226, 255, 255], foGreen: [128, 255, 132, 255], foGreenRim: [3, 22, 6, 255], foRing: [255, 190, 70, 255], foRingS: [255, 100, 50, 255],
+    hot: [255, 70, 50, 255], glow: 0 });
 // One Piece Luffy (layout nt, was Night Tree): the numbers in dark ink on the lantern paper (as the kanji on the owner's lantern); ntSpot the
 // Waze window's warm lantern light round it
 THEMES.nt = Object.assign({}, THEMES.rs, { name: 'One Piece Luffy', fg: [34, 10, 4, 240], dim: [60, 24, 10, 220], label: [34, 10, 4, 240],

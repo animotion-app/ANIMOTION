@@ -48,7 +48,8 @@ const TYPES = {
     g5sky: [],                               // One Piece Gear 5's two pictures (shared/g5dash.js)
     g5hud: [],                               // One Piece Gear 5's HUD: the sun (or Gear 5's clouds) round the speed (shared/g5dash.js)
     aotsky: [],                              // Attack on Titan's two pictures (shared/aotdash.js)
-    wlsky: [],                               // Wasteland, the plug-in hybrids' theme (shared/wldash.js)
+    wlsky: [],
+    fosky: [],                               // Fallout, the owner's design for plug-in hybrids (shared/fodash.js)                               // Wasteland, the plug-in hybrids' theme (shared/wldash.js)
     aothud: [],                              // Attack on Titan's HUD: the wall and its signal fires under the speed (shared/aotdash.js)
     nthud: ['part'],
     darkring: ['signal', 'min', 'max'],

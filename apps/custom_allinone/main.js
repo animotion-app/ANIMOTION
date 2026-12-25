@@ -32,7 +32,7 @@ const ActivatePage = require('./activate_page');
 const { Screens } = require('./screens_tab');
 
 // the theme categories: chips on the Themes and HUD layouts tabs (page.js catChips); BMW's own shows in every one
-const CATS = [{ id: 'all', name: 'All' }, { id: 'hybrid', name: 'Hybrid', themes: ['wl'] }, { id: 'anime', name: 'Anime', themes: ['bs', 'nt', 'g5'] }, { id: 'gameboi', name: 'Game Boi', themes: ['gb', 'gbc', 'gbb', 'gbk', 'gbs'] }, { id: 'games', name: 'Games', themes: ['mario'] }, { id: 'heroes', name: 'Heroes', themes: ['city', 'spider', 'gbk', 'gbs'] }, { id: 'villains', name: 'Villains', themes: ['dark'] }];
+const CATS = [{ id: 'all', name: 'All' }, { id: 'hybrid', name: 'Hybrid', themes: ['wl', 'fo'] }, { id: 'anime', name: 'Anime', themes: ['bs', 'nt', 'g5'] }, { id: 'gameboi', name: 'Game Boi', themes: ['gb', 'gbc', 'gbb', 'gbk', 'gbs'] }, { id: 'games', name: 'Games', themes: ['mario'] }, { id: 'heroes', name: 'Heroes', themes: ['city', 'spider', 'gbk', 'gbs'] }, { id: 'villains', name: 'Villains', themes: ['dark'] }];
 
 /** The HUD's copy of the engine and page modules, reading hudw.pack. */
 function hudModules() {
@@ -191,7 +191,7 @@ mgu.run({
 function openPage(ctx, e, host) {
     const page = new Page(ctx, e.cluster, {
         title: ctx.spec.title, what: 'cluster', host: host || undefined,
-        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { wl: 'plug-in hybrids · battery · eDrive', mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', gbk: 'handheld · black · bats', gbs: 'handheld · magic · portal in Sport', bs: 'space · purple fire in Sport', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport', dark: 'neon city · searchlights', nt: 'moonlit shore · lantern gauges · leaves on mode change', g5: 'sunset at Enies Lobby · Gear 5 in Sport Plus' } },
+        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { wl: 'plug-in hybrids · battery · eDrive', fo: 'plug-in hybrids · Vault-Tec · Pip screen', mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', gbk: 'handheld · black · bats', gbs: 'handheld · magic · portal in Sport', bs: 'space · purple fire in Sport', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport', dark: 'neon city · searchlights', nt: 'moonlit shore · lantern gauges · leaves on mode change', g5: 'sunset at Enies Lobby · Gear 5 in Sport Plus' } },
         tabs: ['look', 'hud', 'screens', 'bmw', 'map', 'phone', 'settings'],
         settings: ['screenTest', 'units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'oemStyle', 'oemPreset', 'oemFadeA', 'oemFadeB', 'oemList', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'slowBg', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'demo', 'memCheck', 'wazePark'],
         // the Settings tab's filters (page.js settingsTab); the HUD's settings are here too (its page has no Settings tab)

@@ -112,7 +112,7 @@ def main():
     try:
         for name in layouts:
             post(port, '/setting', {'key': 'hudLayout', 'value': name})
-            if name == 'wl':         # a plug-in hybrid driving on electricity, in its Electric mode
+            if name in ('wl', 'fo'):         # a plug-in hybrid driving on electricity, in its Electric mode
                 post(port, '/signals', {'mode': 'manual', 'values': dict(SIGNALS, rpm=0, gear=4, eRange=48, eSoc=71, ePower=38, eCharge=0, range=612)})
                 post(port, '/drive', {'value': 20})
             time.sleep(4)
