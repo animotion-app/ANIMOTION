@@ -27,6 +27,7 @@ const XTest = require('./xtest');
 const { DlTest } = require('./dltest');
 const { MirTest } = require('./mirtest');
 const { Mirror } = require('./mirror');
+const TAB_PX = 17, TAB_PAD = 30;          // the lobby's section pills (0.10.52: five, and Settings, fit before the room's panel)
 const XCloud = require('./xcloud');
 const CloudView = require('./cloudview');
 const { ClusterHud } = require('./cluster_hud');
@@ -188,7 +189,7 @@ class Arcade {
         // the Direct link test (0.10.35): the phone's WebRTC offer, through the video helper
         // 0.10.36: { use: true }: the phone's link for the controls during an Xbox game (xcloud.js, the helper's dpeer)
         // the Screen Mirroring test (0.10.48): { t:'mir' } starts it (or resends its lines), { stop: 1 } ends it
-        if (m.t === 'mir') { if (!m.stop && this.mirror.running) { this.api.send(p, { t: 'probe', text: 'Not now: Screen Mirroring is on.', links: [] }); return; } this.mirtest.on(p, m); return; }
+        if (m.t === 'mir') { if (!m.stop && this.mirror.running) { this.api.send(p, { t: 'mirror', text: 'Not now: Screen Mirroring is on.' }); return; } this.mirtest.on(p, m); return; }
         // Screen Mirroring (0.10.51): { t:'mirror' } starts it, { stop: 1 } ends it (mirror.js)
         if (m.t === 'mirror') { this.mirror.on(p, m); return; }
         if (m.t === 'dl') { if (m.use) this.xcloud.dlOn(p, m); else this.dltest.on(p, m); return; }
@@ -413,20 +414,20 @@ class Arcade {
         cv.text('ANIMOTION', lx, box.y + 46, 44, A.C.pink, A.T({ font: 'bold' }));
         cv.text('ARCADE', lx + cv.textWidth('ANIMOTION ', 44, A.T({ font: 'bold' })), box.y + 46, 44, A.C.cyan, A.T({ font: 'bold' }));
         // the two sections: a pill each, beside the title
-        const tabs = [['party', 'PARTY GAMES'], ['retro', 'RETRO'], ['cloud', 'CLOUD GAMING']];
+        const tabs = [['party', 'PARTY GAMES'], ['retro', 'RETRO'], ['cloud', 'CLOUD GAMING'], ['mirror', 'MIRROR']];   // (0.10.52: Screen Mirroring)
         let tx = lx + cv.textWidth('ANIMOTION ARCADE', 44, A.T({ font: 'bold' })) + 34;
         tabs.forEach(([id, label]) => {
-            const on = this.section === id, w = cv.textWidth(label, 19, A.T({ font: 'bold' })) + 44;
-            cv.roundRect(tx, box.y + 14, w, 42, 21, on ? (id === 'retro' ? A.C.yellow : id === 'cloud' ? '#3ccf4e' : A.C.pink) : '#24184a');
-            cv.text(label, tx + w / 2, box.y + 42, 19, on ? '#0d0820' : A.C.dim, A.T({ font: 'bold', align: 'center' }));
+            const on = this.section === id, w = cv.textWidth(label, TAB_PX, A.T({ font: 'bold' })) + TAB_PAD;   // (0.10.52: smaller, five fit before the room's panel)
+            cv.roundRect(tx, box.y + 14, w, 42, 21, on ? (id === 'retro' ? A.C.yellow : id === 'cloud' ? '#3ccf4e' : id === 'mirror' ? A.C.cyan : A.C.pink) : '#24184a');
+            cv.text(label, tx + w / 2, box.y + 41, TAB_PX, on ? '#0d0820' : A.C.dim, A.T({ font: 'bold', align: 'center' }));
             cv.target(tx, box.y + 14, w, 42, () => this.section_(id), 'arc:tab:' + id, 21);
-            tx += w + 12;
+            tx += w + 8;
         });
         // 0.10.44: the settings, here (the owner: "can't see settings": the Arcade has no HMI settings button), as the
         // kit's settings page drawn over this one
-        { const w = cv.textWidth('SETTINGS', 19, A.T({ font: 'bold' })) + 44;
+        { const w = cv.textWidth('SETTINGS', TAB_PX, A.T({ font: 'bold' })) + TAB_PAD;
           cv.roundRect(tx, box.y + 14, w, 42, 21, '#24184a'); cv.strokeRoundRect(tx, box.y + 14, w, 42, 21, 1.5, '#4a3a7a');
-          cv.text('SETTINGS', tx + w / 2, box.y + 42, 19, A.C.dim, A.T({ font: 'bold', align: 'center' }));
+          cv.text('SETTINGS', tx + w / 2, box.y + 41, TAB_PX, A.C.dim, A.T({ font: 'bold', align: 'center' }));
           cv.target(tx, box.y + 14, w, 42, () => this.openSettings(), 'arc:settings', 21); }
         const gy = box.y + 76;
         if (this.section === 'cloud') {
@@ -439,6 +440,7 @@ class Arcade {
             if (this.cloud.qrShow) this._joinPanel(cv, { x: box.x, y: box.y + 64, w: box.w, h: box.h - 64 });
             return;
         }
+        if (this.section === 'mirror') { this._mirrorTab(cv, { x: lx, y: gy, w: 3 * 316 + 36, h: box.y + box.h - gy }); this._joinPanel(cv, box); return; }
         if (this.section === 'retro') {
             this.retro.library(cv, { x: lx, y: gy - 6, w: 3 * 316 + 36, h: box.y + box.h - gy - 2 });
             if (!this.parked()) cv.text('Park the car to play.', lx, box.y + box.h - 8, 20, A.C.yellow, A.T());
@@ -465,6 +467,21 @@ class Arcade {
         const why = this.link.state !== 'on' ? 'Connecting to the game room…' : !this.parked() ? 'Park the car to play.' : n < G0.MIN ? (G0.MIN - n) + ' more phone' + (G0.MIN - n > 1 ? 's' : '') + ' to play ' + G0.NAME : n === 1 && (G0.ID === 'kart' || G0.ID === 'sumo') ? 'Ready! The car drives the other ' + (G0.ID === 'kart' ? 'karts.' : 'bumpers.') : 'Ready to play!';
         cv.text(why, lx + bw + 24, by + 38, 22, ok ? A.C.green : A.C.dim, A.T());
         this._joinPanel(cv, box);
+    }
+
+    /** 0.10.52: Screen Mirroring's tab: what it does, the steps, and the button (the owner: "no mirror my phone option ... or on the car") */
+    _mirrorTab(cv, b) {
+        A.panel(cv, b.x, b.y, b.w, b.h - 6);
+        const x = b.x + 36;
+        cv.text('SCREEN MIRRORING', x, b.y + 58, 34, A.C.cyan, A.T({ font: 'bold' }));
+        cv.text('Your iPhone\'s screen, full size on this screen. No sound yet.', x, b.y + 100, 21, A.C.txt, A.T());
+        const steps = ['1   Press Start mirroring below (or "Mirror my iPhone" on your phone).', '2   On your iPhone: open Control Centre and tap Screen Mirroring.', '3   Choose ANIMOTION (with wireless CarPlay on and the car on your iPhone\'s hotspot, as in the test).'];
+        steps.forEach((t, i) => cv.text(A.fit(cv, t, b.w - 72, 19), x, b.y + 150 + i * 36, 19, A.C.dim, A.T()));
+        const by = b.y + b.h - 104, bw = 360, run = this.mirror.running;
+        A.button(cv, x, by, bw, 64, run ? 'STOP MIRRORING' : 'START MIRRORING', { on: true, glow: !run });
+        cv.target(x, by, bw, 64, () => { if (this.mirror.running) this.mirror.stop('Stop pressed on the screen'); else this.mirror.on(this._leader() || 0, { t: 'mirror' }); }, 'arc:mirror', 32);
+        const last = this.mirror.lines.length ? this.mirror.lines[this.mirror.lines.length - 1] : '';
+        if (last) cv.text(A.fit(cv, last, b.w - bw - 110, 18), x + bw + 24, by + 40, 18, A.C.dim, A.T());
     }
 
     /** Take a player out of the room: its place is free again; its phone says the car removed it. */

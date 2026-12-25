@@ -140,7 +140,7 @@ class MirTest {
         this._send();
     }
     _line(t) { this.lines.push(t); this.log.info('mirroring test: ' + t); }
-    _send() { if (this.p) this.arcade.api.send(this.p, { t: 'probe', text: this.lines.join('\n'), links: [] }); }
-    _phone(p, t) { this.arcade.api.send(p, { t: 'probe', text: t, links: [] }); }
+    _send() { if (this.p) this.arcade.api.send(this.p, { t: 'mirror', text: this.lines.join('\n'), on: this.running, end: !this.running }); }   // (0.10.52: its own box on the phone)
+    _phone(p, t) { this.arcade.api.send(p, { t: 'mirror', text: t, end: true }); }
 }
 module.exports = { MirTest };

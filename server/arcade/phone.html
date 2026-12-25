@@ -136,6 +136,10 @@
   #lat.mid { color: #ffd23f; } #lat.slow { color: #ff6a6a; }
   body.playing #lat { display: block; }
   #dev { margin-top: 4px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); }
+  #mirrow { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
+  #mirplay { background: linear-gradient(90deg, #3ccfcf, #7a5cff); border: 0; color: #fff; font-size: 16px; font-weight: 700; padding: 10px 22px; }
+  #mirplaystop { background: transparent; border: 2px solid var(--line); color: var(--txt); font-size: 14px; padding: 8px 16px; }
+  #mirout { width: 100%; margin: 0; white-space: pre-wrap; font-size: 12px; user-select: text; -webkit-user-select: text; max-height: clamp(120px, 34vh, 260px); }
   #logbtn, #dlbtn, #mirbtn, #mirstop { background: transparent; border: 2px solid var(--line); color: var(--txt); font-size: 13px; padding: 6px 14px; }
   #dlout { margin: 6px 0 0; white-space: pre-wrap; font-size: 11px; text-align: left; user-select: text; -webkit-user-select: text; max-height: clamp(120px, 34vh, 260px); }
   #probeout { margin: 0; white-space: pre-wrap; font-size: 11px; user-select: text; -webkit-user-select: text; max-height: clamp(120px, 34vh, 260px); }
@@ -296,7 +300,8 @@
         Or a .zip with one of those inside. Up to 32 MB each.<br>
         <span style="opacity:.75">Not yet: Nintendo DS, Genesis / Mega Drive, PlayStation, N64. Sound plays on your phone (the speaker button, top right): party games on each player's phone, a retro game's on one phone (tap "Play game sound here" to have it on yours).</span>
       </div><div id="storeline" style="font-size:13px;opacity:.8"></div>
-      <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button> <button id="xboxbtn" style="margin-top:6px;background:#107c10;border:2px solid #107c10;color:#fff;font-size:13px;padding:6px 14px">Xbox</button> <button id="xtestbtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Video test</button> <button id="mirplay" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Mirror my iPhone</button> <button id="mirplaystop" style="display:none;margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Stop mirroring</button><pre id="probeout" class="scrollbox" style="display:none"></pre></div>
+      <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button> <button id="xboxbtn" style="margin-top:6px;background:#107c10;border:2px solid #107c10;color:#fff;font-size:13px;padding:6px 14px">Xbox</button> <button id="xtestbtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Video test</button><pre id="probeout" class="scrollbox" style="display:none"></pre></div>
+    <div id="mirrow"><button id="mirplay">Mirror my iPhone</button><button id="mirplaystop" style="display:none">Stop mirroring</button><pre id="mirout" class="scrollbox" style="display:none"></pre></div>
     <div id="dev"><b>For the developer</b><button id="logbtn">Download the Arcade's log</button><div id="logmsg"></div><button id="dlbtn">Direct link test</button><pre id="dlout" class="scrollbox" style="display:none"></pre><button id="mirbtn">Screen Mirroring test</button> <button id="mirstop" style="display:none">Stop it</button></div>
   </div></div>
 
@@ -437,6 +442,8 @@
     if (m.t === 'xbox') { xboxState(m.st || {}); return; }
     if (m.t === 'xboxgames') { xboxGames(m); return; }
     if (m.t === 'dl') { if (m.use) xlMsg(m); else dlMsg(m); return; }
+    // Arcade 0.10.52: Screen Mirroring's lines (and its test's), in their own box: the Car check box shows only on Retro
+    if (m.t === 'mirror') { var mo = $('mirout'); mo.style.display = 'block'; mo.textContent = m.text || ''; if (m.end) $('mirplaystop').style.display = 'none'; else if (m.on) $('mirplaystop').style.display = ''; return; }
     if (m.t === 'probe') {
       var po = $('probeout'); po.style.display = 'block'; po.textContent = m.text || '';
       // 0.10.7: links to the car's own network (the Wi-Fi test): plain http, opened as a new page, not fetched
@@ -1001,9 +1008,9 @@
   // the Xbox test (Arcade 0.10.12): the car's video helper decodes a test clip and shows it; its lines come back as 'probe'
   // the Screen Mirroring test (Arcade 0.10.48): the car shows itself as ANIMOTION to the phone's Screen Mirroring list; its lines come back as 'probe'
   // Screen Mirroring (Arcade 0.10.51): the iPhone's screen on the car's centre screen; its lines come back as 'probe'
-  $('mirplay').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car for Screen Mirroring…'; $('mirplaystop').style.display = ''; send({ t: 'mirror' }); });
+  $('mirplay').addEventListener('click', function () { $('mirout').style.display = 'block'; $('mirout').textContent = 'Asking the car for Screen Mirroring…'; $('mirplaystop').style.display = ''; send({ t: 'mirror' }); });
   $('mirplaystop').addEventListener('click', function () { $('mirplaystop').style.display = 'none'; send({ t: 'mirror', stop: 1 }); });
-  $('mirbtn').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car for the Screen Mirroring test…'; $('mirstop').style.display = ''; $('probeout').scrollIntoView({ block: 'nearest' }); send({ t: 'mir' }); });
+  $('mirbtn').addEventListener('click', function () { $('mirout').style.display = 'block'; $('mirout').textContent = 'Asking the car for the Screen Mirroring test…'; $('mirstop').style.display = ''; $('mirout').scrollIntoView({ block: 'nearest' }); send({ t: 'mir' }); });
   $('mirstop').addEventListener('click', function () { $('mirstop').style.display = 'none'; send({ t: 'mir', stop: 1 }); });
   $('xtestbtn').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car for the video test…'; send({ t: 'xtest' }); });
   $('addfile').addEventListener('change', function () {
