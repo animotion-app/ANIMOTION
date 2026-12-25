@@ -28,7 +28,7 @@ class DlTest {
 
     _start(p, sdp) {
         const busy = (this.arcade.xcloud && this.arcade.xcloud.session) ? 'an Xbox game is on (stop it first)'
-            : this.arcade.xtest && this.arcade.xtest.running ? 'the video test is running' : this.sock ? 'a test is already running' : '';
+            : this.arcade.xtest && this.arcade.xtest.running ? 'the video test is running' : this.arcade.mirtest && this.arcade.mirtest.running ? 'the Screen Mirroring test is running' : this.sock ? 'a test is already running' : '';
         if (busy) { this._car(p, 'Not now: ' + busy + '.', true); return; }
         if (typeof sdp !== 'string' || sdp.length < 20 || sdp.length > 30000) { this._car(p, 'The phone\'s offer did not come through.', true); return; }
         if (!fs.existsSync(SOCK)) { this._car(p, 'The video helper is not running on this car (the Video test says why).', true); return; }

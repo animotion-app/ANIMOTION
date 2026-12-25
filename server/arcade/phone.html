@@ -136,7 +136,7 @@
   #lat.mid { color: #ffd23f; } #lat.slow { color: #ff6a6a; }
   body.playing #lat { display: block; }
   #dev { margin-top: 4px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); }
-  #logbtn, #dlbtn { background: transparent; border: 2px solid var(--line); color: var(--txt); font-size: 13px; padding: 6px 14px; }
+  #logbtn, #dlbtn, #mirbtn, #mirstop { background: transparent; border: 2px solid var(--line); color: var(--txt); font-size: 13px; padding: 6px 14px; }
   #dlout { margin: 6px 0 0; white-space: pre-wrap; font-size: 11px; text-align: left; user-select: text; -webkit-user-select: text; max-height: clamp(120px, 34vh, 260px); }
   #probeout { margin: 0; white-space: pre-wrap; font-size: 11px; user-select: text; -webkit-user-select: text; max-height: clamp(120px, 34vh, 260px); }
   #joy { touch-action: none; --u: 3px; }
@@ -297,7 +297,7 @@
         <span style="opacity:.75">Not yet: Nintendo DS, Genesis / Mega Drive, PlayStation, N64. Sound plays on your phone (the speaker button, top right): party games on each player's phone, a retro game's on one phone (tap "Play game sound here" to have it on yours).</span>
       </div><div id="storeline" style="font-size:13px;opacity:.8"></div>
       <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button> <button id="xboxbtn" style="margin-top:6px;background:#107c10;border:2px solid #107c10;color:#fff;font-size:13px;padding:6px 14px">Xbox</button> <button id="xtestbtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Video test</button><pre id="probeout" class="scrollbox" style="display:none"></pre></div>
-    <div id="dev"><b>For the developer</b><button id="logbtn">Download the Arcade's log</button><div id="logmsg"></div><button id="dlbtn">Direct link test</button><pre id="dlout" class="scrollbox" style="display:none"></pre></div>
+    <div id="dev"><b>For the developer</b><button id="logbtn">Download the Arcade's log</button><div id="logmsg"></div><button id="dlbtn">Direct link test</button><pre id="dlout" class="scrollbox" style="display:none"></pre><button id="mirbtn">Screen Mirroring test</button> <button id="mirstop" style="display:none">Stop it</button></div>
   </div></div>
 
   <div class="view" id="wait"><div class="center"><div id="wmsg" class="big"></div><div id="wsub" class="dim"></div><button id="wsnd" class="gs" style="display:none"></button></div></div>
@@ -999,6 +999,9 @@
   }
   $('dlbtn').addEventListener('click', dlStart);
   // the Xbox test (Arcade 0.10.12): the car's video helper decodes a test clip and shows it; its lines come back as 'probe'
+  // the Screen Mirroring test (Arcade 0.10.48): the car shows itself as ANIMOTION to the phone's Screen Mirroring list; its lines come back as 'probe'
+  $('mirbtn').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car for the Screen Mirroring test…'; $('mirstop').style.display = ''; $('probeout').scrollIntoView({ block: 'nearest' }); send({ t: 'mir' }); });
+  $('mirstop').addEventListener('click', function () { $('mirstop').style.display = 'none'; send({ t: 'mir', stop: 1 }); });
   $('xtestbtn').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car for the video test…'; send({ t: 'xtest' }); });
   $('addfile').addEventListener('change', function () {
     var f = this.files && this.files[0]; this.value = '';

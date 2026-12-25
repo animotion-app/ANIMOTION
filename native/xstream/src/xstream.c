@@ -51,7 +51,7 @@
 #include <dlfcn.h>
 #include "xs_mfx.h"
 
-#define VERSION "0.2.12"
+#define VERSION "0.2.13"
 
 /* ---- the head unit's glibc 2.27: the start of the program and dlopen as that glibc has them ---- */
 #ifndef XS_NATIVE_START
@@ -676,6 +676,7 @@ static void parse_test(const char *line, test_opts *o) {
 /* ---------------- the stream (0.2.0) ---------------- */
 #include "stream.c"
 #include "peer.c"
+#include "mirror.c"
 
 /* ---------------- the service ---------------- */
 int main(int argc, char **argv) {
@@ -744,6 +745,7 @@ int main(int argc, char **argv) {
             if (!strncmp(line, "test", 4)) { parse_test(line, &o); run_test(&o); }
             else if (!strncmp(line, "stream", 6)) { run_stream(line); break; }     /* (the connection ends with it) */
             else if (!strncmp(line, "peer", 4)) { run_peer(line); break; }        /* 0.2.6: the Direct link test (peer.c) */
+            else if (!strncmp(line, "mirror", 6)) { run_mirror(line); break; }   /* 0.2.13: the Screen Mirroring test (mirror.c) */
             else if (!strncmp(line, "ping", 4)) ev("{\"ev\":\"pong\",\"version\":\"" VERSION "\"}");
             else if (line[0] && strncmp(line, "stop", 4)) ev_error("unknown command");
             n = 0;
