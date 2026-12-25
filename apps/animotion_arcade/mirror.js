@@ -32,7 +32,7 @@ class Mirror {
     constructor(arcade) {
         this.arcade = arcade; this.log = arcade.log; this.sock = null; this.lines = []; this.p = 0; this.vid = null; this.st = null; this.who = '';
         this.file = path.join((arcade.ctx && arcade.ctx.dataDir) || '.', 'mirror.json'); this.fill = 0;
-        try { const j = JSON.parse(fs.readFileSync(this.file, 'utf8')); this.fill = j.fill >= 0 && j.fill <= 2 ? j.fill : 0; this.carplay = false;   // (0.10.55: no more: iOS stops mirroring to a receiver that takes no sound) } catch (e) { /* none yet */ }
+        try { const j = JSON.parse(fs.readFileSync(this.file, 'utf8')); this.fill = j.fill >= 0 && j.fill <= 2 ? j.fill : 0; this.carplay = false; /* (0.10.55: no more: iOS stops mirroring to a receiver that takes no sound) */ } catch (e) { /* none yet */ }
     }
     _keep() { try { fs.writeFileSync(this.file, JSON.stringify({ fill: this.fill, carplay: !!this.carplay })); } catch (e) { /* kept for now */ } }
     /** 0.10.54: the phone's sound left on wireless CarPlay (the car's speakers are BMW's: its AlsaRoutingAdapter holds the
