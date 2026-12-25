@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "The next generation of custom clusters, HUDs and screens, all at your fingertips. ANIMOTION brings your BMW to life with animated themes that move with the car: speed, revs, gear, drive mode and your music, all live. Pick a world for your cluster: Mario's haunted night sky, Beerus in deep space, Batman's city with a billowing cape, SpiderMan swinging over a sunset skyline, the Joker's neon city under helicopter searchlights, or the Game Boi consoles. Your head-up display matches it in one tap, and the centre screen gets a full-screen design to go with it. Switch to Sport and the themes change with you, with night falling, lights blazing and rev bars appearing. Send your own picture or video from your phone, follow the lyrics of the song playing on your HUD, and open Waze right inside your theme with the BC button. One app. Every screen. Your style.",
-  "version": "1.9.124",
+  "version": "1.9.125",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -61,6 +61,8 @@
     "oem_presets.js",
     "mem_tidy.js",
     "oem_menu.js",
+    "oem_aside.js",
+    "oem_modes.js",
     "oem_menu_paint.js",
     "hud_mrev.js",
     "nav.js",
@@ -162,7 +164,9 @@
       "statusSpecialFunctionButton": "rs",
       "statusSpecialFunctionButton2": "rs",
       "operationSteerWheelFAV": "rs",
-      "_optional": "steering wheel buttons, for the Button test"
+      "statusRotarySteps": "rs",
+      "statusRotaryPress": "rs",
+      "_optional": "steering wheel buttons, for the Button test; the scroll wheel: BMW colour steps aside for BMW's own lists"
     },
     "de.bmw.infotainment.navigation.guiding.Guidance": {
       "_optional": "directions on the HUD: the route state, BMW navigation's turns and lanes",
@@ -1099,6 +1103,12 @@
         "330": "Rose",
         "345": "Crimson"
       }
+    },
+    {
+      "key": "oemList",
+      "label": "BMW colour hides while the scroll wheel is used",
+      "type": "bool",
+      "default": true
     },
     {
       "key": "oemStyle",

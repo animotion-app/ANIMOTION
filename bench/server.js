@@ -919,6 +919,19 @@ const web = http.createServer(async (req, res) => {
         log('info', 'bench: BC ' + (b.ms || 200) + ' ms');
         res.writeHead(204); return res.end();
     }
+    if (req.method === 'POST' && url === '/wheel') {
+        // the steering wheel's scroll wheel (oem_aside.js): body { steps: 1 } (the raw value) or { press: 1 | 0 }
+        const b = await body(req);
+        if (!child) { res.writeHead(409); return res.end('app not running'); }
+        child.send({ t: 'wheel', steps: b.steps, press: b.press });
+        res.writeHead(204); return res.end();
+    }
+    if (req.method === 'GET' && url === '/layers') {
+        // what is on each target now, for a test to read: [{ target, conn, ref, kind, z, visible, uniforms }]
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify(Array.from(layers.values()).filter((l) => l.kind !== 'asset')
+            .map((l) => ({ target: l.target, conn: l.conn, ref: l.ref, kind: l.kind, z: l.z, visible: !!l.visible, uniforms: l.uniforms }))));
+    }
     if (req.method === 'POST' && url === '/setting') {
         // Pressed on the stub's RHMI components, as the car's settings page sends it (run-app.js).
         const b = await body(req);

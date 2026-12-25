@@ -1,0 +1,83 @@
+'use strict';
+/**
+ * oem_aside.js - BMW colour steps aside for BMW's own lists (ANIMOTION 1.9.125; a 1 Series customer, Dec 25 2026: "when I
+ * use the scroll wheel, the original BMW radio station list appears for about one second and then disappears before I can
+ * select a station").
+ *
+ * The cluster takes BMW's right-hand area (its media widget, slot 0x200, where the station and media lists open) off screen
+ * while any layer of ours is on the panel, and puts it back as soon as ours is gone (cluster-render's README, "Preloading").
+ * So while the steering wheel's scroll wheel is used the colour and our right-hand menu hide (oem_tint.js, oem_menu.js:
+ * kept made, only not shown, so they are back without sending anything again), and come back once it has been left alone.
+ * cluster-render lets go of the panel 3 s after its last layer hides (panel_linger_ms), so the waits are longer than that.
+ *
+ * The wheel (de.bmw.infotainment.controlelements.SteeringWheelPushButton, the unit's catalogue): statusRotarySteps
+ * operationStepsKnurlSteeringWheel (0..254, 255 = none) and statusRotaryPress operationPushButtonKnurlSteeringWheel (0 not
+ * pressed, 1 pressed, 3 = none). Whether the steps go back to 0 at rest or count on is not known from a car yet, so a change
+ * is what counts, and a value the car says again counts only a few times: a wheel left alone can never keep the colour away.
+ * Plain Node 8 (the car's 8.16.2).
+ */
+const TURN_MS = 10000;      // aside this long after the last turn (or a press that opens a list)
+const PRESS_MS = 5000;      // after a press in a list (a station picked)
+const LEAST_MS = 6000;      // aside at least this long in all: the panel takes 3 s to let go
+const REPEATS = 10;         // the same steps value said again counts this often at most
+const LOG_MAX = 60;         // raw values logged
+
+class OemAside {
+    /** opts: { log, on () => bool (the setting), changed () (aside or back) } */
+    constructor(opts) {
+        this.o = opts;
+        this.log = opts.log;
+        this.until = 0;
+        this.since = 0;
+        this.t = null;
+        this.last = null;       // the steps' last value
+        this.same = 0;
+        this.down = null;
+        this.logged = 0;
+    }
+    active() { return this.t !== null; }
+    /** statusRotarySteps: a turn when the value changes (not back to 0, not the first one heard). */
+    steps(v) {
+        const n = OemAside.num(v && typeof v === 'object' ? v.operationStepsKnurlSteeringWheel : v);
+        if (n === null || n < 0 || n >= 255) return;
+        const was = this.last;
+        this.last = n;
+        if (was === null) { this._say('steps ' + n + ' at the start'); return; }
+        if (n === was) {
+            if (n === 0 || !this.active() || ++this.same > REPEATS) return;
+        } else { this.same = 0; this._say('steps ' + was + ' -> ' + n); }
+        if (n === 0) return;
+        this._hold(TURN_MS, 'turned');
+    }
+    /** statusRotaryPress: a press opens a list, or picks in the one that is open. */
+    press(v) {
+        const r = v && typeof v === 'object' ? v.operationPushButtonKnurlSteeringWheel : v;
+        const n = typeof r === 'string' && /GEDRUECKT/i.test(r) ? 1 : typeof r === 'string' && /KEINE/i.test(r) ? 0 : OemAside.num(r);
+        if (n !== 0 && n !== 1) return;
+        const was = this.down;
+        this.down = n;
+        if (was === null || n === was) return;
+        this._say(n ? 'pressed' : 'let go');
+        if (n) this._hold(this.active() ? PRESS_MS : TURN_MS, 'pressed');
+    }
+    static num(v) { const n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : v; return typeof n === 'number' && isFinite(n) ? n : null; }
+    _say(s) { if (this.logged++ < LOG_MAX) this.log.info('scroll wheel: ' + s); }
+    _hold(ms, why) {
+        if (!this.o.on()) return;
+        const now = Date.now(), fresh = !this.active();
+        if (fresh) this.since = now;
+        this.until = Math.max(now + ms, this.since + LEAST_MS);
+        clearTimeout(this.t);
+        this.t = setTimeout(() => this._back(), this.until - now);
+        if (fresh) { this.log.info('bmw colour: aside for BMW\'s own list (the scroll wheel ' + why + ')'); this._changed(); }
+    }
+    _back() {
+        clearTimeout(this.t); this.t = null;
+        this.log.info('bmw colour: back after ' + ((Date.now() - this.since) / 1000).toFixed(1) + ' s');
+        this._changed();
+    }
+    _changed() { try { this.o.changed(); } catch (e) { this.log.warn('bmw colour aside: ' + (e && e.message)); } }
+    stop() { clearTimeout(this.t); this.t = null; }
+}
+
+module.exports = { OemAside, TURN_MS, PRESS_MS, LEAST_MS };

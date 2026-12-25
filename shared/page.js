@@ -31,6 +31,8 @@ const isNum = (v) => typeof v === 'number' && isFinite(v);
 /** BMW dash colour's presets (oem_presets.js; the cluster app's only, so null in the HUD app). */
 let OEM_PRESETS = null;
 try { OEM_PRESETS = require('./oem_presets'); } catch (e) { /* the HUD app: no BMW colour tab */ }
+let OEM_MODES = null;
+try { OEM_MODES = require('./oem_modes'); } catch (e) { /* the HUD app */ }
 /** A hue (0..359) as rgb 0..1 (oem_tint.js's; not required here: the HUD app has no oem_tint.js). */
 function hueRgb(h) { const f = (n) => { const k = (n + h / 60) % 6; return 1 - Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5), f(3), f(1)].map((v) => 0.15 + 0.85 * v); }
 
@@ -89,6 +91,7 @@ class Page {
         this.cat = sensors.CATS[0];      // Readouts: the sensor group shown
         this.series = null;              // Badge: the series shown (null: the picked model's)
         this.confirm = null;             // { title, lines, yes, run } while a question is open over the page
+        this.oemEdit = null;             // BMW colour: the drive mode whose setup is edited ('': every mode's; null: the one showing)
     }
 
     start() {
@@ -343,7 +346,7 @@ class Page {
             cv.text(fit(cv, this.tabValue(id), 14, null, w - ts - 36), x + ts + 24, y + 52 - dy * 1.5, 14, sel ? '#ffffffdd' : C.dim, { literal: true });
             cv.target(x, y, w, h, () => {
                 if ((id === 'hud' || id === 'cluster') && this.cfg.pair) { this.picker = null; this.cfg.pair.go(); this.kick(); return; }
-                this.tab = id; this.picker = null; this.kick();
+                this.tab = id; this.picker = null; this.oemEdit = null; this.kick();
             }, 'tab:' + id, 12);
         });
     }
@@ -362,7 +365,7 @@ class Page {
         if (id === 'alerts') { const n = WARN_KEYS.filter((k) => this.get(k) > 0).length; return n ? n + ' warning' + (n > 1 ? 's' : '') + ' on' : 'warnings off'; }
         if (id === 'gmeter') return this.optLabel('gRange', this.get('gRange')) + ' · trail ' + this.optLabel('gTrail', this.get('gTrail')).toLowerCase();
         if (id === 'colours') return this.valueText('hudTheme').replace(/ \(.*\)$/, '');
-        if (id === 'bmw') { const h = this.get('oemTint'), mf = this.get('oemStyle') === 'mfade' ? ' · ' + this.presetName() : this.get('oemStyle') === 'hue' ? ' · Hue fade' : ''; return (isNum(h) && h >= 0 ? this.valueText('oemTint') : mf ? 'white' : 'white (BMW\'s own)') + mf; }
+        if (id === 'bmw') return this.oemText(this.hud.oemUsed ? this.hud.oemUsed() : '');
         if (id === 'phone') return this.hud.relay ? (this.hud.relay.state === 'on' ? 'ready · scan to send' : this.hud.relay.state === 'offline' ? 'car offline' : 'connecting') : 'off';
         if (id === 'settings') return (this.get('units') === 'metric' ? 'km/h' : 'mph') + ' · ' + fmtInt(this.get('redline')) + ' rpm';
         return '';
@@ -720,38 +723,100 @@ class Page {
 
     /* ---------- BMW colour (cluster) ---------- */
     /** The Presets style's pick (oemPreset), M fade when unknown, and its name. */
-    presetKey() { const v = this.get('oemPreset'); return OEM_PRESETS && OEM_PRESETS.PRESETS[v] ? v : 'mfade'; }
+    presetKey() { const v = this.oemGet('oemPreset'); return OEM_PRESETS && OEM_PRESETS.PRESETS[v] ? v : 'mfade'; }
     presetName() { return OEM_PRESETS ? OEM_PRESETS.PRESETS[this.presetKey()].name : 'M fade'; }
+    /** The setup the tab edits: the drive mode picked on it, else the one the dash uses now ('': every mode's). */
+    oemSlot() {
+        const M = this.hud.oemModes;
+        return !M ? '' : this.oemEdit !== null ? this.oemEdit : this.hud.oemUsed();
+    }
+    /** A choice as the setup being edited has it (a mode without its own: the one it follows). */
+    oemGet(k, slot) {
+        const M = this.hud.oemModes, sl = slot === undefined ? this.oemSlot() : slot;
+        const v = M && sl ? M.get(M.used(sl, sl), k) : undefined;
+        return v === undefined ? this.get(k) : v;
+    }
+    /** A choice made: the setting (every mode's), or the drive mode's own setup, which starts as a copy of what it showed. */
+    oemSet(k, v) {
+        const sl = this.oemSlot();
+        if (!sl) { this.set(k, v); return; }
+        const base = {};
+        OEM_MODES.KEYS.forEach((x) => { base[x] = this.oemGet(x, sl); });
+        this.oemEdit = sl;
+        this.hud.oemModes.set(sl, k, v, base);
+        this.kick();
+    }
+    /** A setup in words: "Purple · Hue fade". */
+    oemText(slot) {
+        const h = this.oemGet('oemTint', slot), st = this.oemGet('oemStyle', slot), P = OEM_PRESETS && OEM_PRESETS.PRESETS[this.oemGet('oemPreset', slot)];
+        const mf = st === 'mfade' ? ' · ' + (P ? P.name : 'M fade') : st === 'hue' ? ' · Hue fade' : '', s = this.item('oemTint');
+        return (isNum(h) && h >= 0 ? (s && s.labels && s.labels[String(h)]) || String(h) : mf ? 'white' : 'white (BMW\'s own)') + mf;
+    }
+    /** The drive modes that can have a setup: Hybrid and Electric on a plug-in hybrid only (or once one is kept). */
+    oemSlots() {
+        const M = this.hud.oemModes, ph = this.hud.phevSeen || !!this.hud.drivePhev || M.has('hybrid') || M.has('electric');
+        return OEM_MODES.SLOTS.filter((s) => ph || (s[0] !== 'hybrid' && s[0] !== 'electric'));
+    }
+    /** The row over the tab: every mode, then each drive mode; a dot in its colour on those with their own, the car's now ringed. */
+    oemModeRow(cv, x, y, rgb) {
+        const M = this.hud.oemModes, cur = this.oemSlot(), now = this.hud.oemSlot();
+        [['', 'All modes']].concat(this.oemSlots()).forEach((s) => {
+            const own = !!s[0] && M.has(s[0]), on = s[0] === cur, fs = 16, h = 38, d = own ? 18 : 0;
+            const w = cv.textWidth(s[1], fs, { font: 'bold', literal: true }) + 30 + d;
+            cv.roundRect(x, y, w, h, h / 2, on ? C.blue : C.cell2);
+            if (s[0] && s[0] === now) cv.strokeRoundRect(x + 1, y + 1, w - 2, h - 2, h / 2 - 1, 2, C.live);
+            if (own) {
+                const t = this.oemGet('oemTint', s[0]);
+                cv.circle(x + 21, y + h / 2, 8, '#ffffff'); cv.circle(x + 21, y + h / 2, 6.5, isNum(t) && t >= 0 ? rgb(t) : '#f2f4f7');
+            }
+            cv.text(s[1], x + (w + d) / 2, y + 25, fs, on ? '#ffffff' : C.off, { align: 'center', font: 'bold', literal: true });
+            cv.target(x, y, w, h, () => { this.oemEdit = s[0]; this.kick(); }, 'bmwmode:' + (s[0] || 'all'), h / 2);
+            x += w + 8;
+        });
+        return x;
+    }
+    /** The theme a drive mode shows ("off": BMW's own cluster, the only place the colour is). */
+    oemTheme(slot) {
+        if (this.get('byMode') !== true) return this.get('hudLayout');
+        const pk = PHEV_KEY[slot], v = pk && this.item(pk) ? this.get(pk) : 'same';
+        return pk && v !== 'same' ? v : this.get(MODE_KEY[slot === 'sportplus' ? 'sport' : pk ? 'comfort' : slot] || 'hudLayout') || this.get('hudLayout');
+    }
     /** A colour wheel for BMW's own dash (oem_tint.js): 24 hues round a ring, the one picked in the middle, a preview. */
     bmwTab(cv, bottom) {
-        label(cv, CX, 70, 'BMW\'s own dash in a colour');
-        const h = this.get('oemTint'), on = isNum(h) && h >= 0;
+        const h = this.oemGet('oemTint'), on = isNum(h) && h >= 0;
         const rgb = (hue) => { const c = hueRgb(hue); return '#' + c.map((v) => ('0' + Math.round(v * 255).toString(16)).slice(-2)).join(''); };
+        if (this.hud.oemModes) this.oemModeRow(cv, CX, FILTER_Y, rgb); else label(cv, CX, 70, 'BMW\'s own dash in a colour');
         const cx = CX + 220, cy = Math.min(320, (bottom + 84) / 2 + 10), R = 168;
         // the ring: tap a hue
         for (let i = 0; i < 24; i++) {
             const hue = i * 15, a = (hue - 90) * Math.PI / 180, x = cx + R * Math.cos(a), y = cy + R * Math.sin(a), sel = on && h === hue;
             if (sel) cv.circle(x, y, 33, '#ffffff');
             cv.circle(x, y, sel ? 28 : 25, rgb(hue));
-            cv.target(x - 30, y - 30, 60, 60, () => { this.set('oemTint', hue); this.kick(); }, 'bmw:' + hue, 30);
+            cv.target(x - 30, y - 30, 60, 60, () => this.oemSet('oemTint', hue), 'bmw:' + hue, 30);
         }
         // the middle: the colour picked, or BMW's white; tap it for white (off)
         cv.circle(cx, cy, 96, A('#ffffff', 0.10));
         cv.circle(cx, cy, 84, on ? rgb(h) : '#f2f4f7');
-        cv.text(on ? this.valueText('oemTint') : 'White', cx, cy - 2, 22, '#0b0e13', { align: 'center', font: 'bold', literal: true });
+        cv.text(on ? this.oemText().split(' · ')[0] : 'White', cx, cy - 2, 22, '#0b0e13', { align: 'center', font: 'bold', literal: true });
         cv.text(on ? 'tap for white' : 'BMW\'s own', cx, cy + 24, 15, '#0b0e13', { align: 'center', literal: true });
-        cv.target(cx - 84, cy - 84, 168, 168, () => { this.set('oemTint', -1); this.kick(); }, 'bmw:off', 84);
+        cv.target(cx - 84, cy - 84, 168, 168, () => this.oemSet('oemTint', -1), 'bmw:off', 84);
         // a preview of the dash: the two scales' outlines in the colour
         const px = cx + R + 110, pw = CR - px, py = cy - 150;
         // the style: one colour, or the M fade (oem_style_map.js: a band inside each dial, amber to red, the ticks yellow to red)
         // Hue (Dec 22 2026: "the same effect as m fade but able for all colours and be able to mix colours"): the same with
         // two colours of the owner's, one at each dial's 0, one at its top, picked in two rows over the preview
-        const style = this.get('oemStyle'), mf = style === 'mfade' || style === 'hue', hs = style === 'hue';
+        const style = this.oemGet('oemStyle'), mf = style === 'mfade' || style === 'hue', hs = style === 'hue';
         let sx = px;
         // Presets last (Dec 22 2026, the owner: "renam m fade to presets move this tab to the end"); its value stays 'mfade'
-        [['plain', 'One colour'], ['hue', 'Hue'], ['mfade', 'Presets']].forEach((o) => { sx += chip(cv, sx, py - 62, o[1], o[0] === (mf ? style : 'plain'), () => { this.set('oemStyle', o[0]); this.kick(); }, 'bmwstyle:' + o[0]) + 10; });
+        [['plain', 'One colour'], ['hue', 'Hue'], ['mfade', 'Presets']].forEach((o) => { sx += chip(cv, sx, py - 62, o[1], o[0] === (mf ? style : 'plain'), () => this.oemSet('oemStyle', o[0]), 'bmwstyle:' + o[0]) + 10; });
         glass(cv, px, py, pw, 300, false);
-        const fa = isNum(this.get('oemFadeA')) ? this.get('oemFadeA') : 180, fb = isNum(this.get('oemFadeB')) ? this.get('oemFadeB') : 285;
+        const fa = isNum(this.oemGet('oemFadeA')) ? this.oemGet('oemFadeA') : 180, fb = isNum(this.oemGet('oemFadeB')) ? this.oemGet('oemFadeB') : 285;
+        // a drive mode with its own setup: back to every mode's
+        const slot = this.hud.oemModes ? this.oemSlot() : '', mname = slot ? OEM_MODES.NAMES[slot] : '';
+        if (slot && this.hud.oemModes.has(slot)) {
+            const t = 'Clear ' + mname, w = cv.textWidth(t, 16, { font: 'bold', literal: true }) + 30;
+            chip(cv, CR - w, py - 52, t, false, () => { this.oemEdit = slot; this.hud.oemModes.clear(slot); this.kick(); }, 'bmwmode:clear');
+        }
         if (hs) {
             [['From', 'oemFadeA', fa], ['To', 'oemFadeB', fb]].forEach((row, ri) => {
                 const ry = py + 28 + ri * 34, x0 = px + 70, step = (pw - 90) / 24;
@@ -760,7 +825,7 @@ class Page {
                     const hue = i * 15, x = x0 + step * (i + 0.5), sel = row[2] === hue;
                     if (sel) cv.circle(x, ry, 15, '#ffffff');
                     cv.circle(x, ry, sel ? 12 : 10, rgb(hue));
-                    cv.target(x - step / 2, ry - 17, step, 34, () => { this.set(row[1], hue); this.kick(); }, 'bmwfade:' + row[1] + ':' + hue, 10);
+                    cv.target(x - step / 2, ry - 17, step, 34, () => this.oemSet(row[1], hue), 'bmwfade:' + row[1] + ':' + hue, 10);
                 }
             });
         }
@@ -775,7 +840,7 @@ class Page {
                 // the preset's three colours as dots, then its name
                 [P.b0, P.bm, P.b1].forEach((c, j) => cv.circle(x + 18 + j * 13, y + 18, 6, hex(c)));
                 cv.text(P.name, x + 58, y + 24, 15, sel ? '#ffffff' : C.off, { font: 'bold', literal: true });
-                cv.target(x, y, cw, 36, () => { this.set('oemPreset', k); this.kick(); }, 'bmwpreset:' + k, 18);
+                cv.target(x, y, cw, 36, () => this.oemSet('oemPreset', k), 'bmwpreset:' + k, 18);
             });
         }
         const col = on ? rgb(h) : '#f2f4f7', pcx = px + pw / 2;
@@ -803,9 +868,15 @@ class Page {
         const st = this.hud.tint ? this.hud.tint.info() : '';
         const offNow = this.hud.activeName !== 'off';
         note(cv, px, py + 330, [
-            offNow ? 'Shows when the theme is Off (BMW\'s own cluster) for the drive mode.' : (st || (on ? 'On BMW\'s own dash now.' : 'BMW\'s own white.')),
-            hs ? 'Hue: a glow inside each dial and its ticks, from your first colour to your second; the rest' : mf ? this.presetName() + ': a glow inside each dial and its ticks in the preset\'s fade; the rest' : 'The white lines, ticks and numbers take the colour; the needles,',
-            mf ? (on ? 'takes the colour picked.' : 'stays BMW\'s white (or pick a colour for it).') : 'the red zone and the warning lights keep theirs.',
+            slot && this.oemTheme(slot) !== 'off' ? mname + ' shows the ' + this.layoutName(this.oemTheme(slot)) + ' theme: set it to Off on Themes to see this.'
+                : slot && !this.hud.oemModes.has(slot) ? (this.hud.oemModes.used(slot, slot) ? 'Uses ' + OEM_MODES.NAMES[this.hud.oemModes.used(slot, slot)] + '\'s colours for now. ' : '') + 'Pick anything here and it is saved for ' + mname + ' only.'
+                    : slot && slot !== this.hud.oemUsed() ? 'Saved for ' + mname + ': the dash changes to it in that mode.'
+                        : slot ? 'Saved for ' + mname + ', on the dash now.'
+                            : this.hud.oemModes && this.hud.oemUsed() ? OEM_MODES.NAMES[this.hud.oemUsed()] + ' has its own colours: this is for the modes without.'
+                                : offNow ? 'Shows when the theme is Off (BMW\'s own cluster) for the drive mode.' : (st || (on ? 'On BMW\'s own dash now.' : 'BMW\'s own white.')),
+            hs ? 'Hue: a glow and ticks from your first colour to your second; the rest ' + (on ? 'takes the colour picked.' : 'stays white.')
+                : mf ? this.presetName() + ': a glow and ticks in the preset\'s fade; the rest ' + (on ? 'takes the colour picked.' : 'stays white.')
+                    : 'The needles, the red zone and the warning lights keep BMW\'s colours.',
         ]);
     }
 

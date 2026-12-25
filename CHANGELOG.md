@@ -2,6 +2,14 @@
 
 Newest first.
 
+## Dec 25 2026
+
+- **ANIMOTION 1.9.125: BMW colour steps aside for BMW's own lists, and a colour setup for each drive mode (testing).**
+  - **BMW's own lists** (a 1 Series customer, Dec 25: "when I use the scroll wheel, the original BMW radio station list appears for about one second and then disappears before I can select a station"). The cluster takes BMW's right-hand area (slot 0x200) off while any layer of ours is on the panel. shared/oem_aside.js: the steering wheel's scroll wheel turned or pressed (SteeringWheelPushButton statusRotarySteps, statusRotaryPress: new in app.json, the same service as before) hides the colour and our right-hand menu; back 10 s after the last turn, 5 s after a press in a list, never under 6 s (cluster-render lets go of the panel 3 s after its last layer hides). Hidden, not taken down: nothing is sent again. BC is BMW's own meanwhile. A setting turns it off (oemList, on by default). Only with BMW colour: a theme stays up. Whether the wheel's steps rest at 0 or count on is not known from a car: a change counts, a repeated value only 10 times, and the raw values are logged ("scroll wheel: ...").
+  - **A setup for each drive mode** (the owner, Dec 25: "save presets for different driving modes ... and make it suitable for hybrid modes as well"). shared/oem_modes.js, oem_modes.json: colour, style, preset and Hue's two colours for Comfort, Sport, Sport Plus, Eco Pro, Hybrid and Electric (those two shown on a plug-in hybrid). The settings stay every mode's. Sport Plus without its own uses Sport's, Hybrid and Electric Comfort's, as the themes do. BMW colour tab: a row of drive modes, the car's ringed green, a dot in the colour on those with their own, "Clear" to go back. With a fade in any setup one colour is drawn by the fade's layers too, so a change of mode is new colours, not new layers (no white between).
+  - bench: POST /wheel, GET /layers.
+  Tested: all five ID7 profiles through the page's own buttons (every mode, hybrid modes, white in one mode, clear, restart), no errors, nothing refused; oldsoft draws no BMW colour, as before. An M car's M Setup modes; a 530e's three photo masks with a setup for Hybrid and Electric; the renderer restarted while aside; a broken setups file; 1.9.124 to this on the same data (looks the same) and back. All 13 themes on oldsoft. Not yet in a car: the scroll wheel and BMW's list.
+
 ## Dec 24 2026
 
 - **ANIMOTION 1.9.124: BMW colour from a photo of your dash, and the refund lock: own-pack.** The owner, Dec 24, after trying it on his X3 M (one photo lined up by itself, one moved by hand): "this looks good lets push this with a disclaimer that auto alignment is much better". With 1.9.121 (the refund lock; the owner: "refund lock works as well you can move this"), 1.9.122 and 1.9.123 below, released together.

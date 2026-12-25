@@ -187,6 +187,11 @@ process.on('message', (m) => {
         hu.feed('de.bmw.body.Light', 'IndicatorSteeringColumn', { operationColumnStalks: 64 });
         setTimeout(() => hu.feed('de.bmw.body.Light', 'IndicatorSteeringColumn', { operationColumnStalks: 0 }), m.ms || 200);
     }
+    else if (m.t === 'wheel') {
+        const SW = 'de.bmw.infotainment.controlelements.SteeringWheelPushButton';
+        if (m.steps !== undefined) hu.feed(SW, 'statusRotarySteps', { operationStepsKnurlSteeringWheel: m.steps });
+        if (m.press !== undefined) hu.feed(SW, 'statusRotaryPress', { operationPushButtonKnurlSteeringWheel: m.press });
+    }
     else if (m.t === 'nav') fakeNav.set(m.scenario);
     else if (m.t === 'cruise') {
         // the record BMW's HUD draws from (DisplayDataServer functionalLibraryData), its cruise control parts, as the car

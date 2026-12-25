@@ -340,6 +340,8 @@ const { MemTidy } = optional('./mem_tidy');
 let memTidy = null;
 const { TintCustom } = optional('./oem_tint_custom');
 const { OemMenu } = optional('./oem_menu');
+const { OemAside } = optional('./oem_aside');
+const { OemModes, slotOf: oemSlotOf } = optional('./oem_modes');
 const { HudMRev } = optional('./hud_mrev');        // BMW's own HUD in Sport Plus: an M style rev counter of ours over it          // BMW's own cluster in a colour: our right-hand menu in place of BMW's, BC steps it         // BMW's own dash in a colour (theme off, the BMW colour wheel)
 const { ClusterFx } = optional('./cluster_fx');
 const memProbe = optional('./mem_probe');                  // "Measure cluster memory": cluster-render's pixel memory, measured (1.9.40)             // the themes' welcome and goodbye, the weather in the theme (1.7.0)
@@ -884,6 +886,14 @@ class HudApp {
         }) : null;
         // the owner's own mask from a photo of their dash (the phone page's Dash colour tab, oem_tint_custom.js): other scales
         this.tintCustom = this.target === 'panel' && OemTint && TintCustom && ctx.settings.item('oemTint') ? new TintCustom(ctx.dataDir, this.log) : null;
+        // BMW colour's own setup for a drive mode (oem_modes.js): used in place of the settings, which are every mode's
+        this.oemModes = this.target === 'panel' && OemTint && OemModes && ctx.settings.item('oemTint') ? new OemModes(ctx.dataDir, this.log, (k, v) => this._oemOk(k, v)) : null;
+        // the steering wheel's scroll wheel used: the colour and our menu hide for BMW's own station and media lists (oem_aside.js)
+        this.oemAside = this.target === 'panel' && OemTint && OemAside && ctx.settings.item('oemList') ? new OemAside({
+            log: this.log,
+            on: () => this.setting('oemList') !== false && !!this.tint && (this.tint.state === 'showing' || this.tint.state === 'waiting'),
+            changed: () => { if (this.tint) this.tint.sync(); if (this.menu) this.menu.tick(); },
+        }) : null;
         this.tint = this.target === 'panel' && OemTint && ctx.settings.item('oemTint') ? new OemTint({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
             // a plug-in hybrid's dash changes with the drive mode: Hybrid's and Electric's own masks (Dec 24 2026)
@@ -891,8 +901,10 @@ class HudApp {
             customVersion: () => this.tintCustom ? this.tintCustom.version(this.drivePhev) : 0,
             hasLine: () => !!this.tintCustom && this.tintCustom.hasLine(),
             // the M fade style alone (no colour picked) draws on BMW's white: 360
-            hue: () => { const v = this.setting('oemTint'); return isNum(v) && v >= 0 ? v : this._oemStyle() !== 'plain' ? 360 : -1; },
+            hue: () => { const v = this._oemVal('oemTint'); return isNum(v) && v >= 0 ? v : this._oemStyle() !== 'plain' ? 360 : -1; },
             style: () => this._oemStyle(),
+            fades: () => !!this.oemModes && this.oemModes.any() && this.oemModes.all('oemStyle').concat(this.setting('oemStyle')).some((v) => v === 'hue' || v === 'mfade'),
+            aside: () => !!this.oemAside && this.oemAside.active(),
             // the Hue style's two colours: at each dial's 0, at its top (Dec 22 2026)
             fade: () => [this._hueSetting('oemFadeA', 180), this._hueSetting('oemFadeB', 285)],
             // the Presets style's pick (oemPreset: M fade, M stripes, Ice, Sunset, Aurora, Toxic; Dec 22 2026)
@@ -912,6 +924,7 @@ class HudApp {
         this.menu = this.tint && OemMenu ? new OemMenu({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log, dataDir: ctx.dataDir,
             wanted: () => this._menuWanted(),
+            aside: () => !!this.oemAside && this.oemAside.active(),
             state: () => this._menuState(),
             g: () => { const S = this._gSigns(null), lat = this._raw('gLat'), lon = this._raw('gLong'); return isNum(lat) && isNum(lon) ? [S[0] * lat, S[1] * lon] : null; },
         }) : null;
@@ -1097,7 +1110,7 @@ class HudApp {
             }
             // the HUD's own settings (hud_..., the all-in-one app's HUD): nothing of the cluster's, so not built again (the
             // owner's car, Dec 13 2026: each three BC presses set hud_wazeShow and built the whole Mario cluster again)
-            else if (/^hud_/.test(key) || key === 'demo') this._status();
+            else if (/^hud_/.test(key) || key === 'demo' || key === 'oemList') this._status();
             else this._rebuild();
         });
     }
@@ -1716,6 +1729,9 @@ class HudApp {
                 statusSpecialFunctionButton: (v) => this._btn('Wheel *', v),
                 statusSpecialFunctionButton2: (v) => this._btn('Wheel *2', v),
                 operationSteerWheelFAV: (v) => this._btn('Wheel FAV', v),
+                // the scroll wheel: BMW's own station and media lists (oem_aside.js)
+                statusRotarySteps: (v) => { this._btn('Scroll wheel', v); if (this.oemAside) this.oemAside.steps(v); },
+                statusRotaryPress: (v) => { this._btn('Scroll press', v); if (this.oemAside) this.oemAside.press(v); },
             },
             // outside temperature: raw * 0.5 - 40 deg C, 255 = none (car_vitals, MIT)
             'de.bmw.infrastructure.EnvironmentalInformation': {
@@ -2215,6 +2231,7 @@ class HudApp {
         clearTimeout(this.diagTimer); this.diagTimer = null;
         this.vstate.stop();
         if (this.oem) this._guard('oem picture stop', () => this.oem.stop());
+        if (this.oemAside) this.oemAside.stop();
         if (this.tint) this._guard('bmw colour stop', () => this.tint.stop());
         if (this.menu) this._guard('bmw menu stop', () => this.menu.stop());
         if (this.mrev) this._guard('hud rev counter stop', () => this.mrev.stop());
@@ -3200,6 +3217,7 @@ class HudApp {
         }
         this.log.info('drive mode ' + MODE_NAME[m] + (variant ? ' ' + variant : '') + (phev ? ' (' + phev + ')' : '') + ' (' + raw + ')');
         this.driveMode = m; this.driveVariant = variant; this.drivePhev = phev;
+        if (this.tint && this.oemModes && this.oemModes.any()) this._guard('bmw colour', () => this.tint.sync());      // the mode's own colours at once
         try { fs.writeFileSync(this.modeFile, JSON.stringify({ mode: m, variant: variant || null, phev: phev || null })); } catch (e) { /* read-only: no memory */ }
         // the theme follows once the mode has held MODE_HOLD_MS, so stepping through the modes doesn't flick through themes
         clearTimeout(this.modeT);
@@ -3247,7 +3265,7 @@ class HudApp {
      * really drawing: on a cluster-render with no render state (the colour can't be drawn) BMW keeps its own menu.
      */
     _menuWanted() {
-        const h = this.setting('oemTint'), ts = this.tint && this.tint.state;
+        const h = this._oemVal('oemTint'), ts = this.tint && this.tint.state;
         return this.activeName === 'off' && ((isNum(h) && h >= 0) || this._oemStyle() !== 'plain') && (ts === 'showing' || ts === 'waiting')
             && !this.vehHeld && !this.guardHit && !this.waitPick && !this.layouts.has('oemcolor');
     }
@@ -3255,7 +3273,7 @@ class HudApp {
     _menuState() {
         const r1 = (v) => (isNum(v) ? Math.round(v * 10) / 10 : null), r0 = (v) => (isNum(v) ? Math.round(v) : null);
         const page = this.menu ? this.menu.page : '';
-        const h = this.setting('oemTint');
+        const h = this._oemVal('oemTint');
         // the menu's accent: the colour picked; with the M fade alone, its red
         const st0 = this._oemStyle();
         const c = isNum(h) && h >= 0 && h < 360 && hueRgb ? hueRgb(h) : st0 === 'mfade' ? this._presetAccent() : st0 === 'hue' && hueRgb ? hueRgb(this._hueSetting('oemFadeB', 285)) : [1, 1, 1];
@@ -5515,18 +5533,32 @@ class HudApp {
         return !!g && Math.abs(carX - g.to[3]) > travel / 2;
     }
 
+    /** The drive mode as BMW colour's setups name it: 'comfort', 'sport', 'sportplus', 'eco', 'hybrid', 'electric' or ''. */
+    oemSlot() { return oemSlotOf ? oemSlotOf(this.driveMode, this.driveVariant, this.drivePhev) : ''; }
+    /** The setup showing in the drive mode now: a mode's name, or '' for every mode's. */
+    oemUsed() { return this.oemModes ? this.oemModes.used(this.oemSlot(), this.driveMode) : ''; }
+    /** A BMW colour choice as the drive mode has it: its own setup's, else the setting. */
+    _oemVal(k) {
+        const v = this.oemModes ? this.oemModes.get(this.oemUsed(), k) : undefined;
+        return v === undefined ? this.setting(k) : v;
+    }
+    /** A value a BMW colour setting takes (a kept setup is read from a file). */
+    _oemOk(k, v) {
+        const s = this.ctx.settings.item(k);
+        return !!s && (s.type === 'choice' ? (s.options || []).some((o) => o[0] === v) : isNum(v) && (!s.steps || s.steps.indexOf(v) >= 0));
+    }
     /** BMW dash colour's style: 'plain' (one colour), 'mfade' (red to yellow on the dials, oem_style_map.js) or 'hue' (the same
      * with the owner's two colours, oemFadeA and oemFadeB). */
-    _oemStyle() { const v = this.setting('oemStyle'); return v === 'mfade' || v === 'hue' ? v : 'plain'; }
+    _oemStyle() { const v = this._oemVal('oemStyle'); return v === 'mfade' || v === 'hue' ? v : 'plain'; }
     /** The Presets style's pick (oemPreset), M fade when unknown. */
-    _oemPreset() { const v = this.setting('oemPreset'), P = OEM_PRESETS; return P && P[v] ? v : 'mfade'; }
+    _oemPreset() { const v = this._oemVal('oemPreset'), P = OEM_PRESETS; return P && P[v] ? v : 'mfade'; }
     /** The menu's accent with a preset: its top colour (M fade: its red, as before). */
     _presetAccent() { const k = this._oemPreset(), P = OEM_PRESETS; return k === 'mfade' || !P ? [1, 0.3, 0.16] : P[k].t2; }
     /** A hue setting (0..345), or d. */
-    _hueSetting(k, d) { const v = this.setting(k); return isNum(v) && v >= 0 && v < 360 ? v : d; }
+    _hueSetting(k, d) { const v = this._oemVal(k); return isNum(v) && v >= 0 && v < 360 ? v : d; }
     /** The BMW colour picked (oemTint, a hue 0..359) as rgb 0..1, or null for BMW's own white. */
     _oemRgb() {
-        const h = this.setting('oemTint');
+        const h = this._oemVal('oemTint');
         return isNum(h) && h >= 0 && h < 360 && hueRgb ? hueRgb(h) : null;
     }
 
