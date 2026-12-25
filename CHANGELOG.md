@@ -4,6 +4,12 @@ Newest first.
 
 ## Dec 25 2026
 
+- **ANIMOTION 1.9.128: BMW colour is back as soon as BMW's list closes; less memory; the line-up note in red (testing).** The owner, Dec 25, his X3 M on 1.9.127 with the HUD off, a film and the log: BMW's list opened on the cluster 0.3 to 1 s after the wheel turned and stayed until it closed by itself about 8 s later, three times out of three ("everything looks good and works well").
+  - **The car says when its list is open:** slot 0x202 status 2, then 1. The colour now comes back within about a second of that (it was a fixed 10 s, some 2 s of white), and stays away for as long as the list is used (3 minutes at most). The fixed times stay for a car whose list does not show there. The wheel's steps rest at 127: that is no turn.
+  - **Memory:** 1.9.127 kept a table for the outline's edge (5 MB of heap; his app reached 165 MB, 137 on 1.9.123 in the same use; it stops itself at 180). Worked out in small buffers and let go.
+  - **Phone page:** "We recommend leaving this as it is" in a red box (the owner: "can we make the auto line up comment red so its clear for people").
+  - bench: POST /list.
+  Tested: all five ID7 profiles with the X3 M's own wheel values: the list closing by itself, used for 25 s, a station picked, no list, a HUD; no errors (oldsoft draws no BMW colour, as before).
 - **ANIMOTION 1.9.127: BMW colour from a photo: Sport's own photo, the outline's pale edge, the lines under the speed and gear (testing).** A 1 Series customer, Dec 25, two photos in Sport: "a few numbers and parts of the outlines are still partially white, even at 100%. In Sport mode, some RPM numbers also remain white because the right dial changes from Power % to a rev counter".
   - **Sport has its own mask** (oem_tint_custom.js slot 'sport', oem_mask_sport.*; maskSlot()): a petrol car's right dial changes with the drive mode too. Phone page: "Which drive mode is the photo of?" has Sport. Used in Sport and Sport Plus; without one, the mask for every mode. Sent twice the size as Hybrid's and Electric's are, so an app before this one refuses it ("update ANIMOTION") and keeps its mask.
   - **The pale outer edge** (ringEdge, page and car): 5 to 6 px of BMW's outline past the colour, 8 at most, measured on his photo and on the owner's X3 M lined up by hand (almost none on the one lined up by itself): the mask sits a little small in the car. The rings' colour is carried 8 px outwards, never inwards, none added at the red zone. The built-in mask and masks already in cars get it when loaded: no new photo for that.

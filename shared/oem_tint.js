@@ -230,38 +230,39 @@ const MASK_RINGS = [
  * zone and the fades' band. Where a ring has no colour (the red zone) none is added. The phone page does the same to the
  * masks it makes (docs/phone/dashmask.js ringEdge; `edge` in what it sends).
  */
-const EDGE = 8; let edgeCache = null;
-function edgeCells() {
-  if (edgeCache) return edgeCache;
-  var far = 26, best = {}, out = [];
-  MASK_RINGS.forEach(function (R, d) {
-    var cx = d ? 1360 : 560, cy = 350;
-    for (var i = 1; i < R.length - 1; i++) {                            // not the last piece: the line along the bottom
-      var a = R[i - 1], b = R[i], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy), nx = dy / l, ny = -dx / l;
-      if (nx * ((a[0] + b[0]) / 2 - cx) + ny * ((a[1] + b[1]) / 2 - cy) < 0) { nx = -nx; ny = -ny; }
-      for (var y = Math.max(0, (Math.min(a[1], b[1]) - far) >> 1); y <= Math.min(MK.H - 1, (Math.max(a[1], b[1]) + far) >> 1); y++)
-        for (var x = Math.max(0, (Math.min(a[0], b[0]) - far) >> 1); x <= Math.min(MK.W - 1, (Math.max(a[0], b[0]) + far) >> 1); x++) {
-          var X = x * 2 + 1, Y = y * 2 + 1, t = Math.max(0, Math.min(1, ((X - a[0]) * dx + (Y - a[1]) * dy) / (l * l)));
-          var ex = X - a[0] - dx * t, ey = Y - a[1] - dy * t, dist = Math.hypot(ex, ey), k = y * MK.W + x;
-          if (dist > far || ex * nx + ey * ny < -10 || (best[k] && best[k][0] <= dist)) continue;
-          best[k] = [dist, nx, ny];
-        }
-    }
-  });
-  Object.keys(best).forEach(function (k) {
-    var o = +k, x = o % MK.W, y = (o - x) / MK.W, from = [];
-    for (var s = 1; s <= EDGE; s++) {
-      var X = Math.round(x - best[k][1] * s / 2), Y = Math.round(y - best[k][2] * s / 2), q = Y * MK.W + X;
-      if (X >= 0 && X < MK.W && Y >= 0 && Y < MK.H && q !== o && from.indexOf(q) < 0) from.push(q);
-    }
-    out.push([o, from]);
-  });
-  edgeCache = out; return out;
-}
+const EDGE = 8;
+// worked out each time in three small buffers and let go (1.9.128): kept as a table of lists it took 5 MB of heap and the app
+// from 137 to 165 MB (the owner's log, Dec 25 2026; the car stops an app at 192)
 function ringEdge(mask) {
-  var src = new Uint8Array(mask);
-  edgeCells().forEach(function (c) { var v = src[c[0]]; for (var i = 0; i < c[1].length; i++) if (src[c[1][i]] > v) v = src[c[1][i]]; mask[c[0]] = v; });
-  return mask;
+    const w = MK.W, h = MK.H, far = 26, near = new Uint8Array(w * h), side = new Uint8Array(w * h), segs = [null];
+    MASK_RINGS.forEach((R, d) => {
+        const cx = d ? 1360 : 560, cy = 350;
+        for (let i = 1; i < R.length - 1; i++) {                          // not the last piece: the line along the bottom
+            const a = R[i - 1], b = R[i], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy);
+            let nx = dy / l, ny = -dx / l;
+            if (nx * ((a[0] + b[0]) / 2 - cx) + ny * ((a[1] + b[1]) / 2 - cy) < 0) { nx = -nx; ny = -ny; }
+            segs.push([nx, ny]);
+            const y1 = Math.min(h - 1, (Math.max(a[1], b[1]) + far) >> 1), x1 = Math.min(w - 1, (Math.max(a[0], b[0]) + far) >> 1);
+            for (let y = Math.max(0, (Math.min(a[1], b[1]) - far) >> 1); y <= y1; y++) for (let x = Math.max(0, (Math.min(a[0], b[0]) - far) >> 1); x <= x1; x++) {
+                const X = x * 2 + 1, Y = y * 2 + 1, t = Math.max(0, Math.min(1, ((X - a[0]) * dx + (Y - a[1]) * dy) / (l * l)));
+                const ex = X - a[0] - dx * t, ey = Y - a[1] - dy * t, dist = Math.round(Math.sqrt(ex * ex + ey * ey) * 8), k = y * w + x;      // in eighths of a px
+                if (dist > far * 8 || ex * nx + ey * ny < -10 || (side[k] && near[k] <= dist)) continue;
+                near[k] = dist; side[k] = segs.length - 1;
+            }
+        }
+    });
+    const src = Buffer.from(mask);
+    for (let k = 0; k < side.length; k++) {
+        if (!side[k]) continue;
+        const n = segs[side[k]], x = k % w, y = (k - x) / w;
+        let v = src[k];
+        for (let s = 1; s <= EDGE; s++) {
+            const X = Math.round(x - n[0] * s / 2), Y = Math.round(y - n[1] * s / 2);
+            if (X >= 0 && X < w && Y >= 0 && Y < h && src[Y * w + X] > v) v = src[Y * w + X];
+        }
+        mask[k] = v;
+    }
+    return mask;
 }
 
 /** The mask's pixels, unpacked once. */

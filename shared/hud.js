@@ -975,6 +975,7 @@ class HudApp {
             enabled: () => this._msgMode() === 'auto' && this.client.ready && this.client.cuts === true,
             // the slot report alone, for BMW colour's stepping aside (oem_aside.js: is there a HUD for BMW's lists)
             report: () => !!this.oemAside && this.oemAside.o.on() && this.client.ready,
+            list: (open) => { if (this.oemAside) this.oemAside.list(open); },
         }) : null;
         // Theme guard: a theme after which the cluster went down twice within GUARD_MS of showing is turned off (BMW's own
         // cluster shows) until it is picked again or the app is updated; kept in <data>/theme_guard.json

@@ -83,6 +83,9 @@ class PopupWatch {
         this._logChanges(slots);
         this.at = now;
         if (HUD_LISTS.some((k) => slots.has(k) && slots.get(k).status > 0)) this.hudAt = now;
+        // 0x202: where BMW's own list opens on the cluster (oem_aside.js)
+        const l = slots.get(0x202);
+        if (l && this.o.list) this.o.list(l.status === 2 && l.contents.some((c) => c));
         if (now - this.t0 < BASELINE_MS) {
             slots.forEach((v, k) => { const b = this.baseline.get(k) || new Set(); v.contents.forEach((c) => b.add(c)); this.baseline.set(k, b); });
             return;

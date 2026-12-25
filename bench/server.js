@@ -85,6 +85,7 @@ if (CAR && process.env.BENCH_CAR_BASE) CAR.base = Number(process.env.BENCH_CAR_B
 const PORT = Number(process.env.BENCH_PORT) || 8078;
 // BENCH_LAYER_CAP: the car seems to draw only an app's first 8 layers (photos, Nov 5 2026).
 // 0 = unlimited. Layers past the cap get state 'waiting' and are not drawn. POST /cap sets it live.
+let listOpen = false;       // POST /list: BMW's own list open on the cluster (slot 0x202)
 let hudLists = process.env.BENCH_HUD ? process.env.BENCH_HUD === '1' : null;      // POST /hud
 let layerCap = Math.max(0, Number(process.env.BENCH_LAYER_CAP) || 0);
 // BENCH_STALL_MS: an image layer reports "stalled" (no content yet, as cluster-render does until its first pixels are
@@ -595,7 +596,7 @@ const renderServer = net.createServer((sock) => {
                 if (CAR && CAR.noStatus) return;           // older cluster-render: no answer
                 const conns = new Set(Array.from(layers.values()).map((l) => l.conn)).size;
                 const assets = layers.size - layerCount();
-                writeEv(sock, { ev: 'status', text: 'bench: ' + layerCount() + ' layers' + (assets ? ' and ' + assets + ' asset' + (assets > 1 ? 's' : '') : '') + ' on ' + conns + ' connection(s), layer cap ' + (layerCap || 'off') + ', ' + overCap() + ' over it, pixel memory ' + mib(pixelBytes()) + ' of ' + (PIXEL_BYTES ? mib(PIXEL_BYTES) : 'unlimited') + (hudLists === null ? '' : '\nslot 0x200 status 1: 0x0 class 0 map 0\nslot 0x322 status ' + (hudLists ? 1 : 0) + ': 0x0 class 0 map 0\nslot 0x372 status 0: 0x0 class 0 map 0') });
+                writeEv(sock, { ev: 'status', text: 'bench: ' + layerCount() + ' layers' + (assets ? ' and ' + assets + ' asset' + (assets > 1 ? 's' : '') : '') + ' on ' + conns + ' connection(s), layer cap ' + (layerCap || 'off') + ', ' + overCap() + ' over it, pixel memory ' + mib(pixelBytes()) + ' of ' + (PIXEL_BYTES ? mib(PIXEL_BYTES) : 'unlimited') + (hudLists === null ? '' : '\nslot 0x200 status 1: 0x0 class 0 map 0\nslot 0x202 status ' + (listOpen ? 2 : 1) + ': 0x1000351 class 512 map ' + (listOpen ? 1 : 0) + '\nslot 0x322 status ' + (hudLists ? 1 : 0) + ': 0x0 class 0 map 0\nslot 0x372 status 0: 0x0 class 0 map 0') });
                 return;
             case 'host': {
                 // PROTOCOL.md "Hosting from layers": only "into" (no scene files on the bench), the map only
@@ -926,6 +927,7 @@ const web = http.createServer(async (req, res) => {
         hudLists = b.on === undefined ? null : b.on;
         res.writeHead(204); return res.end();
     }
+    if (req.method === 'POST' && url === '/list') { const b = await body(req); listOpen = !!b.open; res.writeHead(204); return res.end(); }
     if (req.method === 'POST' && url === '/wheel') {
         // the steering wheel's scroll wheel (oem_aside.js): body { steps: 1 } (the raw value) or { press: 1 | 0 }
         const b = await body(req);
