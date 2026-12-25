@@ -463,6 +463,7 @@
       var wv = Math.min(1, Math.max(0, (a - lo) / span)) * Math.min(1, Math.max(0, 1 - (sat - 70) / 60));
       m[o] = wv;
     }
+    longLines(fl, m, lo + span * 0.5);
     m = maxFilter(m, W, H, 2);
     if (boxes) padNumbers(fl, m, boxes, level);
     m = gauss(m, W, H, 1.6);
@@ -472,12 +473,94 @@
       var v = (m[o] + m[o + 1] + m[o + W] + m[o + W + 1]) / 4 * 1.4;
       out[y * MW + x] = Math.round(Math.min(1, v) * 255);
     }
-    return out;
+    return ringEdge(out);
+  }
+  /**
+   * The long thin lines BMW draws under the big speed and the gear letter, and out from the rings along the bottom: whole,
+   * also where the digits, the map and the warning lights are cut out (1.9.127: a photo mask coloured only their ends).
+   * Only a straight white line at least LONG px long and thin is taken, with its white further along; the speed limit sign and
+   * the check-control triangle still cut it.
+   */
+  var LONG = 110, LINES_AT = [[270, 740, 322, 446], [1190, 1665, 322, 446], [596, 870, 596, 651], [1050, 1420, 596, 651]];
+  function longLines(fl, m, th) {
+    var W = PW;
+    function wh(x, y) { var o = y * W + x; return y >= 0 && y < PH && fl.mn[o] >= th && fl.mx[o] - fl.mn[o] < 70; }
+    function thin(x, y) { return (wh(x, y) || wh(x, y - 1) || wh(x, y + 1)) && !wh(x, y - 9) && !wh(x, y + 9); }
+    LINES_AT.forEach(function (b, bi) {
+      var best = null, x, y, sl, mid = (b[0] + b[1]) / 2;
+      function at(l, X) { return Math.round(l.y + l.sl * 0.01 * (X - mid)); }
+      // a nearly level line: the longest white run along it, thin (dark 9 px above and below)
+      for (sl = -3; sl <= 3; sl++) for (y = b[2] + 10; y < b[3] - 2; y++) {
+        var run = 0, x0 = 0, gap = 0, l = { y: y, sl: sl };
+        for (x = b[0]; x <= b[1] + 4; x++) {
+          var Y = at(l, x);
+          if (x <= b[1] && Y > b[2] && Y < b[3] && thin(x, Y)) { if (!run) x0 = x; run++; gap = 0; }
+          else if (run && ++gap > 3) { if (run >= LONG && (!best || run > best.run)) best = { run: run, y: y, sl: sl, x0: x0, x1: x - gap }; run = 0; gap = 0; }
+        }
+      }
+      if (!best) return;
+      function paint(X, c) {
+        for (var yy = c - 4; yy <= c + 4; yy++) {
+          if (Math.hypot(X - 537, yy - 607) < 58 || Math.hypot(X - 1268, yy - 622) < 32 || yy >= 652) continue;
+          var o = yy * W + X; if (fl.mn[o] >= th * 0.7 && fl.mx[o] - fl.mn[o] < 70) m[o] = 1;
+        }
+      }
+      for (x = b[0]; x <= b[1]; x++) { var c = at(best, x); if (!wh(x, c - 10) && !wh(x, c + 10)) paint(x, c); }     // not a digit, a sign
+      // along the bottom BMW's line steps up towards the middle: followed from each end
+      if (bi > 1) [-1, 1].forEach(function (dir) {
+        var c2 = at(best, dir < 0 ? best.x0 : best.x1), miss = 0;
+        for (var X = dir < 0 ? best.x0 : best.x1; X >= b[0] && X <= b[1] && miss <= 3; X += dir) {
+          var hit = null;
+          [0, -1, 1, -2, 2, -3, 3].forEach(function (d) { if (hit === null && c2 + d > b[2] - 6 && c2 + d < b[3] && thin(X, c2 + d)) hit = c2 + d; });
+          if (hit === null) { miss++; continue; }
+          miss = 0; c2 = hit; paint(X, c2);
+        }
+      });
+    });
   }
   // the middle of each dial's ring on the panel (the same on every dash seen: dash_ref.js, where the ticks and numbers are in too)
   var RINGS = [
     [[718, 48], [583, 62], [459, 74], [336, 99], [233, 162], [151, 236], [107, 295], [89, 343], [93, 391], [123, 453], [185, 542], [254, 620], [288, 641], [500, 645]],
     [[1204, 48], [1351, 60], [1495, 78], [1591, 103], [1666, 158], [1769, 244], [1817, 302], [1831, 343], [1824, 391], [1790, 459], [1731, 549], [1676, 620], [1645, 640], [1275, 643]]];
+  /**
+   * The rings' colour carried EDGE px further out (1.9.127, a 1 Series customer and the owner's X3 M, Dec 25 2026: a pale edge
+   * 5 to 6 px wide, 8 at most, along the outside of BMW's rings, too faint for the mask). Outwards only: inside are the red
+   * zone and the fades' band. Where a ring has no colour (the red zone) none is added. The car does the same to masks made
+   * before (shared/oem_tint.js ringEdge).
+   */
+  var EDGE = 8, edgeCache = null;
+  function edgeCells() {
+    if (edgeCache) return edgeCache;
+    var far = 26, best = {}, out = [];
+    RINGS.forEach(function (R, d) {
+      var cx = d ? 1360 : 560, cy = 350;
+      for (var i = 1; i < R.length - 1; i++) {                            // not the last piece: the line along the bottom
+        var a = R[i - 1], b = R[i], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy), nx = dy / l, ny = -dx / l;
+        if (nx * ((a[0] + b[0]) / 2 - cx) + ny * ((a[1] + b[1]) / 2 - cy) < 0) { nx = -nx; ny = -ny; }
+        for (var y = Math.max(0, (Math.min(a[1], b[1]) - far) >> 1); y <= Math.min(MH - 1, (Math.max(a[1], b[1]) + far) >> 1); y++)
+          for (var x = Math.max(0, (Math.min(a[0], b[0]) - far) >> 1); x <= Math.min(MW - 1, (Math.max(a[0], b[0]) + far) >> 1); x++) {
+            var X = x * 2 + 1, Y = y * 2 + 1, t = Math.max(0, Math.min(1, ((X - a[0]) * dx + (Y - a[1]) * dy) / (l * l)));
+            var ex = X - a[0] - dx * t, ey = Y - a[1] - dy * t, dist = Math.hypot(ex, ey), k = y * MW + x;
+            if (dist > far || ex * nx + ey * ny < -10 || (best[k] && best[k][0] <= dist)) continue;
+            best[k] = [dist, nx, ny];
+          }
+      }
+    });
+    Object.keys(best).forEach(function (k) {
+      var o = +k, x = o % MW, y = (o - x) / MW, from = [];
+      for (var s = 1; s <= EDGE; s++) {
+        var X = Math.round(x - best[k][1] * s / 2), Y = Math.round(y - best[k][2] * s / 2), q = Y * MW + X;
+        if (X >= 0 && X < MW && Y >= 0 && Y < MH && q !== o && from.indexOf(q) < 0) from.push(q);
+      }
+      out.push([o, from]);
+    });
+    edgeCache = out; return out;
+  }
+  function ringEdge(mask) {
+    var src = new Uint8Array(mask);
+    edgeCells().forEach(function (c) { var v = src[c[0]]; for (var i = 0; i < c[1].length; i++) if (src[c[1][i]] > v) v = src[c[1][i]]; mask[c[0]] = v; });
+    return mask;
+  }
   var nearCache = null;
   /** The panel within RING_R px of a ring's middle, 960 x 360. */
   var RING_R = 15;
@@ -684,7 +767,9 @@
       { nums: '0 10 20 40 60 80 120 160', pts: [[390, 586], [286, 558], [204, 457], [160, 338], [249, 225], [368, 141], [527, 107], [699, 94]] }],
     rev: [
       { nums: '0 1 2 3 4 5 6 7 8', pts: [[1491, 580], [1608, 558], [1678, 453], [1724, 341], [1672, 246], [1578, 173], [1465, 129], [1346, 107], [1217, 102]] },
-      { nums: '0 1 2 3 4 5 6 7', pts: [[1553, 567], [1667, 533], [1729, 431], [1733, 320], [1696, 224], [1573, 140], [1440, 107], [1287, 97]] }]
+      { nums: '0 1 2 3 4 5 6 7', pts: [[1553, 567], [1667, 533], [1729, 431], [1733, 320], [1696, 224], [1573, 140], [1440, 107], [1287, 97]] },
+      // a 1 Series and a 530e in Sport (Dec 25 2026): their 0 is further out than the 340i's
+      { nums: '0 1 2 3 4 5 6 7', pts: [[1528, 597], [1646, 560], [1719, 451], [1768, 335], [1677, 217], [1545, 137], [1377, 102], [1199, 88]] }]
   };
   /**
    * The dial layout (PRESETS) this photo's dial has: the one with a number on (nearly) every place, each place moved onto the
@@ -745,7 +830,7 @@
   }
 
   var api = { PW: PW, PH: PH, MW: MW, MH: MH, SPEED_MID: SPEED_MID, REV_MID: REV_MID, hoodY: hoodY, homography: homography, toPhoto: toPhoto,
-    map: map, outline: outline, guessCorners: guessCorners, flatten: flatten, makeMask: makeMask, numberBoxes: numberBoxes, PAD: PAD, whiteLevel: whiteLevel,
+    map: map, outline: outline, guessCorners: guessCorners, flatten: flatten, makeMask: makeMask, numberBoxes: numberBoxes, PAD: PAD, ringEdge: ringEdge, longLines: longLines, whiteLevel: whiteLevel,
     numberMarks: numberMarks, snapTap: snapTap, presetDial: presetDial, snap: snap, shapeGuess: shapeGuess, blueAsWhite: blueAsWhite, blueLines: blueLines, fitScore: fitScore, dialPath: dialPath, preview: preview, hueRgb: hueRgb, cutOut: cutOut };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DashMask = api;
 })(this);

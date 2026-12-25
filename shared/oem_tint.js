@@ -220,10 +220,54 @@ function styleMapPixels() {
     return styleMapPx;
 }
 
+// the middle of each dial's ring on the panel (docs/phone/dashmask.js RINGS: the same on every dash seen)
+const MASK_RINGS = [
+  [[718, 48], [583, 62], [459, 74], [336, 99], [233, 162], [151, 236], [107, 295], [89, 343], [93, 391], [123, 453], [185, 542], [254, 620], [288, 641], [500, 645]],
+  [[1204, 48], [1351, 60], [1495, 78], [1591, 103], [1666, 158], [1769, 244], [1817, 302], [1831, 343], [1824, 391], [1790, 459], [1731, 549], [1676, 620], [1645, 640], [1275, 643]]];
+/**
+ * The rings' colour carried EDGE px further out (1.9.127, a 1 Series customer and the owner's X3 M, Dec 25 2026: a pale edge
+ * 5 to 6 px wide, 8 at most, along the outside of BMK.W's rings, too faint for the mask). Outwards only: inside are the red
+ * zone and the fades' band. Where a ring has no colour (the red zone) none is added. The phone page does the same to the
+ * masks it makes (docs/phone/dashmask.js ringEdge; `edge` in what it sends).
+ */
+const EDGE = 8; let edgeCache = null;
+function edgeCells() {
+  if (edgeCache) return edgeCache;
+  var far = 26, best = {}, out = [];
+  MASK_RINGS.forEach(function (R, d) {
+    var cx = d ? 1360 : 560, cy = 350;
+    for (var i = 1; i < R.length - 1; i++) {                            // not the last piece: the line along the bottom
+      var a = R[i - 1], b = R[i], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy), nx = dy / l, ny = -dx / l;
+      if (nx * ((a[0] + b[0]) / 2 - cx) + ny * ((a[1] + b[1]) / 2 - cy) < 0) { nx = -nx; ny = -ny; }
+      for (var y = Math.max(0, (Math.min(a[1], b[1]) - far) >> 1); y <= Math.min(MK.H - 1, (Math.max(a[1], b[1]) + far) >> 1); y++)
+        for (var x = Math.max(0, (Math.min(a[0], b[0]) - far) >> 1); x <= Math.min(MK.W - 1, (Math.max(a[0], b[0]) + far) >> 1); x++) {
+          var X = x * 2 + 1, Y = y * 2 + 1, t = Math.max(0, Math.min(1, ((X - a[0]) * dx + (Y - a[1]) * dy) / (l * l)));
+          var ex = X - a[0] - dx * t, ey = Y - a[1] - dy * t, dist = Math.hypot(ex, ey), k = y * MK.W + x;
+          if (dist > far || ex * nx + ey * ny < -10 || (best[k] && best[k][0] <= dist)) continue;
+          best[k] = [dist, nx, ny];
+        }
+    }
+  });
+  Object.keys(best).forEach(function (k) {
+    var o = +k, x = o % MK.W, y = (o - x) / MK.W, from = [];
+    for (var s = 1; s <= EDGE; s++) {
+      var X = Math.round(x - best[k][1] * s / 2), Y = Math.round(y - best[k][2] * s / 2), q = Y * MK.W + X;
+      if (X >= 0 && X < MK.W && Y >= 0 && Y < MK.H && q !== o && from.indexOf(q) < 0) from.push(q);
+    }
+    out.push([o, from]);
+  });
+  edgeCache = out; return out;
+}
+function ringEdge(mask) {
+  var src = new Uint8Array(mask);
+  edgeCells().forEach(function (c) { var v = src[c[0]]; for (var i = 0; i < c[1].length; i++) if (src[c[1][i]] > v) v = src[c[1][i]]; mask[c[0]] = v; });
+  return mask;
+}
+
 /** The mask's pixels, unpacked once. */
 let maskPx = null;
 function maskPixels() {
-    if (!maskPx) maskPx = require('zlib').inflateSync(Buffer.from(MK.MASK, 'base64'));
+    if (!maskPx) maskPx = ringEdge(require('zlib').inflateSync(Buffer.from(MK.MASK, 'base64')));
     return maskPx;
 }
 
@@ -357,7 +401,7 @@ class OemTint {
             this.c.pixels(this.mask, null, cu ? cu.mask : maskPixels());
             if (this.lmask && this.lineRef) this.c.pixels(this.lmask, null, cu && cu.line || Buffer.alloc(MK.W * MK.H));
             this._values(true);
-            this.log.info('bmw colour: ' + (cu ? 'the owner\'s own mask now' + (cu.line ? ', with BMW\'s blue rings in the colour' : '') : 'the standard mask now'));
+            this.log.info('bmw colour: ' + (cu ? 'the owner\'s own mask now' + (cu.name || '') + (cu.line ? ', with BMW\'s blue rings in the colour' : '') : 'the standard mask now'));
         }
         if (h !== this.hue) {
             this.hue = h;
@@ -418,4 +462,4 @@ class OemTint {
     }
 }
 
-module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, TINT_LINE_FS, TINT_STYLE_LINE_FS, LINE_FS, BAND_FS, fadeColours, needleAt, numberBoxes, between, maskPixels, styleMapPixels };
+module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, TINT_LINE_FS, TINT_STYLE_LINE_FS, LINE_FS, BAND_FS, fadeColours, needleAt, numberBoxes, between, maskPixels, ringEdge, styleMapPixels };

@@ -338,7 +338,7 @@ const { OemTint, hueRgb, PRESETS: OEM_PRESETS } = optional('./oem_tint');
 // the collector after each theme built and past 120 MB (mem_tidy.js: the car stops the app past 192 MB); one per process
 const { MemTidy } = optional('./mem_tidy');
 let memTidy = null;
-const { TintCustom } = optional('./oem_tint_custom');
+const { TintCustom, maskSlot } = optional('./oem_tint_custom');
 const { OemMenu } = optional('./oem_menu');
 const { OemAside } = optional('./oem_aside');
 const { OemModes, slotOf: oemSlotOf } = optional('./oem_modes');
@@ -899,8 +899,8 @@ class HudApp {
         this.tint = this.target === 'panel' && OemTint && ctx.settings.item('oemTint') ? new OemTint({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
             // a plug-in hybrid's dash changes with the drive mode: Hybrid's and Electric's own masks (Dec 24 2026)
-            custom: () => this.tintCustom && this.tintCustom.get(this.drivePhev),
-            customVersion: () => this.tintCustom ? this.tintCustom.version(this.drivePhev) : 0,
+            custom: () => this.tintCustom && this.tintCustom.get(maskSlot(this.driveMode, this.drivePhev)),
+            customVersion: () => this.tintCustom ? this.tintCustom.version(maskSlot(this.driveMode, this.drivePhev)) : 0,
             hasLine: () => !!this.tintCustom && this.tintCustom.hasLine(),
             // the M fade style alone (no colour picked) draws on BMW's white: 360
             hue: () => { const v = this._oemVal('oemTint'); return isNum(v) && v >= 0 ? v : this._oemStyle() !== 'plain' ? 360 : -1; },
@@ -917,7 +917,7 @@ class HudApp {
                 const rpm = isNum(this.rpmF) ? this.rpmF : rpmRaw;
                 const fuel = this._raw('fuel'), oil = this._raw('oil');
                 // the owner's own dash: its speedo's top number (in the car's units) and its rev counter's (thousands)
-                const cu = this.tintCustom && this.tintCustom.get(this.drivePhev), sTop = cu ? cu.speedTop : (us ? 200 : 300), rTop = cu ? cu.revTop * 1000 : 8000;
+                const cu = this.tintCustom && this.tintCustom.get(maskSlot(this.driveMode, this.drivePhev)), sTop = cu ? cu.speedTop : (us ? 200 : 300), rTop = cu ? cu.revTop * 1000 : 8000;
                 return [isNum(kmh) ? (us ? kmh * 0.621371 : kmh) / sTop : 0, isNum(rpm) ? rpm / rTop : 0, red / rTop,
                     isNum(fuel) ? fuel / 100 : -1, isNum(oil) ? (oil - 50) / 100 : -1];
             },
@@ -3221,7 +3221,7 @@ class HudApp {
         }
         this.log.info('drive mode ' + MODE_NAME[m] + (variant ? ' ' + variant : '') + (phev ? ' (' + phev + ')' : '') + ' (' + raw + ')');
         this.driveMode = m; this.driveVariant = variant; this.drivePhev = phev;
-        if (this.tint && this.oemModes && this.oemModes.any()) this._guard('bmw colour', () => this.tint.sync());      // the mode's own colours at once
+        if (this.tint) this._guard('bmw colour', () => this.tint.sync());      // the mode's own colours and mask at once
         try { fs.writeFileSync(this.modeFile, JSON.stringify({ mode: m, variant: variant || null, phev: phev || null })); } catch (e) { /* read-only: no memory */ }
         // the theme follows once the mode has held MODE_HOLD_MS, so stepping through the modes doesn't flick through themes
         clearTimeout(this.modeT);
