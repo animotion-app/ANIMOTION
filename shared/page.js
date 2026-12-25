@@ -163,8 +163,9 @@ class Page {
      * The categories (cfg.look.cats: [{ id, name, themes }], the first without themes = all of them) as chips after the
      * heading at (x, y's baseline); a tap shows only that category's cards. Returns where they end.
      */
-    catChips(cv, x, y) {
-        const cats = this.cfg.look.cats || [];
+    catChips(cv, x, y, designs) {
+        // the Screens tab (`designs`): not a category with no design of its own (Hybrid)
+        const cats = (this.cfg.look.cats || []).filter((c) => !designs || !c.themes || designs.some((d) => d.cat === c.id || (d.theme && c.themes.indexOf(d.theme) >= 0)));
         if (!cats.length) return x;
         if (!cats.some((c) => c.id === this.lookCat)) this.lookCat = cats[0].id;
         cats.forEach((c) => { x += miniChip(cv, x, FILTER_Y, c.name, c.id === this.lookCat, () => { this.lookCat = c.id; this.kick(); }, 'cat:' + c.id, true) + 10; });
@@ -425,7 +426,7 @@ class Page {
         if (!sc) return;
         const cur = sc.current(), info = sc.info(cur);
         label(cv, CX, 70, 'Now showing');
-        this.catChips(cv, CX + 140, 70);
+        this.catChips(cv, CX + 140, 70, sc.designs);
         const pw = 523, ph = 196, px = CX, py = 82;
         swatch(cv, info, px, py, pw, ph, 34, true);
         cv.target(px, py, pw, ph, () => sc.show(), 'screens:big', 16);

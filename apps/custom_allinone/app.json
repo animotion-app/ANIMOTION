@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "The next generation of custom clusters, HUDs and screens, all at your fingertips. ANIMOTION brings your BMW to life with animated themes that move with the car: speed, revs, gear, drive mode and your music, all live. Pick a world for your cluster: Mario's haunted night sky, Beerus in deep space, Batman's city with a billowing cape, SpiderMan swinging over a sunset skyline, the Joker's neon city under helicopter searchlights, or the Game Boi consoles. Your head-up display matches it in one tap, and the centre screen gets a full-screen design to go with it. Switch to Sport and the themes change with you, with night falling, lights blazing and rev bars appearing. Send your own picture or video from your phone, follow the lyrics of the song playing on your HUD, and open Waze right inside your theme with the BC button. One app. Every screen. Your style.",
-  "version": "1.9.128",
+  "version": "1.9.129",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -83,6 +83,8 @@
     "g5_screen.js",
     "g5dash.js",
     "aotdash.js",
+    "wldash.js",
+    "hybrid.js",
     "showcase_screen.js",
     "cluster_fx.js",
     "weather.js",
@@ -122,7 +124,13 @@
       ]
     },
     "de.bmw.infotainment.KombiIF": {
-      "statusRangeTankStatus": "rs"
+      "statusRangeTankStatus": "rs",
+      "displayRangeElectricVehicle": "rs"
+    },
+    "de.bmw.infotainment.drivingexcitement.Efficiencytainment2": {
+      "statusPowerRelativHybrid": "rs",
+      "statusChargeOfBatteryHybrid": "rs",
+      "_optional": "a plug-in hybrid's electric motor (driving, charging) and battery, for the Wasteland theme (shared/hybrid.js)"
     },
     "de.bmw.infotainment.vehicle.Vehicle": {
       "statusNewCurrentUnitsStatusExt": "rs",
@@ -283,6 +291,10 @@
         [
           "aot",
           "Attack on Titan"
+        ],
+        [
+          "wl",
+          "Wasteland"
         ]
       ]
     },
@@ -359,6 +371,10 @@
         [
           "aot",
           "Attack on Titan"
+        ],
+        [
+          "wl",
+          "Wasteland"
         ]
       ]
     },
@@ -423,6 +439,10 @@
         [
           "aot",
           "Attack on Titan"
+        ],
+        [
+          "wl",
+          "Wasteland"
         ]
       ]
     },
@@ -487,6 +507,156 @@
         [
           "aot",
           "Attack on Titan"
+        ],
+        [
+          "wl",
+          "Wasteland"
+        ]
+      ]
+    },
+    {
+      "key": "inHybrid",
+      "label": "In Hybrid",
+      "type": "choice",
+      "default": "same",
+      "pageOnly": true,
+      "options": [
+        [
+          "same",
+          "Same as the drive mode"
+        ],
+        [
+          "off",
+          "Off (BMW's own cluster)"
+        ],
+        [
+          "mario",
+          "Mario"
+        ],
+        [
+          "gb",
+          "Game Boi Pikachu"
+        ],
+        [
+          "gbc",
+          "Game Boi Charizard"
+        ],
+        [
+          "gbb",
+          "Game Boi Goku"
+        ],
+        [
+          "gbk",
+          "Game Boi Batman"
+        ],
+        [
+          "gbs",
+          "Game Boi Doctor Strange"
+        ],
+        [
+          "bs",
+          "Beerus Space"
+        ],
+        [
+          "city",
+          "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
+        ],
+        [
+          "dark",
+          "Joker"
+        ],
+        [
+          "nt",
+          "One Piece Luffy"
+        ],
+        [
+          "g5",
+          "One Piece Gear 5"
+        ],
+        [
+          "aot",
+          "Attack on Titan"
+        ],
+        [
+          "wl",
+          "Wasteland"
+        ]
+      ]
+    },
+    {
+      "key": "inElectric",
+      "label": "In Electric",
+      "type": "choice",
+      "default": "same",
+      "pageOnly": true,
+      "options": [
+        [
+          "same",
+          "Same as the drive mode"
+        ],
+        [
+          "off",
+          "Off (BMW's own cluster)"
+        ],
+        [
+          "mario",
+          "Mario"
+        ],
+        [
+          "gb",
+          "Game Boi Pikachu"
+        ],
+        [
+          "gbc",
+          "Game Boi Charizard"
+        ],
+        [
+          "gbb",
+          "Game Boi Goku"
+        ],
+        [
+          "gbk",
+          "Game Boi Batman"
+        ],
+        [
+          "gbs",
+          "Game Boi Doctor Strange"
+        ],
+        [
+          "bs",
+          "Beerus Space"
+        ],
+        [
+          "city",
+          "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
+        ],
+        [
+          "dark",
+          "Joker"
+        ],
+        [
+          "nt",
+          "One Piece Luffy"
+        ],
+        [
+          "g5",
+          "One Piece Gear 5"
+        ],
+        [
+          "aot",
+          "Attack on Titan"
+        ],
+        [
+          "wl",
+          "Wasteland"
         ]
       ]
     },

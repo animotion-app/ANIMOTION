@@ -334,6 +334,11 @@ THEMES.g5 = Object.assign({}, THEMES.rs, { name: 'One Piece Gear 5', fg: [255, 2
 THEMES.aot = Object.assign({}, THEMES.rs, { name: 'Attack on Titan', fg: [248, 236, 214, 255], dim: [200, 170, 140, 220], label: [255, 190, 104, 255],
     aotInk: [248, 238, 218, 255], aotAmber: [255, 190, 104, 255], aotRim: [20, 10, 6, 255], aotRing: [255, 140, 60, 255],
     hot: [255, 70, 50, 255], glow: 0 });
+// Wasteland (layout wl), the plug-in hybrids' theme: white numbers with a dark rim, the words in the plain's green (Sport: ember)
+THEMES.wl = Object.assign({}, THEMES.rs, { name: 'Wasteland', fg: [244, 252, 242, 255], dim: [176, 206, 176, 230], label: [150, 236, 128, 255],
+    wlInk: [246, 252, 244, 255], wlRim: [4, 14, 6, 255], wlSoft: [196, 220, 194, 255], wlAcc: [154, 244, 122, 255],
+    wlInkS: [255, 246, 238, 255], wlRimS: [18, 6, 3, 255], wlSoftS: [232, 204, 188, 255], wlAccS: [255, 150, 84, 255], wlRing: [140, 236, 104, 255], wlRingS: [255, 130, 60, 255],
+    hot: [255, 70, 50, 255], glow: 0 });
 // One Piece Luffy (layout nt, was Night Tree): the numbers in dark ink on the lantern paper (as the kanji on the owner's lantern); ntSpot the
 // Waze window's warm lantern light round it
 THEMES.nt = Object.assign({}, THEMES.rs, { name: 'One Piece Luffy', fg: [34, 10, 4, 240], dim: [60, 24, 10, 220], label: [34, 10, 4, 240],

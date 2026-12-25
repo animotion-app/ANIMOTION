@@ -134,12 +134,17 @@ setInterval(() => {
     hu.feed('de.bmw.infotainment.drivingexcitement.FES', 'statusActualValueTorque2', { actualValueTorqueCrankshaft: raw('torque', num('torque', 0)) });
     hu.feed('de.bmw.infotainment.drivingexcitement.FES', 'statusSwitchDriveDynamicSport2', { displayBoostPressure: raw('boost', Math.max(0, num('boost', 0))) });
     hu.feed('de.bmw.infotainment.KombiIF', 'statusRangeTankStatus', { fluidLevelFuelTank: Math.round(num('fuelL', 40)), range: Math.round(num('range', 450)) });
+    // a plug-in hybrid, only when the POST carries them: `eRange` (the car's unit), `ePower` / `eCharge` (0..100), `eSoc` (%, 255 none)
+    if (typeof v.eRange === 'number') hu.feed('de.bmw.infotainment.KombiIF', 'displayRangeElectricVehicle', { displayRangeElectricVehicle: v.eRange, displayRangeMaximum: 60 });
+    const E2 = 'de.bmw.infotainment.drivingexcitement.Efficiencytainment2';
+    if (typeof v.ePower === 'number' || typeof v.eCharge === 'number') hu.feed(E2, 'statusPowerRelativHybrid', { displayActualValuePowerRelativeDrivingElectric: num('ePower', 0), displayActualValuePowerRelativeRecuperation: num('eCharge', 0) });
+    if (typeof v.eSoc === 'number') hu.feed(E2, 'statusChargeOfBatteryHybrid', { displayChargingConditionHighVoltageStorage: v.eSoc });
     // BMW's vehicle state (the switch-off guard, shared/vehicle_state.js), only when the POST carries `condition`
     // (a number such as 10, 12, 5, or a name such as 'FAHREN'): without it the app sees no state, as on an older car
     if (manual.condition !== undefined && manual.condition !== null) hu.feed('de.bmw.infrastructure.VehicleCondition', 'VehicleCondition', { statusConditionVehicle: manual.condition });
     hu.feed('de.bmw.infrastructure.EnvironmentalInformation', 'ExteriorTemperature', { temperatureExterior: Math.round((num('ambient', 22) + 40) / 0.5) });
     // the car's display units (bar, C), so the tyre values below read as 0.1 bar and C + 40; the shifter programme from `program` (S / M)
-    hu.feed('de.bmw.infotainment.vehicle.Vehicle', 'statusNewCurrentUnitsStatusExt', { unitOfMeasurementAirPressure: 1, unitOfMeasurementTemperature: 1 });
+    hu.feed('de.bmw.infotainment.vehicle.Vehicle', 'statusNewCurrentUnitsStatusExt', { unitOfMeasurementAirPressure: 1, unitOfMeasurementTemperature: 1, unitOfMeasurementSpeedometerDigital: manual.miles ? 2 : 1 });
     // an M car's M Setup engine mode (issue #8), only when the POST carries `mEngine` (1 / 'KOMFORT', 2 / 'SPORT', 3 / 'SPORT_PLUS')
     if (manual.mEngine !== undefined && manual.mEngine !== null) hu.feed('de.bmw.infotainment.misc.MDrive', 'controlDisplayMSystems', { controlDisplayEngineMode: manual.mEngine });
     hu.feed('de.bmw.infotainment.misc.MDrive', 'dataDisplayGearbox', { displayProgramGearbox: manual.program === 'S' ? 'S_MINUS_PROGRAMM' : manual.program === 'M' ? 'M_MINUS_PROGRAMM' : 'D_PROGRAMM' });

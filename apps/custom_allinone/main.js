@@ -32,7 +32,7 @@ const ActivatePage = require('./activate_page');
 const { Screens } = require('./screens_tab');
 
 // the theme categories: chips on the Themes and HUD layouts tabs (page.js catChips); BMW's own shows in every one
-const CATS = [{ id: 'all', name: 'All' }, { id: 'anime', name: 'Anime', themes: ['bs', 'nt', 'g5'] }, { id: 'gameboi', name: 'Game Boi', themes: ['gb', 'gbc', 'gbb', 'gbk', 'gbs'] }, { id: 'games', name: 'Games', themes: ['mario'] }, { id: 'heroes', name: 'Heroes', themes: ['city', 'spider', 'gbk', 'gbs'] }, { id: 'villains', name: 'Villains', themes: ['dark'] }];
+const CATS = [{ id: 'all', name: 'All' }, { id: 'hybrid', name: 'Hybrid', themes: ['wl'] }, { id: 'anime', name: 'Anime', themes: ['bs', 'nt', 'g5'] }, { id: 'gameboi', name: 'Game Boi', themes: ['gb', 'gbc', 'gbb', 'gbk', 'gbs'] }, { id: 'games', name: 'Games', themes: ['mario'] }, { id: 'heroes', name: 'Heroes', themes: ['city', 'spider', 'gbk', 'gbs'] }, { id: 'villains', name: 'Villains', themes: ['dark'] }];
 
 /** The HUD's copy of the engine and page modules, reading hudw.pack. */
 function hudModules() {
@@ -102,7 +102,8 @@ function lockPage() {
 const licensed = (ctx) => getLicence(ctx).state !== 'need';
 
 // settings taken out on Dec 8 2026 (no longer used here): a value saved before is dropped, so it can't still act
-const GONE = ['inHybrid', 'inElectric', 'buttonTest', 'pressureUnits', 'powerUnits', 'shiftCue', 'smartTemps', 'showBoost', 'cameraNotch',
+// (inHybrid and inElectric are back since Dec 25 2026: the plug-in hybrids' own theme choices)
+const GONE = ['buttonTest', 'pressureUnits', 'powerUnits', 'shiftCue', 'smartTemps', 'showBoost', 'cameraNotch',
     'warnOil', 'warnCoolant', 'warnBoost', 'gFlipLat', 'gFlipLong', 'gRange', 'gTrail', 'badge', 'badgeBMW', 'scColor', 'bsClock',
     'hud_showClock', 'hud_showOil', 'hud_showCoolant', 'hud_showBoost',
     'holiday'];      // Holiday editions: off the Settings tab (the owner, Dec 9 2026), so a saved choice goes back to Off
@@ -190,7 +191,7 @@ mgu.run({
 function openPage(ctx, e, host) {
     const page = new Page(ctx, e.cluster, {
         title: ctx.spec.title, what: 'cluster', host: host || undefined,
-        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', gbk: 'handheld · black · bats', gbs: 'handheld · magic · portal in Sport', bs: 'space · purple fire in Sport', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport', dark: 'neon city · searchlights', nt: 'moonlit shore · lantern gauges · leaves on mode change', g5: 'sunset at Enies Lobby · Gear 5 in Sport Plus' } },
+        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { wl: 'plug-in hybrids · battery · eDrive', mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', gbk: 'handheld · black · bats', gbs: 'handheld · magic · portal in Sport', bs: 'space · purple fire in Sport', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport', dark: 'neon city · searchlights', nt: 'moonlit shore · lantern gauges · leaves on mode change', g5: 'sunset at Enies Lobby · Gear 5 in Sport Plus' } },
         tabs: ['look', 'hud', 'screens', 'bmw', 'map', 'phone', 'settings'],
         settings: ['screenTest', 'units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'oemStyle', 'oemPreset', 'oemFadeA', 'oemFadeB', 'oemList', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'slowBg', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'demo', 'memCheck', 'wazePark'],
         // the Settings tab's filters (page.js settingsTab); the HUD's settings are here too (its page has no Settings tab)
@@ -208,7 +209,7 @@ function openPage(ctx, e, host) {
     // the HUD's page: drawn by the cluster page's loop while open; its Cluster tab goes back
     const hudPage = e.hud ? new H.Page(Object.assign(Object.create(ctx), { settings: e.hctx.settings }), e.hud, {
         title: ctx.spec.title, what: 'HUD', host: page,
-        look: { name: 'HUD layouts', style: 'cards', cats: CATS, tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', gbb: 'silver · rpm bar in Sport', gbk: 'yellow · rpm bar in Sport', gbs: 'gold · violet in Sport', bs: 'space · rpm bar in Sport', city: 'emblem · speed and gear', spider: 'spider logo · speed and gear', dark: 'Joker card · speed and gear', nt: 'paper lantern · lantern revs in Sport', g5: 'setting sun · Gear 5 clouds in Sport Plus', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
+        look: { name: 'HUD layouts', style: 'cards', cats: CATS.filter((c) => c.id !== 'hybrid'), tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', gbb: 'silver · rpm bar in Sport', gbk: 'yellow · rpm bar in Sport', gbs: 'gold · violet in Sport', bs: 'space · rpm bar in Sport', city: 'emblem · speed and gear', spider: 'spider logo · speed and gear', dark: 'Joker card · speed and gear', nt: 'paper lantern · lantern revs in Sport', g5: 'setting sun · Gear 5 clouds in Sport Plus', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
         tabs: ['cluster', 'look', 'position', 'colours', 'phone'],     // its settings: the app's Settings tab, HUD
         settings: ['on', 'follow', 'gbkBats', 'wazeShow', 'wazeOnHud', 'navDirections', 'lyricShift'],
         modeCheck: ['HMI', 'MDrive', 'Sport2'],
