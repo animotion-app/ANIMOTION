@@ -5,10 +5,10 @@
   "packWaste": 3,
   "mapWin": {
     "rect": [
-      700,
-      200,
-      500,
-      392
+      540,
+      118,
+      840,
+      524
     ],
     "conn": 0,
     "shift": 0,
@@ -20,6 +20,7 @@
     "centre": true
   },
   "menu": true,
+  "mapAuto": true,
   "badgeSlot": [
     860,
     145,

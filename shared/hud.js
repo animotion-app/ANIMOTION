@@ -429,6 +429,8 @@ function msgShader(fs, lx, ly, w, h) {
 function winShader(fs, lx, ly, w, h, glow, style) {
     const re = /void\s+main\s*\(\s*(?:void)?\s*\)/;
     if (!re.test(fs) || !/varying\s+(?:highp\s+|mediump\s+)?vec2\s+v_uv\s*;/.test(fs) || /wz_main/.test(fs)) return null;
+    // a theme that draws its own window (it declares u_wzw itself: M Hybrid, BMW's map between its panels): as it is
+    if (/uniform\s+vec4\s+u_wzw\s*;/.test(fs)) return fs;
     return fs.replace(re, 'void wz_main()') + '\nuniform vec4 u_wzw;\nuniform vec4 u_wzc;\nvoid main() {\n    wz_main();\n' +
         '    if (u_wzw.z > 0.5) {\n' +
         '        vec2 wzp = v_uv * vec2(' + glf(w) + ', ' + glf(h) + ') + vec2(' + glf(lx) + ', ' + glf(ly) + ');\n' +
@@ -2004,14 +2006,15 @@ class HudApp {
     }
 
     /** The Waze map is wanted: "Show Waze map inside the theme" on, or the Waze view up (a BC press). */
-    _mapWanted() { return this.ctx.settings.get('mapInTheme') === true || this.wazeView === true; }
+    // M Hybrid ("mapAuto" layouts): Waze in the middle by itself, as BMW's map on the owner's dash, until BC shuts it (wazeShut)
+    _mapWanted() { return this.ctx.settings.get('mapInTheme') === true || this.wazeView === true || (this.mapAuto === true && this.wazeShut !== true); }
 
     /** A "mapWin" theme opens its window (Game Boi: the console widens first): the BC button opened it, or "Show Waze map
      *  inside the theme" is on and Maps on cluster has a map to show. */
     _mapGoal() {
         if (this.wazeView === true) return true;
         const st = this.waze && this.waze.st;
-        return this.ctx.settings.get('mapInTheme') === true && !!st && /^(showing|starting|frozen)$/.test(st.state);
+        return (this.ctx.settings.get('mapInTheme') === true || (this.mapAuto === true && this.wazeShut !== true)) && !!st && /^(showing|starting|frozen)$/.test(st.state);
     }
 
     /**
@@ -3243,8 +3246,8 @@ class HudApp {
         Object.keys(goal).forEach((k) => { const c = e[k]; e[k] = first || Math.abs(goal[k] - c) < 0.0008 ? goal[k] : c + (goal[k] - c) * (1 - Math.exp(-dt / T[k])); });
         e.at = now; x.mh = e;
         const [red, orange] = this._redMarks(8000), n = (q) => Math.round(q * 1000) / 1000;
-        [['u_ns', this._mhNeedle('speed', e.sp, 30)], ['u_nr', this._mhNeedle('rev', e.rv, 22)], ['u_nf', this._mhNeedle('fuel', e.fu, 20, 36)],
-            ['u_nb', this._mhNeedle('batt', e.bt, 20, 36)], ['u_mh', [n(e.pw), n(e.dv), n(red), n(orange)]], ['u_mg', [o.car ? 1 : 0, us ? 0 : 1, 0, 0]]].concat(this._mhTint()).forEach((u) => {
+        [['u_ns', this._mhNeedle('speed', e.sp, 30)], ['u_nr', this._mhNeedle('rev', e.rv, 22)], ['u_nf', this._mhNeedle('fuel', e.fu, 24, 46)],
+            ['u_nb', this._mhNeedle('batt', e.bt, 24, 46)], ['u_mh', [n(e.pw), n(e.dv), n(red), n(orange)]], ['u_mg', [o.car ? 1 : 0, us ? 0 : 1, this._mhShow().menu ? 1 : 0, 0]]].concat(this._mhTint()).forEach((u) => {
             const k = u[1].join('|');
             if (!first && x['mh' + u[0]] === k) return;
             x['mh' + u[0]] = k;
@@ -3513,7 +3516,11 @@ class HudApp {
     _bcWaze() {
         if (this.ctx.settings.item('bcThemes') && this.setting('bcThemes') === false) return;
         if (!this.waze) { this.log.info('BC button: no Waze here'); return; }
-        this.wazeView = this.wazeView !== true;
+        if (this.mapAuto === true) {
+            // the window opened by itself: BC shuts it (until the next theme or start), and opens it again
+            const open = this._mapGoal();
+            this.wazeShut = open; this.wazeView = !open;
+        } else this.wazeView = this.wazeView !== true;
         this.log.info('BC button: Waze window ' + (this.wazeView ? 'open' : 'closed') + (this.mapLayout ? '' : ' (this theme has no window)'));
         if (this.screen && this.screen.yielded) this.screen.release();
         this._wazeWant();
@@ -4387,6 +4394,9 @@ class HudApp {
         this.mapWinCfg = this.target === 'panel' && layout.mapWin && Array.isArray(layout.mapWin.rect) ? layout.mapWin : null;
         this.mapMoversList = null; this.mapWinSent = null; this.mapShift = undefined;
         this.mapLayout = !!this.mapWinCfg || layout.widgets.some((w) => w.holeWhen === 'mapUp');
+        const auto = layout.mapAuto === true;
+        if (auto !== this.mapAuto) this.wazeShut = false;       // a new theme with the map by itself: it opens again
+        this.mapAuto = auto;
         this.mapRect = this.mapLayout ? this._mapHostRect(layout) : null;
         this.parkRect = this.target === 'panel' ? this._parkRect(layout) : null;
         // "mapLive" holds only while nothing else changes with the map (a widget toggled on mapUp needs the rebuild); a

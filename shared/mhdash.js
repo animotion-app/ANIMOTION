@@ -17,13 +17,15 @@
  * scale value, 1650..1814 at a quarter size where each pixel is along its scale | the default numbers' zone | the others'. Uniforms: u_ctex, u_clock (s), u_cm, u_cb (as every
  * sky; unused but kept), u_ns / u_nr / u_nf / u_nb the needles (the speed's, the right dial's, the fuel's, the battery's or
  * oil's: ring x, y, end x, y on the panel), u_mh (the right dial a power meter 0..1, its needle charging 0 / driving 1, the
- * rev scale's red from 0..1, yellow from 0..1), u_mg (the right gauge the battery 0 / 1, km/h 0 / 1, -, -), u_ta / u_tb / u_tc
+ * rev scale's red from 0..1, yellow from 0..1), u_mg (the right gauge the battery 0 / 1, km/h 0 / 1, the right-hand menu showing a page 0 / 1, -), u_ta / u_tb / u_tc
  * BMW colour (rgb; u_ta.w: 0 one colour, 1 a fade of two, 2 of three; white is BMW's own). No loops.
  */
 const LW = 1920, LH = 660, AT_H = 1815;
 const ALT = require('./mh_geo').alt;                     // where the other numbers were moved to in the atlas (tools/bake_mh_art.py)
-const MAP_RECT = [700, 200, 500, 392];                     // the Waze window: the middle, between the panels' chevrons, clear of the right-hand menu and of BADGE
-const BADGE = [860, 145, 210, 48];                         // where BMW's model badge sits on the owner's dash (his photo): left empty, nothing of ours drawn there
+const MAP_RECT = [540, 118, 840, 524];                     // the Waze map as BMW's on the owner's dash: the whole middle, the panels over its sides,
+                                                           // its top and foot fading into the black (WZ_FEATHER px); the big speed and the gear over it
+const BADGE = [860, 145, 210, 48];
+const WZ_FEATHER = 44;                         // where BMW's model badge sits on the owner's dash (his photo): left empty, nothing of ours drawn there
 
 const f = (n) => (+n).toFixed(4);
 
@@ -32,6 +34,7 @@ const SKY_FS = [
     'uniform sampler2D u_ctex;', 'uniform float u_clock;', 'uniform vec4 u_cm;', 'uniform vec4 u_cb;',
     'uniform vec4 u_ns;', 'uniform vec4 u_nr;', 'uniform vec4 u_nf;', 'uniform vec4 u_nb;', 'uniform vec4 u_mh;', 'uniform vec4 u_mg;',
     'uniform vec4 u_ta;', 'uniform vec4 u_tb;', 'uniform vec4 u_tc;',
+    'uniform vec4 u_wzw;', 'uniform vec4 u_wzc;',
     'varying vec2 v_uv;',
     'float tx(vec2 q) { return texture2D(u_ctex, q / vec2(' + f(LW) + ', ' + f(AT_H) + ')).r; }',
     // the half-size tiles (rows 1320..1649) and the quarter-size ones (rows 1650..1814): tile x0, the point p on the panel
@@ -62,6 +65,7 @@ const SKY_FS = [
     '    bool right = p.x > 960.0;',
     '    float pw = right ? u_mh.x : 0.0;',
     '    vec3 hot = mix(RED, mix(BLUE, vec3(0.55, 0.85, 1.0), u_mh.y), pw);',
+    // (the small gauges' marks: the empty / cold end is the low one on the panel, the hot end the high one)
     // the panels: BMW's grey with fine rows and dots, a touch lighter towards the middle
     '    vec3 col = vec3(0.0);',
     '    if (pan > 0.002) {',
@@ -78,7 +82,9 @@ const SKY_FS = [
     '        col = mix(col, hot * (0.55 + 0.45 * grid), clamp(gl, 0.0, 1.0) * pan);',
     '    }',
     // the lines and the rings' glow
-    '    col = max(col, WHITE * tint * max(ln, nums));',
+    // the line under the gear goes with the gear letter while the right-hand menu shows a page (BMW's page is there)
+    '    float under = u_mg.z * step(1328.0, p.x) * step(p.x, 1652.0) * step(399.0, p.y) * step(p.y, 422.0);',
+    '    col = max(col, WHITE * tint * max(ln * (1.0 - under), nums));',
     // the coloured marks: red and yellow dashes outside the rev scale from the redline (not on the power meter); the small
     // gauges' red zones at their empty ends
     '    if (band > 0.002) {',
@@ -86,7 +92,8 @@ const SKY_FS = [
     '        if (p.y < 220.0 && right) {',
     '            float dash = step(fract(fv * 24.0), 0.80) * step(u_mh.w, fv) * (1.0 - pw);',
     '            col = mix(col, fv >= u_mh.z ? RED : YEL, dash);',
-    '        } else col = mix(col, RED, 0.95);',
+    '        } else if (gauge && u_mg.x < 0.5) col = mix(col, p.y > 540.0 ? BLUE : RED, 0.95);',
+    '        else if (!gauge || p.y > 540.0) col = mix(col, RED, 0.95);',
     '    }',
     // the needles
     '    float nb = right ? needle(p, u_nr, 7.0, 3.0) : needle(p, u_ns, 7.0, 3.0);',
@@ -94,9 +101,18 @@ const SKY_FS = [
     '    col += (right ? hot : RED) * 0.35 * exp(-seg(p, right ? u_nr.xy : u_ns.xy, right ? u_nr.zw : u_ns.zw).x / 6.0);',
     '    vec4 sg = right ? u_nb : u_nf;',
     '    vec3 sc = right && u_mg.x > 0.5 ? mix(RED, BLUE, 0.0) : RED;',
-    '    col = mix(col, sc, needle(p, sg, 5.0, 3.0));',
-    '    gl_FragColor = vec4(min(col, vec3(1.0)), 1.0);',
+    '    col = mix(col, sc, needle(p, sg, 7.0, 3.0));',
+    '    vec4 outc = vec4(min(col, vec3(1.0)), 1.0);',
+    // the Waze window (hud.js mapWin, its rect in u_wzw, animated from the middle): see-through between the panels, its edges
+    // fading as BMW's map does; the panels, the lines and the numbers stay over it
+    '    if (u_wzw.z > 0.5) {',
+    '        vec2 wd = abs(p - (u_wzw.xy + 0.5 * u_wzw.zw)) - 0.5 * u_wzw.zw;',
+    '        float keep = smoothstep(-' + f(WZ_FEATHER) + ', 0.0, max(wd.x, wd.y));',
+    '        keep = max(keep, max(pan, clamp(max(ln - 0.08, nums) * 2.5, 0.0, 1.0)));',
+    '        outc *= keep;',
+    '    }',
+    '    gl_FragColor = outc;',
     '}',
 ].join('\n');
 
-module.exports = { mhsky: SKY_FS, layout: { LW, LH, AT_H, MAP_RECT, BADGE } };
+module.exports = { mhsky: SKY_FS, layout: { LW, LH, AT_H, MAP_RECT, BADGE, WZ_FEATHER } };

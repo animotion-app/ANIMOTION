@@ -50,12 +50,13 @@ FR_W, FR_H = 480, 165       # the scale position map, at a quarter of the panel'
 BLOOM = (2.6, 0.42)         # BMW's soft glow round its whites (the photo): blur px, strength
 
 # --- measured on the owner's photo (flattened to the panel) -------------------------------------------------------------
-RING_W = 4.4            # the rings' line, px (a bright core with a softer edge, as on the photo)
+RING_W = 6.6            # the rings' bright line, px (the photo, close up)
+RAIL = (6.4, 2.4, 0.66)  # BMW's second, thinner line just outside it: px out from the bright line's middle, width, brightness
 TICK_W = 2.6            # the other lines (under the speed and the gear, the bottom lines)
-TICK = (3.4, 2.4, 0.70)  # the ticks from the ring to each number: width at the ring, at the number end, brightness
+TICK = (6.6, 5.6, 0.66)  # the ticks: BMW's grey bar from the ring to each number: width at the ring, at the number end, brightness
 MINOR = (8.0, 2.4)      # the small marks between two numbers (every 10 mph, every 500 rpm): length inwards, width
 MARK_V = (10.0, 13.0)   # the V hanging from the ring at each number: its width at the ring, its depth
-GLOW = (0.36, 8.0, 26.0)  # the glow inside a ring: its peak (of white), where it peaks (px in), how fast it fades (px)
+GLOW = (0.50, 7.0, 34.0)  # the glow inside a ring: its peak (of white), where it peaks (px in), how fast it fades (px)
 # the panels' inner (chevron) edges: two straight pieces each side (rows 150..570 of the photo)
 CHEV = {'L': [(640, 150), (550, 270), (529, 420), (594, 570)], 'R': [(1288, 150), (1378, 270), (1374, 480), (1333, 570)]}
 # the panels' outer outline as traced on the photo by their dots (convex hull taken, so the numbers' glow can't bite into it)
@@ -146,14 +147,23 @@ def main():
             k = np.where((p[:, 1] < 630) & (p[:, 0] > 380) & (np.arange(len(p)) > len(p) // 2))[0]
             p = p[:k[0]] if len(k) else p
         rings[side] = smooth(p, 10.0)
+    # the small gauges' labels, unit and icon, kept out of their arcs
+    boxes0 = np.zeros((720, 1920), np.uint8)
+    for side in SMALL:
+        for (x, y), hw in zip(SMALL[side], (30, 30, 22)): cv2.rectangle(boxes0, (x - hw, y - 18), (x + hw, y + 18), 1, -1)
+    for x, y, hw, hh in TEXT_BOXES[:3]: cv2.rectangle(boxes0, (x - hw, y - hh), (x + hw, y + hh), 1, -1)
     # the small gauges' arcs
     arcs = {}
     for side, pick in (('fuel', (lambda x: x < 200)), ('batt', (lambda x: x > 1720))):
         big = [i for i in range(1, n) if st[i][4] > 5000 and pick(cen[i][0]) and cen[i][1] > 430]
         c = big[0]
-        ys, xs = np.nonzero(S & (lab == c))
+        Sa = S & (lab == c) & (boxes0 == 0)          # the arc alone: not through its labels, the unit or the icon merged into it
+        n3, lab3, st3, _ = cv2.connectedComponentsWithStats(Sa.astype(np.uint8), 8)
+        big3 = 1 + int(np.argmax(st3[1:, 4]))
+        Sa = lab3 == big3
+        ys, xs = np.nonzero(Sa)
         top = (xs[np.argmin(ys)], ys.min())
-        arcs[side] = smooth(mainpath(S & (lab == c), top), 4.0)
+        arcs[side] = smooth(mainpath(Sa, top), 9.0)
 
     # numbers' boxes (not line art): the scale numbers, the small gauges' labels, the units and icons
     nums = []
@@ -189,9 +199,14 @@ def main():
         cx.move_to(*p[0])
         for q in p[1:]: cx.line_to(*q)
         cx.stroke()
-    for p in rings.values(): stroke(p, RING_W + 3.6, 0.30)      # the grey edge either side of BMW's line (the photo)
-    for p in rings.values(): stroke(p, RING_W)
-    for p in arcs.values(): stroke(p, RING_W * 0.85)
+    # each ring and small gauge: the bright line, and BMW's thinner second line just outside it with a dark gap between
+    def outward(p, centre):
+        t = np.gradient(p, axis=0); t /= np.linalg.norm(t, axis=1)[:, None]; nrm = np.c_[-t[:, 1], t[:, 0]]
+        nrm *= -np.sign(((np.array(centre) - p) * nrm).sum(1))[:, None]
+        return nrm
+    for p, c, k in ((rings['L'], (470, 380), 1.0), (rings['R'], (1450, 380), 1.0), (arcs['fuel'], (300, 560), 0.8), (arcs['batt'], (1620, 560), 0.8)):
+        stroke(p + outward(p, c) * RAIL[0] * k, RAIL[1] * k, RAIL[2])
+        stroke(p, RING_W * k)
     for p in pieces: stroke(p, TICK_W, 0.92)
     surf.flush()
     art = np.frombuffer(surf.get_data(), np.uint8).reshape(720, surf.get_stride())[:, :W].astype(np.float32) / 255
@@ -302,6 +317,7 @@ def main():
         needles[side] = out
     # the ticks, from each number's foot on the ring to the number (BMW's grey bars), and the small marks between numbers
     surf = cairo.ImageSurface(cairo.FORMAT_A8, W, 720); cx = cairo.Context(surf); cx.set_line_cap(cairo.LINE_CAP_ROUND)
+    csurf = cairo.ImageSurface(cairo.FORMAT_A8, W, 720); cut = cairo.Context(csurf)
     def taper(a, b, w0, w1, alpha):
         d = b - a; L = np.hypot(*d); u = d / L; nrm = np.array([-u[1], u[0]])
         cx.set_source_rgba(0, 0, 0, alpha)
@@ -309,21 +325,46 @@ def main():
     for side in ('L', 'R'):
         for r, nv, num_ in MARKS[side]['major']:
             r = np.array(r); nv = np.array(nv); tg = np.array([-nv[1], nv[0]])
-            # the V hanging from the ring (two strokes meeting MARK_V[1] px in) and BMW's grey line from it towards the number,
-            # fading out short of it
-            cx.set_source_rgba(0, 0, 0, 1.0); cx.set_line_width(2.3); cx.set_line_join(cairo.LINE_JOIN_MITER)
-            tip = r + nv * MARK_V[1]
-            cx.move_to(*(r + tg * MARK_V[0] / 2)); cx.line_to(*tip); cx.line_to(*(r - tg * MARK_V[0] / 2)); cx.stroke()
-            n_ = np.array(num_, float); u = (n_ - tip) / np.hypot(*(n_ - tip)); end = n_ - u * 30
-            L = np.hypot(*(end - tip)); steps = max(2, int(L / 2))
-            for i in range(steps):
-                a0 = tip + (end - tip) * i / steps; a1 = tip + (end - tip) * (i + 1) / steps
-                cx.set_source_rgba(0, 0, 0, TICK[2] * (1 - 0.45 * i / steps)); cx.set_line_width(TICK[0] + (TICK[1] - TICK[0]) * i / steps)
-                cx.move_to(*a0); cx.line_to(*a1); cx.stroke()
+            # BMW's tick (the photo, close up): along the sides of a dial a grey bar from the ring to the number, a dark slot cut
+            # into the bright line where it meets it; along the top (the ring nearly level) a U hanging from the ring and a
+            # thin, faint line from it to the number
+            n_ = np.array(num_, float); u = (n_ - r) / np.hypot(*(n_ - r)); tg = np.array([-u[1], u[0]])
+            top = r[1] < 90
+            cx.set_line_cap(cairo.LINE_CAP_BUTT)
+            if top:
+                # the U hangs straight in from the ring (its normal), the faint line leaves its bottom for the number
+                nn = nv / np.hypot(*nv); tn = np.array([-nn[1], nn[0]]); r0 = r + nn * (RING_W / 2 - 0.5)
+                cx.set_source_rgba(0, 0, 0, 1.0); cx.set_line_width(1.8)
+                d = r0 + nn * 10
+                cx.move_to(*(r0 + tn * 4.5)); cx.line_to(*(d + tn * 4.5)); cx.curve_to(*(d + tn * 4.5 + nn * 3.5), *(d - tn * 4.5 + nn * 3.5), *(d - tn * 4.5)); cx.line_to(*(r0 - tn * 4.5)); cx.stroke()
+                base = d + nn * 3; u = (n_ - base) / np.hypot(*(n_ - base))
+                end, w0, w1, al = n_ - u * 30, 2.4, 1.8, 0.50
+            else:
+                base, end, w0, w1, al = r + u * (RING_W / 2 + 1.0), n_ - u * 28, TICK[0], TICK[1], TICK[2]
+                cut.set_source_rgba(0, 0, 0, 1.0); cut.set_line_width(3.0); cut.move_to(*(r - u * 0.5)); cut.line_to(*(r + u * (RING_W / 2 + 0.5))); cut.stroke()
+            # one tapered piece, fading a quarter towards the number
+            uu = (end - base) / np.hypot(*(end - base)); tt = np.array([-uu[1], uu[0]])
+            g = cairo.LinearGradient(base[0], base[1], end[0], end[1]); g.add_color_stop_rgba(0, 0, 0, 0, al); g.add_color_stop_rgba(1, 0, 0, 0, al * 0.75)
+            cx.set_source(g)
+            cx.move_to(*(base + tt * w0 / 2)); cx.line_to(*(end + tt * w1 / 2)); cx.line_to(*(end - tt * w1 / 2)); cx.line_to(*(base - tt * w0 / 2)); cx.close_path(); cx.fill()
+            cx.set_line_cap(cairo.LINE_CAP_ROUND)
         for r, nv in MARKS[side]['minor']:
             r = np.array(r); nv = np.array(nv)
             cx.set_source_rgba(0, 0, 0, 0.95); cx.set_line_width(MINOR[1])
             cx.move_to(*(r - nv * 1)); cx.line_to(*(r + nv * MINOR[0])); cx.stroke()
+    # the small gauges: at each label a short mark into the arc and BMW's grey line towards the label
+    for key in ('fuel', 'batt'):
+        T = np.array(needles[key])
+        for i in (0, 25, 50):
+            r, n_ = T[i, :2], T[i, 2:]
+            u = (n_ - r) / np.hypot(*(n_ - r)); end = n_ - u * 30
+            cx.set_source_rgba(0, 0, 0, 0.95); cx.set_line_width(2.2)
+            cx.move_to(*(r - u * 1)); cx.line_to(*(r + u * 7)); cx.stroke()
+            L = np.hypot(*(end - r)); steps = max(2, int(L / 2))
+            for k in range(steps):
+                a0 = r + (end - r) * k / steps; a1 = r + (end - r) * (k + 1) / steps
+                cx.set_source_rgba(0, 0, 0, 0.5 * (1 - 0.45 * k / steps)); cx.set_line_width(2.6 - 0.8 * k / steps)
+                cx.move_to(*a0); cx.line_to(*a1); cx.stroke()
     # the lines under the speed and the gear: BMW's bright bar and double dash at the outer end
     for x0, x1, y, dirn in ((282, 572, 411.5, 1), (1640, 1342, 410.5, -1)):
         cx.set_source_rgba(0, 0, 0, 0.9); cx.set_line_width(2.4)
@@ -335,7 +376,9 @@ def main():
             cx.move_to(x0, y + dy); cx.line_to(x0 + dirn * 16, y + dy); cx.stroke()
     surf.flush()
     tk = np.frombuffer(surf.get_data(), np.uint8).reshape(720, surf.get_stride())[:, :W]
-    at_[:H] = np.maximum(at_[:H], tk[:H])
+    csurf.flush(); cutm = np.frombuffer(csurf.get_data(), np.uint8).reshape(720, csurf.get_stride())[:, :W].astype(np.float32) / 255
+    art_bloom_src = art_bloom_src * (1 - cutm * 0.85)
+    at_[:H] = np.maximum((at_[:H].astype(np.float32) * (1 - cutm[:H] * 0.85)).astype(np.uint8), tk[:H])
     # where each scale's coloured marks go (rows 1320..1979): the value along the scale (1..255) in a band beside the line,
     # 0 elsewhere; the shader draws BMW's red and yellow dashes outside the rev scale from the redline, and the small gauges'
     # red zones (fuel nearly empty, battery nearly flat) inside their arcs
@@ -350,6 +393,7 @@ def main():
     mark('rev', -15, 7, 0.70, 1.0, 0)
     mark('fuel', 5, 6, 0.0, 0.16, 0)
     mark('batt', 5, 6, 0.0, 0.16, 0)
+    mark('batt', 5, 6, 0.84, 1.0, 0)          # the oil's hot end (a car without a high-voltage battery: red there, blue at the cold end)
     at_[2 * H:2 * H + H // 2, W // 2:] = cv2.resize(band[:H], (W // 2, H // 2), interpolation=cv2.INTER_NEAREST)
 
     # the numbers and words, drawn into the atlas so BMW colour reaches them as it does BMW's own (the owner, Dec 25 2026: "i
@@ -361,6 +405,7 @@ def main():
     for v, x, y in [(int(round(fr * 8)), x, y) for fr, x, y in RV]: label(A, str(v), 'rev', x, y)
     for s_, (x, y) in zip(('100', '50', '0'), SMALL['batt']): label(A, s_, 'gl', x, y)
     label(A, 'mph', 'unit', 457, 623)
+    label(A, '%', 'unit', 1902, 585); battery(A, 1887, 616)
     G = {k: np.zeros((720, W), np.float32) for k in ('L', 'R', 'G')}
     for v, x, y in [(int(round(fr * 200)), x, y) for fr, x, y in SP]: label(G['L'], str(int(round(v / 200 * 300))), 'num', x, y)
     label(G['L'], 'km/h', 'unit', 462, 623)
@@ -368,6 +413,7 @@ def main():
     for word, f_ in (('CHARGE', 0.07), ('READY', 0.25), ('eDRIVE', 0.80)):      # eDRIVE high, clear of the right-hand menu
         i = int(round(f_ * 100)); label(G['R'], word, 'word', RT[i, 2] - (20 if word != 'READY' else 0), RT[i, 3])
     for s_, (x, y) in zip(('150', '100', '50'), SMALL['batt']): label(G['G'], s_, 'gl', x, y)
+    label(G['G'], '°C', 'unit', 1900, 585); oilcan(G['G'], 1887, 616)
     alt = {}
     A0 = A.copy(); Gall = np.maximum(np.maximum(G['L'], G['R']), G['G'])
     for k in ('L', 'R', 'G'):
@@ -388,9 +434,10 @@ def main():
     # the static words and labels: the fuel gauge's, the rev scale's unit, the oil / battery mark
     for s_, (x, y) in zip(('1', '1/2', '0'), SMALL['fuel']): label(lines_static, s_, 'gl', x, y)
     label(lines_static, '1/min x1000', 'unit', 1420, 621)
+    pump(lines_static, 18, 607)
     def bloom(a):
         return np.maximum(a, cv2.GaussianBlur(a, (0, 0), BLOOM[0]) * BLOOM[1] * 2.2)
-    at_[:H] = np.clip(np.maximum(at_[:H].astype(np.float32) / 255, bloom(np.maximum(np.maximum(tk[:H].astype(np.float32) / 255, lines_static[:H]), art_bloom_src[:H]))) * 255, 0, 255).astype(np.uint8)
+    at_[:H] = np.clip(np.maximum(at_[:H].astype(np.float32) / 255, bloom(np.maximum(lines_static[:H], art_bloom_src[:H]))) * 255, 0, 255).astype(np.uint8)
     at_[H:2 * H] = np.clip(bloom(A[:H]) * 255, 0, 255).astype(np.uint8)
     # where each pixel is along its scale (0..1, 1..255; 0 off the dials), for BMW colour's fades from each dial's 0 to its top
     fr = np.zeros((FR_H, FR_W), np.uint8)
@@ -463,6 +510,35 @@ def label(plane, text, kind, x, y):
     x0 = int(round(x - w / 2)); y0 = int(round(y - h / 2))
     ys0, xs0 = max(0, y0), max(0, x0); ys1, xs1 = min(plane.shape[0], y0 + h), min(plane.shape[1], x0 + w)
     plane[ys0:ys1, xs0:xs1] = np.maximum(plane[ys0:ys1, xs0:xs1], a[ys0 - y0:ys1 - y0, xs0 - x0:xs1 - x0])
+
+
+def battery(plane, x, y):
+    """A small battery, as BMW's own mark beside a battery gauge, centred at (x, y)."""
+    surf = cairo.ImageSurface(cairo.FORMAT_A8, 40, 24); cx = cairo.Context(surf); cx.set_line_width(2.2)
+    cx.rectangle(4, 5, 28, 14); cx.stroke(); cx.rectangle(32, 9, 4, 6); cx.fill(); cx.rectangle(8, 9, 12, 6); cx.fill()
+    surf.flush(); a = np.frombuffer(surf.get_data(), np.uint8).reshape(24, surf.get_stride())[:, :40].astype(np.float32) / 255
+    plane[y - 12:y + 12, x - 20:x + 20] = np.maximum(plane[y - 12:y + 12, x - 20:x + 20], a)
+
+
+def pump(plane, x, y):
+    """BMW's fuel mark beside the fuel gauge: a pump with its hose and the arrow to the filler side, centred at (x, y)."""
+    surf = cairo.ImageSurface(cairo.FORMAT_A8, 40, 30); cx = cairo.Context(surf); cx.set_line_width(2.0)
+    cx.rectangle(5, 5, 12, 20); cx.stroke(); cx.rectangle(7, 7, 8, 6); cx.fill()
+    cx.move_to(17, 10); cx.line_to(21, 12); cx.line_to(21, 22); cx.line_to(24, 22); cx.line_to(24, 13); cx.stroke()
+    cx.move_to(28, 11); cx.line_to(35, 15); cx.line_to(28, 19); cx.close_path(); cx.fill()
+    surf.flush(); a = np.frombuffer(surf.get_data(), np.uint8).reshape(30, surf.get_stride())[:, :40].astype(np.float32) / 255
+    x0 = max(0, x - 20); a = a[:, x0 - (x - 20):]
+    plane[y - 15:y + 15, x0:x0 + a.shape[1]] = np.maximum(plane[y - 15:y + 15, x0:x0 + a.shape[1]], a)
+
+
+def oilcan(plane, x, y):
+    """BMW's oil temperature mark: a can with its spout and a drop, centred at (x, y)."""
+    surf = cairo.ImageSurface(cairo.FORMAT_A8, 44, 26); cx = cairo.Context(surf); cx.set_line_width(2.0)
+    cx.move_to(8, 9); cx.line_to(26, 9); cx.line_to(36, 6); cx.line_to(28, 19); cx.line_to(8, 19); cx.close_path(); cx.stroke()
+    cx.move_to(12, 9); cx.line_to(12, 5); cx.move_to(8, 5); cx.line_to(16, 5); cx.stroke()
+    cx.arc(39, 15, 2.2, 0, 6.3); cx.fill()
+    surf.flush(); a = np.frombuffer(surf.get_data(), np.uint8).reshape(26, surf.get_stride())[:, :44].astype(np.float32) / 255
+    plane[y - 13:y + 13, x - 22:x + 22] = np.maximum(plane[y - 13:y + 13, x - 22:x + 22], a)
 
 
 def bake_font(name, file, size, chars, sx=1.0, weight=None, subs=None, stroke=0):
