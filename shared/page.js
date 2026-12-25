@@ -160,6 +160,52 @@ class Page {
         return cat && cat.themes ? all.filter((v) => v === 'off' || cat.themes.indexOf(v) >= 0) : all;
     }
     /**
+     * The cards of a tab in pages of PER, four across in two rows (the owner, Dec 25 2026, a photo of the HUD page: "everything
+     * is cramped and texts are not fitting we need to start adding swipe"): a sideways swipe (swipe()) or the pager's arrows
+     * turn them. Each tab and category keeps its page while the tab is open; it opens on the page with the card picked.
+     */
+    pageOf(list, sel) {
+        const key = this.tab + ':' + (this.lookCat || ''), n = Math.max(1, Math.ceil(list.length / PER));
+        if (!this.cardPage || this.cardPage.key !== key) this.cardPage = { key, at: Math.max(0, Math.floor(Math.max(0, list.indexOf(sel)) / PER)) };
+        this.cardPage.n = n;
+        this.cardPage.at = Math.min(n - 1, Math.max(0, this.cardPage.at));
+        return { at: this.cardPage.at, n, list: list.slice(this.cardPage.at * PER, (this.cardPage.at + 1) * PER) };
+    }
+    /** A sideways swipe on the page (ctx.onSwipe): the next ('left') or the previous page of cards. True when it turned one. */
+    swipe(dir) { return !this.picker && !this.confirm && (this.tab === 'look' || this.tab === 'screens') && this.turnPage(dir === 'left' ? 1 : -1); }
+    turnPage(d) {
+        const c = this.cardPage;
+        if (!c || !(c.n > 1) || c.at + d < 0 || c.at + d >= c.n) return false;
+        c.at += d;
+        this.kick();
+        return true;
+    }
+    /** The pager: an arrow either side of a dot per page, w x h at x, y; nothing with a single page. */
+    pager(cv, x, y, w, h) {
+        const c = this.cardPage;
+        if (!c || !(c.n > 1)) return;
+        const aw = Math.min(72, w * 0.32);
+        [[-1, x], [1, x + w - aw]].forEach(([d, ax]) => {
+            const live = c.at + d >= 0 && c.at + d < c.n, cx = ax + aw / 2, cy = y + h / 2, k = d * 4, col = live ? '#ffffff' : '#ffffff30';
+            cv.roundRect(ax, y, aw, h, h / 2, live ? C.cell2 : '#ffffff0a');
+            cv.line(cx - k, cy - 8, cx + k, cy, 2.5, col); cv.line(cx + k, cy, cx - k, cy + 8, 2.5, col);
+            if (live) cv.target(ax, y, aw, h, () => this.turnPage(d), 'page:' + (d < 0 ? 'prev' : 'next'), h / 2);
+        });
+        for (let i = 0; i < c.n; i++) cv.circle(x + w / 2 + (i - (c.n - 1) / 2) * 20, y + h / 2, i === c.at ? 6 : 4.5, i === c.at ? C.blue : '#ffffff50');
+    }
+    /** A theme's or a design's card on the Themes and Screens tabs: its picture on the left, its name and words beside it. */
+    wideCard(cv, x, y, w, h, name, tag, sel, draw, run, key) {
+        glass(cv, x, y, w, h, sel);
+        const iw = 156, ih = iw * 0.375, tx = x + 10 + iw + 12, tw = w - iw - 34;
+        draw(x + 10, y + (h - ih) / 2, iw, ih);
+        const n = wrap(cv, name, 17, 'bold', tw, 2), t = wrap(cv, tag, 13, null, tw, 3);
+        let ty = y + (h - (n.length * 20 + t.length * 15)) / 2 + 15;
+        n.forEach((l) => { cv.text(l, tx, ty, 17, '#ffffff', { font: 'bold', literal: true }); ty += 20; });
+        t.forEach((l) => { cv.text(l, tx, ty, 13, C.dim, { literal: true }); ty += 15; });
+        cv.target(x, y, w, h, run, key, 16);
+    }
+
+    /**
      * The categories (cfg.look.cats: [{ id, name, themes }], the first without themes = all of them) as chips after the
      * heading at (x, y's baseline); a tap shows only that category's cards. Returns where they end.
      */
@@ -346,8 +392,8 @@ class Page {
             cv.text(fit(cv, this.tabName(id), 20, 'bold', w - ts - 36), x + ts + 24, y + 30 - dy, 20, '#ffffff', { font: 'bold', literal: true });
             cv.text(fit(cv, this.tabValue(id), 14, null, w - ts - 36), x + ts + 24, y + 52 - dy * 1.5, 14, sel ? '#ffffffdd' : C.dim, { literal: true });
             cv.target(x, y, w, h, () => {
-                if ((id === 'hud' || id === 'cluster') && this.cfg.pair) { this.picker = null; this.cfg.pair.go(); this.kick(); return; }
-                this.tab = id; this.picker = null; this.oemEdit = null; this.kick();
+                if ((id === 'hud' || id === 'cluster') && this.cfg.pair) { this.picker = null; this.cardPage = null; this.cfg.pair.go(); this.kick(); return; }
+                this.tab = id; this.picker = null; this.oemEdit = null; this.cardPage = null; this.kick();
             }, 'tab:' + id, 12);
         });
     }
@@ -396,17 +442,10 @@ class Page {
             modes.forEach((m, i) => this.modeCell(cv, rx + i * (cw + 12), y, cw, m[1] + (m[0] === now && !five ? '  ·  now' : ''), m[0], five && m[0] === now));
         } else this.pickRow(cv, rx, y, rw, 'Theme', 'hudLayout', (v) => this.layoutName(v), 52);
         // the gallery, two rows: a tap shows that theme (in the drive mode the car is in, when it changes with it)
-        const looks = this.looks(), cols = Math.max(5, Math.ceil(looks.length / 2)), gap = 12, gy = py + ph + 16;
-        const gw = (CW - gap * (cols - 1)) / cols, gh = (bottom - gy - 4 - gap) / 2;
-        looks.forEach((v, i) => {
-            const x = CX + (i % cols) * (gw + gap), yy = gy + Math.floor(i / cols) * (gh + gap), sel = v === shown;
-            glass(cv, x, yy, gw, gh, sel);
-            const ih = Math.min(gh - 50, (gw - 16) * 0.375), iw = ih / 0.375;
-            this.picture(cv, v, 'small', x + (gw - iw) / 2, yy + 8, iw, ih);
-            cv.text(fit(cv, this.layoutName(v), 16, 'bold', gw - 24), x + 12, yy + gh - 26, 16, '#ffffff', { font: 'bold', literal: true });
-            cv.text(fit(cv, this.tag(v), 13, null, gw - 24), x + 12, yy + gh - 9, 13, C.dim, { literal: true });
-            cv.target(x, yy, gw, gh, () => this.chooseLayout(this.lookKey(), v, true), 'look:' + v, 16);
-        });
+        const pg = this.pageOf(this.looks(), shown), gap = 12, gy = py + ph + 24, gw = (CW - gap * 3) / 4, gh = (bottom - gy - 4 - gap) / 2;
+        pg.list.forEach((v, i) => this.wideCard(cv, CX + (i % 4) * (gw + gap), gy + Math.floor(i / 4) * (gh + gap), gw, gh, this.layoutName(v), this.tag(v), v === shown,
+            (x, yy, w, h) => this.picture(cv, v, 'small', x, yy, w, h), () => this.chooseLayout(this.lookKey(), v, true), 'look:' + v));
+        this.pager(cv, CR - 240, gy - 38, 240, 32);
     }
 
     /* ---------- Screens (ANIMOTION's centre-screen designs, screens_tab.js) ---------- */
@@ -446,18 +485,12 @@ class Page {
             sc.palettes(cur).forEach((p) => { x += miniChip(cv, x, by + 22, this.optLabel('screenPalette', p).replace(/ LCD$/, ''), this.get('screenPalette') === p, () => this.set('screenPalette', p), 'screens:pal:' + p) + 8; });
         }
         this.screenFitRow(cv, rx, by + bh + 14, rw);
-        // the gallery: as lookHero's cards (the same columns, size and picture shape)
-        const list = this.screenDesigns(), cols = Math.max(5, Math.ceil(list.length / 2)), gap = 12, gy = py + ph + 16;
-        const gw = (CW - gap * (cols - 1)) / cols, gh = (bottom - gy - 4 - gap) / 2;
-        list.forEach((d, i) => {
-            const x = CX + (i % cols) * (gw + gap), yy = gy + Math.floor(i / cols) * (gh + gap), sel = d.id === cur;
-            glass(cv, x, yy, gw, gh, sel);
-            const ih = Math.min(gh - 50, (gw - 16) * 0.375), iw = ih / 0.375;
-            swatch(cv, d, x + (gw - iw) / 2, yy + 8, iw, ih, 15, false);
-            cv.text(fit(cv, d.name, 16, 'bold', gw - 24), x + 12, yy + gh - 26, 16, '#ffffff', { font: 'bold', literal: true });
-            cv.text(fit(cv, d.tag, 13, null, gw - 24), x + 12, yy + gh - 9, 13, C.dim, { literal: true });
-            cv.target(x, yy, gw, gh, () => sc.show(d.id), 'screens:' + d.id, 16);
-        });
+        // the gallery: as lookHero's cards (the same size and picture shape, the same pages)
+        const all = this.screenDesigns(), pg = this.pageOf(all, all.filter((d) => d.id === cur)[0]), gap = 12, gy = py + ph + 24;
+        const gw = (CW - gap * 3) / 4, gh = (bottom - gy - 4 - gap) / 2;
+        pg.list.forEach((d, i) => this.wideCard(cv, CX + (i % 4) * (gw + gap), gy + Math.floor(i / 4) * (gh + gap), gw, gh, d.name, d.tag, d.id === cur,
+            (x, yy, w, h) => swatch(cv, d, x, yy, w, h, 15, false), () => sc.show(d.id), 'screens:' + d.id));
+        this.pager(cv, CR - 240, gy - 38, 240, 32);
     }
 
     /**
@@ -506,40 +539,47 @@ class Page {
         cv.target(x, y, w, h, () => { this.picker = { key, title: name, fmt: (v) => this.layoutName(v) }; this.kick(); }, 'set:' + key, 14);
     }
 
-    /** HUD: a card per layout with its picture and the drive modes that show it, in two rows. */
+    /** HUD: a card per layout with its picture and the drive modes that show it, in pages of two rows. */
     lookCards(cv, bottom) {
         const shown = this.shownName();
         const yn = this.yieldNote();
         label(cv, CX, 70, yn || this.cfg.look.name);
         if (!yn) this.catChips(cv, CX + cv.textWidth(this.cfg.look.name.toUpperCase(), 14, { literal: true }) + 30, 70);
-        const looks = this.looks(), cols = Math.max(5, Math.ceil(looks.length / 2)), gap = 12, y0 = 84;
-        const cw = (CW - gap * (cols - 1)) / cols, ch = (bottom - y0 - 56 - 12 - gap) / 2;
-        looks.forEach((v, i) => {
-            const x = CX + (i % cols) * (cw + gap), y = y0 + Math.floor(i / cols) * (ch + gap), sel = v === shown;
+        const pg = this.pageOf(this.looks(), String(shown).replace(/_sport$/, '')), gap = 12, y0 = 84;
+        const cw = (CW - gap * 3) / 4, ch = (bottom - y0 - 56 - 12 - gap) / 2, chip = 36;
+        pg.list.forEach((v, i) => {
+            const x = CX + (i % 4) * (cw + gap), y = y0 + Math.floor(i / 4) * (ch + gap), sel = v === shown || v + '_sport' === shown;
             glass(cv, x, y, cw, ch, sel);
-            const ih = Math.min(ch - 98, (cw - 20) * 0.624), iw = ih / 0.624;
-            this.picture(cv, v, 'big', x + (cw - iw) / 2, y + 10, iw, ih);
-            const ty = y + 10 + ih + 22;
-            cv.text(fit(cv, v === 'off' ? 'Off' : this.layoutName(v), 17, 'bold', cw - 24), x + 12, ty, 17, '#ffffff', { font: 'bold', literal: true });
-            cv.text(fit(cv, this.tag(v), 13, null, cw - 24), x + 12, ty + 18, 13, C.dim, { literal: true });
+            // its picture on the left, its name and words beside it (the small picture: the big ones of every HUD at once
+            // took 28 MB on the owner's car, Dec 25 2026), the drive modes along the foot
+            const ih = ch - chip - 30, iw = Math.min(150, ih / 0.624), th = iw * 0.624, tx = x + 10 + iw + 12, tw = cw - iw - 32;
+            this.picture(cv, v, 'small', x + 10, y + 10 + (ih - th) / 2, iw, th);
+            const n = wrap(cv, v === 'off' ? 'Off' : this.layoutName(v), 18, 'bold', tw, 2), t = wrap(cv, this.tag(v), 14, null, tw, 3);
+            let ty = y + 10 + (ih - (n.length * 22 + t.length * 18)) / 2 + 16;
+            n.forEach((l) => { cv.text(l, tx, ty, 18, '#ffffff', { font: 'bold', literal: true }); ty += 22; });
+            t.forEach((l) => { cv.text(l, tx, ty, 14, C.dim, { literal: true }); ty += 18; });
+            const my = y + ch - chip - 10;
             if (v === 'off') {
                 // the off switch: BMW's own HUD in every drive mode
                 cv.target(x, y, cw, ch, () => { this.set('byMode', false); this.chooseLayout('hudLayout', 'off'); }, 'look:off', 16);
-                cv.text(sel ? 'HUD is off' : 'Tap to turn the HUD off', x + 12, ty + 42, 14, sel ? C.blueHi : C.dim, { literal: true });
+                cv.text(sel ? 'HUD is off' : 'Tap to turn the HUD off', x + cw / 2, my + 24, 15, sel ? C.blueHi : C.dim, { align: 'center', literal: true });
                 return;
             }
-            cv.target(x, y, cw, ih + 20, () => this.chooseLayout(this.lookKey(), v, true), 'look:' + v, 16);
-            let cx = x + 12;
-            MODES.forEach((m) => {
-                const lit = this.get(m[0]) === v;
-                cx += miniChip(cv, cx, ty + 28, m[1], lit, () => this.chooseLayout(m[0], lit ? 'off' : v), 'mode:' + v + ':' + m[0]) + 6;
+            cv.target(x, y, cw, ch - chip - 14, () => this.chooseLayout(this.lookKey(), v, true), 'look:' + v, 16);
+            const mw = (cw - 20 - 2 * 8) / 3;
+            MODES.forEach((m, k) => {
+                const lit = this.get(m[0]) === v, mx = x + 10 + k * (mw + 8);
+                cv.roundRect(mx, my, mw, chip, chip / 2, lit ? C.blue : C.cell2);
+                cv.text(m[1], mx + mw / 2, my + 24, 15, lit ? '#ffffff' : C.off, { align: 'center', font: 'bold', literal: true });
+                cv.target(mx, my, mw, chip, () => this.chooseLayout(m[0], lit ? 'off' : v), 'mode:' + v + ':' + m[0], chip / 2);
             });
         });
-        // under the cards: switching with the drive mode, and what shows when it doesn't
-        const by = y0 + 2 * ch + gap + 12;
-        const half = (CW - 20) / 2;
+        // under the cards: switching with the drive mode, the pager, and what shows when it doesn't
+        const by = y0 + 2 * ch + gap + 12, pw = pg.n > 1 ? 240 : 0;
+        const half = (CW - 20 - (pw ? pw + 20 : 0)) / 2;
         this.toggleRow(cv, CX, by, half, 'Change with the drive mode', 'byMode', 50);
-        this.pickRow(cv, CX + half + 20, by, half, this.get('byMode') ? 'Otherwise' : 'Layout', 'hudLayout', (v) => this.layoutName(v), 50);
+        this.pager(cv, CX + half + 20, by + 5, pw, 40);
+        this.pickRow(cv, CR - half, by, half, this.get('byMode') ? 'Otherwise' : 'Layout', 'hudLayout', (v) => this.layoutName(v), 50);
     }
 
     tag(v) { return v === 'off' ? 'stock ' + this.cfg.what : (this.cfg.look.tags || {})[v] || ''; }
@@ -1292,6 +1332,7 @@ class Page {
 
 /* ---------- small pieces ---------- */
 const SUPPORT = 'abbas-ahmed@outlook.com';     // the owners' help contact on the safety notes (also the privacy policy's)
+const PER = 8;           // cards to a page: four across, two rows (pageOf)
 const LOOK_KEYS = ['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric'];
 const WARN_KEYS = ['warnOil', 'warnCoolant', 'warnBoost'];
 /** A warning limit as the page shows it, in the display units: "266 °F", "1.2 bar", "Off". */
@@ -1330,6 +1371,20 @@ function fit(cv, s, size, font, max) {
     if (cv.textWidth(s, size, o) <= max) return s;
     while (s.length > 1 && cv.textWidth(s + '…', size, o) > max) s = s.slice(0, -1);
     return s.replace(/\s+$/, '') + '…';
+}
+/** s in at most `lines` lines no wider than max px, broken between words; the last one cut to fit. */
+function wrap(cv, s, size, font, max, lines) {
+    const words = String(s || '').split(' ').filter(Boolean), out = [];
+    if (!words.length) return out;
+    if (!cv.textWidth) return [words.join(' ')];
+    const wide = (t) => cv.textWidth(t, size, font ? { font, literal: true } : { literal: true });
+    let line = words.shift();
+    words.forEach((w) => {
+        if (out.length === lines - 1 || wide(line + ' ' + w) <= max) line += ' ' + w;
+        else { out.push(line); line = w; }
+    });
+    out.push(line);
+    return out.map((l) => fit(cv, l.replace(/^· | ·$/g, ''), size, font, max));
 }
 function chip(cv, x, y, text, on, run, key) {
     const w = cv.textWidth(text, 16, { font: 'bold', literal: true }) + 30, h = 36;

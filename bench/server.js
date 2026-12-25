@@ -875,6 +875,13 @@ const web = http.createServer(async (req, res) => {
         log('info', 'bench: page shot of ' + (b.hud ? 'the HUD\'s ' : '') + (b.tab || 'look') + ' to ' + (b.file || '/tmp/page.png'));
         res.writeHead(204); return res.end();
     }
+    if (req.method === 'POST' && url === '/swipe') {
+        // a finger across the centre screen's page: body { dir: 'left' | 'right' } (mgu.js onSwipe)
+        const b = await body(req);
+        if (!child) { res.writeHead(409); return res.end('app not running'); }
+        child.send({ t: 'swipe', dir: b.dir === 'right' ? 'right' : 'left' });
+        res.writeHead(204); return res.end();
+    }
     if (req.method === 'POST' && (url === '/press' || url === '/activate')) {
         // a button of the page by its key (body { key: "page:settings" }); /activate: the activation screen's (BENCH_ACTIVATE=1)
         const b = await body(req);

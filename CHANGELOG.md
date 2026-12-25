@@ -4,6 +4,13 @@ Newest first.
 
 ## Dec 25 2026
 
+- **ANIMOTION 1.9.132: Themes, HUD layouts and Screens in pages to swipe through, with room for their names (testing).** The owner, Dec 25, a photo of the HUD page on 1.9.131: "everything is cramped and texts are not fitting we need to start adding swipe ... so when on all we can swipe to another page to see more designs".
+  - **Eight cards a page, four across** (it squeezed every card into two rows: 16 at 150 px each). A sideways swipe, or the arrows beside the dots (the iDrive controller reaches them), turns the page. A tab opens on the page with the card in use. A category with eight or fewer has no pager.
+  - **Names and descriptions in full**, over two or three lines beside the picture. HUD layouts: Comfort, Sport and Eco Pro as three full-width buttons (Eco Pro was cut off).
+  - **Memory:** the HUD page drew every layout from its big picture (560 x 349): his app went from 151 to 179 MB as it opened. The small ones now, eight at a time: 172 to 142 MB on the bench.
+  - bench: POST /swipe.
+  His log (1.9.131 on the X3 M): Wasteland and Fallout drawn, no errors, the hybrid signals installed; a petrol car sends no battery (255), no electric range (4095) and 15 / 15 for the electric power, all left alone.
+  Tested on the bench: swipes, arrows, cards, drive mode buttons and categories on all five ID7 profiles, no errors.
 - **ANIMOTION 1.9.131: an M badge for the clusters (Settings, Cluster: M badge), first on Fallout (testing).** The owner, Dec 25: "add a new setting under cluster where you can choose a m logo ... and in the future when i add a new cluster we can impliment our m logo designs such as m330e".
   - **The choice:** None, M (the letter), or a plug-in hybrid's model (225xe, 230e, 320e, 330e, 520e, 530e, 545e, 550e, 745e, 750e, X1 xDrive25e / 30e, X2 xDrive25e, X3 xDrive30e, X5 xDrive45e / 50e, XM). A model shows as the stripes from the owner's own Fallout picture (cut out and sized: hud/art/m-stripes, tools/bake_fo_art.py m_stripes) and the model in the cluster's own font; M shows the letter alone. Not BMW's M logo: only the owner's picture's stripes.
   - **For any cluster:** an artimg 'm-stripes' and a text '{{mBadge}}' with toggle '!mBadge=none&!mBadge=M', a text '{{mBadge}}' with toggle 'mBadge=M' (toggles can now join several with &; layouts.js checks them). Wasteland's heading shows the model too.

@@ -222,6 +222,7 @@ process.on('message', (m) => {
     }
     else if (m.t === 'pageshot') pageShot(m);
     else if (m.t === 'press') pagePress(m);
+    else if (m.t === 'swipe') { const pg = pages.find((p) => p.cfg && p.cfg.tabs && p.cfg.tabs.indexOf('hud') >= 0) || pages[0]; if (pg && pg.ctx.display && pg.ctx.display.onSwipe) pg.ctx.display.onSwipe(m.dir); else log.warn('bench: swipe: nobody listens'); }
     else if (m.t === 'activate') { if (gate && !gate.main) { if (m.key) gate.typed = m.key.replace(/^ANIM|-/g, ''); gate.go(); } else log.warn('bench: no activation screen open'); }
     else if (m.t === 'demo' && hud) { if (m.play) log.info('bench: play demo ' + (hud.playDemo(m.at) ? 'started' : 'refused (' + hud.demoBlocked() + ')')); else hud.stopDemo(); }
 });

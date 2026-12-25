@@ -191,7 +191,7 @@ mgu.run({
 function openPage(ctx, e, host) {
     const page = new Page(ctx, e.cluster, {
         title: ctx.spec.title, what: 'cluster', host: host || undefined,
-        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { wl: 'plug-in hybrids · battery · eDrive', fo: 'plug-in hybrids · Vault-Tec · Pip screen', mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', gbk: 'handheld · black · bats', gbs: 'handheld · magic · portal in Sport', bs: 'space · purple fire in Sport', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport', dark: 'neon city · searchlights', nt: 'moonlit shore · lantern gauges · leaves on mode change', g5: 'sunset at Enies Lobby · Gear 5 in Sport Plus' } },
+        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { aot: 'Levi at sunset · titans in Sport Plus', wl: 'plug-in hybrids · battery · eDrive', fo: 'plug-in hybrids · Vault-Tec · Pip screen', mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', gbk: 'handheld · black · bats', gbs: 'handheld · magic · portal in Sport', bs: 'space · purple fire in Sport', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport', dark: 'neon city · searchlights', nt: 'moonlit shore · lantern gauges · leaves on mode change', g5: 'sunset at Enies Lobby · Gear 5 in Sport Plus' } },
         tabs: ['look', 'hud', 'screens', 'bmw', 'map', 'phone', 'settings'],
         settings: ['screenTest', 'mBadge', 'units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'oemStyle', 'oemPreset', 'oemFadeA', 'oemFadeB', 'oemList', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'slowBg', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'demo', 'memCheck', 'wazePark'],
         // the Settings tab's filters (page.js settingsTab); the HUD's settings are here too (its page has no Settings tab)
@@ -209,7 +209,7 @@ function openPage(ctx, e, host) {
     // the HUD's page: drawn by the cluster page's loop while open; its Cluster tab goes back
     const hudPage = e.hud ? new H.Page(Object.assign(Object.create(ctx), { settings: e.hctx.settings }), e.hud, {
         title: ctx.spec.title, what: 'HUD', host: page,
-        look: { name: 'HUD layouts', style: 'cards', cats: CATS.filter((c) => c.id !== 'hybrid'), tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', gbb: 'silver · rpm bar in Sport', gbk: 'yellow · rpm bar in Sport', gbs: 'gold · violet in Sport', bs: 'space · rpm bar in Sport', city: 'emblem · speed and gear', spider: 'spider logo · speed and gear', dark: 'Joker card · speed and gear', nt: 'paper lantern · lantern revs in Sport', g5: 'setting sun · Gear 5 clouds in Sport Plus', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
+        look: { name: 'HUD layouts', style: 'cards', cats: CATS.filter((c) => c.id !== 'hybrid'), tags: { aot: 'the wall · signal fires', mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', gbb: 'silver · rpm bar in Sport', gbk: 'yellow · rpm bar in Sport', gbs: 'gold · violet in Sport', bs: 'space · rpm bar in Sport', city: 'emblem · speed and gear', spider: 'spider logo · speed and gear', dark: 'Joker card · speed and gear', nt: 'paper lantern · lantern revs in Sport', g5: 'setting sun · Gear 5 clouds in Sport Plus', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
         tabs: ['cluster', 'look', 'position', 'colours', 'phone'],     // its settings: the app's Settings tab, HUD
         settings: ['on', 'follow', 'gbkBats', 'wazeShow', 'wazeOnHud', 'navDirections', 'lyricShift'],
         modeCheck: ['HMI', 'MDrive', 'Sport2'],
@@ -225,7 +225,10 @@ function openPage(ctx, e, host) {
         page.guestOn = false; page.picker = null; page.tab = 'settings'; page.kick();
         return true;
     };
-    if (ctx.onSwipe) ctx.onSwipe((dir) => { if (page.cfg.screens.open) page.cfg.screens.step(dir === 'left' ? 1 : -1); });
+    if (ctx.onSwipe) ctx.onSwipe((dir) => {
+        if (page.cfg.screens.open) page.cfg.screens.step(dir === 'left' ? 1 : -1);
+        else (page.guestOn && page.guest ? page.guest : page).swipe(dir);      // the next page of cards (Themes, HUD layouts, Screens)
+    });
     page.start();
     openedPage = page;
     if (host) { host.main = page; host.kick(); }
