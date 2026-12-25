@@ -892,6 +892,8 @@ class HudApp {
         this.oemAside = this.target === 'panel' && OemTint && OemAside && ctx.settings.item('oemList') ? new OemAside({
             log: this.log,
             on: () => this.setting('oemList') !== false && !!this.tint && (this.tint.state === 'showing' || this.tint.state === 'waiting'),
+            // with a HUD BMW opens its lists there (the owner, Dec 25 2026, his X3), so the colour can stay
+            hud: () => this.popupWatch && this.popupWatch.hudLists(),
             changed: () => { if (this.tint) this.tint.sync(); if (this.menu) this.menu.tick(); },
         }) : null;
         this.tint = this.target === 'panel' && OemTint && ctx.settings.item('oemTint') ? new OemTint({
@@ -971,6 +973,8 @@ class HudApp {
             cut: (on) => this._msgCut(on),
             log: this.log, dataDir: ctx.dataDir,
             enabled: () => this._msgMode() === 'auto' && this.client.ready && this.client.cuts === true,
+            // the slot report alone, for BMW colour's stepping aside (oem_aside.js: is there a HUD for BMW's lists)
+            report: () => !!this.oemAside && this.oemAside.o.on() && this.client.ready,
         }) : null;
         // Theme guard: a theme after which the cluster went down twice within GUARD_MS of showing is turned off (BMW's own
         // cluster shows) until it is picked again or the app is updated; kept in <data>/theme_guard.json

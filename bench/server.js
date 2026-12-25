@@ -85,6 +85,7 @@ if (CAR && process.env.BENCH_CAR_BASE) CAR.base = Number(process.env.BENCH_CAR_B
 const PORT = Number(process.env.BENCH_PORT) || 8078;
 // BENCH_LAYER_CAP: the car seems to draw only an app's first 8 layers (photos, Nov 5 2026).
 // 0 = unlimited. Layers past the cap get state 'waiting' and are not drawn. POST /cap sets it live.
+let hudLists = process.env.BENCH_HUD ? process.env.BENCH_HUD === '1' : null;      // POST /hud
 let layerCap = Math.max(0, Number(process.env.BENCH_LAYER_CAP) || 0);
 // BENCH_STALL_MS: an image layer reports "stalled" (no content yet, as cluster-render does until its first pixels are
 // uploaded) for this long after it is made, then "shown". 0 (default) = shown at once.
@@ -594,7 +595,7 @@ const renderServer = net.createServer((sock) => {
                 if (CAR && CAR.noStatus) return;           // older cluster-render: no answer
                 const conns = new Set(Array.from(layers.values()).map((l) => l.conn)).size;
                 const assets = layers.size - layerCount();
-                writeEv(sock, { ev: 'status', text: 'bench: ' + layerCount() + ' layers' + (assets ? ' and ' + assets + ' asset' + (assets > 1 ? 's' : '') : '') + ' on ' + conns + ' connection(s), layer cap ' + (layerCap || 'off') + ', ' + overCap() + ' over it, pixel memory ' + mib(pixelBytes()) + ' of ' + (PIXEL_BYTES ? mib(PIXEL_BYTES) : 'unlimited') });
+                writeEv(sock, { ev: 'status', text: 'bench: ' + layerCount() + ' layers' + (assets ? ' and ' + assets + ' asset' + (assets > 1 ? 's' : '') : '') + ' on ' + conns + ' connection(s), layer cap ' + (layerCap || 'off') + ', ' + overCap() + ' over it, pixel memory ' + mib(pixelBytes()) + ' of ' + (PIXEL_BYTES ? mib(PIXEL_BYTES) : 'unlimited') + (hudLists === null ? '' : '\nslot 0x200 status 1: 0x0 class 0 map 0\nslot 0x322 status ' + (hudLists ? 1 : 0) + ': 0x0 class 0 map 0\nslot 0x372 status 0: 0x0 class 0 map 0') });
                 return;
             case 'host': {
                 // PROTOCOL.md "Hosting from layers": only "into" (no scene files on the bench), the map only
@@ -917,6 +918,12 @@ const web = http.createServer(async (req, res) => {
         if (!child) { res.writeHead(409); return res.end('app not running'); }
         child.send({ t: 'bc', ms: b.ms || 200 });
         log('info', 'bench: BC ' + (b.ms || 200) + ' ms');
+        res.writeHead(204); return res.end();
+    }
+    if (req.method === 'POST' && url === '/hud') {
+        // whether the car has a HUD for BMW's lists, in the slot report: body { on: true | false | null (not said) }
+        const b = await body(req);
+        hudLists = b.on === undefined ? null : b.on;
         res.writeHead(204); return res.end();
     }
     if (req.method === 'POST' && url === '/wheel') {

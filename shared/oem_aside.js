@@ -8,6 +8,8 @@
  * while any layer of ours is on the panel, and puts it back as soon as ours is gone (cluster-render's README, "Preloading").
  * So while the steering wheel's scroll wheel is used the colour and our right-hand menu hide (oem_tint.js, oem_menu.js:
  * kept made, only not shown, so they are back without sending anything again), and come back once it has been left alone.
+ * Only without a HUD: where there is one BMW opens those lists on it (popup_watch.js hudLists(), from the cluster's own slot
+ * report; a car that has not said counts as one without).
  * cluster-render lets go of the panel 3 s after its last layer hides (panel_linger_ms), so the waits are longer than that.
  *
  * The wheel (de.bmw.infotainment.controlelements.SteeringWheelPushButton, the unit's catalogue): statusRotarySteps
@@ -23,7 +25,7 @@ const REPEATS = 10;         // the same steps value said again counts this often
 const LOG_MAX = 60;         // raw values logged
 
 class OemAside {
-    /** opts: { log, on () => bool (the setting), changed () (aside or back) } */
+    /** opts: { log, on () => bool (the setting), hud () => true when BMW's lists open on the HUD (null: not known), changed () (aside or back) } */
     constructor(opts) {
         this.o = opts;
         this.log = opts.log;
@@ -64,6 +66,11 @@ class OemAside {
     _say(s) { if (this.logged++ < LOG_MAX) this.log.info('scroll wheel: ' + s); }
     _hold(ms, why) {
         if (!this.o.on()) return;
+        // BMW's lists open on the HUD where there is one: nothing to make room for on the cluster
+        if (!this.active() && this.o.hud && this.o.hud() === true) {
+            if (!this.saidHud) { this.saidHud = true; this.log.info('bmw colour: stays, BMW\'s lists open on this car\'s HUD'); }
+            return;
+        }
         const now = Date.now(), fresh = !this.active();
         if (fresh) this.since = now;
         this.until = Math.max(now + ms, this.since + LEAST_MS);
