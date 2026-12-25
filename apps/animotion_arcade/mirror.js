@@ -18,6 +18,10 @@ const A = require('./art');
 
 const SOCK = process.env.ARCADE_XSTREAM_SOCK || '/run/animotion-xstream/xstream.sock';
 const XVID = 0x4d495230;                 // the helper's frames as a video ('MIR0')
+// 0.10.53 (the owner: "see if we can get the screen to fill in more when turning sideways"): the shape asked of the
+// iPhone is the centre screen's (1920x720, was 1920x1080: a sideways phone came as 1572x1080, a third of the screen
+// black either side); the helper 0.3.1 also cuts off the black bars round the phone's screen
+const SIZE = process.env.ARCADE_MIRROR_SIZE || '1920x720';
 
 class Mirror {
     constructor(arcade) { this.arcade = arcade; this.log = arcade.log; this.sock = null; this.lines = []; this.p = 0; this.vid = null; this.st = null; this.who = ''; }
@@ -43,7 +47,7 @@ class Mirror {
         const s = this.sock = net.createConnection(SOCK);
         let buf = '';
         s.setEncoding('utf8');
-        s.on('connect', () => { s.write('mirror_play' + (nv12 ? ' nv12' : '') + '\n'); });
+        s.on('connect', () => { s.write('mirror_play size=' + SIZE + (nv12 ? ' nv12' : '') + '\n'); });
         s.on('data', (d) => {
             buf += d;
             let i;
@@ -87,11 +91,14 @@ class Mirror {
             return;
         }
         case 'decoder': this.log.info('mirror: decoder ' + (e.dec || '') + (e.ok ? ' ' + (e.what || e.note || '') : ': ' + (e.err || ''))); return;
-        case 'video':
-            this.vid = e;
-            this._line('Your iPhone\'s screen is on the centre screen (' + e.w + 'x' + e.h + ', ' + e.dec + ' decoder).');
+        case 'video': {
+            const first = !this.vid; this.vid = e;
             if (this.can) R.setVideo(XVID, e.path);
+            if (!first) { this.log.info('mirror: the picture is now ' + e.w + 'x' + e.h + ' (of ' + e.sw + 'x' + e.sh + ')'); return; }
+            this._line('Your iPhone\'s screen is on the centre screen (' + e.w + 'x' + e.h + ', ' + e.dec + ' decoder).');
             break;
+        }
+        case 'crop': this.log.info('mirror: black bars cut off: ' + e.w + 'x' + e.h + ' of ' + e.of_w + 'x' + e.of_h + ' kept'); return;
         case 'mp_stats':
             this.st = e;
             if (Date.now() - (this.statAt || 0) > 10000 && e.shown) { this.statAt = Date.now(); this.log.info('mirror: ' + k(e.fps, 1) + ' frames a second, ' + k(e.kbps) + ' kbit/s, ' + e.bad + ' not decrypted, ' + e.dropped + ' dropped, decode ' + k(e.dec_ms, 1) + ' ms'); }
@@ -107,6 +114,38 @@ class Mirror {
         default: return;
         }
         this._send();
+    }
+    /** 0.10.53: the car's speakers: can the video helper (0.3.1, "sound_probe beep") play through them? The answer
+     *  decides how Screen Mirroring's sound is done (stage 2). A quiet beep for a second if a way opens. */
+    speakerTest(p) {
+        if (this.sock || this.sndSock) { this._phone(p, 'Not now: Screen Mirroring or the speaker test is on.'); return; }
+        if (!fs.existsSync(SOCK)) { this._phone(p, 'The video helper is not running on this car.'); return; }
+        this.p = p; this.lines = []; this._line('Car speaker test: the helper looks at the car\'s sound card and, if it can, plays a quiet beep for a second.');
+        this._send();
+        const s = this.sndSock = net.createConnection(SOCK); let buf = '';
+        s.setEncoding('utf8');
+        s.on('connect', () => s.write('sound_probe beep\n'));
+        s.on('data', (d) => {
+            buf += d; let i;
+            while ((i = buf.indexOf('\n')) >= 0) {
+                const l = buf.slice(0, i); buf = buf.slice(i + 1); let e = null; try { e = JSON.parse(l); } catch (x) { /* not ours */ }
+                if (!e) continue;
+                if (e.text != null) String(e.text).split('\n').forEach((t) => { if (t.trim()) this.log.info('speaker test: ' + e.ev.slice(4) + ': ' + t); });
+                const first = (t) => String(t || '').split('\n').filter((x) => x.trim())[0] || '';
+                if (e.ev === 'snd_who') this._line('Helper: ' + first(e.text) + '.');
+                else if (e.ev === 'snd_dev') this._line('Sound devices: ' + String(e.text || '').split('\n').filter((x) => /p /.test(x) || /^\//.test(x)).slice(0, 4).join('; '));
+                else if (e.ev === 'snd_root') this._line('As root: ' + String(e.text || '').split('\n').filter((x) => x.trim()).slice(0, 4).join('; '));
+                else if (e.ev === 'snd_alsa') this._line('Sound library: ' + String(e.text || '').split('\n').filter((x) => /^open/.test(x) || /^no /.test(x)).join('; '));
+                else if (e.ev === 'snd_beep') this._line(e.ok ? 'BEEP played through "' + e.how + '" for a second. Did you hear it?' : 'No beep: ' + (e.err || '?') + '.');
+                else if (e.ev === 'error') this._line('Helper: ' + e.text + (/unknown command/.test(e.text || '') ? ' (update ANIMOTION Video helper to 0.3.1 in the Store)' : ''));
+                else if (e.ev === 'snd_done') { this._line('Done. Everything is in the Arcade\'s log.'); s.end(); }
+                else continue;
+                this._send();
+            }
+        });
+        s.on('error', (e) => { this._line('The helper: ' + e.message); this._send(); });
+        s.on('close', () => { this.sndSock = null; this._send(); });
+        setTimeout(() => { if (this.sndSock === s) s.destroy(); }, 30000);
     }
     _end() {
         R.setVideo(XVID, null);

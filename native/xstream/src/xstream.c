@@ -51,7 +51,7 @@
 #include <dlfcn.h>
 #include "xs_mfx.h"
 
-#define VERSION "0.3.0"
+#define VERSION "0.3.1"
 
 /* ---- the head unit's glibc 2.27: the start of the program and dlopen as that glibc has them ---- */
 #ifndef XS_NATIVE_START
@@ -679,6 +679,7 @@ static void parse_test(const char *line, test_opts *o) {
 #include "peer.c"
 #include "mirror.c"
 #include "mirplay.c"
+#include "sound.c"
 
 /* ---------------- the service ---------------- */
 int main(int argc, char **argv) {
@@ -726,8 +727,10 @@ int main(int argc, char **argv) {
         uid_t uid = 3917; gid_t gid = 3917;
         if (user && strcmp(user, "-")) { struct passwd *pw = getpwnam(user); if (pw) { uid = pw->pw_uid; gid = pw->pw_gid; } }
         struct group *vg = getgrnam("video");
-        gid_t gs[1] = { vg ? vg->gr_gid : 44 };
-        if (setgroups(1, gs) < 0 || setresgid(gid, gid, gid) < 0 || setresuid(uid, uid, uid) < 0) { logf_("could not become uid %d: %s", (int)uid, strerror(errno)); return 1; }
+        gid_t vgid = vg ? vg->gr_gid : 44;             /* (copied now: getgrnam's answer is overwritten by the next) */
+        struct group *ag = getgrnam("audio");          /* 0.3.1: the sound card's group, if the head unit has one (sound.c) */
+        gid_t gs[2] = { vgid, ag ? ag->gr_gid : 0 };
+        if (setgroups(ag && ag->gr_gid != vgid ? 2 : 1, gs) < 0 || setresgid(gid, gid, gid) < 0 || setresuid(uid, uid, uid) < 0) { logf_("could not become uid %d: %s", (int)uid, strerror(errno)); return 1; }
     }
     logf_("%s on %s (uid %d, clip %zu bytes)", VERSION, sock, (int)getuid(), clip_len);
     while (!quit_all) {
@@ -749,6 +752,7 @@ int main(int argc, char **argv) {
             else if (!strncmp(line, "stream", 6)) { run_stream(line); break; }     /* (the connection ends with it) */
             else if (!strncmp(line, "peer", 4)) { run_peer(line); break; }        /* 0.2.6: the Direct link test (peer.c) */
             else if (!strncmp(line, "mirror_play", 11)) { run_mirror_play(line); break; }   /* 0.3.0: Screen Mirroring (mirplay.c) */
+            else if (!strncmp(line, "sound_probe", 11)) { run_sound_probe(line); break; }   /* 0.3.1: the car's speakers (sound.c) */
             else if (!strncmp(line, "mirror", 6)) { run_mirror(line); break; }   /* 0.2.13: the Screen Mirroring test (mirror.c) */
             else if (!strncmp(line, "ping", 4)) ev("{\"ev\":\"pong\",\"version\":\"" VERSION "\"}");
             else if (line[0] && strncmp(line, "stop", 4)) ev_error("unknown command");

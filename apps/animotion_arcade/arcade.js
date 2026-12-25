@@ -192,6 +192,7 @@ class Arcade {
         if (m.t === 'mir') { if (!m.stop && this.mirror.running) { this.api.send(p, { t: 'mirror', text: 'Not now: Screen Mirroring is on.' }); return; } this.mirtest.on(p, m); return; }
         // Screen Mirroring (0.10.51): { t:'mirror' } starts it, { stop: 1 } ends it (mirror.js)
         if (m.t === 'mirror') { this.mirror.on(p, m); return; }
+        if (m.t === 'sndtest') { this.mirror.speakerTest(p); return; }   // 0.10.53: the car speaker test (mirror.js)
         if (m.t === 'dl') { if (m.use) this.xcloud.dlOn(p, m); else this.dltest.on(p, m); return; }
         // the Xbox test (0.10.12): parked, from the lobby; { stop: 1 } ends it
         if (m.t === 'xtest') {
@@ -480,6 +481,12 @@ class Arcade {
         const by = b.y + b.h - 104, bw = 360, run = this.mirror.running;
         A.button(cv, x, by, bw, 64, run ? 'STOP MIRRORING' : 'START MIRRORING', { on: true, glow: !run });
         cv.target(x, by, bw, 64, () => { if (this.mirror.running) this.mirror.stop('Stop pressed on the screen'); else this.mirror.on(this._leader() || 0, { t: 'mirror' }); }, 'arc:mirror', 32);
+        if (!run) {                                              // 0.10.53: the car speaker test (for the sound, stage 2)
+            const tw = cv.textWidth('Test car speakers', 17, A.T({ font: 'bold' })) + 36, tx2 = b.x + b.w - tw - 30, ty2 = b.y + 30;
+            cv.roundRect(tx2, ty2, tw, 40, 20, '#24184a'); cv.strokeRoundRect(tx2, ty2, tw, 40, 20, 1.5, '#4a3a7a');
+            cv.text('Test car speakers', tx2 + tw / 2, ty2 + 26, 17, A.C.dim, A.T({ font: 'bold', align: 'center' }));
+            cv.target(tx2, ty2, tw, 40, () => this.mirror.speakerTest(this._leader() || 0), 'arc:sndtest', 20);
+        }
         const last = this.mirror.lines.length ? this.mirror.lines[this.mirror.lines.length - 1] : '';
         if (last) cv.text(A.fit(cv, last, b.w - bw - 110, 18), x + bw + 24, by + 40, 18, A.C.dim, A.T());
     }

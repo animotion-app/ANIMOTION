@@ -289,6 +289,7 @@ static void sys_drop(void) { for (int i = 0; i < 2; i++) if (MS.r[i]) { MS.del(M
 #include <sys/prctl.h>
 #include <sys/wait.h>
 static int fw_fd = -1;                    /* the root reader's end, made at the start (fw_start) */
+static size_t snd_root_view(char *o, size_t cap);   /* 0.3.1: sound.c, as root ('s') */
 /* one command, its output (stdout and stderr) appended to o, at most 4 s */
 static size_t fw_run(const char *const *argv, char *o, size_t cap) {
     int pp[2]; if (pipe(pp) < 0) return 0;
@@ -351,8 +352,8 @@ static void fw_start(int keep_closed) {
     for (;;) {
         char q; ssize_t r = read(sv[1], &q, 1);
         if (r <= 0) _exit(0);
-        if (q != 'r') continue;
-        uint32_t n = (uint32_t)fw_read_all(buf, sizeof buf);
+        if (q != 'r' && q != 's') continue;
+        uint32_t n = (uint32_t)(q == 's' ? snd_root_view(buf, sizeof buf) : fw_read_all(buf, sizeof buf));
         uint8_t h[4]; mput32(h, n);
         if (write(sv[1], h, 4) != 4) _exit(0);
         for (uint32_t o = 0; o < n; ) { ssize_t w = write(sv[1], buf + o, n - o); if (w <= 0) _exit(0); o += (uint32_t)w; }

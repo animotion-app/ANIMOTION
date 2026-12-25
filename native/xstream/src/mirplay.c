@@ -11,7 +11,8 @@
  *   - our own announcer (mirror.c), with the child's TXT records and server port;
  *   - each frame to the hardware decoder and the renderer's frame file, as Xbox's (stream.c: au_add, au_done).
  *
- * On the socket: "mirror_play [name=ANIMOTION] [addr=IP] [size=WxH] [nv12] [wide=N]", then "stop". Lines back:
+ * On the socket: "mirror_play [name=ANIMOTION] [addr=IP] [size=WxH] [nv12] [wide=N] [crop=0]", then "crop 0|1" and "stop"
+ * (0.3.1: the black bars round the phone's screen are cut off, crop=0 keeps them; size: the shape asked of the phone). Lines back:
  *   mp_ready {version, ports, key}   mp {m: <the child's event>}   video {path, w, h, ...} (as a stream's)
  *   mp_stats {frames, shown, fps, kbps, bad}   mp_end {why, frames}   error {text}
  * No Park check here (the owner, Dec 25: leave it out until he asks).
@@ -41,6 +42,7 @@ static void run_mirror_play(const char *line) {
     memset(&S, 0, sizeof S); pthread_mutex_init(&S.mu, NULL);
     S.nv12 = strstr(line, "nv12") != NULL;
     { const char *k = strstr(line, "wide="); if (k) { int v = atoi(k + 5); S.wide = v < 100 ? 100 : v > 200 ? 200 : v; } }
+    S.crop_on = strstr(line, "crop=0") == NULL;     /* 0.3.1: the black bars round the phone's screen cut off (stream.c crop_scan) */
     S.au_cap = 1 << 22; S.au = malloc(S.au_cap); S.q = calloc(4, sizeof *S.q);
     if (!S.au || !S.q || pipe2(S.wake, O_NONBLOCK | O_CLOEXEC) < 0) { ev_error("out of memory"); free(S.au); free(S.q); return; }
     S.t0 = now_s(); S.stat_at = S.t0; S.on = 1; S.need_key = 1;
@@ -121,6 +123,7 @@ static void run_mirror_play(const char *line) {
                 bn += (size_t)k; buf[bn] = 0;
                 if (strstr(buf, "stop")) break;
                 { char *w = strstr(buf, "wide "); if (w) { int v = atoi(w + 5); S.wide = v < 100 ? 100 : v > 200 ? 200 : v; } }
+                { char *c = strstr(buf, "crop "); if (c) { S.crop_on = atoi(c + 5) != 0; S.crop_sw = 0; } }
                 if (strchr(buf, '\n')) bn = 0;
             }
             if (p[2].revents) {

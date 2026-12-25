@@ -56,6 +56,7 @@ static struct {
     int amode; rtp_pkt *aq; int aqh, aqt, a_have; uint16_t a_next; long a_pkts, a_lost, a_out;
     int pic_w, pic_h, pic_sx, pic_sy, pic_sw, pic_sh, pic_ms, pic_yuv; double pic_at; long pics;
     int wide, sw;                                 /* 0.2.4: the picture widened (percent; 0 or 100 none), the decoder's width */
+    int crop_on, cx, cy, cw, ch, crop_n, crop_pend, crop_sw, crop_sh, pcx, pcy, pcw, pch;   /* 0.3.1: black bars cut off (mirplay.c) */
     int sh;                                       /* 0.2.8: the decoder's height (a 1080p Stretch is squashed: fewer rows) */
     double loop_max; const char *loop_what; int qdrop_was;   /* 0.2.8: the loop's slowest step since the last stats, and what it was */
     int res_h, res_sent;                          /* 0.2.9: the picture height asked of the console (720/1080/1440; 0: 720), sent again at the first picture */
@@ -612,11 +613,53 @@ static void wide_cmd(const char *a) {
 }
 
 static void sharp_cost(double ms, int chip);   /* 0.2.12 (below) */
+/* ---- 0.3.1: black bars cut off (Screen Mirroring: the iPhone sends its screen inside a frame of the shape the car
+ * asked for, with black bars where the shapes differ). Every 30 frames the decoded picture's edges are scanned for
+ * rows and columns that are black all along (luma 26 or less, every 4th pixel); the rest is what goes to the screen.
+ * The picture grows back at once (nothing of the phone's is ever cut off for long), shrinks after two scans agree. */
+static int dark_row(const vfile *v, int y, int x0, int x1) { const uint8_t *r = v->buf + (size_t)y * v->w; for (int x = x0; x < x1; x += 4) if (r[x] > 26) return 0; return 1; }
+static int dark_col(const vfile *v, int x, int y0, int y1) { for (int y = y0; y < y1; y += 4) if (v->buf[(size_t)y * v->w + x] > 26) return 0; return 1; }
+static void crop_scan(const vfile *v) {
+    int w = v->w, h = v->h, t = 0, b = h, l = 0, r = w;
+    while (t < h / 2 && dark_row(v, t, 0, w)) t += 2;
+    while (b > t + 2 && dark_row(v, b - 1, 0, w)) b -= 2;
+    while (l < w / 2 && dark_col(v, l, t, b)) l += 2;
+    while (r > l + 2 && dark_col(v, r - 1, t, b)) r -= 2;
+    if (t > 0) t -= 2;
+    if (b < h) b += 2;
+    if (l > 0) l -= 2;
+    if (r < w) r += 2;
+    t &= ~1; l &= ~1; b &= ~1; r &= ~1; if (b > h) b = h & ~1; if (r > w) r = w & ~1;
+    int nw = r - l, nh = b - t;
+    if (nw < w / 4 || nh < h / 4) { t = 0; l = 0; nw = w & ~1; nh = h & ~1; }   /* (all dark: a black screen, keep it whole) */
+    int grows = l < S.cx || t < S.cy || l + nw > S.cx + S.cw || t + nh > S.cy + S.ch;
+    int same = abs(l - S.cx) < 12 && abs(t - S.cy) < 12 && abs(nw - S.cw) < 12 && abs(nh - S.ch) < 12;
+    if (same) { S.crop_pend = 0; return; }
+    if (!grows && !(S.crop_pend && abs(l - S.pcx) < 12 && abs(t - S.pcy) < 12 && abs(nw - S.pcw) < 12 && abs(nh - S.pch) < 12)) {
+        S.crop_pend = 1; S.pcx = l; S.pcy = t; S.pcw = nw; S.pch = nh; return;           /* (again at the next scan) */
+    }
+    S.crop_pend = 0; S.cx = l; S.cy = t; S.cw = nw; S.ch = nh;
+    pthread_mutex_lock(&ev_mu); ev("{\"ev\":\"crop\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"of_w\":%d,\"of_h\":%d}", l, t, nw, nh, w, h); pthread_mutex_unlock(&ev_mu);
+}
+static void crop_copy(const vfile *a, vfile *o) {      /* the rect S.cx,cy,cw,ch of a into o (same layout) */
+    int W = a->w, H = a->h, w = o->w, h = o->h;
+    for (int y = 0; y < h; y++) memcpy(o->buf + (size_t)y * w, a->buf + (size_t)(S.cy + y) * W + S.cx, (size_t)w);
+    const uint8_t *ac = a->buf + (size_t)W * H; uint8_t *oc = o->buf + (size_t)w * h;
+    if (a->nv12) { for (int y = 0; y < h / 2; y++) memcpy(oc + (size_t)y * w, ac + (size_t)(S.cy / 2 + y) * W + S.cx, (size_t)w); }
+    else {
+        const uint8_t *au = ac, *av = ac + (size_t)(W / 2) * (H / 2); uint8_t *ou = oc, *ov = oc + (size_t)(w / 2) * (h / 2);
+        for (int y = 0; y < h / 2; y++) { memcpy(ou + (size_t)y * (w / 2), au + (size_t)(S.cy / 2 + y) * (W / 2) + S.cx / 2, (size_t)(w / 2)); memcpy(ov + (size_t)y * (w / 2), av + (size_t)(S.cy / 2 + y) * (W / 2) + S.cx / 2, (size_t)(w / 2)); }
+    }
+}
 static void show_frame(void) {
     if (!S.d.w || !S.d.h) return;
     int sw = S.d.w & ~1, sh = S.d.h & ~1, oh = sh, ow = wide_of(S.d.w);
     int sq = S.wide > 100 && (long)sh * 100 / S.wide >= 640;       /* 0.2.8: tall enough: fewer rows in place of wider */
     if (sq) { ow = sw; oh = (int)((long)sh * 100 / S.wide) & ~1; }
+    if (S.crop_on) {                                                /* 0.3.1: the black bars cut off */
+        if (S.crop_sw != sw || S.crop_sh != sh) { S.crop_sw = sw; S.crop_sh = sh; S.cx = 0; S.cy = 0; S.cw = sw; S.ch = sh; S.crop_n = 0; S.crop_pend = 0; }
+        ow = S.cw; oh = S.ch; sq = 0;
+    }
     if (!S.v_open || S.w != ow || S.h != oh || S.sw != sw || S.sh != sh) {
         if (S.v_open) vf_close(&S.v);
         if (vf_open(&S.v, frames_path, ow, oh, S.nv12) < 0) { pthread_mutex_lock(&ev_mu); ev_error("the frame file"); pthread_mutex_unlock(&ev_mu); return; }
@@ -628,7 +671,7 @@ static void show_frame(void) {
     double t0 = now_s();
     { hw_t *hh = S.dec_hw ? S.d.p : NULL; S.v.sharp = S.sharp && !(hh && hh->vpp_on) ? S.sharp : 0; }   /* 0.2.11: the CPU's when the chip's isn't on */
     sh_cpu_ms = 0;
-    if (ow == sw && oh == sh) S.d.show(&S.d, &S.v);
+    if (!S.crop_on && ow == sw && oh == sh) S.d.show(&S.d, &S.v);   /* (0.3.1: cutting goes through the copy below, to look at the whole picture) */
     else {
         if (tmp_w != sw || tmp_h != sh || tmp_nv != S.nv12 || !tmpv.buf) {
             free(tmpv.buf); memset(&tmpv, 0, sizeof tmpv); tmpv.fd = -1;
@@ -637,7 +680,8 @@ static void show_frame(void) {
             if (!tmpv.buf) return;
         }
         S.d.show(&S.d, &tmpv);                        /* (its commit writes nowhere: no file) */
-        if (oh < sh) squash(&tmpv, &S.v); else widen(&tmpv, &S.v);
+        if (S.crop_on) { crop_copy(&tmpv, &S.v); if (S.crop_n++ % 30 == 0) crop_scan(&tmpv); }   /* (a new cut from the next frame) */
+        else if (oh < sh) squash(&tmpv, &S.v); else widen(&tmpv, &S.v);
         vf_commit(&S.v);
         src = &tmpv;
     }

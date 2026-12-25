@@ -140,7 +140,7 @@
   #mirplay { background: linear-gradient(90deg, #3ccfcf, #7a5cff); border: 0; color: #fff; font-size: 16px; font-weight: 700; padding: 10px 22px; }
   #mirplaystop { background: transparent; border: 2px solid var(--line); color: var(--txt); font-size: 14px; padding: 8px 16px; }
   #mirout { width: 100%; margin: 0; white-space: pre-wrap; font-size: 12px; user-select: text; -webkit-user-select: text; max-height: clamp(120px, 34vh, 260px); }
-  #logbtn, #dlbtn, #mirbtn, #mirstop { background: transparent; border: 2px solid var(--line); color: var(--txt); font-size: 13px; padding: 6px 14px; }
+  #logbtn, #dlbtn, #mirbtn, #mirstop, #sndbtn { background: transparent; border: 2px solid var(--line); color: var(--txt); font-size: 13px; padding: 6px 14px; }
   #dlout { margin: 6px 0 0; white-space: pre-wrap; font-size: 11px; text-align: left; user-select: text; -webkit-user-select: text; max-height: clamp(120px, 34vh, 260px); }
   #probeout { margin: 0; white-space: pre-wrap; font-size: 11px; user-select: text; -webkit-user-select: text; max-height: clamp(120px, 34vh, 260px); }
   #joy { touch-action: none; --u: 3px; }
@@ -302,7 +302,7 @@
       </div><div id="storeline" style="font-size:13px;opacity:.8"></div>
       <button id="probebtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Car check</button> <button id="xboxbtn" style="margin-top:6px;background:#107c10;border:2px solid #107c10;color:#fff;font-size:13px;padding:6px 14px">Xbox</button> <button id="xtestbtn" style="margin-top:6px;background:transparent;border:2px solid var(--line);color:var(--txt);font-size:13px;padding:6px 14px">Video test</button><pre id="probeout" class="scrollbox" style="display:none"></pre></div>
     <div id="mirrow"><button id="mirplay">Mirror my iPhone</button><button id="mirplaystop" style="display:none">Stop mirroring</button><pre id="mirout" class="scrollbox" style="display:none"></pre></div>
-    <div id="dev"><b>For the developer</b><button id="logbtn">Download the Arcade's log</button><div id="logmsg"></div><button id="dlbtn">Direct link test</button><pre id="dlout" class="scrollbox" style="display:none"></pre><button id="mirbtn">Screen Mirroring test</button> <button id="mirstop" style="display:none">Stop it</button></div>
+    <div id="dev"><b>For the developer</b><button id="logbtn">Download the Arcade's log</button><div id="logmsg"></div><button id="dlbtn">Direct link test</button><pre id="dlout" class="scrollbox" style="display:none"></pre><button id="mirbtn">Screen Mirroring test</button> <button id="sndbtn">Car speaker test</button> <button id="mirstop" style="display:none">Stop it</button></div>
   </div></div>
 
   <div class="view" id="wait"><div class="center"><div id="wmsg" class="big"></div><div id="wsub" class="dim"></div><button id="wsnd" class="gs" style="display:none"></button></div></div>
@@ -1010,6 +1010,8 @@
   // Screen Mirroring (Arcade 0.10.51): the iPhone's screen on the car's centre screen; its lines come back as 'probe'
   $('mirplay').addEventListener('click', function () { $('mirout').style.display = 'block'; $('mirout').textContent = 'Asking the car for Screen Mirroring…'; $('mirplaystop').style.display = ''; send({ t: 'mirror' }); });
   $('mirplaystop').addEventListener('click', function () { $('mirplaystop').style.display = 'none'; send({ t: 'mirror', stop: 1 }); });
+  // Arcade 0.10.53: can the car's helper play sound through its speakers? (a quiet beep if so)
+  $('sndbtn').addEventListener('click', function () { $('mirout').style.display = 'block'; $('mirout').textContent = 'Asking the car for the speaker test…'; $('mirout').scrollIntoView({ block: 'nearest' }); send({ t: 'sndtest' }); });
   $('mirbtn').addEventListener('click', function () { $('mirout').style.display = 'block'; $('mirout').textContent = 'Asking the car for the Screen Mirroring test…'; $('mirstop').style.display = ''; $('mirout').scrollIntoView({ block: 'nearest' }); send({ t: 'mir' }); });
   $('mirstop').addEventListener('click', function () { $('mirstop').style.display = 'none'; send({ t: 'mir', stop: 1 }); });
   $('xtestbtn').addEventListener('click', function () { $('probeout').style.display = 'block'; $('probeout').textContent = 'Asking the car for the video test…'; send({ t: 'xtest' }); });
