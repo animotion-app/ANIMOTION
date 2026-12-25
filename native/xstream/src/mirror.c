@@ -28,16 +28,27 @@
  * a small part of the helper that stays root (fw_start, before the helper gives up root; it only runs iptables-save,
  * ip6tables-save and nft list ruleset, nothing the app sends), as mir_fw {part, of, text: base64}; and every port
  * the head unit listens on, with its owner, from /proc/net (mir_ports {tcp, udp}).
+ *
+ * 0.2.15: his rules (log 4): on the car's own Wi-Fi (wlan_bridge) the phone may connect to TCP 4004-4007, 5000, 5001,
+ * 6030, 6031, 7000, 7612, 8282, 8283, 8470, 9871, 9874, 9877, 39123 (and 3000, rate-limited); everything else is
+ * dropped ("Blocking unknown connection"). On his hotspot (wlan1) only the Store's page. Sending out on wlan_bridge is
+ * for CarPlay's own users (uids 13002, 13003) only; on wlan1 anyone may. So the phone heard us over the hotspot, was
+ * told the hotspot address, and the connection was dropped. Now: the port is the first free one of 5000, 5001, 6030,
+ * 6031, 9871, 9874, 9877 (allowed on wlan_bridge and unused on his car; 7000..7010 after them; ports=a,b,c to choose),
+ * the address given to phones on every network is the car's Wi-Fi one (wlan_bridge; addr=IP to choose), a phone's
+ * question is answered on every network (the answer can't go out on wlan_bridge), and mdns=both (the default) also
+ * asks the head unit's own announcer (libdns_sd: CarPlay's, which may send on wlan_bridge) to show "<name> Wi-Fi".
+ * mir_sys says where that library looks for its announcer; mir_conn says which of the car's addresses was reached.
  */
 #include <net/if.h>
 
 #define MIR_MAX_IF 8
 #define MIR_MAX_CL 6
 typedef struct { char name[32]; struct in_addr a; int idx; } mir_if;
-typedef struct { int fd; double t0; size_t n; char buf[2048]; char from[48]; } mir_cl;
+typedef struct { int fd; double t0; size_t n; char buf[2048]; char from[48], to[48]; } mir_cl;
 static struct {
     char name[64], host[80], inst[160], rinst[200], did[24], didh[16], pk[65], pi[40];
-    mir_if ifs[MIR_MAX_IF]; int nif;
+    mir_if ifs[MIR_MAX_IF]; int nif; struct in_addr adv; double qann;
     int udp, tcp, port; long ann, qs, conns;
     mir_cl cl[MIR_MAX_CL];
 } M;
@@ -91,7 +102,7 @@ static size_t mir_packet(uint8_t *o, struct in_addr a, int bye) {
     k += rr(o + k, M.rinst, 33, 1, ts, d, l);
     l = txt_airplay(d); k += rr(o + k, M.inst, 16, 1, tl, d, l);
     l = txt_raop(d);    k += rr(o + k, M.rinst, 16, 1, tl, d, l);
-    memcpy(d, &a.s_addr, 4); k += rr(o + k, M.host, 1, 1, ts, d, 4);
+    memcpy(d, M.adv.s_addr ? &M.adv.s_addr : &a.s_addr, 4); k += rr(o + k, M.host, 1, 1, ts, d, 4);   /* 0.2.15: the car's Wi-Fi address */
     return k;
 }
 static void mir_send(int ifk, int bye, const struct sockaddr_in *to) {
@@ -183,7 +194,9 @@ static void mir_udp(void) {
     int k = 0; for (int i = 0; i < M.nif; i++) if (M.ifs[i].idx == ifidx) k = i;
     if (!M.nif) return;
     if (unicast || ntohs(from.sin_port) != 5353) mir_send(k, 0, &from);   /* QU, or an old-style asker: straight back */
-    if (ntohs(from.sin_port) == 5353) mir_send(k, 0, NULL);
+    if (ntohs(from.sin_port) == 5353) {                     /* 0.2.15: on every network (wlan_bridge drops ours), once a second at most */
+        if (now_s() - M.qann >= 1) { M.qann = now_s(); mir_announce(0); } else mir_send(k, 0, NULL);
+    }
 }
 
 /* ---- the phone connecting ---- */
@@ -195,6 +208,8 @@ static void mir_accept(void) {
     if (k < 0) { close(fd); return; }
     mir_cl *c = &M.cl[k]; c->fd = fd; c->t0 = now_s(); c->n = 0;
     char t[16]; inet_ntop(AF_INET, &a.sin_addr, t, sizeof t); snprintf(c->from, sizeof c->from, "%s:%u", t, (unsigned)ntohs(a.sin_port));
+    struct sockaddr_in me; socklen_t ml = sizeof me; c->to[0] = 0;
+    if (getsockname(fd, (struct sockaddr *)&me, &ml) == 0) { inet_ntop(AF_INET, &me.sin_addr, t, sizeof t); snprintf(c->to, sizeof c->to, "%s", t); }
     M.conns++;
 }
 static void mir_cl_done(mir_cl *c) {
@@ -207,7 +222,7 @@ static void mir_cl_done(mir_cl *c) {
         if (!strncasecmp(h, "User-Agent:", 11)) { h += 11; while (*h == ' ') h++; size_t m = strcspn(h, "\r\n"); if (m >= sizeof ua) m = sizeof ua - 1; memcpy(ua, h, m); ua[m] = 0; break; }
     }
     char jl[420], ju[420]; jstr(jl, sizeof jl, line); jstr(ju, sizeof ju, ua);
-    ev("{\"ev\":\"mir_conn\",\"from\":\"%s\",\"port\":%d,\"line\":\"%s\",\"ua\":\"%s\",\"bytes\":%zu,\"n\":%ld}", c->from, M.port, jl, ju, c->n, M.conns);
+    ev("{\"ev\":\"mir_conn\",\"from\":\"%s\",\"to\":\"%s\",\"port\":%d,\"line\":\"%s\",\"ua\":\"%s\",\"bytes\":%zu,\"n\":%ld}", c->from, c->to, M.port, jl, ju, c->n, M.conns);
     close(c->fd); c->fd = -1;
 }
 static void mir_cl_read(mir_cl *c) {
@@ -224,7 +239,8 @@ static struct { void *lib; int32_t (*reg)(DNSServiceRef *, uint32_t, uint32_t, c
                 int (*fd)(DNSServiceRef); int32_t (*proc)(DNSServiceRef); void (*del)(DNSServiceRef); DNSServiceRef r[2]; int fds[2]; } MS;
 static void sys_reply(DNSServiceRef r, uint32_t fl, int32_t err, const char *name, const char *type, const char *dom, void *ctx) {
     char jn[200]; jstr(jn, sizeof jn, name ? name : "");
-    ev("{\"ev\":\"mir_mdns\",\"how\":\"system\",\"ok\":%s,\"err\":\"%s%d\",\"name\":\"%s\",\"type\":\"%s\"}", err ? "false" : "true", err ? "refused, error " : "", err ? (int)err : 0, jn, type ? type : "");
+    char e[40] = ""; if (err) snprintf(e, sizeof e, "refused, error %d", (int)err);
+    ev("{\"ev\":\"mir_mdns\",\"how\":\"system\",\"ok\":%s,\"err\":\"%s\",\"name\":\"%s\",\"type\":\"%s\"}", err ? "false" : "true", e, jn, type ? type : "");
     (void)r; (void)fl; (void)dom; (void)ctx;
 }
 static const char *sys_lib(void) {
@@ -232,14 +248,33 @@ static const char *sys_lib(void) {
     for (int i = 0; L[i]; i++) if ((MS.lib = dlopen(L[i], RTLD_NOW))) return L[i];
     return NULL;
 }
-static int sys_register(char *err, size_t en) {
+/* where the library looks for its announcer: its "/run/..." strings that look like one, and which of them exist */
+static void sys_paths(char *o, size_t on) {
+    o[0] = 0; if (!MS.lib) return;
+    void *sym = dlsym(MS.lib, "DNSServiceRegister"); Dl_info di; memset(&di, 0, sizeof di);
+    if (!sym || !dladdr(sym, &di) || !di.dli_fname) return;
+    FILE *f = fopen(di.dli_fname, "rb"); if (!f) return;
+    static char b[1 << 20]; size_t n = fread(b, 1, sizeof b - 1, f); fclose(f); b[n] = 0;
+    size_t w = (size_t)snprintf(o, on, "%s:", di.dli_fname);
+    for (size_t i = 0; i + 5 < n && w + 120 < on; i++) {
+        if (b[i] != '/' || (i && b[i - 1])) continue;
+        if (strncmp(b + i, "/var/run/", 9) && strncmp(b + i, "/run/", 5) && strncmp(b + i, "/tmp/", 5) && strncmp(b + i, "/var/", 5)) continue;
+        size_t l = strnlen(b + i, 100); if (l < 6 || l >= 100) continue;
+        char t[100]; memcpy(t, b + i, l); t[l] = 0;
+        char lo[100]; for (size_t k = 0; k <= l; k++) lo[k] = (char)((t[k] >= 'A' && t[k] <= 'Z') ? t[k] + 32 : t[k]);
+        if (!strstr(lo, "dns") && !strstr(lo, "mdns") && !strstr(lo, "responder") && !strstr(lo, "sd")) continue;
+        struct stat st; int ex = stat(t, &st) == 0, sk = ex && S_ISSOCK(st.st_mode), wr = ex && access(t, W_OK) == 0;
+        w += (size_t)snprintf(o + w, on - w, " %s(%s)", t, !ex ? "none" : sk ? (wr ? "socket, may use" : "socket, no access") : "not a socket");
+    }
+}
+static int sys_register(const char *name, char *err, size_t en) {
     if (!MS.lib && !sys_lib()) { snprintf(err, en, "no libdns_sd on this head unit"); return -1; }
     MS.reg = (void *)dlsym(MS.lib, "DNSServiceRegister"); MS.fd = (void *)dlsym(MS.lib, "DNSServiceRefSockFD");
     MS.proc = (void *)dlsym(MS.lib, "DNSServiceProcessResult"); MS.del = (void *)dlsym(MS.lib, "DNSServiceRefDeallocate");
     if (!MS.reg || !MS.fd || !MS.proc || !MS.del) { snprintf(err, en, "libdns_sd without DNSServiceRegister"); return -1; }
     uint8_t ta[400], tr[400]; size_t la = txt_airplay(ta), lr = txt_raop(tr);
-    char rn[120]; snprintf(rn, sizeof rn, "%s@%s", M.didh, M.name);
-    int32_t e1 = MS.reg(&MS.r[0], 0, 0, M.name, "_airplay._tcp", NULL, NULL, htons((uint16_t)M.port), (uint16_t)la, ta, sys_reply, NULL);
+    char rn[120]; snprintf(rn, sizeof rn, "%s@%s", M.didh, name);
+    int32_t e1 = MS.reg(&MS.r[0], 0, 0, name, "_airplay._tcp", NULL, NULL, htons((uint16_t)M.port), (uint16_t)la, ta, sys_reply, NULL);
     int32_t e2 = MS.reg(&MS.r[1], 0, 0, rn, "_raop._tcp", NULL, NULL, htons((uint16_t)M.port), (uint16_t)lr, tr, sys_reply, NULL);
     if (e1 || e2) { snprintf(err, en, "the head unit's mDNS refused it (errors %d, %d)", (int)e1, (int)e2); if (!e1) MS.del(MS.r[0]); if (!e2) MS.del(MS.r[1]); MS.r[0] = MS.r[1] = NULL; return -1; }
     MS.fds[0] = MS.fd(MS.r[0]); MS.fds[1] = MS.fd(MS.r[1]);
@@ -414,9 +449,11 @@ static int mir_open_udp(char *err, size_t en) {
     if (bind(s, (struct sockaddr *)&a, sizeof a) < 0) { snprintf(err, en, "port 5353: %s (the head unit's own mDNS keeps it)", strerror(errno)); close(s); return -1; }
     return s;
 }
+static int mir_plist[24], mir_pn;
 static void mir_listen(void) {
-    char taken[80] = ""; size_t to = 0; char er[160] = "";
-    for (int p = 7000; p <= 7010; p++) {
+    char taken[200] = ""; size_t to = 0; char er[160] = "";
+    for (int i = 0; i < mir_pn; i++) {
+        int p = mir_plist[i];
         int s = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0), on = 1;
         if (s < 0) { snprintf(er, sizeof er, "socket: %s", strerror(errno)); break; }
         setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
@@ -426,6 +463,7 @@ static void mir_listen(void) {
         if (e == EADDRINUSE) to += (size_t)snprintf(taken + to, sizeof taken - to, "%s%d", to ? "," : "", p);
         else { snprintf(er, sizeof er, "port %d: %s", p, strerror(e)); break; }
     }
+    if (M.tcp >= 0) er[0] = 0;
     char je[340]; jstr(je, sizeof je, er);
     ev("{\"ev\":\"mir_listen\",\"port\":%d,\"ok\":%s,\"err\":\"%s\",\"taken\":\"%s\"}", M.port, M.tcp >= 0 ? "true" : "false", je, taken);
 }
@@ -441,28 +479,41 @@ static void run_mirror(const char *line) {
     for (int i = 0; i < MIR_MAX_CL; i++) M.cl[i].fd = -1;
     snprintf(M.name, sizeof M.name, "ANIMOTION");
     opt_str(line, "name=", M.name, sizeof M.name);
-    char mode[8] = "auto"; opt_str(line, "mdns=", mode, sizeof mode);
+    char mode[8] = "both"; opt_str(line, "mdns=", mode, sizeof mode);
+    {   /* 0.2.15: the ports (ports=a,b,c) and the address phones are given (addr=IP); see the top */
+        static const int DEF[] = { 5000, 5001, 6030, 6031, 9871, 9874, 9877, 7000, 7001, 7002, 7003, 7004, 7005, 7006, 7007, 7008, 7009, 7010 };
+        mir_pn = 0; const char *ps = strstr(line, "ports=");
+        if (ps) for (const char *q = ps + 6; *q && *q != ' ' && *q != '\n' && mir_pn < 24; ) { int v = num(q, 0); if (v > 0 && v < 65536) mir_plist[mir_pn++] = v; while (*q >= '0' && *q <= '9') q++; if (*q == ',') q++; else break; }
+        if (!mir_pn) for (size_t i = 0; i < sizeof DEF / sizeof DEF[0]; i++) mir_plist[mir_pn++] = DEF[i];
+    }
     const char *mi = strstr(line, "mins="); int mins = mi ? num(mi + 5, 10) : 10; if (mins < 1) mins = 1; if (mins > 30) mins = 30;
     snprintf(M.host, sizeof M.host, "%s-Car.local", M.name);
     ev("{\"ev\":\"mir_ready\",\"version\":\"" VERSION "\",\"mins\":%d}", mins);
     mir_nets(1); mir_ids();
+    {   const char *as = strstr(line, "addr="); char ab[20] = "";
+        if (as) { size_t k = strcspn(as + 5, " \n"); if (k < sizeof ab) { memcpy(ab, as + 5, k); ab[k] = 0; } }
+        if (!ab[0] || !strcmp(ab, "auto")) { for (int i = 0; i < M.nif; i++) if (!strcmp(M.ifs[i].name, "wlan_bridge")) M.adv = M.ifs[i].a; }
+        else if (strcmp(ab, "own") && inet_pton(AF_INET, ab, &M.adv) != 1) M.adv.s_addr = 0;
+    }
     snprintf(M.inst, sizeof M.inst, "%s._airplay._tcp.local", M.name);
     snprintf(M.rinst, sizeof M.rinst, "%s@%s._raop._tcp.local", M.didh, M.name);
     { const char *lib = sys_lib(); struct stat st;
       int md = stat("/var/run/mDNSResponder", &st) == 0 || stat("/run/mDNSResponder", &st) == 0, av = stat("/run/avahi-daemon/socket", &st) == 0 || stat("/var/run/avahi-daemon/socket", &st) == 0;
-      ev("{\"ev\":\"mir_sys\",\"lib\":\"%s\",\"mdnsd\":%s,\"avahi\":%s}", lib ? lib : "", md ? "true" : "false", av ? "true" : "false"); }
+      static char pth[2000], jp[4000]; sys_paths(pth, sizeof pth); jstr(jp, sizeof jp, pth);
+      ev("{\"ev\":\"mir_sys\",\"lib\":\"%s\",\"mdnsd\":%s,\"avahi\":%s,\"paths\":\"%s\"}", lib ? lib : "", md ? "true" : "false", av ? "true" : "false", jp); }
     mir_ports(); mir_fw();                                  /* 0.2.14: what lets the phone in (before ours are open) */
     mir_listen();
     if (M.tcp >= 0) {
         char err[200] = ""; int own = 0;
         if (strcmp(mode, "sys")) {
             M.udp = mir_open_udp(err, sizeof err);
-            if (M.udp >= 0) { own = 1; mir_join(); ev("{\"ev\":\"mir_mdns\",\"how\":\"own\",\"ok\":true,\"err\":\"\"}"); }
+            char aa[16] = "per network"; if (M.adv.s_addr) inet_ntop(AF_INET, &M.adv, aa, sizeof aa);
+            if (M.udp >= 0) { own = 1; mir_join(); ev("{\"ev\":\"mir_mdns\",\"how\":\"own\",\"ok\":true,\"err\":\"\",\"name\":\"%s\",\"addr\":\"%s\"}", M.name, aa); }
             else { char j[400]; jstr(j, sizeof j, err); ev("{\"ev\":\"mir_mdns\",\"how\":\"own\",\"ok\":false,\"err\":\"%s\"}", j); }
         }
-        if (!own && strcmp(mode, "own")) {
-            char e2[200] = "";
-            if (sys_register(e2, sizeof e2) < 0) { char j[400]; jstr(j, sizeof j, e2); ev("{\"ev\":\"mir_mdns\",\"how\":\"system\",\"ok\":false,\"err\":\"%s\"}", j); }
+        if ((!own && strcmp(mode, "own")) || !strcmp(mode, "both")) {
+            char e2[200] = "", sn[80]; snprintf(sn, sizeof sn, own ? "%s Wi-Fi" : "%s", M.name);   /* (a name of its own beside ours) */
+            if (sys_register(sn, e2, sizeof e2) < 0) { char j[400]; jstr(j, sizeof j, e2); ev("{\"ev\":\"mir_mdns\",\"how\":\"system\",\"ok\":false,\"err\":\"%s\"}", j); }
         }
     }
     const char *why = "stopped";

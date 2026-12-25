@@ -51,13 +51,14 @@
 #include <dlfcn.h>
 #include "xs_mfx.h"
 
-#define VERSION "0.2.14"
+#define VERSION "0.2.15"
 
 /* ---- the head unit's glibc 2.27: the start of the program and dlopen as that glibc has them ---- */
 #ifndef XS_NATIVE_START
 __asm__(".symver __libc_start_main,__libc_start_main@GLIBC_2.2.5");
 __asm__(".symver dlopen,dlopen@GLIBC_2.2.5");
 __asm__(".symver dlsym,dlsym@GLIBC_2.2.5");
+__asm__(".symver dladdr,dladdr@GLIBC_2.2.5");      /* 0.2.15: mirror.c finds libdns_sd's file */
 __asm__(".symver dlerror,dlerror@GLIBC_2.2.5");
 __asm__(".symver dlclose,dlclose@GLIBC_2.2.5");
 int main(int argc, char **argv);

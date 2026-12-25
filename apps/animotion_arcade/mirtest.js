@@ -12,6 +12,11 @@
  * reaching the car. Now the test also logs the head unit's firewall rules (in full) and every port it listens on, and
  * puts what concerns the phone's networks (wlan_bridge, the car's own Wi-Fi; wlan1, the phone's hotspot) in the box.
  *
+ * 0.10.50 (helper 0.2.15): log 4 showed why: on the car's Wi-Fi the firewall lets a phone in on a few ports only (7000
+ * is BMW's), and our answers could only leave over his hotspot, with the hotspot's address. Now the helper waits on a
+ * port the car's Wi-Fi allows (5000 first), gives phones the car's Wi-Fi address, and also asks the head unit's own
+ * announcer to show "ANIMOTION Wi-Fi". The box says which of the car's addresses the phone reached.
+ *
  * From a phone: { t:'mir' } starts it, or sends the lines so far if it runs; { t:'mir', stop:1 } ends it. The lines go
  * to that phone's Car check box ({ t:'probe' }) and to the log.
  */
@@ -65,7 +70,7 @@ class MirTest {
         switch (e.ev) {
         case 'mir_ready':
             this.log.info('mirroring test: helper ' + e.version);
-            if (/^0\.2\.13$/.test(e.version)) this._line('(Video helper 0.2.13: update it to 0.2.14 in the Store for the firewall check.)');
+            if (/^0\.2\.1[34]$/.test(e.version)) this._line('(Video helper ' + e.version + ': update it to 0.2.15 in the Store for the car\'s Wi-Fi port.)');
             else return;
             break;
         case 'mir_ports': {
@@ -89,16 +94,22 @@ class MirTest {
             break;
         }
         case 'mir_net': this._line((e.changed ? 'The car\'s networks changed: ' : 'The car\'s networks: ') + (e.ifs || 'none') + '.'); break;
-        case 'mir_sys': this.log.info('mirroring test: the head unit\'s own mDNS: library ' + (e.lib || 'none') + ', mDNSResponder ' + (e.mdnsd ? 'yes' : 'no') + ', Avahi ' + (e.avahi ? 'yes' : 'no')); return;
+        case 'mir_sys': this.log.info('mirroring test: the head unit\'s own mDNS: library ' + (e.lib || 'none') + ', mDNSResponder ' + (e.mdnsd ? 'yes' : 'no') + ', Avahi ' + (e.avahi ? 'yes' : 'no') + (e.paths ? '; its paths: ' + e.paths : '')); return;
         case 'mir_listen':
             this.port = e.port;
             this._line(e.ok ? 'Waiting for the phone on port ' + e.port + (e.taken ? ' (' + e.taken + ' already in use on the head unit)' : '') + '.' : 'Could not wait for the phone: ' + (e.err || '?') + '.');
             break;
         case 'mir_mdns':
+            if (e.how === 'system') {
+                if (e.ok && /_raop/.test(e.type || '')) { this.log.info('mirroring test: the head unit\'s announcer took ' + e.name); return; }
+                if (e.ok) { this.sysName = e.name; this._line('Also showing "' + e.name + '" through the head unit\'s own announcer (the one CarPlay uses).'); break; }
+                this._line('The head unit\'s own announcer said no (' + (e.err || '?') + '): only "ANIMOTION" will show.');
+                break;
+            }
             if (e.ok) {
-                this._line('Showing "ANIMOTION" on the car\'s networks' + (e.how === 'system' ? ' (through the head unit\'s own mDNS)' : '') + '.');
-                this._line('On the iPhone: open Control Centre, tap Screen Mirroring and look for ANIMOTION. If it is there, tap it: the phone will say it could not connect, which is expected for now. Then come back to this page.');
-            } else this._line('Could not show the name' + (e.how === 'system' ? ' through the head unit\'s mDNS' : '') + ': ' + (e.err || '?') + '.');
+                this._line('Showing "' + (e.name || 'ANIMOTION') + '" on the car\'s networks' + (e.addr && e.addr !== 'per network' ? ', with the car\'s Wi-Fi address (' + e.addr + ')' : '') + '.');
+                this._line('On the iPhone: open Control Centre, tap Screen Mirroring and look for ANIMOTION (there may be two: ANIMOTION and ANIMOTION Wi-Fi). Tap one, wait for it to fail, then tap the other. The phone will say it could not connect, which is expected for now. Then come back to this page and say which ones showed.');
+            } else this._line('Could not show the name: ' + (e.err || '?') + '.');
             break;
         case 'mir_query':
             this.n.q = e.n;
@@ -107,7 +118,7 @@ class MirTest {
             break;
         case 'mir_conn':
             this.n.c = e.n;
-            this._line('The phone connected to the car from ' + e.from + ' (it asked "' + (e.line || '?') + '"' + (e.ua ? ', ' + e.ua : '') + ').');
+            this._line('The phone connected to the car' + (e.to ? ' at ' + e.to : '') + ' from ' + e.from + ' on port ' + e.port + ' (it asked "' + (e.line || '?') + '"' + (e.ua ? ', ' + e.ua : '') + ').');
             break;
         case 'mir_end': {
             const why = { stopped: 'stopped', 'time up': MINS + ' minutes up', 'the app went': 'the Arcade closed', 'nothing to announce with': 'nothing to show the name with' }[e.why] || e.why;
