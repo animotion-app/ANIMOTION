@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "The next generation of custom clusters, HUDs and screens, all at your fingertips. ANIMOTION brings your BMW to life with animated themes that move with the car: speed, revs, gear, drive mode and your music, all live. Pick a world for your cluster: Mario's haunted night sky, Beerus in deep space, Batman's city with a billowing cape, SpiderMan swinging over a sunset skyline, the Joker's neon city under helicopter searchlights, or the Game Boi consoles. Your head-up display matches it in one tap, and the centre screen gets a full-screen design to go with it. Switch to Sport and the themes change with you, with night falling, lights blazing and rev bars appearing. Send your own picture or video from your phone, follow the lyrics of the song playing on your HUD, and open Waze right inside your theme with the BC button. One app. Every screen. Your style.",
-  "version": "1.9.128",
+  "version": "1.9.132",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -83,6 +83,9 @@
     "g5_screen.js",
     "g5dash.js",
     "aotdash.js",
+    "wldash.js",
+    "fodash.js",
+    "hybrid.js",
     "showcase_screen.js",
     "cluster_fx.js",
     "weather.js",
@@ -122,7 +125,13 @@
       ]
     },
     "de.bmw.infotainment.KombiIF": {
-      "statusRangeTankStatus": "rs"
+      "statusRangeTankStatus": "rs",
+      "displayRangeElectricVehicle": "rs"
+    },
+    "de.bmw.infotainment.drivingexcitement.Efficiencytainment2": {
+      "statusPowerRelativHybrid": "rs",
+      "statusChargeOfBatteryHybrid": "rs",
+      "_optional": "a plug-in hybrid's electric motor (driving, charging) and battery, for the Wasteland theme (shared/hybrid.js)"
     },
     "de.bmw.infotainment.vehicle.Vehicle": {
       "statusNewCurrentUnitsStatusExt": "rs",
@@ -283,6 +292,14 @@
         [
           "aot",
           "Attack on Titan"
+        ],
+        [
+          "wl",
+          "Wasteland"
+        ],
+        [
+          "fo",
+          "Fallout"
         ]
       ]
     },
@@ -303,6 +320,7 @@
       "label": "In Comfort",
       "type": "choice",
       "default": "mario",
+      "pageOnly": true,
       "options": [
         [
           "off",
@@ -359,6 +377,14 @@
         [
           "aot",
           "Attack on Titan"
+        ],
+        [
+          "wl",
+          "Wasteland"
+        ],
+        [
+          "fo",
+          "Fallout"
         ]
       ]
     },
@@ -367,6 +393,7 @@
       "label": "In Sport",
       "type": "choice",
       "default": "mario",
+      "pageOnly": true,
       "options": [
         [
           "off",
@@ -423,6 +450,14 @@
         [
           "aot",
           "Attack on Titan"
+        ],
+        [
+          "wl",
+          "Wasteland"
+        ],
+        [
+          "fo",
+          "Fallout"
         ]
       ]
     },
@@ -431,6 +466,7 @@
       "label": "In Eco Pro",
       "type": "choice",
       "default": "off",
+      "pageOnly": true,
       "options": [
         [
           "off",
@@ -487,6 +523,253 @@
         [
           "aot",
           "Attack on Titan"
+        ],
+        [
+          "wl",
+          "Wasteland"
+        ],
+        [
+          "fo",
+          "Fallout"
+        ]
+      ]
+    },
+    {
+      "key": "inHybrid",
+      "label": "In Hybrid",
+      "type": "choice",
+      "default": "same",
+      "pageOnly": true,
+      "options": [
+        [
+          "same",
+          "Same as the drive mode"
+        ],
+        [
+          "off",
+          "Off (BMW's own cluster)"
+        ],
+        [
+          "mario",
+          "Mario"
+        ],
+        [
+          "gb",
+          "Game Boi Pikachu"
+        ],
+        [
+          "gbc",
+          "Game Boi Charizard"
+        ],
+        [
+          "gbb",
+          "Game Boi Goku"
+        ],
+        [
+          "gbk",
+          "Game Boi Batman"
+        ],
+        [
+          "gbs",
+          "Game Boi Doctor Strange"
+        ],
+        [
+          "bs",
+          "Beerus Space"
+        ],
+        [
+          "city",
+          "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
+        ],
+        [
+          "dark",
+          "Joker"
+        ],
+        [
+          "nt",
+          "One Piece Luffy"
+        ],
+        [
+          "g5",
+          "One Piece Gear 5"
+        ],
+        [
+          "aot",
+          "Attack on Titan"
+        ],
+        [
+          "wl",
+          "Wasteland"
+        ],
+        [
+          "fo",
+          "Fallout"
+        ]
+      ]
+    },
+    {
+      "key": "inElectric",
+      "label": "In Electric",
+      "type": "choice",
+      "default": "same",
+      "pageOnly": true,
+      "options": [
+        [
+          "same",
+          "Same as the drive mode"
+        ],
+        [
+          "off",
+          "Off (BMW's own cluster)"
+        ],
+        [
+          "mario",
+          "Mario"
+        ],
+        [
+          "gb",
+          "Game Boi Pikachu"
+        ],
+        [
+          "gbc",
+          "Game Boi Charizard"
+        ],
+        [
+          "gbb",
+          "Game Boi Goku"
+        ],
+        [
+          "gbk",
+          "Game Boi Batman"
+        ],
+        [
+          "gbs",
+          "Game Boi Doctor Strange"
+        ],
+        [
+          "bs",
+          "Beerus Space"
+        ],
+        [
+          "city",
+          "Batman"
+        ],
+        [
+          "spider",
+          "SpiderMan"
+        ],
+        [
+          "dark",
+          "Joker"
+        ],
+        [
+          "nt",
+          "One Piece Luffy"
+        ],
+        [
+          "g5",
+          "One Piece Gear 5"
+        ],
+        [
+          "aot",
+          "Attack on Titan"
+        ],
+        [
+          "wl",
+          "Wasteland"
+        ],
+        [
+          "fo",
+          "Fallout"
+        ]
+      ]
+    },
+    {
+      "key": "mBadge",
+      "label": "M badge",
+      "type": "choice",
+      "default": "none",
+      "pageOnly": true,
+      "options": [
+        [
+          "none",
+          "None"
+        ],
+        [
+          "M",
+          "M (the letter)"
+        ],
+        [
+          "225xe",
+          "225xe"
+        ],
+        [
+          "230e",
+          "230e"
+        ],
+        [
+          "320e",
+          "320e"
+        ],
+        [
+          "330e",
+          "330e"
+        ],
+        [
+          "520e",
+          "520e"
+        ],
+        [
+          "530e",
+          "530e"
+        ],
+        [
+          "545e",
+          "545e"
+        ],
+        [
+          "550e",
+          "550e"
+        ],
+        [
+          "745e",
+          "745e"
+        ],
+        [
+          "750e",
+          "750e"
+        ],
+        [
+          "X1 xDrive25e",
+          "X1 xDrive25e"
+        ],
+        [
+          "X1 xDrive30e",
+          "X1 xDrive30e"
+        ],
+        [
+          "X2 xDrive25e",
+          "X2 xDrive25e"
+        ],
+        [
+          "X3 xDrive30e",
+          "X3 xDrive30e"
+        ],
+        [
+          "X5 xDrive45e",
+          "X5 xDrive45e"
+        ],
+        [
+          "X5 xDrive50e",
+          "X5 xDrive50e"
+        ],
+        [
+          "XM",
+          "XM"
         ]
       ]
     },
