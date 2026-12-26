@@ -87,12 +87,12 @@ def draw_base():
         for r in L['rings']: path(r)
         c.set_source_rgb(*L['rgb']); c.fill()
     c.set_fill_rule(cairo.FILL_RULE_WINDING)
-    for p in V['yellow']: path(p); c.set_source_rgb(1.0, 0.93, 0.30); c.fill()
+    # (BMW's two yellow shift marks are the layer's, at the car's own red mark: shared/msdash.js)
     for p in V['stops']: path(p); c.set_source_rgb(0.66, 0.66, 0.67); c.fill()
     s.flush()
     bgr = np.frombuffer(s.get_data(), np.uint8).reshape(H, W, 4)[:, :, :3].copy()      # cairo keeps B, G, R, A
     img = Image.fromarray(bgr[:, :, ::-1].copy())
-    for t, x, y in (('1', 407, 428), ('1/2', 468, 497), ('0', 513, 586)): text(img, t, 20, x, y, (205, 208, 212))     # the fuel's
+    for t, x, y in (('1', 407, 428), ('1/2', 468, 497), ('0', 513, 586)): text(img, t, 21, x, y, (225, 227, 230), 'bmw')     # the fuel's (BMW's narrow digits)
     return img
 
 
@@ -202,12 +202,12 @@ def main():
     LBL = 'BarlowSemiCondensed-Medium.ttf'
     setbox(0, 340, 60, 60, [(t, 24, x, y, 'orb', 'c') for t, x, y in zip(KMH, SPEED_X, SPEED_Y)] + [('km/h', 20, 348, 82, LBL, 'c')])
     setbox(340, 340, 60, 60, [(t, 24, x, y, 'orb', 'c') for t, x, y in zip(MPH, SPEED_X, SPEED_Y)] + [('mph', 20, 348, 82, LBL, 'c')])
-    setbox(680, 380, 1440, 60, [(str(i), 30, x, y, 'orb', 'c') for i, (x, y) in enumerate(zip(REV_X, REV_Y)) if i] + [('1/min x 1000', 20, 1519, 82, LBL, 'c')])
+    setbox(680, 380, 1440, 60, [(str(i), 30, x, y, 'bmw', 'c') for i, (x, y) in enumerate(zip(REV_X, REV_Y)) if i] + [('1/min x 1000', 20, 1519, 82, LBL, 'c')])
     WORD = 'BarlowCondensed-Bold.ttf'
     setbox(1060, 380, 1440, 60, [('ePOWER', 20, 1519, 82, LBL, 'c'), ('eDRIVE', 22, REV_X[7] + 8, REV_Y[7], WORD, 'c'),
                                  ('READY', 22, REV_X[2] + 10, REV_Y[2], WORD, 'c'), ('CHARGE', 22, REV_X[0] + 10, REV_Y[0], WORD, 'c')])
-    setbox(1440, 220, 1370, 400, [('150', 20, 1489, 428, 'orb', 'c'), ('°C', 18, 1477, 468, LBL, 'c'), ('100', 20, 1439, 507, 'orb', 'c'), ('50', 20, 1395, 586, 'orb', 'c')])
-    setbox(1660, 220, 1370, 400, [('100', 20, 1489, 428, 'orb', 'c'), ('%', 18, 1477, 468, LBL, 'c'), ('50', 20, 1439, 507, 'orb', 'c'), ('0', 20, 1395, 586, 'orb', 'c')])
+    setbox(1440, 220, 1370, 400, [('150', 20, 1489, 428, 'bmw', 'c'), ('°C', 17, 1477, 468, LBL, 'c'), ('100', 20, 1439, 507, 'bmw', 'c'), ('50', 20, 1395, 586, 'bmw', 'c')])
+    setbox(1660, 220, 1370, 400, [('100', 20, 1489, 428, 'bmw', 'c'), ('%', 17, 1477, 468, LBL, 'c'), ('50', 20, 1439, 507, 'bmw', 'c'), ('0', 20, 1395, 586, 'bmw', 'c')])
     at[1320:1890] = T
     d = {'w': W, 'h': AT_H, 'z': base64.b64encode(zlib.compress(at.tobytes(), 9)).decode('ascii'), 'fmt': 'r8'}
     with open(os.path.join(HUD, 'art', 'ms-sky.json'), 'w') as f: json.dump(d, f, separators=(',', ':'))

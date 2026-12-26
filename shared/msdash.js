@@ -10,7 +10,7 @@
  *   shows the battery (its labels 0 / 50 / 100 %). Waze opens in the centre plate, filling its shape.
  *
  * mssky: the panel above BMW's strip (1920 x 660), one R8 atlas (hud/art/ms-sky). Uniforms as Wasteland's (hud.js _wlTick):
- * u_cm (.w the red mark, a fraction of the rev scale's top), u_nv (speed along SPEEDS 0..1, revs 0..1 of the top, the oil's
+ * u_cm (.z the redline on the 0..8 scale /8, for the shift marks; .w the red mark, a fraction of the rev scale's top), u_nv (speed along SPEEDS 0..1, revs 0..1 of the top, the oil's
  * heat 40..150 °C as 0..1, the fuel), u_hy (engine 0 off..1 running, motor driving 0..1, charging 0..1, the battery 0..1),
  * u_hz (.x a plug-in hybrid), u_ha (.x the rev scale's top in thousands, .y 1 km/h / 0 mph); u_wzw the Waze window (hud.js
  * mapWin, animated from the middle), declared here so hud.js leaves the cut to this shader.
@@ -58,12 +58,15 @@ const SKY_FS = [
     '        float edge = exp(-abs(u - val) * 160.0) * step(0.004, abs(val - org) + (1.0 - ev));',
     '        col += mix(lc, vec3(1.0), 0.6) * edge * 0.75 * step(0.003, val + ev);',
     '    }',
-    // the yellow shift marks: brighter as the revs near them, flashing past the red mark (the engine running)
-    '    if (p.x > 1640.0 && p.x < 1680.0 && p.y > 165.0 && p.y < 215.0) {',
-    '        float near = smoothstep(red - 0.10, red - 0.02, rv) * (1.0 - ev), past = step(red, rv) * step(0.5, fract(t * 7.0)) * (1.0 - ev);',
-    '        float yel = smoothstep(0.30, 0.55, col.r + col.g - col.b * 2.0);',
-    '        col = mix(col, col * 0.45, yel * (1.0 - near));',
-    '        col += HOT * yel * (near * 0.6 + past * 0.8);',
+    // BMW's two yellow shift marks, just outside the rev band, ending at the car's own red mark (BMW's reference: 6.7 and 7.1
+    // under a 7,200 rpm redline); always lit, flashing past the red mark with the engine running
+    '    if (p.x > 1600.0 && p.x < 1760.0 && p.y > 100.0 && p.y < 320.0) {',
+    '        float R8 = u_cm.z * 8.0, rvy = 8.0 - (p.y - 127.0) / 57.0;          // the rev scale at this height (57 px a thousand there)',
+    '        float xo = 1603.0 + (p.y - 120.0) * 0.536, ax = p.x - xo;            // the band\'s outer edge here',
+    '        float dsh = max(step(abs(rvy - (R8 - 0.55)), 0.13), step(abs(rvy - (R8 - 0.14)), 0.13));',
+    '        float mk = dsh * smoothstep(9.0, 11.0, ax) * smoothstep(27.0, 25.0, ax) * step(0.5, R8);',
+    '        float past = step(red, rv) * step(0.5, fract(t * 7.0)) * (1.0 - ev);',
+    '        col = mix(col, mix(vec3(1.0, 0.86, 0.18), vec3(1.0, 1.0, 0.75), past), mk);',
     '    }',
     // the fuel bar (left) and the oil bar (right; a plug-in hybrid: the battery), lit from the bottom; the centre plate (255)
     '    float gv = tx(vec2(960.0 + h.x, 990.0 + h.y)), wz = 0.0;',
@@ -93,7 +96,7 @@ const SKY_FS = [
     '    }',
     '    if (' + inBox(SETS.oil) + ') {',
     '        float n = mix(' + nTx(SETS.oil) + ', ' + nTx(SETS.bat) + ', u_hz.x);',
-    '        col = mix(col, vec3(0.80, 0.81, 0.83), n);',
+    '        col = mix(col, vec3(0.93, 0.93, 0.94), n);',
     '    }',
     '    vec4 outc = vec4(min(col, vec3(1.0)), 1.0);',
     // Waze: see-through in the centre plate, inside the window as it opens from the middle (hud.js mapWin)

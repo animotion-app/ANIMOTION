@@ -6258,6 +6258,8 @@ class HudApp {
             x.cm = !x.cm || force ? goal.slice() : x.cm.map((v, i) => (Math.abs(goal[i] - v) < 0.004 ? goal[i] : v + (goal[i] - v) * k));
             const m = x.cm.map((v) => Math.round(v * 1000) / 1000);
             if (WL_TYPES[w.type]) { m[3] = this._wl().red; this._wlTick(x, force); }
+            // M Sport: its shift marks end at the redline itself (Settings, redline) on its 0..8 scale
+            if (w.type === 'mssky') m[2] = Math.round(Math.min(Math.max(this.setting('redline') || 7000, 3000), 8000) / 8) / 1000;
             if (w.type === 'mhsky' || w.type === 'm7sky') this._mhTick(x, force);
             // Night Tree: its four gauge lanterns' values (speed, revs, fuel, oil; 0..1), eased as the sky's (bands light smoothly)
             if (w.type === 'ntsky' || SWEEP_SKY[w.type]) {

@@ -14,12 +14,13 @@ badge (the middle is black, Waze opens there; BMW's M logo is its trademark, nev
 the info "i" and the parking lamp, the camera's blue cast (black outside the dash, neutral grey inside it), and the right
 gauge's labels (kept as glyphs: the oil's set; the battery's made from the same digits).
 
-hud/art/m7-sky (R8, 1920 x 1230):
-    rows    0..659   the picture's brightness (Y)
+hud/art/m7-sky (R8, 1920 x 1155):
+    rows    0..659   the picture's brightness (Y), its darks brought down to BMW's (TONE)
     rows  660..989   960 wide halves at half size: Cb | Cr
-    rows  990..1319  at half size: x 0..959 the panels (255) and the dials' insides (128), for the glow; x 960..1919 the
-                     right gauge's labels: oil (rows 990..1099), battery (rows 1100..1209), each 260 x 110 at panel x 1660,
-                     y 450 (half size)
+    rows  990..1154  x 0..479 at a quarter size: the panels (255) and the dials' insides (128), for the glow; x 620..1099 at a
+                     quarter size: the middle where Waze shows (255 all map, soft and darker towards its edges, as BMW's);
+                     at half size the right gauge's labels (260 x 220 at panel x 1660, y 450): the oil's at x 490..619, rows
+                     990..1099, the battery's at x 1110..1239, rows 1045..1154
 hud/fonts m7_speed, m7_gear, m7_unit, m7_word.
 """
 import base64, importlib.util, json, os, sys, zlib
@@ -29,7 +30,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HUD = os.path.join(HERE, '..', 'apps', 'custom_allinone', 'hud')
-W, H, AT_H = 1920, 660, 1320
+W, H, AT_H = 1920, 660, 1155
+TONE = 2.3          # the photo's darks brought down to BMW's (his car, Dec 26: BMW's panels about 3 % grey on the screen; the
+                    # night photo had lifted them to 25 %, and shown again they came out light grey)
 _s = importlib.util.spec_from_file_location('m7x', os.path.join(HERE, 'm7_extract.py')); X = importlib.util.module_from_spec(_s); _s.loader.exec_module(X)
 LAB = {'150': (1808, 460, 1872, 494), '100': (1785, 529, 1848, 562), '50': (1740, 584, 1790, 616), 'C': (1888, 572, 1918, 608), 'oil': (1878, 606, 1918, 636)}
 LBOX = (1660, 450, 1920, 670)        # where the right gauge's labels go (panel), stored at half size
@@ -125,14 +128,22 @@ def main(photo):
     lab = cv2.dilate(lab, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
     lab &= (~zones).astype(np.uint8)
     out = cv2.inpaint(out, lab, 7, cv2.INPAINT_NS)
+    # BMW's levels: the darks down, the whites kept (a power curve; measured on his photos of BMW's own and of this theme)
+    out = np.clip(255.0 * (out.astype(np.float32) / 255.0) ** TONE, 0, 255).astype(np.uint8)
     cv2.imwrite('/tmp/m7_base.png', out)
     # --- the atlas ---
     rgb = Image.fromarray(out[..., ::-1].copy()); ycc = np.asarray(rgb.convert('YCbCr'))
     at = np.zeros((AT_H, W), np.uint8); at[:660] = ycc[..., 0]
     half = lambda c: np.asarray(Image.fromarray(c).resize((960, 330), Image.BOX))
     at[660:990, :960] = half(ycc[..., 1]); at[660:990, 960:] = half(ycc[..., 2])
+    # a quarter size: the panels (255) and the dials' insides (128) for the glow; the middle where Waze shows, its edges soft
+    # and darker towards them as BMW's map (255 = all map)
     ins = (inside & ~(pm > 0)).astype(np.uint8) * 128
-    at[990:1320, :960] = cv2.resize(np.maximum(pm * 255, ins), (960, 330), interpolation=cv2.INTER_AREA)
+    at[990:1155, 0:480] = cv2.resize(np.maximum(pm * 255, ins), (480, 165), interpolation=cv2.INTER_AREA)
+    mm = cv2.GaussianBlur(mid.astype(np.float32), (0, 0), 9.0)
+    rr = np.hypot((xx - 960.0) / 470.0, (yy - 350.0) / 300.0)
+    vis = mm * np.clip((1.18 - rr) / 0.55, 0, 1)
+    at[990:1155, 620:1100] = cv2.resize((vis * 255).astype(np.uint8), (480, 165), interpolation=cv2.INTER_AREA)
     # the right gauge's labels, oil and battery, at their places (half size): BMW's own digits
     def plane(items):
         p = np.zeros((LBOX[3] - LBOX[1], LBOX[2] - LBOX[0]), np.uint8)
@@ -147,7 +158,8 @@ def main(photo):
     zero = glyph['50'][:, glyph['50'].shape[1] // 2:]
     pct = np.zeros((36, 30), np.uint8); ImageDraw.Draw(im := Image.fromarray(pct)).text((3, 2), '%', font=ImageFont.truetype(os.path.join(HERE, 'fonts-src', 'BarlowSemiCondensed-Medium.ttf'), 28), fill=255); pct = np.asarray(im)
     bat = plane([(glyph['100'], (1812, 460)), (zero, (1752, 584)), (pct, (1888, 572))])
-    at[990:1100, 960:1090] = oil; at[1100:1210, 960:1090] = bat
+    at[990:1100, 490:620] = oil                      # the oil's labels (half size)
+    at[1045:1155, 1110:1240] = bat                   # the battery's
     d = {'w': W, 'h': AT_H, 'z': base64.b64encode(zlib.compress(at.tobytes(), 9)).decode('ascii'), 'fmt': 'r8'}
     with open(os.path.join(HUD, 'art', 'm7-sky.json'), 'w') as fo: json.dump(d, fo, separators=(',', ':'))
     print('art m7-sky %dx%d, %d KB' % (W, AT_H, len(d['z']) // 1024))
