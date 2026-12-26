@@ -106,20 +106,22 @@ def font(name, size, var=None):
 
 def glyphs(t, cap, face='orb', sx=1.12):
     """an L image of text t, its capitals `cap` px tall, in BMW's squared face (Orbitron; Tektur's 7)"""
-    if face != 'orb':                                               # words: set whole, one baseline
+    if face not in ('orb', 'bmw'):                                  # words: set whole, one baseline
         f = font(face, int(round(cap / 0.70))); bb = f.getbbox(t)
         m = Image.new('L', (bb[2] - bb[0] + 6, bb[3] - bb[1] + 6), 0); ImageDraw.Draw(m).text((3 - bb[0], 3 - bb[1]), t, font=f, fill=255)
         return m.crop(m.getbbox() or (0, 0, m.width, m.height))
     parts = []
     for ch in t:
-        if face == 'orb' and ch == '7': f, s, x = font('Tektur-Medium.ttf', int(round(cap / 0.72))), '7', 1.22
+        if face == 'bmw' and ch == '7': f, s, x = font('Tektur-Medium.ttf', int(round(cap / 0.72))), '7', 0.98
+        elif face == 'bmw': f, s, x = font('Orbitron[wght].ttf', int(round(cap / 0.72)), 'Bold'), ('O' if ch == '0' else ch), 0.86
+        elif face == 'orb' and ch == '7': f, s, x = font('Tektur-Medium.ttf', int(round(cap / 0.72))), '7', 1.22
         elif face == 'orb': f, s, x = font('Orbitron[wght].ttf', int(round(cap / 0.72)), 'SemiBold'), ('O' if ch == '0' else ch), sx
         else: f, s, x = font(face, int(round(cap / 0.70))), ch, 1.0
         bb = f.getbbox(s); w, h = max(1, bb[2] - bb[0]) + 4, int(cap * 1.9)
         m = Image.new('L', (w, h), 0); ImageDraw.Draw(m).text((2 - bb[0], int(cap * 0.45) - bb[1] + int(round(cap / 0.72 * 0.0))), s, font=f, fill=255)
         if ch == ' ': m = Image.new('L', (int(cap * 0.35), h), 0)
         parts.append(m.resize((max(1, int(m.width * x)), h), Image.LANCZOS))
-    gap = max(1, int(cap * 0.10))
+    gap = max(1, int(cap * (0.04 if face == 'bmw' else 0.10)))
     out = Image.new('L', (sum(p.width for p in parts) + gap * (len(parts) - 1), parts[0].height), 0); x = 0
     for p in parts: out.paste(p, (x, 0), p); x += p.width + gap
     bb = out.getbbox() or (0, 0, out.width, out.height)

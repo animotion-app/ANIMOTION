@@ -214,7 +214,11 @@ class Page {
         const cats = (this.cfg.look.cats || []).filter((c) => !designs || !c.themes || designs.some((d) => d.cat === c.id || (d.theme && c.themes.indexOf(d.theme) >= 0)));
         if (!cats.length) return x;
         if (!cats.some((c) => c.id === this.lookCat)) this.lookCat = cats[0].id;
-        cats.forEach((c) => { x += miniChip(cv, x, FILTER_Y, c.name, c.id === this.lookCat, () => { this.lookCat = c.id; this.kick(); }, 'cat:' + c.id, true) + 10; });
+        // tighter chips when the row would reach the badges and buttons at the right (from CR - 490: Play demo, Settings,
+        // ON THE CLUSTER, DEMO DATA) as more categories come (the owner, Dec 26 2026: OEM)
+        const full = cats.reduce((a, c) => a + cv.textWidth(c.name, 16, { font: 'bold', literal: true }) + 34 + 10, 0);
+        const tight = x + full > CR - 490, pad = tight ? Math.max(14, 34 - Math.ceil((x + full - (CR - 490)) / cats.length)) : 34, gap = tight ? 6 : 10;
+        cats.forEach((c) => { x += miniChip(cv, x, FILTER_Y, c.name, c.id === this.lookCat, () => { this.lookCat = c.id; this.kick(); }, 'cat:' + c.id, true, pad) + gap; });
         return x;
     }
     /**
@@ -1394,11 +1398,11 @@ function chip(cv, x, y, text, on, run, key) {
     return w;
 }
 /** A small chip (the HUD cards' drive modes). */
-function miniChip(cv, x, y, text, on, run, key, big) {
+function miniChip(cv, x, y, text, on, run, key, big, pad) {
     // big: the filter rows (themes, HUD layouts, screens, settings): bigger to tap while sitting in the car (the owner,
     // Dec 11 2026: "a bit small to click"), 38 high from y (FILTER_Y: clear of the content under the heading)
     const fs = big ? 16 : 13, h = big ? 38 : 28;
-    const w = cv.textWidth(text, fs, { font: 'bold', literal: true }) + (big ? 34 : 18);
+    const w = cv.textWidth(text, fs, { font: 'bold', literal: true }) + (pad || (big ? 34 : 18));
     cv.roundRect(x, y, w, h, h / 2, on ? C.blue : C.cell2);
     cv.text(text, x + w / 2, y + (big ? 25 : 19), fs, on ? '#ffffff' : C.off, { align: 'center', font: 'bold', literal: true });
     cv.target(x, y, w, h, run, key, h / 2);

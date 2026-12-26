@@ -512,7 +512,7 @@ const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
 // the Game Boi consoles that widen for the Waze window (u_e.x / u_gbm.z: px each way, hud.js mapShift)
 const GB_CONSOLES = { gbdash: true, gbcdash: true, gbcheat: true };
 // the picture themes' effect layers and the atlas each one samples (Batman, SpiderMan): u_cm, u_cb and the clock as citysky
-const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky', mhsky: 'mh-sky', mssky: 'ms-sky' };
+const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky', mhsky: 'mh-sky', mssky: 'ms-sky', m7sky: 'm7-sky' };
 /** The two-picture skies that sweep from one picture to the other into and out of Sport Plus (_g5Wipe; u_g5): One Piece
  *  Gear 5's and Attack on Titan's (shared/aotdash.js), and the "showWhen" values of each picture's numbers. */
 const SWEEP_SKY = { g5sky: 'One Piece Gear 5', aotsky: 'Attack on Titan' };
@@ -538,7 +538,7 @@ const SLOW_TYPES = { gbcdash: true, bssky: true, bsplanet: true };
 const SLOW_LOW = { gbcdash: true, bsplanet: true };
 // the themes' clock (u_clock) starts again after this long on one drive (see _clockRestart)
 const CLOCK_WRAP_S = 3600;
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true, nthud: true, g5sky: true, g5hud: true, wlsky: true, fosky: true, mhsky: true, mssky: true, aotsky: true, aothud: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true, nthud: true, g5sky: true, g5hud: true, wlsky: true, fosky: true, mhsky: true, mssky: true, m7sky: true, aotsky: true, aothud: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MH_READY = 0.25;          // M Hybrid's power meter: READY a quarter up the right dial, CHARGE below, eDRIVE above
 const LITTLE_POWER = 0.03;      // under 3 % of the electric motor's power: nothing to speak of
@@ -1184,8 +1184,8 @@ class HudApp {
         const j = JSON.stringify(shown) + ' ' + ids.join(' ');
         this.needsBoost = /boost/.test(j);
         this.needsIntake = /intake/.test(j);
-        this.needsHv = /hvSoc|wlsky|fosky|mhsky|mssky/.test(j); this.wlOn = /wlsky|fosky|mhsky|mssky/.test(j);
-        this.needsFuel = /fuel|wlsky|fosky|mhsky|mssky/i.test(j);
+        this.needsHv = /hvSoc|wlsky|fosky|mhsky|mssky|m7sky/.test(j); this.wlOn = /wlsky|fosky|mhsky|mssky|m7sky/.test(j);
+        this.needsFuel = /fuel|wlsky|fosky|mhsky|mssky|m7sky/i.test(j);
     }
     /** A sensor's value now, as its slot shows it ('--' without one). */
     sensorValue(sn) { return sn ? this._token(sn.tok) : '--'; }
@@ -2468,7 +2468,7 @@ class HudApp {
         let layout = null;
         try { layout = name && name !== 'off' ? this.layouts.load(name) : null; } catch (e) { layout = null; }
         if (!layout) return use;
-        const SKY = { bssky: 'bs-sky', bsaura: 'bs-sky', bsplanet: 'bs-pl', citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky', mhsky: 'mh-sky', mssky: 'ms-sky' };
+        const SKY = { bssky: 'bs-sky', bsaura: 'bs-sky', bsplanet: 'bs-pl', citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky', mhsky: 'mh-sky', mssky: 'ms-sky', m7sky: 'm7-sky' };
         layout.widgets.forEach((w) => {
             const ci = (w.conn || 0) + ':';
             if (w.font) { use.add(ci + w.font); use.add(ci + 'g:' + w.font + ':' + w.h); }
@@ -2619,7 +2619,7 @@ class HudApp {
             if (x.w.type === 'ntsky' || x.w.type === 'nthud') this._ntTick(x);
             if (SWEEP_SKY[x.w.type]) this._g5Tick(x);
             if (WL_TYPES[x.w.type]) this._wlTick(x);
-            if (x.w.type === 'mhsky') this._mhTick(x);
+            if (x.w.type === 'mhsky' || x.w.type === 'm7sky') this._mhTick(x);
             if (HUD_SWEEP[x.w.type]) this._g5Hud(x, false);
         });
         if (this.fx && lvl < 2) this.fx.frame();          // the weather in the same frame as the theme (cluster_fx.js frame)
@@ -3252,10 +3252,12 @@ class HudApp {
         if (!first && now - x.mh.at < 8) return;
         const dt = first ? 0 : Math.min(0.25, Math.max(0, (now - x.mh.at) / 1000)), cl = (v) => Math.min(1, Math.max(0, v));
         const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpm = isNum(this.rpmF) ? this.rpmF : this._raw('rpm'), fuel = this._raw('fuel'), oil = this._raw('oil');
-        const power = !!o.car && !o.engine, READY = MH_READY;
+        // BMW M (ID7, m7sky): the rev needle rests on OFF with the engine off, as BMW's (no power meter), and the speed
+        // follows the photo's mph scale whatever the units (the big speed is in the units)
+        const m7 = x.w.type === 'm7sky', power = !m7 && !!o.car && !o.engine, READY = MH_READY;
         // the power meter: CHARGE below READY, eDRIVE above it (BMW's own, on a plug-in hybrid with the engine off)
         const pv = o.charge > LITTLE_POWER ? READY * (1 - cl(o.charge)) : READY + (1 - READY) * cl(o.drive);
-        const goal = { sp: cl((isNum(kmh) ? (us ? kmh * 0.621371 : kmh) : 0) / (us ? 200 : 300)), rv: power ? pv : cl((isNum(rpm) ? rpm : 0) / 8000),
+        const goal = { sp: cl((isNum(kmh) ? (us || m7 ? kmh * 0.621371 : kmh) : 0) / (us || m7 ? 200 : 300)), rv: power ? pv : cl((isNum(rpm) ? rpm : 0) / 8000),
             pw: power ? 1 : 0, dv: o.charge > LITTLE_POWER ? 0 : 1, fu: isNum(fuel) ? cl(fuel) : 0,
             bt: o.car ? (isNum(o.soc) ? cl(o.soc / 100) : 0) : isNum(oil) ? cl((oil - 50) / 100) : 0 };
         const T = { sp: 0.09, rv: 0.07, pw: 0.25, dv: 0.3, fu: 0.8, bt: 0.8 }, e = first ? {} : x.mh;
@@ -4448,6 +4450,7 @@ class HudApp {
             if (layout.widgets.some((w) => w.type === 'fosky')) keep['fo-sky'] = true;
             if (layout.widgets.some((w) => w.type === 'mssky')) keep['ms-sky'] = true;
             if (layout.widgets.some((w) => w.type === 'mhsky')) keep['mh-sky'] = true;
+            if (layout.widgets.some((w) => w.type === 'm7sky')) keep['m7-sky'] = true;
             Array.from(this.bsTex.keys()).forEach((k) => {
                 const ref = this.bsTex.get(k), name = k.slice(k.indexOf(':') + 1);
                 if (keep[name]) return;
@@ -5057,7 +5060,7 @@ class HudApp {
             c.uniform(ref, 'u_cb', [0, 0, 0, 0], { type: 'vec4' });
             if (SWEEP_SKY[w.type]) { c.uniform(ref, 'u_nv', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_g5', [this._g5Plus() ? 1 : 0, -10000, 0, 0], { type: 'vec4' }); x.nv = null; x.g5 = null; }
             if (WL_TYPES[w.type]) { ['u_nv', 'u_hy', 'u_hz', 'u_ha'].forEach((k) => c.uniform(ref, k, [0, 0, 0, 0], { type: 'vec4' })); x.wl = null; }
-            if (w.type === 'mhsky') { ['u_ns', 'u_nr', 'u_nf', 'u_nb', 'u_mh', 'u_mg'].forEach((k) => c.uniform(ref, k, [0, 0, 0, 0], { type: 'vec4' })); ['u_ta', 'u_tb', 'u_tc'].forEach((k) => c.uniform(ref, k, [1, 1, 1, 0], { type: 'vec4' })); x.mh = null; }
+            if (w.type === 'mhsky' || w.type === 'm7sky') { ['u_ns', 'u_nr', 'u_nf', 'u_nb', 'u_mh', 'u_mg'].forEach((k) => c.uniform(ref, k, [0, 0, 0, 0], { type: 'vec4' })); ['u_ta', 'u_tb', 'u_tc'].forEach((k) => c.uniform(ref, k, [1, 1, 1, 0], { type: 'vec4' })); x.mh = null; }
             if (w.type === 'ntsky') { c.uniform(ref, 'u_nv', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_ns', [0, this.gtextOff ? 0 : 1, this.ntTS || 0, this.ntTG || 0], { type: 'vec4' }); c.uniform(ref, 'u_nw', [-1, 0, 0, 0], { type: 'vec4' }); x.nv = null; x.ns = null; x.nw = -1; }
             x.last = null; x.cb = null;
             // the clock: the Mario ghosts' (a value shared per connection, else a uniform), 60 times a second as Beerus Space's
@@ -6255,7 +6258,7 @@ class HudApp {
             x.cm = !x.cm || force ? goal.slice() : x.cm.map((v, i) => (Math.abs(goal[i] - v) < 0.004 ? goal[i] : v + (goal[i] - v) * k));
             const m = x.cm.map((v) => Math.round(v * 1000) / 1000);
             if (WL_TYPES[w.type]) { m[3] = this._wl().red; this._wlTick(x, force); }
-            if (w.type === 'mhsky') this._mhTick(x, force);
+            if (w.type === 'mhsky' || w.type === 'm7sky') this._mhTick(x, force);
             // Night Tree: its four gauge lanterns' values (speed, revs, fuel, oil; 0..1), eased as the sky's (bands light smoothly)
             if (w.type === 'ntsky' || SWEEP_SKY[w.type]) {
                 const fuel = this._raw('fuel'), oil = this._raw('oil');
