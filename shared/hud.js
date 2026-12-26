@@ -322,6 +322,10 @@ const WL = require('./wldash');                     // Wasteland's scales
 const FO = require('./fodash');                     // Fallout's
 const MS = require('./msdash');                     // M Sport's (BMW's M Sport cluster: its bands, a plug-in hybrid's power meter)
 // the plug-in hybrids' themes: their layers get the hybrid's uniforms (_wlTick), and the speed scale each one draws
+// M Sport's centre plate: Waze and our menu's pages in turn (BC steps them); no gear page (the gear is big beside it)
+const MS_PAGES = ['waze', 'mode', 'media', 'trip', 'fuel', 'oilboost', 'temps', 'tyres', 'g'];
+const MS_PAGES_HYBRID = ['waze', 'battery', 'ranges', 'power', 'flow', 'media', 'trip', 'fuel', 'tyres'];
+const MS_MENU_AT = [760, 174];          // the 400 x 360 page in the middle of the plate (572..1349 x 147..561)
 const WL_TYPES = { wlsky: WL, fosky: FO, mssky: MS };
 const MHG = require('./mh_geo');                    // M Hybrid: the owner's X3 M dash, its numbers and needles' paths (tools/bake_mh_art.py)
 const { Hybrid, stateOf: hybridState } = require('./hybrid');   // a plug-in hybrid's battery, electric range and power
@@ -945,9 +949,11 @@ class HudApp {
             wanted: () => this._menuWanted(),
             aside: () => !!this.oemAside && this.oemAside.active(),
             state: () => this._menuState(),
-            opened: (page) => { if (this.trip && (page === 'trip' || page === 'fuel')) this.trip.note(page); },
+            opened: (page) => { if (this.trip && (page === 'trip' || page === 'fuel')) this.trip.note(page); if (this.activeName === 'ms') this._msItem(); },
             // M Hybrid on a plug-in hybrid: its own pages (battery, ranges, power, energy flow, tyres, media)
-            pages: () => (this.activeName === 'mh' && this._wl().car && OemMenuPages ? OemMenuPages.HYBRID_PAGES : null),
+            pages: () => (this.activeName === 'ms' ? (this._wl().car ? MS_PAGES_HYBRID : MS_PAGES) : this.activeName === 'mh' && this._wl().car && OemMenuPages ? OemMenuPages.HYBRID_PAGES : null),
+            // M Sport: in its centre plate (shared/msdash.js), not BMW's right-hand place
+            at: () => (this.activeName === 'ms' ? MS_MENU_AT : null),
             g: () => { const S = this._gSigns(null), lat = this._raw('gLat'), lon = this._raw('gLong'); return isNum(lat) && isNum(lon) ? [S[0] * lat, S[1] * lon] : null; },
         }) : null;
         // BMW's own HUD in Sport Plus: our M style rev counter right of BMW's own items (hud_mrev.js, the owner, Dec 18 2026)
@@ -2023,11 +2029,26 @@ class HudApp {
 
     /** The Waze map is wanted: "Show Waze map inside the theme" on, or the Waze view up (a BC press). */
     // M Hybrid ("mapAuto" layouts): Waze in the middle by itself, as BMW's map on the owner's dash, until BC shuts it (wazeShut)
-    _mapWanted() { return this.ctx.settings.get('mapInTheme') === true || this.wazeView === true || (this.mapAuto === true && this.wazeShut !== true); }
+    _mapWanted() {
+        if (this._msCentre()) return this.menu.page === 'waze';
+        return this.ctx.settings.get('mapInTheme') === true || this.wazeView === true || (this.mapAuto === true && this.wazeShut !== true);
+    }
+    /** M Sport's centre plate is its rotating list (Waze and the menu's pages; BC steps it): its menu is on. */
+    _msCentre() { return this.activeName === 'ms' && !!this.menu && this.menu.active(); }
+    /** M Sport: the centre plate's item changed: Waze's window open on 'waze', shut on a page. */
+    _msItem() {
+        const w = this.menu.page === 'waze';
+        this.log.info('M Sport centre: ' + this.menu.page);
+        this.wazeView = w; this.wazeShut = !w;
+        this._wazeWant();
+        this._mapStep();
+        this._status();
+    }
 
     /** A "mapWin" theme opens its window (Game Boi: the console widens first): the BC button opened it, or "Show Waze map
      *  inside the theme" is on and Maps on cluster has a map to show. */
     _mapGoal() {
+        if (this._msCentre()) { const s = this.waze && this.waze.st; return this.menu.page === 'waze' && !!s && /^(showing|starting|frozen)$/.test(s.state); }
         if (this.wazeView === true) return true;
         const st = this.waze && this.waze.st;
         return (this.ctx.settings.get('mapInTheme') === true || (this.mapAuto === true && this.wazeShut !== true)) && !!st && /^(showing|starting|frozen)$/.test(st.state);
@@ -3422,8 +3443,9 @@ class HudApp {
      * really drawing: on a cluster-render with no render state (the colour can't be drawn) BMW keeps its own menu.
      */
     _menuWanted() {
-        // M Hybrid: BMW's right-hand menu, ours, on its right dial as on the owner's M dash (the owner, Dec 25 2026)
-        if (this.activeName === 'mh') return !this.vehHeld && !this.guardHit && !this.waitPick;
+        // M Hybrid: BMW's right-hand menu, ours, on its right dial as on the owner's M dash (the owner, Dec 25 2026); M Sport:
+        // in its centre plate, in turn with Waze (the owner, Dec 26 2026)
+        if (this.activeName === 'mh' || this.activeName === 'ms') return !this.vehHeld && !this.guardHit && !this.waitPick;
         const h = this._oemVal('oemTint'), ts = this.tint && this.tint.state;
         return this.activeName === 'off' && ((isNum(h) && h >= 0) || this._oemStyle() !== 'plain') && (ts === 'showing' || ts === 'waiting')
             && !this.vehHeld && !this.guardHit && !this.waitPick && !this.layouts.has('oemcolor');
@@ -3437,6 +3459,7 @@ class HudApp {
         const st0 = this._oemStyle();
         const c = isNum(h) && h >= 0 && h < 360 && hueRgb ? hueRgb(h) : st0 === 'mfade' ? this._presetAccent() : st0 === 'hue' && hueRgb ? hueRgb(this._hueSetting('oemFadeB', 285)) : [1, 1, 1];
         const st = { accent: c.map((v) => Math.round(v * 255)), units: { temp: this._us('temp') ? 'F' : 'C', pressure: this._us('pressure') ? 'psi' : 'bar' } };
+        if (this.activeName === 'ms') st.style = 'id8';
         if (page === 'media') {
             const m = this.media, e = this._mediaElapsed();
             st.media = this._mediaOn() ? { title: m.title, artist: m.artist, elapsed: e === null ? null : Math.floor(e), total: m.total || 0 } : {};
@@ -3523,6 +3546,8 @@ class HudApp {
             const n = this.bcCount; this.bcCount = 0;
             // M Hybrid: one press steps its right-hand menu (as BMW's own), two open or shut the Waze window
             if (this.activeName === 'mh' && this.menu && this.menu.active()) { if (n === 1) this._guard('BC menu', () => this.menu.next()); else if (n === 2) this._guard('BC press', () => this._bcWaze()); return; }
+            // M Sport: each press the next item in its centre plate (Waze, then the menu's pages, round again)
+            if (this.activeName === 'ms' && this.menu && this.menu.active()) { this._guard('BC menu', () => this.menu.next()); return; }
             if (n === 1) this._guard('BC press', () => this._bcWaze());
             else this.log.info('BC button: pressed ' + n + ' times (one: the Waze window, three: Waze\'s map on the HUD)');
         }, BC_CLICK_MS);

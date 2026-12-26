@@ -23,7 +23,8 @@
  *   power     the electric motor's power: eDRIVE and CHARGE bars, what drives the car        (BMW's power page)
  *   flow      the energy flow: engine, battery, wheels, arrows lit for what moves where      (BMW's energy flow)
  *
- * White text as BMW's; bars, rings and lines in the BMW colour picked (accent), red where BMW has its red zones.
+ * White text as BMW's; bars, rings and lines in the BMW colour picked (accent), red where BMW has its red zones. On M Sport's
+ * centre plate (st.style 'id8') BMW's blue, and the drive mode's top bar red, as BMW's ID8 M Sport cluster.
  * paint(page, st) -> straight RGBA Buffer (W*H*4). Plain Node 8.
  */
 const textRaster = require('./hud_text');
@@ -36,6 +37,10 @@ const HYBRID_PAGES = ['media', 'battery', 'ranges', 'power', 'flow', 'tyres', 'o
 const BLUE = [64, 150, 255, 255], GREEN = [80, 220, 120, 255];
 const WHITE = [242, 242, 238, 255], DIM = [168, 172, 182, 255], TRACK = [96, 100, 110, 220], RED = [214, 38, 34, 255];
 const TILE = [26, 30, 40, 235];
+// M Sport's centre plate (BMW's ID8 M Sport cluster, st.style 'id8'): BMW's blue for what's lit, its red for the top of a
+// drive mode's bars (as BMW's setup view in the middle of that cluster), on the plate's own blue (nothing painted behind)
+const ID8_BLUE = [70, 160, 255, 255], ID8_RED = [232, 36, 56, 255];
+let ID8 = false;
 // the g-meter's centre and its scale (px per g) in the image, and the dot's size (oem_menu.js moves it)
 const G = { cx: 220, cy: 173, pxPerG: 92, dot: 24 };
 
@@ -217,7 +222,7 @@ function pageMode(buf, st, accent) {
         text(buf, v, 'om_row', 98, y, WHITE, 'left');
         for (let b = 0; b < 3; b++) {
             const x0 = 94 + b * 94, x1 = x0 + 84;
-            line(buf, x0, y + 28, x1, y + 28, 6, b < lit ? accent : TRACK);
+            line(buf, x0, y + 28, x1, y + 28, 6, b < lit ? (ID8 && b === 2 ? ID8_RED : accent) : TRACK);
         }
     });
 }
@@ -428,7 +433,8 @@ const PAINT = { trip: pageTrip, fuel: pageFuel, battery: pageBattery, ranges: pa
 function paint(page, st) {
     const buf = Buffer.alloc(W * H * 4, 0);
     const f = PAINT[page];
-    if (f) f(buf, st || {}, st && st.accent ? [st.accent[0], st.accent[1], st.accent[2], 255] : WHITE);
+    ID8 = !!(st && st.style === 'id8');
+    if (f) f(buf, st || {}, ID8 ? ID8_BLUE : st && st.accent ? [st.accent[0], st.accent[1], st.accent[2], 255] : WHITE);
     return buf;
 }
 

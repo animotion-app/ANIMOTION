@@ -9,7 +9,8 @@
  *
  * Two image layers on a connection of its own (<app id>_menu): the page (repainted only when what it shows changes, and
  * only the rows and columns that changed are sent), and the g-meter's dot, moved rather than repainted.
- * Also M Hybrid's right-hand menu (Dec 25 2026), with its hybrid pages on a plug-in hybrid (opts.pages).
+ * Also M Hybrid's right-hand menu (Dec 25 2026), with its hybrid pages on a plug-in hybrid (opts.pages), and M Sport's centre
+ * plate (Dec 26 2026: Waze and the pages in turn, BC stepping them; opts.at places it; page 'waze' draws nothing).
  * Plain Node 8 (the car's 8.16.2).
  */
 const fs = require('fs');
@@ -20,7 +21,8 @@ const P = require('./oem_menu_paint');
 const TICK_MS = 100;
 
 class OemMenu {
-    /** opts: { id, socketPath, log, dataDir, wanted () => bool, state () => paint state, aside () => hide for now, opened (page) => a page BC stepped to, g () => [x, y] drawn g or null } */
+    /** opts: { id, socketPath, log, dataDir, wanted () => bool, state () => paint state, aside () => hide for now, opened (page) => a page BC stepped to, g () => [x, y] drawn g or null,
+     *  at () => [x, y] where the page goes on the panel (M Sport: its centre plate), else BMW's right-hand menu's place } */
     constructor(opts) {
         this.o = opts;
         this.log = opts.log;
@@ -34,7 +36,7 @@ class OemMenu {
         this.t = null;
         this.file = path.join(opts.dataDir || '.', 'oem_menu.json');
         this.page = 'media';
-        this.pages0 = P.PAGES.concat(P.HYBRID_PAGES.filter((k) => P.PAGES.indexOf(k) < 0));
+        this.pages0 = P.PAGES.concat(P.HYBRID_PAGES.filter((k) => P.PAGES.indexOf(k) < 0), ['waze']);
         try { const p = JSON.parse(fs.readFileSync(this.file, 'utf8')).page; if (this.pages0.indexOf(p) >= 0) this.page = p; } catch (e) { /* first run */ }
     }
     start() { if (!this.t) this.t = setInterval(() => this._guard(() => this.tick()), TICK_MS); this.tick(); }
@@ -67,9 +69,12 @@ class OemMenu {
             return;
         }
         if (!this.c.ready) return;
+        const at = (this.o.at && this.o.at()) || [P.PANEL_X, P.PANEL_Y];
+        if (this.img && (at[0] !== this.ax || at[1] !== this.ay)) { this._off(); return; }     // another place (another theme): made again
         if (!this.img) {
-            this.img = this.c.image({ target: 'panel', klass: 'overlay', z: 60, x: P.PANEL_X, y: P.PANEL_Y, w: P.W, h: P.H, iw: P.W, ih: P.H });
-            this.dotRef = this.c.image({ target: 'panel', klass: 'overlay', z: 61, x: P.PANEL_X, y: P.PANEL_Y, w: P.G.dot, h: P.G.dot, iw: P.G.dot, ih: P.G.dot, visible: false });
+            this.ax = at[0]; this.ay = at[1];
+            this.img = this.c.image({ target: 'panel', klass: 'overlay', z: 60, x: at[0], y: at[1], w: P.W, h: P.H, iw: P.W, ih: P.H });
+            this.dotRef = this.c.image({ target: 'panel', klass: 'overlay', z: 61, x: at[0], y: at[1], w: P.G.dot, h: P.G.dot, iw: P.G.dot, ih: P.G.dot, visible: false });
             if (!this.img) { this.log.warn('bmw menu: layer refused'); return; }
             if (this.dotRef) this.c.pixels(this.dotRef, null, P.dot());
             this.prev = null; this.key = ''; this.dotAt = ''; this.hid = false;
@@ -121,8 +126,8 @@ class OemMenu {
             let gx = g[0], gy = g[1];
             const n = Math.hypot(gx, gy);
             if (n > 1.25) { gx *= 1.25 / n; gy *= 1.25 / n; }
-            x = Math.round(P.PANEL_X + P.G.cx + gx * P.G.pxPerG - P.G.dot / 2);
-            y = Math.round(P.PANEL_Y + P.G.cy + gy * P.G.pxPerG - P.G.dot / 2);
+            x = Math.round(this.ax + P.G.cx + gx * P.G.pxPerG - P.G.dot / 2);
+            y = Math.round(this.ay + P.G.cy + gy * P.G.pxPerG - P.G.dot / 2);
             at = x + ',' + y;
         }
         if (at === this.dotAt) return;
