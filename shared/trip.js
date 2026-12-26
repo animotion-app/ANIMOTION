@@ -63,7 +63,7 @@ class Trip {
         this.bc = l.find((e) => resetName(e.resetOption) === this.active) || l[0] || null;
     }
     feedAverage(v) { if (!v) return; this._raw('averageConsumption', v); this.avg = tenth(v.consumptionCombustionCurrentDigit); this.unitCons = enumOf(CONS, v.combustionUnit) || this.unitCons; }
-    feedCurrent(v) { if (!v) return; this._raw('currentConsumption', v); this.now = tenth(v.consumptionCombustionCurrentDigit); this.live = true; this.unitCons = enumOf(CONS, v.combustionUnit) || this.unitCons; }
+    feedCurrent(v) { if (!v) return; this._raw('currentConsumption', v); this.now = tenth(v.consumptionCombustionCurrentDigit); this.live = true; if (this.now !== null && !this.nowSeen) { this.nowSeen = true; this.log.info('trip: live consumption arriving (' + this.now + ')'); } this.unitCons = enumOf(CONS, v.combustionUnit) || this.unitCons; }
     feedTotal(v) { if (!v) return; this._raw('gwsz', v); const n = big(v.drivenDistance); this.total = isNum(n) && n > 0 && n < 0xFFFFFF ? { n, unit: enumOf(DIST, v.unit) || 'km' } : null; }
     feedIgr(v) { if (!v) return; this._raw('statusCoastingIgr', v); this.recuperating = v.igrIsActive === true || v.igrIsActive === 1; }
     feedTank(v) { const n = big(v && v.mileageKilometre); if (isNum(n) && n > 0 && n < 16777215) { if (this.totalKm === null) this._raw('mileageKilometre', n); this.totalKm = n; } }

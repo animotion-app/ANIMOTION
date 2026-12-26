@@ -19,7 +19,7 @@ const LW = 1920, LH = 660, AT_H = 1925;
 const MAP_RECT = [60, 150, 725, 435];                    // B's left plate's bounds: Waze fills the plate inside it
 const SPEEDS = { us: [0, 20, 40, 60, 80, 100, 120, 160, 200], metric: [0, 30, 60, 90, 120, 150, 210, 270, 330] };
 // the maps (bake_trk_art.py MAPS): panel x from, atlas x at (half size, rows 1320..1649)
-const MAP = { rev: [1060, 820, 255], rail: [380, 1075, 170], oil: [1360, 1245, 90], fuelA: [320, 1335, 80], fuelB: [1520, 1415, 90], plate: [0, 1505, 410], ticks: [1060, 1640, 255] };
+const MAP = { rev: [1060, 820, 255], rail: [380, 1075, 170], oil: [1380, 1245, 90], fuelA: [320, 1335, 80], fuelB: [1520, 1415, 90], plate: [0, 1505, 410], ticks: [1060, 1640, 255] };
 const SLANT = 0.58;                                        // the plate's right edge: x + 0.58 y is about constant along it
 const SWEEP = [250.0, 1210.0];                             // x + 0.58 y from the plate's left tip to the far corner of the left side
 
@@ -33,7 +33,7 @@ const SKY_FS = [
     'uniform vec4 u_wzw;', 'uniform vec4 u_wzc;',
     'varying vec2 v_uv;',
     'float tx(vec2 q) { return texture2D(u_ctex, q / vec2(' + f(LW) + ', ' + f(AT_H) + ')).r; }',
-    'vec3 ycc(float Y, float cb, float cr) { cb -= 0.502; cr -= 0.502; return clamp(vec3(Y + 1.402 * cr, Y - 0.344 * cb - 0.714 * cr, Y + 1.772 * cb), 0.0, 1.0); }',
+    'vec3 ycc(float Y, float cb, float cr) { cb -= 0.502; cr -= 0.502; float ck = smoothstep(0.015, 0.09, Y); cb *= ck; cr *= ck; return clamp(vec3(Y + 1.402 * cr, Y - 0.344 * cb - 0.714 * cr, Y + 1.772 * cb), 0.0, 1.0); }',
     'float pos(float v) { return (v * 255.0 - 1.0) / 254.0; }',
     'void main() {',
     '    vec2 p = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
@@ -53,8 +53,10 @@ const SKY_FS = [
     '        if (rl > 0.002 && p.x > 380.0 && p.x < 720.0) {',
     '            float u = pos(rl), v = u_nv.x, lum = max(max(ca.r, ca.g), ca.b);',
     '            float on = smoothstep(v + 0.004, v - 0.002, u) * step(0.001, v + u * 0.0);',
-    '            ca += vec3(0.20, 0.78, 1.0) * on * (0.35 + 1.4 * smoothstep(0.25, 0.6, lum));',
-    '            ca += vec3(1.0) * exp(-abs(u - v) * 220.0) * smoothstep(0.2, 0.5, lum) * step(0.002, v);',
+    // (his car, Dec 26: the lit rail didn't show; now the rail bright cyan-white to the speed with a soft glow round it)
+    '            float ln = smoothstep(0.15, 0.5, lum);',
+    '            ca = mix(ca, mix(ca * 0.35, vec3(0.62, 0.96, 1.0), on), ln);',   // above the speed dimmed, up to it bright
+    '            ca += vec3(1.0) * exp(-abs(u - v) * 160.0) * ln * step(0.002, v);',   // (only the rail's own pixels: the map's blended border would light an outline)
     '        }',
     // the speed numbers and unit: km/h or mph (A)
     '        if (p.x > 400.0 && p.x < 699.0 && p.y > 90.0 && p.y < 639.0) {',
@@ -73,10 +75,13 @@ const SKY_FS = [
     '    if (p.x > 1520.0 && p.x < 1720.0 && p.y > 400.0 && p.y < 640.0) {',
     '        float fb = ' + mp('fuelB') + ';',
     '        if (fb > 0.002 && p.x < 1700.0) col *= mix(0.22, 1.0, smoothstep(u_nv.w + 0.006, u_nv.w - 0.006, pos(fb)));',
-    '        col *= smoothstep(0.35, 0.9, st);',
+    // hidden with the plate shut: B's fuel bar and what lies right of the oil bar, never the oil bar itself (his car, Dec 26:
+    // the oil bar's top was cut off by this box)
+    '        float hide = max(step(0.002, fb), step(1556.0 - (p.y - 429.0) * 0.626, p.x));',
+    '        col *= mix(1.0, smoothstep(0.35, 0.9, st), hide);',
     '    }',
     // the oil bar (a plug-in hybrid: the battery), lit from its foot
-    '    float ob = p.x > 1360.0 && p.x < 1540.0 ? ' + mp('oil') + ' : 0.0;',
+    '    float ob = p.x > 1380.0 && p.x < 1560.0 ? ' + mp('oil') + ' : 0.0;',
     '    if (ob > 0.002) {',
     '        float oil = clamp((110.0 * u_nv.z - 10.0) / 100.0, 0.0, 1.0), lv = mix(oil, u_hy.w, u_hz.x);',
     '        col *= mix(0.22, 1.0, smoothstep(lv + 0.006, lv - 0.006, pos(ob)));',
@@ -89,15 +94,16 @@ const SKY_FS = [
     '            float u = pos(bv);',
     '            float lit = smoothstep(rv + 0.004, rv - 0.002, u) * step(0.003, rv);',
     '            vec3 lc = mix(vec3(1.0, 0.10, 0.18), vec3(1.0, 0.22, 0.16), step(R8 / 8.0, u));',
-    '            col = mix(col, lc * (0.72 + 0.4 * u), lit * 0.9);',
-    '            col += vec3(1.0, 0.75, 0.75) * exp(-abs(u - rv) * 170.0) * step(0.003, rv) * 0.8;',
+    '            float cov = smoothstep(0.03, 0.16, max(max(col.r, col.g), col.b));',   // the picture's own smooth edge (the map is half size)
+    '            col = mix(col, lc * (0.72 + 0.4 * u), lit * 0.9 * cov);',
+    '            col += vec3(1.0, 0.75, 0.75) * exp(-abs(u - rv) * 170.0) * step(0.003, rv) * 0.8 * cov;',
     '        }',
     '        float tk = ' + mp('ticks', 990) + ';',
     '        if (tk > 0.5) {',
     '            float ry = 8.0 - (p.y - 155.0) / 56.6;',               // the rev scale at this height (BMW's: 56.6 px a thousand)
     '            float yel = step(R8 - 0.75, ry) * step(ry, R8 - 0.01) * step(0.5, R8);',
     '            float past = step(R8 / 8.0, rv) * step(0.5, fract(t * 7.0));',
-    '            col = mix(col, mix(vec3(1.0, 0.82, 0.12), vec3(1.0, 1.0, 0.7), past), yel);',
+    '            col = mix(col, mix(vec3(1.0, 0.82, 0.12), vec3(1.0, 1.0, 0.7), past), yel * smoothstep(0.03, 0.16, max(max(col.r, col.g), col.b)));',
     '        }',
     '    }',
     '    vec4 outc = vec4(min(col, vec3(1.0)), 1.0);',

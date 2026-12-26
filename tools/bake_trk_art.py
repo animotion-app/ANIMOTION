@@ -25,6 +25,8 @@ import base64, importlib.util, json, os, zlib
 import cairocffi as cairo
 import cv2
 import numpy as np
+import importlib.util as _ilu
+_s = _ilu.spec_from_file_location('chroma_half', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'chroma_half.py')); CH = _ilu.module_from_spec(_s); _s.loader.exec_module(CH)
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -36,7 +38,7 @@ MPH = ['0', '20', '40', '60', '80', '100', '120', '160', '200']
 KMH = ['0', '30', '60', '90', '120', '150', '210', '270', '330']
 LBL = 'BarlowSemiCondensed-Medium.ttf'
 WHITE, PINK = (236, 238, 240), (240, 150, 160)
-MAPS = {'rev': (1060, 1570), 'rail': (380, 720), 'oil': (1360, 1540), 'fuelA': (320, 480), 'fuelB': (1520, 1700), 'plate': (0, 820)}
+MAPS = {'rev': (1060, 1570), 'rail': (380, 720), 'oil': (1380, 1560), 'fuelA': (320, 480), 'fuelB': (1520, 1700), 'plate': (0, 820)}
 
 
 def path(c, p):
@@ -70,6 +72,37 @@ def bar(c, top, bot, empty_end, caps):
     c.set_source_rgba(0.88, 0.89, 0.91, 0.9); c.set_line_width(2.2); c.move_to(*(top - e + ax * 18)); c.line_to(*(bot - e - ax * 18)); c.stroke()
 
 
+# --- BMW's rev band, drawn clean (his car, Dec 26: the traced band was grainy round the red) --------------------------
+# measured row by row on BMW's photo (IMG_1559 flattened): the band (a bright rim on its left edge), a dark channel, the
+# rail (a pink highlight on its inner edge), the ticks (a dash across the channel at each thousand), the top line
+def _xL(y): return 1338.0 - 0.6125 * (y - 140.0)                 # the band's left edge (its rim's outside)
+def _xR(y): return 1439.5 - 0.6175 * (y - 140.0)                 # the band's right edge
+def _rL(y): return 1431.0 - 0.6118 * (y - 200.0)                 # the rail's inner edge (below its top corner)
+def _rR(y): return 1495.0 - 0.6125 * (y - 140.0)                 # the rail's outer edge
+BAND_TOP, BAND_BOT = 127.5, 555.5
+BAND = [(1335.0, BAND_TOP), (1447.5, BAND_TOP), (_xR(BAND_BOT), BAND_BOT), (_xL(BAND_BOT), BAND_BOT), (_xL(140.0), 140.0), (1340.0, 136.0)]
+RAIL = [(1475.0, BAND_TOP), (1502.5, 123.5), (_rR(BAND_BOT), BAND_BOT), (_rL(BAND_BOT), BAND_BOT), (1443.5, 180.0), (1477.0, 140.0)]
+TICK_Y = [155.5, 210.5, 265.5, 319.5, 378.0, 436.0, 493.0, 551.0]   # 8 .. 1
+def _rin(y): return _rL(y) if y >= 180.0 else 1477.0 + (1443.5 - 1477.0) * (y - 140.0) / 40.0
+TICKS = [[(_xR(y - 3.25) + 4.5, y - 3.25), (_rin(y - 3.25) + 2.0, y - 3.25), (_rin(y + 3.25) + 2.0, y + 3.25), (_xR(y + 3.25) + 4.5, y + 3.25)] for y in TICK_Y]
+CLEAR = [(1248.0, 120.0), (1508.0, 120.0), (_rR(562.0) + 6.0, 562.0), (_xL(562.0) - 6.0, 562.0), (1328.0, 129.0), (1248.0, 129.0)]
+
+
+def clean_band(c):
+    """BMW's band, rail, ticks and top line, over the traced pieces (already cleared there)"""
+    c.set_fill_rule(cairo.FILL_RULE_WINDING)
+    path(c, BAND); g = cairo.LinearGradient(0, BAND_TOP, 0, BAND_BOT)
+    g.add_color_stop_rgb(0, 117 / 255, 27 / 255, 37 / 255); g.add_color_stop_rgb(1, 102 / 255, 21 / 255, 30 / 255); c.set_source(g); c.fill()
+    c.set_line_cap(cairo.LINE_CAP_BUTT); c.set_line_width(2.6)          # the rim, just inside its left edge
+    c.move_to(_xL(140.0) + 1.3, 140.0); c.line_to(_xL(BAND_BOT) + 1.3, BAND_BOT); c.set_source_rgb(185 / 255, 72 / 255, 92 / 255); c.stroke()
+    path(c, RAIL); c.set_source_rgb(176 / 255, 30 / 255, 38 / 255); c.fill()
+    c.set_line_width(2.0); c.move_to(1477.0 + 1.0, 140.0); c.line_to(1443.5 + 1.0, 180.0); c.line_to(_rL(BAND_BOT) + 1.0, BAND_BOT)
+    c.set_source_rgb(228 / 255, 112 / 255, 124 / 255); c.stroke()     # the rail's pink highlight
+    for t in TICKS: path(c, t); c.set_source_rgb(200 / 255, 58 / 255, 82 / 255); c.fill()
+    c.rectangle(1253.0, 124.5, 1502.0 - 1253.0, 2.2); c.set_source_rgb(176 / 255, 30 / 255, 38 / 255); c.fill()   # the top line
+    c.rectangle(1422.0, 123.3, 1502.0 - 1422.0, 3.4); c.fill()
+
+
 def draw(S, st):
     s = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H); c = cairo.Context(s)
     c.set_source_rgb(0, 0, 0); c.paint(); c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
@@ -89,14 +122,44 @@ def draw(S, st):
         c.set_source_rgb(*V['rail_rgb']); c.stroke()
     c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
     for key in ('white', 'red_fill', 'red_line', 'cyan'):
+        if key in ('red_fill', 'red_line'):                         # not in the band's area: drawn clean below
+            c.save(); c.rectangle(0, 0, W, H); path(c, CLEAR); c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD); c.clip(); c.new_path()
         for L in S[key]:
-            for r in L['rings']: path(c, r)
+            for r in L['rings']: path(c, straight(r))
             grad(c, L, L['rgb']) if key in ('white', 'red_fill') else c.set_source_rgb(*L['rgb']); c.fill()
+        if key in ('red_fill', 'red_line'): c.restore(); c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+    clean_band(c); c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+    MS.icon_oil(c, *V['oil_icon'], 0.8)                                # BMW's oil can and fuel pumps (his car: missing)
+    MS.icon_pump(c, *(V['fuelA_icon'] if st == 'A' else V['fuelB_icon']), 0.8)
     s.flush()
     rgb = np.frombuffer(s.get_data(), np.uint8).reshape(H, W, 4)[:, :, 2::-1].copy()
+    rgb = clean_red(rgb)
     hi = np.clip(rgb.astype(np.float32) / 255.0 - 0.5, 0, 1)
     rgb = np.clip(rgb + cv2.GaussianBlur(hi, (0, 0), 2.2) * 255 * 0.35, 0, 255).astype(np.uint8)
     return Image.fromarray(rgb)
+
+
+def straight(r, eps=2.0):
+    """a traced ring (hundreds of points following the photo's wobble; his car, Dec 26: grainy round the red) made of
+    straight runs: wobble under eps px straightened, BMW's real corners and notches kept"""
+    if len(r) < 12: return r
+    return cv2.approxPolyDP(np.float32(r).reshape(-1, 1, 2), eps, True).reshape(-1, 2).tolist()
+
+
+def clean_red(rgb):
+    """the traced red shapes nearly touch in places, leaving thin broken black slivers with red specks along them (his car,
+    Dec 26: "grainy" round the red); BMW's has none. Gaps of up to 2 px between red shapes are filled from the red beside
+    them and specks under 10 px removed; BMW's own black seams (wider) are kept."""
+    r, g, b = [rgb[..., i].astype(np.int32) for i in range(3)]
+    red = ((r > 70) & (r > g * 1.8) & (r > b * 1.3)).astype(np.uint8)
+    n, l, st, _ = cv2.connectedComponentsWithStats(red, connectivity=8)
+    speck = np.isin(l, [k for k in range(1, n) if st[k, 4] < 10])
+    rgb = rgb.copy(); rgb[speck] = 0; red[speck] = 0
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    gap = (cv2.morphologyEx(red, cv2.MORPH_CLOSE, k, iterations=1) > 0) & (red == 0) & (r + g + b < 160)
+    if gap.any():
+        rgb = cv2.inpaint(rgb, gap.astype(np.uint8), 2, cv2.INPAINT_TELEA)
+    return rgb
 
 
 def numbers(img, st):
@@ -119,10 +182,7 @@ def maps():
     sy = [r[2] for r in V['speed']]
     spos = np.clip(np.interp(yy, sy, [8, 7, 6, 5, 4, 3, 2, 1, 0]) / 8.0, 0, 1)
     out = {}
-    band = np.zeros((H, W), np.uint8)
-    for L in V['B']['red_fill']:
-        if cv2.contourArea(np.float32(L['rings'][0])) > 3000:
-            for r in L['rings'][:1]: cv2.fillPoly(band, [np.int32(r)], 1)
+    band = np.zeros((H, W), np.uint8); cv2.fillPoly(band, [np.int32(np.round(BAND))], 1)
     band = cv2.dilate(band, np.ones((3, 3), np.uint8)) > 0
     out['rev'] = np.where(band, rpos[:, None], -1)
     rail = np.zeros((H, W), np.uint8); cv2.polylines(rail, [np.int32(V['rail'])], False, 1, 15)
@@ -134,9 +194,8 @@ def maps():
         g = np.full((H, W), -1.0); g[ys, xs] = 1 - t; out[k] = g
     pm = np.zeros((H, W), np.uint8); cv2.fillPoly(pm, [np.int32(V['plate'])], 1); out['plate'] = np.where(pm > 0, 1.0, -1)
     tk = np.zeros((H, W), np.uint8)
-    for L in V['B']['red_line']:
-        a = cv2.contourArea(np.float32(L['rings'][0]))
-        if 15 < a < 400: cv2.fillPoly(tk, [np.int32(L['rings'][0])], 1)
+    for t in TICKS: cv2.fillPoly(tk, [np.int32(np.round(t))], 1)
+    tk = cv2.dilate(tk, np.ones((3, 3), np.uint8))
     out['ticks'] = np.where(tk > 0, 1.0, -1)
     return out
 
@@ -155,14 +214,14 @@ def main():
     yb, ya = np.asarray(B.convert('YCbCr')), np.asarray(A.convert('YCbCr'))
     at = np.zeros((AT_H, W), np.uint8)
     half = lambda c, w, h: np.asarray(Image.fromarray(np.ascontiguousarray(c)).resize((w, h), Image.BOX))
-    at[:660] = yb[..., 0]; at[660:990, :960] = half(yb[..., 1], 960, 330); at[660:990, 960:] = half(yb[..., 2], 960, 330)
+    at[:660] = yb[..., 0]; at[660:990, :960], at[660:990, 960:] = CH.half(yb[..., 1], yb[..., 2], 960, 330)
     at[990:1650, :820] = ya[:, :820, 0]
-    at[990:1320, 820:1230] = half(ya[:, :820, 1], 410, 330); at[990:1320, 1230:1640] = half(ya[:, :820, 2], 410, 330)
+    at[990:1320, 820:1230], at[990:1320, 1230:1640] = CH.half(np.ascontiguousarray(ya[:, :820, 1]), np.ascontiguousarray(ya[:, :820, 2]), 410, 330)
     M = maps(); x = 820
     for k in ('rev', 'rail', 'oil', 'fuelA', 'fuelB', 'plate'):
         a, b = MAPS[k]; w = (b - a) // 2
-        at[1320:1650, x:x + w] = cv2.resize(enc(M[k][:, a:b]), (w, 330), interpolation=cv2.INTER_NEAREST); print('map', k, 'at x', x, 'w', w); x += w
-    a, b = MAPS['rev']; at[990:1320, 1640:1640 + (b - a) // 2] = cv2.resize(enc(M['ticks'][:, a:b]), ((b - a) // 2, 330), interpolation=cv2.INTER_NEAREST)
+        at[1320:1650, x:x + w] = CH.map_half(np.ascontiguousarray(enc(M[k][:, a:b])), w, 330); print('map', k, 'at x', x, 'w', w); x += w
+    a, b = MAPS['rev']; at[990:1320, 1640:1640 + (b - a) // 2] = CH.map_half(np.ascontiguousarray(enc(M['ticks'][:, a:b])), (b - a) // 2, 330)
     # the speed numbers and unit, km/h and mph (panel x 400..699, y 90..639)
     for ox, labels, unit in ((0, KMH, 'km/h'), (300, MPH, 'mph')):
         p = np.zeros((550, 300), np.uint8)

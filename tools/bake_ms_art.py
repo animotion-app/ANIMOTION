@@ -27,6 +27,8 @@ import importlib.util
 import json
 import os
 import zlib
+import importlib.util as _ilu
+_s = _ilu.spec_from_file_location('chroma_half', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'chroma_half.py')); CH = _ilu.module_from_spec(_s); _s.loader.exec_module(CH)
 
 import cairocffi as cairo
 import cv2
@@ -211,11 +213,11 @@ def main():
     at = np.zeros((AT_H, W), np.uint8)
     at[:660] = ycc[..., 0]
     half = lambda c: np.asarray(Image.fromarray(c).resize((960, 330), Image.BOX))
-    at[660:990, :960] = half(ycc[..., 1]); at[660:990, 960:] = half(ycc[..., 2])
+    at[660:990, :960], at[660:990, 960:] = CH.half(ycc[..., 1], ycc[..., 2], 960, 330)
     bm, bh = band_map(); gm, gh = gauge_map()
     enc = lambda v, h: np.where(h, 1 + np.round(v * 254), 0).astype(np.uint8)
     hb = lambda a: cv2.resize(a, (960, 330), interpolation=cv2.INTER_NEAREST)
-    at[990:1320, :960] = hb(enc(bm, bh)); at[990:1320, 960:] = hb(enc(gm, gh))
+    at[990:1320, :960] = CH.map_half(enc(bm, bh), 960, 330); at[990:1320, 960:] = CH.map_half(enc(gm, gh), 960, 330)
     # the numbers and words, each set in its box
     T = np.zeros((570, W), np.uint8)
     def setbox(ox, w, x0, y0, items):

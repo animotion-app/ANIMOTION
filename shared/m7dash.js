@@ -42,6 +42,7 @@ const SKY_FS = [
     '    vec2 p = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
     '    vec2 h = clamp(p * 0.5, vec2(0.5), vec2(959.5, 329.5));',
     '    float Y = tx(clamp(p, vec2(0.5), vec2(1919.5, 659.5))), cb = tx(vec2(h.x, 660.0 + h.y)) - 0.502, cr = tx(vec2(960.0 + h.x, 660.0 + h.y)) - 0.502;',
+    '    float ck = smoothstep(0.015, 0.09, Y); cb *= ck; cr *= ck;',  // (near-black kept neutral: the half-size colour doesn't tint the black beside a coloured edge)
     '    vec3 col = clamp(vec3(Y + 1.402 * cr, Y - 0.344 * cb - 0.714 * cr, Y + 1.772 * cb), 0.0, 1.0);',
     '    vec2 qq = clamp(p * 0.25, vec2(0.5), vec2(479.5, 164.5));',
     '    float mk = tx(vec2(qq.x, 990.0 + qq.y)), pan = smoothstep(0.7, 0.95, mk), dial = smoothstep(0.3, 0.5, mk) * (1.0 - pan);',

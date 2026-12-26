@@ -1827,7 +1827,10 @@ class HudApp {
         if (this.trip) {
             const T = this.trip;
             extra['de.bmw.infotainment.KombiIF'].statusBordcomputerAverage = (v) => T.feedOld(v);
+            // re-read every 2 s: the live consumption isn't notified while driving on every unit (his car, Dec 26: the fuel
+            // page's mpg stayed empty), as the media position wasn't
             extra['de.bmw.infotainment.resetlogic.ResetLogic'] = {
+                $pollMs: 2000,
                 bcDataAll: (v) => T.feedAll(v), averageConsumption: (v) => T.feedAverage(v), currentConsumption: (v) => T.feedCurrent(v),
                 gwsz: (v) => T.feedTotal(v), statusCoastingIgr: (v) => T.feedIgr(v),
             };

@@ -4,6 +4,15 @@ Newest first.
 
 ## Dec 26 2026
 
+### ANIMOTION 1.9.144: picture-clear OEM themes; ID8 Track oil bar, speed rail and live mpg
+- The grain round coloured edges gone (M Sport, ID8 Track, ID7): the half-size colour is taken from each block's coloured pixels (tools/chroma_half.py) and the shaders keep near-black neutral, so no red specks or dark rims beside the red; the live maps cover the bands' and bars' whole edge and the light fades at the picture's own smooth edge (no 2 px steps).
+- ID8 Track: BMW's rev band redrawn clean from measurements of BMW's photo (the band and its bright left rim, the channel, the rail and its pink highlight, a crisp tick per thousand, the top line) in place of the traced shapes; the other traced shapes straightened; BMW's oil can and fuel pumps added.
+- ID8 Track: the oil bar no longer cut off with the plate shut (the box hiding B's fuel bar now stops at the oil bar's edge; the oil bar's map covers its whole width).
+- ID8 Track: the left speed rail reads clearly: bright to the speed, dimmed above it (was a faint tint, invisible on the car).
+- The fuel page's live mpg: BMW's trip computer re-read every 2 s (it isn't notified while driving on every unit); the log says when the first live value arrives.
+- BMW M (ID7): the photo's grain removed before sharpening (a filter that keeps the dot grid), and only real edges sharpened.
+- Benched: M Sport, ID8 Track and ID7 petrol on strong, older, weak, weakest, oldsoft.
+
 ### ANIMOTION 1.9.143: M Sport's oil and fuel scales lined up with BMW's
 - Both bars now run the full length of BMW's: from level with 150 / 1 down to level with 50 / 0 (the first extraction stopped at y 567, where BMW's cold or low end segment stops being white; now extended along its slant to y 596).
 - Every label (150, °C, 100, 50; 100, %, 50, 0; 1, 1/2, 0) put at BMW's measured centre, within 1 px, in BMW's wider digits (22 px wide at 20 px tall); oil can and pump moved to BMW's spots.

@@ -27,6 +27,8 @@ import base64, importlib.util, json, os, sys, zlib
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+import importlib.util as _ilu
+_s = _ilu.spec_from_file_location('chroma_half', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'chroma_half.py')); CH = _ilu.module_from_spec(_s); _s.loader.exec_module(CH)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HUD = os.path.join(HERE, '..', 'apps', 'custom_allinone', 'hud')
@@ -128,12 +130,17 @@ def main(photo):
     lab = cv2.dilate(lab, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
     lab &= (~zones).astype(np.uint8)
     out = cv2.inpaint(out, lab, 7, cv2.INPAINT_NS)
+    # the photo's grain out first (his car, Dec 26: still grainy): a non-local filter, which keeps repeating detail such
+    # as BMW's dot grid and the lines while it smooths the camera's noise and the JPEG's blotches in the darks
+    out = cv2.fastNlMeansDenoisingColored(out, None, 9, 9, 7, 21)
     # BMW's levels: the darks down, the whites kept (a power curve; measured on his photos of BMW's own and of this theme)
     out = np.clip(255.0 * (out.astype(np.float32) / 255.0) ** TONE, 0, 255).astype(np.uint8)
     # BMW's crisp lines (his close-up of BMW's, Dec 26: ours looked blurred): the photo's softness taken out of its
     # brightness, fine detail first then the strokes' edges, and the soft halo round each white line pulled down
     yc = cv2.cvtColor(out, cv2.COLOR_BGR2YCrCb); y = yc[..., 0].astype(np.float32)
-    y = y + 1.4 * (y - cv2.GaussianBlur(y, (0, 0), 1.0)) + 0.7 * (y - cv2.GaussianBlur(y, (0, 0), 2.6))
+    gx = cv2.Sobel(cv2.GaussianBlur(y, (0, 0), 1.2), cv2.CV_32F, 1, 0); gy = cv2.Sobel(cv2.GaussianBlur(y, (0, 0), 1.2), cv2.CV_32F, 0, 1)
+    edge = cv2.GaussianBlur(np.clip((np.sqrt(gx * gx + gy * gy) - 40.0) / 80.0, 0, 1), (0, 0), 1.0)   # only real edges sharpened
+    y = y + edge * (1.4 * (y - cv2.GaussianBlur(y, (0, 0), 1.0)) + 0.7 * (y - cv2.GaussianBlur(y, (0, 0), 2.6)))
     near = cv2.dilate(white.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
     y = np.where(near & (y < 150), y * np.clip((y - 20) / 130.0, 0.35, 1.0), y)
     yc[..., 0] = np.clip(y, 0, 255).astype(np.uint8); out = cv2.cvtColor(yc, cv2.COLOR_YCrCb2BGR)
@@ -142,7 +149,7 @@ def main(photo):
     rgb = Image.fromarray(out[..., ::-1].copy()); ycc = np.asarray(rgb.convert('YCbCr'))
     at = np.zeros((AT_H, W), np.uint8); at[:660] = ycc[..., 0]
     half = lambda c: np.asarray(Image.fromarray(c).resize((960, 330), Image.BOX))
-    at[660:990, :960] = half(ycc[..., 1]); at[660:990, 960:] = half(ycc[..., 2])
+    at[660:990, :960], at[660:990, 960:] = CH.half(ycc[..., 1], ycc[..., 2], 960, 330)
     # a quarter size: the panels (255) and the dials' insides (128) for the glow; the middle where Waze shows, its edges soft
     # and darker towards them as BMW's map (255 = all map)
     ins = (inside & ~(pm > 0)).astype(np.uint8) * 128

@@ -39,6 +39,7 @@ const SKY_FS = [
     // the picture (Y full size, Cb Cr at half)
     '    vec2 h = clamp(p * 0.5, vec2(0.5), vec2(959.5, 329.5));',
     '    float Y = tx(clamp(p, vec2(0.5), vec2(1919.5, 659.5))), cb = tx(vec2(h.x, 660.0 + h.y)) - 0.502, cr = tx(vec2(960.0 + h.x, 660.0 + h.y)) - 0.502;',
+    '    float ck = smoothstep(0.015, 0.09, Y); cb *= ck; cr *= ck;',  // (near-black kept neutral: the half-size colour doesn't tint the black beside a coloured edge)
     '    vec3 col = clamp(vec3(Y + 1.402 * cr, Y - 0.344 * cb - 0.714 * cr, Y + 1.772 * cb), 0.0, 1.0);',
     // the state: the revs on BMW's 0..8 scale, its red mark; a plug-in hybrid with the engine off shows the power meter
     '    float top = max(u_ha.x, 1.0), rv = u_nv.y * top / 8.0, red = u_cm.w * top / 8.0;',
@@ -54,9 +55,10 @@ const SKY_FS = [
     '        float lit = smoothstep(lo - 0.004, lo + 0.002, u) * smoothstep(hi + 0.004, hi - 0.002, u) * step(0.003, hi - lo + 0.003 * (1.0 - ev));',
     '        vec3 lc = mix(BLUE, mix(RED, mix(vec3(0.20, 0.62, 1.0), vec3(0.25, 0.95, 1.0), step(u, ' + f(READY) + ')), ev), right);',   // the power meter: driving blue, charging cyan
     '        lc = mix(lc, vec3(1.0, 0.16, 0.12), right * (1.0 - ev) * step(red, u));',
-    '        col = mix(col, lc * (0.70 + 0.45 * u), lit * 0.92);',
+    '        float cov = smoothstep(0.015, 0.12, Y);',   // the picture's own smooth edge (the map is half size)
+    '        col = mix(col, lc * (0.70 + 0.45 * u), lit * 0.92 * cov);',
     '        float edge = exp(-abs(u - val) * 160.0) * step(0.004, abs(val - org) + (1.0 - ev));',
-    '        col += mix(lc, vec3(1.0), 0.6) * edge * 0.75 * step(0.003, val + ev);',
+    '        col += mix(lc, vec3(1.0), 0.6) * edge * 0.75 * step(0.003, val + ev) * cov;',
     '    }',
     // BMW's two yellow shift marks, just outside the rev band, ending at the car's own red mark (BMW's reference: 6.7 and 7.1
     // under a 7,200 rpm redline); always lit, flashing past the red mark with the engine running
