@@ -321,12 +321,17 @@ const ShiftCue = require('./shift_cue');            // the count-in shift lights
 const WL = require('./wldash');                     // Wasteland's scales
 const FO = require('./fodash');                     // Fallout's
 const MS = require('./msdash');                     // M Sport's (BMW's M Sport cluster: its bands, a plug-in hybrid's power meter)
+const TRK = require('./trkdash');                   // ID8 Track's (BMW's Track view: the left side turning with BC)
 // the plug-in hybrids' themes: their layers get the hybrid's uniforms (_wlTick), and the speed scale each one draws
 // M Sport's centre plate: Waze and our menu's pages in turn (BC steps them); no gear page (the gear is big beside it)
 const MS_PAGES = ['waze', 'mode', 'media', 'trip', 'fuel', 'oilboost', 'temps', 'tyres', 'g'];
 const MS_PAGES_HYBRID = ['waze', 'battery', 'ranges', 'power', 'flow', 'media', 'trip', 'fuel', 'tyres'];
 const MS_MENU_AT = [760, 174];          // the 400 x 360 page in the middle of the plate (572..1349 x 147..561)
-const WL_TYPES = { wlsky: WL, fosky: FO, mssky: MS };
+// ID8 Track's left side: the speedo, Waze, then the pages, round again (BC); the page in the big left plate (60..780 x 156..579)
+const TRK_PAGES = ['speedo'].concat(MS_PAGES);
+const TRK_PAGES_HYBRID = ['speedo'].concat(MS_PAGES_HYBRID);
+const TRK_MENU_AT = [175, 190];
+const WL_TYPES = { wlsky: WL, fosky: FO, mssky: MS, trksky: TRK };
 const MHG = require('./mh_geo');                    // M Hybrid: the owner's X3 M dash, its numbers and needles' paths (tools/bake_mh_art.py)
 const { Hybrid, stateOf: hybridState } = require('./hybrid');   // a plug-in hybrid's battery, electric range and power
 const smartTemps = require('./smart_temps');        // "showWhen": "abnormal", temperature colours, slot bumping
@@ -516,7 +521,7 @@ const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
 // the Game Boi consoles that widen for the Waze window (u_e.x / u_gbm.z: px each way, hud.js mapShift)
 const GB_CONSOLES = { gbdash: true, gbcdash: true, gbcheat: true };
 // the picture themes' effect layers and the atlas each one samples (Batman, SpiderMan): u_cm, u_cb and the clock as citysky
-const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky', mhsky: 'mh-sky', mssky: 'ms-sky', m7sky: 'm7-sky' };
+const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky', mhsky: 'mh-sky', mssky: 'ms-sky', m7sky: 'm7-sky', trksky: 'trk-sky' };
 /** The two-picture skies that sweep from one picture to the other into and out of Sport Plus (_g5Wipe; u_g5): One Piece
  *  Gear 5's and Attack on Titan's (shared/aotdash.js), and the "showWhen" values of each picture's numbers. */
 const SWEEP_SKY = { g5sky: 'One Piece Gear 5', aotsky: 'Attack on Titan' };
@@ -542,7 +547,7 @@ const SLOW_TYPES = { gbcdash: true, bssky: true, bsplanet: true };
 const SLOW_LOW = { gbcdash: true, bsplanet: true };
 // the themes' clock (u_clock) starts again after this long on one drive (see _clockRestart)
 const CLOCK_WRAP_S = 3600;
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true, nthud: true, g5sky: true, g5hud: true, wlsky: true, fosky: true, mhsky: true, mssky: true, m7sky: true, aotsky: true, aothud: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true, nthud: true, g5sky: true, g5hud: true, wlsky: true, fosky: true, mhsky: true, mssky: true, m7sky: true, trksky: true, aotsky: true, aothud: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MH_READY = 0.25;          // M Hybrid's power meter: READY a quarter up the right dial, CHARGE below, eDRIVE above
 const LITTLE_POWER = 0.03;      // under 3 % of the electric motor's power: nothing to speak of
@@ -927,7 +932,8 @@ class HudApp {
             hue: () => { const v = this._oemVal('oemTint'); return isNum(v) && v >= 0 ? v : this._oemStyle() !== 'plain' ? 360 : -1; },
             style: () => this._oemStyle(),
             fades: () => !!this.oemModes && this.oemModes.any() && this.oemModes.all('oemStyle').concat(this.setting('oemStyle')).some((v) => v === 'hue' || v === 'mfade'),
-            aside: () => !!this.oemAside && this.oemAside.active(),
+            // (ID8 Track: the page hidden while its plate sweeps open or shut)
+            aside: () => (!!this.oemAside && this.oemAside.active()) || (this.activeName === 'trk' && !(this.trkSt >= 0.98)),
             // the Hue style's two colours: at each dial's 0, at its top (Dec 22 2026)
             fade: () => [this._hueSetting('oemFadeA', 180), this._hueSetting('oemFadeB', 285)],
             // the Presets style's pick (oemPreset: M fade, M stripes, Ice, Sunset, Aurora, Toxic; Dec 22 2026)
@@ -949,11 +955,12 @@ class HudApp {
             wanted: () => this._menuWanted(),
             aside: () => !!this.oemAside && this.oemAside.active(),
             state: () => this._menuState(),
-            opened: (page) => { if (this.trip && (page === 'trip' || page === 'fuel')) this.trip.note(page); if (this.activeName === 'ms') this._msItem(); },
+            opened: (page) => { if (this.trip && (page === 'trip' || page === 'fuel')) this.trip.note(page); if (this.activeName === 'ms' || this.activeName === 'trk') this._msItem(); },
             // M Hybrid on a plug-in hybrid: its own pages (battery, ranges, power, energy flow, tyres, media)
-            pages: () => (this.activeName === 'ms' ? (this._wl().car ? MS_PAGES_HYBRID : MS_PAGES) : this.activeName === 'mh' && this._wl().car && OemMenuPages ? OemMenuPages.HYBRID_PAGES : null),
-            // M Sport: in its centre plate (shared/msdash.js), not BMW's right-hand place
-            at: () => (this.activeName === 'ms' ? MS_MENU_AT : null),
+            pages: () => (this.activeName === 'ms' ? (this._wl().car ? MS_PAGES_HYBRID : MS_PAGES) : this.activeName === 'trk' ? (this._wl().car ? TRK_PAGES_HYBRID : TRK_PAGES)
+                : this.activeName === 'mh' && this._wl().car && OemMenuPages ? OemMenuPages.HYBRID_PAGES : null),
+            // M Sport: in its centre plate (shared/msdash.js); ID8 Track: in its big left plate (shared/trkdash.js)
+            at: () => (this.activeName === 'ms' ? MS_MENU_AT : this.activeName === 'trk' ? TRK_MENU_AT : null),
             g: () => { const S = this._gSigns(null), lat = this._raw('gLat'), lon = this._raw('gLong'); return isNum(lat) && isNum(lon) ? [S[0] * lat, S[1] * lon] : null; },
         }) : null;
         // BMW's own HUD in Sport Plus: our M style rev counter right of BMW's own items (hud_mrev.js, the owner, Dec 18 2026)
@@ -1190,8 +1197,8 @@ class HudApp {
         const j = JSON.stringify(shown) + ' ' + ids.join(' ');
         this.needsBoost = /boost/.test(j);
         this.needsIntake = /intake/.test(j);
-        this.needsHv = /hvSoc|wlsky|fosky|mhsky|mssky|m7sky/.test(j); this.wlOn = /wlsky|fosky|mhsky|mssky|m7sky/.test(j);
-        this.needsFuel = /fuel|wlsky|fosky|mhsky|mssky|m7sky/i.test(j);
+        this.needsHv = /hvSoc|wlsky|fosky|mhsky|mssky|m7sky|trksky/.test(j); this.wlOn = /wlsky|fosky|mhsky|mssky|m7sky|trksky/.test(j);
+        this.needsFuel = /fuel|wlsky|fosky|mhsky|mssky|m7sky|trksky/i.test(j);
     }
     /** A sensor's value now, as its slot shows it ('--' without one). */
     sensorValue(sn) { return sn ? this._token(sn.tok) : '--'; }
@@ -2034,11 +2041,11 @@ class HudApp {
         return this.ctx.settings.get('mapInTheme') === true || this.wazeView === true || (this.mapAuto === true && this.wazeShut !== true);
     }
     /** M Sport's centre plate is its rotating list (Waze and the menu's pages; BC steps it): its menu is on. */
-    _msCentre() { return this.activeName === 'ms' && !!this.menu && this.menu.active(); }
+    _msCentre() { return (this.activeName === 'ms' || this.activeName === 'trk') && !!this.menu && this.menu.active(); }
     /** M Sport: the centre plate's item changed: Waze's window open on 'waze', shut on a page. */
     _msItem() {
         const w = this.menu.page === 'waze';
-        this.log.info('M Sport centre: ' + this.menu.page);
+        this.log.info((this.activeName === 'trk' ? 'ID8 Track left: ' : 'M Sport centre: ') + this.menu.page);
         this.wazeView = w; this.wazeShut = !w;
         this._wazeWant();
         this._mapStep();
@@ -2489,7 +2496,7 @@ class HudApp {
         let layout = null;
         try { layout = name && name !== 'off' ? this.layouts.load(name) : null; } catch (e) { layout = null; }
         if (!layout) return use;
-        const SKY = { bssky: 'bs-sky', bsaura: 'bs-sky', bsplanet: 'bs-pl', citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky', mhsky: 'mh-sky', mssky: 'ms-sky', m7sky: 'm7-sky' };
+        const SKY = { bssky: 'bs-sky', bsaura: 'bs-sky', bsplanet: 'bs-pl', citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky', mhsky: 'mh-sky', mssky: 'ms-sky', m7sky: 'm7-sky', trksky: 'trk-sky' };
         layout.widgets.forEach((w) => {
             const ci = (w.conn || 0) + ':';
             if (w.font) { use.add(ci + w.font); use.add(ci + 'g:' + w.font + ':' + w.h); }
@@ -3445,7 +3452,7 @@ class HudApp {
     _menuWanted() {
         // M Hybrid: BMW's right-hand menu, ours, on its right dial as on the owner's M dash (the owner, Dec 25 2026); M Sport:
         // in its centre plate, in turn with Waze (the owner, Dec 26 2026)
-        if (this.activeName === 'mh' || this.activeName === 'ms') return !this.vehHeld && !this.guardHit && !this.waitPick;
+        if (this.activeName === 'mh' || this.activeName === 'ms' || this.activeName === 'trk') return !this.vehHeld && !this.guardHit && !this.waitPick;
         const h = this._oemVal('oemTint'), ts = this.tint && this.tint.state;
         return this.activeName === 'off' && ((isNum(h) && h >= 0) || this._oemStyle() !== 'plain') && (ts === 'showing' || ts === 'waiting')
             && !this.vehHeld && !this.guardHit && !this.waitPick && !this.layouts.has('oemcolor');
@@ -3459,7 +3466,7 @@ class HudApp {
         const st0 = this._oemStyle();
         const c = isNum(h) && h >= 0 && h < 360 && hueRgb ? hueRgb(h) : st0 === 'mfade' ? this._presetAccent() : st0 === 'hue' && hueRgb ? hueRgb(this._hueSetting('oemFadeB', 285)) : [1, 1, 1];
         const st = { accent: c.map((v) => Math.round(v * 255)), units: { temp: this._us('temp') ? 'F' : 'C', pressure: this._us('pressure') ? 'psi' : 'bar' } };
-        if (this.activeName === 'ms') st.style = 'id8';
+        if (this.activeName === 'ms' || this.activeName === 'trk') st.style = 'id8';
         if (page === 'media') {
             const m = this.media, e = this._mediaElapsed();
             st.media = this._mediaOn() ? { title: m.title, artist: m.artist, elapsed: e === null ? null : Math.floor(e), total: m.total || 0 } : {};
@@ -3547,7 +3554,7 @@ class HudApp {
             // M Hybrid: one press steps its right-hand menu (as BMW's own), two open or shut the Waze window
             if (this.activeName === 'mh' && this.menu && this.menu.active()) { if (n === 1) this._guard('BC menu', () => this.menu.next()); else if (n === 2) this._guard('BC press', () => this._bcWaze()); return; }
             // M Sport: each press the next item in its centre plate (Waze, then the menu's pages, round again)
-            if (this.activeName === 'ms' && this.menu && this.menu.active()) { this._guard('BC menu', () => this.menu.next()); return; }
+            if ((this.activeName === 'ms' || this.activeName === 'trk') && this.menu && this.menu.active()) { this._guard('BC menu', () => this.menu.next()); return; }
             if (n === 1) this._guard('BC press', () => this._bcWaze());
             else this.log.info('BC button: pressed ' + n + ' times (one: the Waze window, three: Waze\'s map on the HUD)');
         }, BC_CLICK_MS);
@@ -4474,6 +4481,7 @@ class HudApp {
             if (layout.widgets.some((w) => w.type === 'wlsky')) keep['wl-sky'] = true;
             if (layout.widgets.some((w) => w.type === 'fosky')) keep['fo-sky'] = true;
             if (layout.widgets.some((w) => w.type === 'mssky')) keep['ms-sky'] = true;
+            if (layout.widgets.some((w) => w.type === 'trksky')) keep['trk-sky'] = true;
             if (layout.widgets.some((w) => w.type === 'mhsky')) keep['mh-sky'] = true;
             if (layout.widgets.some((w) => w.type === 'm7sky')) keep['m7-sky'] = true;
             Array.from(this.bsTex.keys()).forEach((k) => {
@@ -6284,7 +6292,17 @@ class HudApp {
             const m = x.cm.map((v) => Math.round(v * 1000) / 1000);
             if (WL_TYPES[w.type]) { m[3] = this._wl().red; this._wlTick(x, force); }
             // M Sport: its shift marks end at the redline itself (Settings, redline) on its 0..8 scale
-            if (w.type === 'mssky') m[2] = Math.round(Math.min(Math.max(this.setting('redline') || 7000, 3000), 8000) / 8) / 1000;
+            if (w.type === 'mssky' || w.type === 'trksky') m[2] = Math.round(Math.min(Math.max(this.setting('redline') || 7000, 3000), 8000) / 8) / 1000;
+            // ID8 Track: its left side, 0 the speedo .. 1 the plate (a page or Waze in it), swept over 0.45 s either way
+            if (w.type === 'trksky') {
+                // (kept on the app, not the layer: Waze's window opening builds the layer again, and that mustn't skip the sweep)
+                const goal = this._msCentre() && this.menu.page !== 'speedo' ? 1 : 0, was = this.trkSt, now2 = Date.now();
+                const step = Math.min(0.2, Math.max(0, (now2 - (this.trkAt || now2)) / 1000)) / 0.45;
+                this.trkAt = now2;
+                this.trkSt = !isNum(was) ? goal : was + Math.sign(goal - was) * Math.min(Math.abs(goal - was), step);
+                m[1] = Math.round(this.trkSt * 1000) / 1000;
+                if (this.menu && (was < 0.98) !== (this.trkSt < 0.98)) this.menu.tick();      // the page shows once the plate is open
+            }
             if (w.type === 'mhsky' || w.type === 'm7sky') this._mhTick(x, force);
             // Night Tree: its four gauge lanterns' values (speed, revs, fuel, oil; 0..1), eased as the sky's (bands light smoothly)
             if (w.type === 'ntsky' || SWEEP_SKY[w.type]) {

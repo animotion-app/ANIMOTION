@@ -36,7 +36,7 @@ class OemMenu {
         this.t = null;
         this.file = path.join(opts.dataDir || '.', 'oem_menu.json');
         this.page = 'media';
-        this.pages0 = P.PAGES.concat(P.HYBRID_PAGES.filter((k) => P.PAGES.indexOf(k) < 0), ['waze']);
+        this.pages0 = P.PAGES.concat(P.HYBRID_PAGES.filter((k) => P.PAGES.indexOf(k) < 0), ['waze', 'speedo']);
         try { const p = JSON.parse(fs.readFileSync(this.file, 'utf8')).page; if (this.pages0.indexOf(p) >= 0) this.page = p; } catch (e) { /* first run */ }
     }
     start() { if (!this.t) this.t = setInterval(() => this._guard(() => this.tick()), TICK_MS); this.tick(); }
