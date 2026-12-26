@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "The next generation of custom clusters, HUDs and screens, all at your fingertips. ANIMOTION brings your BMW to life with animated themes that move with the car: speed, revs, gear, drive mode and your music, all live. Pick a world for your cluster: Mario's haunted night sky, Beerus in deep space, Batman's city with a billowing cape, SpiderMan swinging over a sunset skyline, the Joker's neon city under helicopter searchlights, or the Game Boi consoles. Your head-up display matches it in one tap, and the centre screen gets a full-screen design to go with it. Switch to Sport and the themes change with you, with night falling, lights blazing and rev bars appearing. Send your own picture or video from your phone, follow the lyrics of the song playing on your HUD, and open Waze right inside your theme with the BC button. One app. Every screen. Your style.",
-  "version": "1.9.135",
+  "version": "1.9.136",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -64,6 +64,7 @@
     "oem_aside.js",
     "oem_modes.js",
     "oem_menu_paint.js",
+    "trip.js",
     "hud_mrev.js",
     "nav.js",
     "hud_nav.js",
@@ -128,7 +129,21 @@
     },
     "de.bmw.infotainment.KombiIF": {
       "statusRangeTankStatus": "rs",
-      "displayRangeElectricVehicle": "rs"
+      "displayRangeElectricVehicle": "rs",
+      "statusBordcomputerAverage": "rs"
+    },
+    "de.bmw.infotainment.resetlogic.ResetLogic": {
+      "bcDataAll": "rs",
+      "averageConsumption": "rs",
+      "currentConsumption": "rs",
+      "gwsz": "rs",
+      "statusCoastingIgr": "rs",
+      "_optional": "BMW's trip computer and fuel consumption, for the right-hand menu's Trip and Fuel pages (shared/trip.js)"
+    },
+    "de.bmw.infotainment.ConsumptionHistory2": {
+      "counterDistance": "rs",
+      "unitDistance": "rs",
+      "_optional": "the distance since the trip computer's reset, for the right-hand menu's Trip page (shared/trip.js)"
     },
     "de.bmw.infotainment.drivingexcitement.Efficiencytainment2": {
       "statusPowerRelativHybrid": "rs",
@@ -1412,6 +1427,27 @@
         "330": "Rose",
         "345": "Crimson"
       }
+    },
+    {
+      "key": "oemFuel",
+      "label": "Fuel page in the right-hand menu (BMW colour on)",
+      "type": "choice",
+      "default": "auto",
+      "pageOnly": true,
+      "options": [
+        [
+          "auto",
+          "Automatic (as your car's)"
+        ],
+        [
+          "m",
+          "M bar"
+        ],
+        [
+          "curve",
+          "Curved scale"
+        ]
+      ]
     },
     {
       "key": "oemList",

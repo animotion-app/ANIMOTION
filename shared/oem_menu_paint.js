@@ -12,6 +12,8 @@
  *   g         rings at 0.8 g and 1.2 g and a cross; the dot is a layer of its own      (BMW's g-meter)
  *   oilboost  engine oil temperature and boost, each a bar on its scale               (BMW's page)
  *   mode      engine, chassis and steering, each with three bars                      (BMW's drive mode page)
+ *   trip      total, "Values since" the reset picked: distance and average speed          (BMW's trip computer)
+ *   fuel      average and live consumption: an M car's bar, or the standard dash's curve    (BMW's, both)
  *   temps     oil, coolant and outside temperature                                    (the owner's ask)
  *   tyres     each tyre's pressure and temperature round a car                        (the owner's ask)
  *   off       nothing (BMW's menu can be emptied too)
@@ -27,7 +29,7 @@
 const textRaster = require('./hud_text');
 
 const W = 400, H = 360, PANEL_X = 1200, PANEL_Y = 170;
-const PAGES = ['media', 'gear', 'g', 'oilboost', 'mode', 'temps', 'tyres', 'off'];
+const PAGES = ['media', 'gear', 'g', 'oilboost', 'mode', 'trip', 'fuel', 'temps', 'tyres', 'off'];
 // M Hybrid's menu on a plug-in hybrid (the owner, Dec 25 2026: battery and electric range, fuel and total range, the electric
 // power, the engine and the drive mode, "what ever oem bmw hybrids have for their menu", tyre pressures and media)
 const HYBRID_PAGES = ['media', 'battery', 'ranges', 'power', 'flow', 'tyres', 'off'];
@@ -251,6 +253,119 @@ function pageTyres(buf, st, accent) {
     });
 }
 
+// BMW's trip computer and fuel pages (the owner, Dec 26 2026), values from trip.js. Places measured on his photos of the M
+// dash (fitted to the panel by the rev numbers to 1-3 px) and a 1 Series customer's of the standard dash (by its outline)
+const STEEL = [186, 184, 176, 215], CAST = [70, 72, 78, 190], ICE = [150, 214, 236, 255];
+/** A bar's piece x0..x1 at its top, y0..y1, its ends leaning right by slant to the bottom; antialiased sideways. */
+function slab(buf, x0, x1, y0, y1, slant, c) {
+    for (let y = Math.max(0, y0); y < Math.min(H, y1); y++) {
+        const d = slant * (y + 0.5 - y0) / (y1 - y0), a = x0 + d, b = x1 + d;
+        for (let x = Math.max(0, Math.floor(a)); x < Math.min(W, Math.ceil(b)); x++) {
+            const k = clamp(Math.min(x + 1, b) - Math.max(x, a), 0, 1);
+            if (k > 0) over(buf, (y * W + x) * 4, c, k);
+        }
+    }
+}
+/** 38719, 31191.8, 29.5: as BMW writes them; -- for none. */
+const dec = (v, d) => (isNum(v) ? (d ? v.toFixed(d) : String(Math.round(v))) : '--');
+/** BMW's average sign and the value, from x; returns its width. */
+function average(buf, v, x, cy) {
+    arc(buf, x + 11, cy + 1, 9.5, 2.6, WHITE); line(buf, x + 1, cy + 12, x + 21, cy - 10, 2.4, WHITE);
+    return 25 + text(buf, dec(v, 1), 'om_trip', x + 25, cy, WHITE, 'left');
+}
+/** The live consumption at x (its left, or its right end), BMW's two bold dashes for none. */
+function liveCons(buf, v, x, cy, align) {
+    if (isNum(v)) { text(buf, dec(v, 1), 'om_trip', x, cy, WHITE, align); return; }
+    const l = align === 'right' ? x - 30 : x; rect(buf, l, cy - 1, 13, 5, WHITE); rect(buf, l + 16, cy - 1, 13, 5, WHITE);
+}
+const CONS_UNIT = { l: 'l/100 km', uk: 'mpg', us: 'mpg', kml: 'km/l' };
+
+function pageTrip(buf, st, accent) {
+    const t = st.trip || {}, u = t.dist || 'km', T = 'om_trip';
+    let x = 31;
+    x += text(buf, 'Total ', T, x, 88, WHITE, 'left');
+    x += text(buf, dec(t.total), T, x, 88, WHITE, 'left');
+    text(buf, ' ' + u, T, x, 88, WHITE, 'left');
+    // BMW's rule: two lines, a thick end and two strokes
+    slab(buf, 32, 109, 118, 122, 2, STEEL); slab(buf, 111, 316, 118, 122, 2, STEEL);
+    slab(buf, 325, 366, 114, 121, -5, accent); slab(buf, 370, 373, 114, 121, -5, accent); slab(buf, 377, 380, 114, 121, -5, accent);
+    text(buf, 'Values since', 'om_trip', 114, 153, WHITE, 'left');
+    text(buf, t.what || '--', 'om_text', 115, 192, WHITE, 'left');
+    // the distance: a dot, an arrow, a stop
+    disc(buf, 126, 244, 3.5, WHITE); line(buf, 130, 244, 146, 244, 4, WHITE);
+    for (let k = 0; k < 9; k++) line(buf, 141 + k, 244 - (8 - k), 141 + k, 244 + (8 - k), 1.4, WHITE);
+    line(buf, 156, 236, 156, 252, 3, WHITE);
+    x = 184; x += text(buf, dec(t.since, 1), T, x, 243, WHITE, 'left'); text(buf, ' ' + u, T, x, 243, WHITE, 'left');
+    // the average speed: a dial
+    arc(buf, 141, 292, 16, 3.2, WHITE, Math.PI * 0.72, Math.PI * 2.28);
+    line(buf, 141, 292, 135, 283, 3.5, WHITE); disc(buf, 141, 292, 3.5, WHITE);
+    x = 184; x += text(buf, dec(t.speed, 1), T, x, 291, WHITE, 'left'); text(buf, u === 'mi' ? ' mph' : ' km/h', T, x, 291, WHITE, 'left');
+}
+
+function pageFuel(buf, st, accent) { (st.fuelStyle === 'm' ? fuelBar : fuelCurve)(buf, st.trip || {}, accent); }
+
+/** An M car's: a bar from little to much consumption, left to right, the battery (energy recovered) at its left end. */
+function fuelBar(buf, t, accent) {
+    const c = t.cons || 'l', marks = c === 'l' ? [0, 10, 20, 30] : c === 'kml' ? [30, 20, 10, 0] : [90, 60, 30, 0];
+    const X = [131, 201, 270, 339], at = (v) => X[0] + (X[3] - X[0]) * clamp((v - marks[0]) / (marks[3] - marks[0]), 0, 1);
+    liveCons(buf, t.now, 86, 124, 'right');
+    text(buf, CONS_UNIT[c], 'om_trip', 93, 124, WHITE, 'left');
+    average(buf, t.avg, 240, 174);
+    slab(buf, 57, 119, 205, 211, 5, t.regen ? ICE : STEEL);
+    slab(buf, 122, 126, 205, 218, 8, STEEL);
+    const now = isNum(t.now) ? at(t.now) : null;
+    for (let i = 0; i < 3; i++) {
+        const a = X[i], b = X[i + 1] - 4;
+        slab(buf, a, b, 204, 218, 9, [150, 148, 141, 205]);
+        if (now !== null && now > a) slab(buf, a, Math.min(b, now), 204, 218, 9, accent);     // lit up to the live consumption
+    }
+    if (isNum(t.avg)) { const m = at(t.avg) - 6; slab(buf, m - 3, m + 15, 200, 218, 12, [12, 13, 18, 255]); slab(buf, m, m + 12, 200, 218, 12, WHITE); }
+    marks.forEach((m, i) => text(buf, String(m), 'om_small', [138, 211, 282, 343][i], 238, WHITE, 'center'));
+    rbox(buf, 57, 231, 39, 24, 3, null, ICE, 2.5); rect(buf, 63, 228, 7, 3, ICE); rect(buf, 83, 228, 7, 3, ICE);
+    line(buf, 64, 243, 71, 243, 2.5, ICE); line(buf, 81, 243, 89, 243, 2.5, ICE); line(buf, 85, 239, 85, 247, 2.5, ICE);
+}
+
+// the standard dash's curve: its outer edge and the band's inner edge, [x, y] down the page
+/** Points down the page, a smooth line through them (Catmull-Rom, four steps between each two). */
+function smooth(P) {
+    const out = [P[0]], n = P.length;
+    for (let i = 0; i < n - 1; i++) {
+        const a = P[Math.max(0, i - 1)], b = P[i], c = P[i + 1], d = P[Math.min(n - 1, i + 2)];
+        for (let s = 1; s <= 4; s++) {
+            const t = s / 4, f = (k) => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t * t * t);
+            out.push([f(0), f(1)]);
+        }
+    }
+    return out;
+}
+const CURVE = smooth([[207, 81], [229, 101], [250, 122], [266, 145], [280, 167], [287, 183], [288, 195], [285, 210], [277, 229], [265, 250], [250, 275], [233, 303]]);
+const INNER = smooth([[171, 81], [200, 109], [225, 133], [245, 157], [255, 177], [257, 192], [253, 215], [240, 245], [222, 272], [200, 303]]);
+const xAt = (P, y) => { for (let i = 1; i < P.length; i++) if (y <= P[i][1]) return P[i - 1][0] + (P[i][0] - P[i - 1][0]) * (y - P[i - 1][1]) / (P[i][1] - P[i - 1][1]); return P[P.length - 1][0]; };
+/** The standard dash's: more consumption further up, a pointer at the average, the band lit up to the live value. */
+function fuelCurve(buf, t, accent) {
+    const c = t.cons || 'l', marks = c === 'l' ? [0, 10, 20] : c === 'kml' ? [30, 15, 0] : [60, 30, 0];
+    const Y0 = 303, Y1 = 81, at = (v) => Y0 + (Y1 - Y0) * clamp((v - marks[0]) / (marks[2] - marks[0]), 0, 1);
+    const now = isNum(t.now) ? at(t.now) : null;
+    for (let y = Y1; y < Y0; y++) {
+        const a = xAt(INNER, y), b = xAt(CURVE, y), lit = now !== null && y >= now;
+        for (let x = Math.floor(a); x < Math.ceil(b); x++) {
+            const k = clamp(Math.min(x + 1, b) - Math.max(x, a), 0, 1);
+            if (k <= 0) continue;
+            over(buf, (y * W + x) * 4, CAST, k);
+            if (lit) over(buf, (y * W + x) * 4, [accent[0], accent[1], accent[2], 235], k * (0.25 + 0.65 * (x - a) / (b - a)));
+        }
+    }
+    line(buf, 169, Y1, 207, Y1, 4, WHITE); line(buf, 198, Y0, 233, Y0, 4, WHITE);
+    for (let i = 1; i < CURVE.length; i++) line(buf, CURVE[i - 1][0], CURVE[i - 1][1], CURVE[i][0], CURVE[i][1], 4, WHITE);
+    [[247, 256, 138], [273, 283, 193], [253, 264, 246]].forEach(([a, b, y]) => line(buf, a, y, b, y, 2.5, WHITE));
+    text(buf, String(marks[2]), 'om_small', 147, 76, WHITE, 'right'); text(buf, String(marks[1]), 'om_small', 231, 184, WHITE, 'right'); text(buf, String(marks[0]), 'om_small', 184, 289, WHITE, 'right');
+    liveCons(buf, t.now, 86, 182, 'left');
+    text(buf, CONS_UNIT[c], 'om_small', 87, 217, WHITE, 'left');
+    let y = 195;
+    if (isNum(t.avg)) { y = at(t.avg); const e = xAt(CURVE, y); slab(buf, e - 40, e, Math.round(y) - 4, Math.round(y) + 5, -4, WHITE); }
+    average(buf, t.avg, Math.round(xAt(CURVE, y)) + 13, Math.round(clamp(y - 6, 70, 310)));
+}
+
 // the hybrid pages ---------------------------------------------------------------------------------------------------
 const dist = (st) => (st.units && st.units.dist) || 'mi';
 const num = (v) => (isNum(v) ? String(Math.round(v)) : '--');
@@ -307,9 +422,9 @@ function pageFlow(buf, st, accent) {
     text(buf, h.mode || '', 'om_title', 368, 340, WHITE, 'right');
 }
 
-const PAINT = { battery: pageBattery, ranges: pageRanges, power: pagePower, flow: pageFlow, media: pageMedia, gear: pageGear, g: pageG, oilboost: pageOilBoost, mode: pageMode, temps: pageTemps, tyres: pageTyres };
+const PAINT = { trip: pageTrip, fuel: pageFuel, battery: pageBattery, ranges: pageRanges, power: pagePower, flow: pageFlow, media: pageMedia, gear: pageGear, g: pageG, oilboost: pageOilBoost, mode: pageMode, temps: pageTemps, tyres: pageTyres };
 
-/** The page drawn: page (one of PAGES), st { accent [r,g,b], units {temp, pressure}, media, gear, oil, coolant, ambient, boost, tyres, setup }. */
+/** The page drawn: page (one of PAGES), st { accent [r,g,b], units {temp, pressure}, media, gear, oil, coolant, ambient, boost, tyres, setup, trip (trip.js values()), fuelStyle ('m' or 'curve') }. */
 function paint(page, st) {
     const buf = Buffer.alloc(W * H * 4, 0);
     const f = PAINT[page];

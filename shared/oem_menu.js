@@ -20,7 +20,7 @@ const P = require('./oem_menu_paint');
 const TICK_MS = 100;
 
 class OemMenu {
-    /** opts: { id, socketPath, log, dataDir, wanted () => bool, state () => paint state, aside () => hide for now, g () => [x, y] drawn g or null } */
+    /** opts: { id, socketPath, log, dataDir, wanted () => bool, state () => paint state, aside () => hide for now, opened (page) => a page BC stepped to, g () => [x, y] drawn g or null } */
     constructor(opts) {
         this.o = opts;
         this.log = opts.log;
@@ -50,6 +50,7 @@ class OemMenu {
         const L = this.pages();
         this.page = L[(L.indexOf(this.page) + 1) % L.length];
         this.log.info('bmw menu: page ' + this.page);
+        if (this.o.opened) this.o.opened(this.page);
         try { fs.writeFileSync(this.file, JSON.stringify({ page: this.page })); } catch (e) { this.log.warn('bmw menu: page not kept: ' + e.message); }
         this.key = '';
         this.tick();

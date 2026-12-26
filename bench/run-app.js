@@ -134,6 +134,18 @@ setInterval(() => {
     hu.feed('de.bmw.infotainment.drivingexcitement.FES', 'statusActualValueTorque2', { actualValueTorqueCrankshaft: raw('torque', num('torque', 0)) });
     hu.feed('de.bmw.infotainment.drivingexcitement.FES', 'statusSwitchDriveDynamicSport2', { displayBoostPressure: raw('boost', Math.max(0, num('boost', 0))) });
     hu.feed('de.bmw.infotainment.KombiIF', 'statusRangeTankStatus', { fluidLevelFuelTank: Math.round(num('fuelL', 40)), range: Math.round(num('range', 450)) });
+    // BMW's trip computer (shared/trip.js), only when the POST carries `trip` { miles, total, since, speed, hours, avg, now, what, igr }: as his X3 M showed on Dec 26
+    if (v.trip) {
+        const t = v.trip, mi = t.miles !== false, RL = 'de.bmw.infotainment.resetlogic.ResetLogic', CH = 'de.bmw.infotainment.ConsumptionHistory2';
+        const cu = mi ? 'CONSUMPTION_UK' : 'CONSUMPTION_KM', ten = (x) => (typeof x === 'number' ? Math.round(x * 10) : 65535), h = t.hours || 0;
+        hu.feed(RL, 'bcDataAll', { bcUnits: { tachoDigital: mi ? 'MILES' : 'KILOMETERS', consumption: cu, electricConsumption: 'DEFAULT' }, activeResetLogic: t.what || 1, availableResetLogic: 7,
+            bcData: [{ resetOption: t.what || 1, consumptionAverage: ten(t.avg), speedAverage: ten(t.speed), dateTimeTrip: { day: Math.floor(h / 24), hour: Math.floor(h % 24), minute: 0, second: 0 }, currentConsumption: ten(t.now) }] });
+        hu.feed(RL, 'averageConsumption', { consumptionCombustionCurrentDigit: ten(t.avg), combustionUnit: cu });
+        hu.feed(RL, 'currentConsumption', { consumptionCombustionCurrentDigit: ten(t.now), combustionUnit: cu });
+        hu.feed(RL, 'gwsz', { drivenDistance: t.total, unit: mi ? 'MLS' : 'KM', manipulationPoint: false });
+        hu.feed(RL, 'statusCoastingIgr', { coastingIsActive: !!t.igr, igrIsActive: !!t.igr });
+        hu.feed(CH, 'counterDistance', ten(t.since)); hu.feed(CH, 'unitDistance', mi ? 'MLS' : 'KM');
+    }
     // a plug-in hybrid, only when the POST carries them: `eRange` (the car's unit), `ePower` / `eCharge` (0..100), `eSoc` (%, 255 none)
     if (typeof v.eRange === 'number') hu.feed('de.bmw.infotainment.KombiIF', 'displayRangeElectricVehicle', { displayRangeElectricVehicle: v.eRange, displayRangeMaximum: 60 });
     const E2 = 'de.bmw.infotainment.drivingexcitement.Efficiencytainment2';

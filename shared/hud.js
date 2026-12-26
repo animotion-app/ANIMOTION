@@ -349,6 +349,7 @@ const { OemMenu } = optional('./oem_menu');
 const OemMenuPages = optional('./oem_menu_paint');
 const { OemAside } = optional('./oem_aside');
 const { OemModes, slotOf: oemSlotOf } = optional('./oem_modes');
+const { Trip } = optional('./trip');               // BMW's trip computer and fuel consumption, for the right-hand menu's Trip and Fuel pages
 const { HudMRev } = optional('./hud_mrev');        // BMW's own HUD in Sport Plus: an M style rev counter of ours over it          // BMW's own cluster in a colour: our right-hand menu in place of BMW's, BC steps it         // BMW's own dash in a colour (theme off, the BMW colour wheel)
 const { ClusterFx } = optional('./cluster_fx');
 const memProbe = optional('./mem_probe');                  // "Measure cluster memory": cluster-render's pixel memory, measured (1.9.40)             // the themes' welcome and goodbye, the weather in the theme (1.7.0)
@@ -868,6 +869,7 @@ class HudApp {
         this.carUnits = { press: null, temp: null, psiSeen: false };   // the car's display units, for the TPMS values
         this.program = null;             // 'S' / 'M' from the MDrive gearbox display, else null (D)
         this.gradeMode = null;           // the same display for the shift grades: D / S / M, null while unknown
+        this.trip = this.target === 'panel' && Trip ? new Trip(this.log) : null;   // BMW's trip computer (trip.js)
         this.fuelL = null; this.rangeKm = null; this.ambient = null;   // KombiIF tank / range, outside temperature
         this.tyres = { p: {}, t: {} };                                  // TPMS pressure (bar) and temperature (C) per corner FL FR RL RR
         this.activeName = null;          // the layout shown now ('off' = nothing)
@@ -942,6 +944,7 @@ class HudApp {
             wanted: () => this._menuWanted(),
             aside: () => !!this.oemAside && this.oemAside.active(),
             state: () => this._menuState(),
+            opened: (page) => { if (this.trip && (page === 'trip' || page === 'fuel')) this.trip.note(page); },
             // M Hybrid on a plug-in hybrid: its own pages (battery, ranges, power, energy flow, tyres, media)
             pages: () => (this.activeName === 'mh' && this._wl().car && OemMenuPages ? OemMenuPages.HYBRID_PAGES : null),
             g: () => { const S = this._gSigns(null), lat = this._raw('gLat'), lon = this._raw('gLong'); return isNum(lat) && isNum(lon) ? [S[0] * lat, S[1] * lon] : null; },
@@ -1701,6 +1704,7 @@ class HudApp {
                     const f = v && v.fluidLevelFuelTank, r = v && v.range;
                     this.fuelL = isNum(f) && f >= 0 && f < 255 ? f : null;
                     this.rangeKm = isNum(r) && r >= 0 && r < 4095 ? r : null;
+                    if (this.trip) this.trip.feedTank(v);
                 },
                 displayRangeElectricVehicle: (v) => this.hybrid.feedRange(v),
             },
@@ -1735,6 +1739,7 @@ class HudApp {
                 controlDisplayMSystems: (v) => {
                     this._diag('MDrive', v);
                     const m = mEngineModeOf(v);
+                    if (m) this.mCar = true;                       // an M car (M Setup): its dash has the M style fuel bar
                     if (!m || this.fesWorks) return;
                     if (!this.mDrive) this.log.info('drive mode: from M Drive (M Setup\'s engine mode)');
                     this.mDrive = true;
@@ -1804,6 +1809,16 @@ class HudApp {
                 },
             },
         };
+        // BMW's trip computer and fuel consumption (trip.js), for the cluster's right-hand menu. Optional (app.json)
+        if (this.trip) {
+            const T = this.trip;
+            extra['de.bmw.infotainment.KombiIF'].statusBordcomputerAverage = (v) => T.feedOld(v);
+            extra['de.bmw.infotainment.resetlogic.ResetLogic'] = {
+                bcDataAll: (v) => T.feedAll(v), averageConsumption: (v) => T.feedAverage(v), currentConsumption: (v) => T.feedCurrent(v),
+                gwsz: (v) => T.feedTotal(v), statusCoastingIgr: (v) => T.feedIgr(v),
+            };
+            extra['de.bmw.infotainment.ConsumptionHistory2'] = { counterDistance: (v) => T.feedSince(v), unitDistance: (v) => T.feedSinceUnit(v) };
+        }
         // now playing (the Vector layouts' music panel): the head unit's own media state, front screen only. Optional
         // (app.json): not every unit may have it, and whether CarPlay fills it is not known yet. Added last, so the
         // one-at-a-time SOME/IP setup (signals.js) reaches every vehicle signal before it, whatever this one does
@@ -3428,6 +3443,18 @@ class HudApp {
                 : { num: isNum(d.gear) && d.gear > 0 ? d.gear : null, prog: d.stage === 'D' ? this._program(d) : '' };
         } else if (page === 'oilboost') { st.oil = r0(this._raw('oil')); st.boost = isNum(this._raw('boost')) ? Math.round(this._raw('boost') * 50) / 50 : null; }
         else if (page === 'mode') st.setup = this._setup();
+        else if ((page === 'trip' || page === 'fuel') && this.trip) {
+            // twice a second at most (the live consumption changes all the time), and the trip page only for what it shows
+            const nowT = Date.now();
+            if (!this.tripV || this.tripV.page !== page || nowT - this.tripV.at >= 500) {
+                const v = this.trip.values();
+                if (page === 'trip') { delete v.now; delete v.regen; delete v.avg; }
+                this.tripV = { page, at: nowT, v };
+            }
+            st.trip = this.tripV.v;
+            const f = this.ctx.settings.item('oemFuel') ? this.setting('oemFuel') : 'auto';
+            if (page === 'fuel') st.fuelStyle = f === 'm' || f === 'curve' ? f : this.mCar ? 'm' : 'curve';
+        }
         else if (page === 'temps') { st.oil = r0(this._raw('oil')); st.coolant = r0(this._raw('coolant')); st.ambient = r1(this._raw('ambient')); }
         else if (page === 'battery' || page === 'ranges' || page === 'power' || page === 'flow') {
             const o = this._wl(), us = this.setting('units') === 'us', fr = this._raw('range'), mode = this.drivePhev ? String(this.drivePhev).toUpperCase() : this.driveMode === 'sport' ? 'SPORT' : 'HYBRID';
