@@ -65,6 +65,13 @@ const SKY_FS = [
     '        float xo = 1603.0 + (p.y - 120.0) * 0.536, ax = p.x - xo;            // the band\'s outer edge here',
     '        float dsh = max(step(abs(rvy - (R8 - 0.55)), 0.13), step(abs(rvy - (R8 - 0.14)), 0.13));',
     '        float mk = dsh * smoothstep(9.0, 11.0, ax) * smoothstep(27.0, 25.0, ax) * step(0.5, R8);',
+    // BMW's red redline strip in the same channel, solid, from the redline up to 8 (a hook back at its top), the yellow
+    // marks just under it; the picture's own outline there (from the reference's 7.2) cleared first
+    '        float chan = smoothstep(3.0, 5.0, ax) * smoothstep(30.0, 28.0, ax);',
+    '        col = mix(col, vec3(0.0), chan * step(R8 - 0.9, rvy) * step(rvy, 8.25) * step(0.5, R8));',
+    '        float strip = smoothstep(11.0, 13.0, ax) * smoothstep(26.0, 24.0, ax) * step(R8, rvy) * step(rvy, 7.97);',
+    '        float hook = smoothstep(4.0, 6.0, ax) * smoothstep(26.0, 24.0, ax) * step(7.9, rvy) * step(rvy, 8.02);',
+    '        col = mix(col, vec3(1.0, 0.12, 0.24), max(strip, hook) * step(0.5, R8));',
     '        float past = step(red, rv) * step(0.5, fract(t * 7.0)) * (1.0 - ev);',
     '        col = mix(col, mix(vec3(1.0, 0.86, 0.18), vec3(1.0, 1.0, 0.75), past), mk);',
     '    }',

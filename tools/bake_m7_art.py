@@ -130,6 +130,13 @@ def main(photo):
     out = cv2.inpaint(out, lab, 7, cv2.INPAINT_NS)
     # BMW's levels: the darks down, the whites kept (a power curve; measured on his photos of BMW's own and of this theme)
     out = np.clip(255.0 * (out.astype(np.float32) / 255.0) ** TONE, 0, 255).astype(np.uint8)
+    # BMW's crisp lines (his close-up of BMW's, Dec 26: ours looked blurred): the photo's softness taken out of its
+    # brightness, fine detail first then the strokes' edges, and the soft halo round each white line pulled down
+    yc = cv2.cvtColor(out, cv2.COLOR_BGR2YCrCb); y = yc[..., 0].astype(np.float32)
+    y = y + 1.4 * (y - cv2.GaussianBlur(y, (0, 0), 1.0)) + 0.7 * (y - cv2.GaussianBlur(y, (0, 0), 2.6))
+    near = cv2.dilate(white.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    y = np.where(near & (y < 150), y * np.clip((y - 20) / 130.0, 0.35, 1.0), y)
+    yc[..., 0] = np.clip(y, 0, 255).astype(np.uint8); out = cv2.cvtColor(yc, cv2.COLOR_YCrCb2BGR)
     cv2.imwrite('/tmp/m7_base.png', out)
     # --- the atlas ---
     rgb = Image.fromarray(out[..., ::-1].copy()); ycc = np.asarray(rgb.convert('YCbCr'))

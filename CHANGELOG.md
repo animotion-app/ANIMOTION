@@ -4,6 +4,12 @@ Newest first.
 
 ## Dec 26 2026
 
+### ANIMOTION 1.9.142: his car test of M Sport and BMW M (ID7)
+- M Sport: the oil and fuel numbers set tight as BMW's (each digit's padding cropped); BMW's oil can between 100 and 50 and a fuel pump by the fuel bar; BMW's solid red redline strip in the channel from the redline to 8, with its hook at the top, the yellow marks just below.
+- BMW M (ID7): the picture sharpened (the photo's softness taken out, the halo round the white lines pulled down); the needles' glow a deep crimson on the dot grid as BMW's (grid showing, kept on the panel, the numbers staying white); weaker needle halo.
+- M Hybrid and the OEM themes (ID7, M Sport, ID8 Track) are no longer dimmed at night by Cluster Themes' Auto night colours, so the speed and gear stay BMW's bright white (the panel's backlight dims them as BMW's).
+- Benched: ID7 and M Sport petrol on strong, older, weak, weakest, oldsoft (0 errors); ID8 Track menu on older and weakest.
+
 - **ANIMOTION 1.9.141: a new theme, ID8 Track (BMW's ID8 Track view): BC turns its left side through the speedo, Waze and our menu's pages, the plate sweeping open and shut (testing).** The owner, Dec 26, with BMCM's photos of the Track view (speedo; a page in the left plate) and one with Waze: "this will be id8 track cluster the left hand side will be the rotating menu so all bmw menus waze but then the speedo need to also come back with the rotate", "when the speedo returns there needs to be a animation closing the menu".
   - Redrawn as M Sport was (tools/trk_extract.py, tools/trk_vec.json, tools/bake_trk_art.py; art-src/trk): both photos flattened (the second onto the first by 457 matched points), every plate, the rev band and its outlines, the 0 block, the cyan rail and brackets measured by colour; the gauge bars and the rail drawn from their measured lines; no BMW typeface, no M logo. Two states in one atlas (1920 x 1925: the car's renderer takes 2048 rows at most; 2200 was refused on the bench).
   - Live (shared/trkdash.js, on Wasteland's tick): the rev band red to the revs with a white edge, its ticks yellow before the redline and flashing past it; the speed rail lit to the speed; oil and fuel bars; km/h or mph numbers; the gear and the big speed (layout).

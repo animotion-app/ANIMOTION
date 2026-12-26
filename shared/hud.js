@@ -3716,7 +3716,9 @@ class HudApp {
     /** Night colours now: Cluster Themes' "nightDim" on Auto, a theme of the layout's own, and the sun down. */
     _nightDim() {
         if (!this.ctx.settings.item('nightDim') || this.setting('nightDim') !== 'auto' || !this.layoutTheme) return false;
-        if (this.activeName === 'mh') return false;      // M Hybrid: BMW's own whites, dimmed by the panel's backlight as BMW's are (its layer isn't dimmed)
+        // M Hybrid and the OEM themes (BMW M (ID7), M Sport, ID8 Track): BMW's own whites, dimmed by the panel's backlight as BMW's
+        // are (their layers aren't dimmed; the owner, Dec 26 2026: the speed and gear dark where BMW's are bright white)
+        if (this.activeName === 'mh' || this.activeName === 'm7' || this.activeName === 'ms' || this.activeName === 'trk') return false;
         return sun.isNight(Date.now(), ...this._sunPlace());
     }
 

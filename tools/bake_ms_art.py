@@ -89,11 +89,30 @@ def draw_base():
     c.set_fill_rule(cairo.FILL_RULE_WINDING)
     # (BMW's two yellow shift marks are the layer's, at the car's own red mark: shared/msdash.js)
     for p in V['stops']: path(p); c.set_source_rgb(0.66, 0.66, 0.67); c.fill()
+    icon_oil(c, 1424, 548, 0.95)                                    # BMW's oil can (between 100 and 50)
+    icon_pump(c, 478, 538, 0.85)                                     # its fuel pump (beside the 1/2)
     s.flush()
     bgr = np.frombuffer(s.get_data(), np.uint8).reshape(H, W, 4)[:, :, :3].copy()      # cairo keeps B, G, R, A
     img = Image.fromarray(bgr[:, :, ::-1].copy())
-    for t, x, y in (('1', 407, 428), ('1/2', 468, 497), ('0', 513, 586)): text(img, t, 21, x, y, (225, 227, 230), 'bmw')     # the fuel's (BMW's narrow digits)
+    for t, x, y in (('1', 413, 430), ('1/2', 474, 497), ('0', 519, 582)): text(img, t, 21, x, y, (225, 227, 230), 'bmw')     # the fuel's (BMW's narrow digits)
     return img
+
+
+def icon_oil(c, x, y, s=1.0, col=(0.92, 0.93, 0.94)):
+    """BMW's oil can, filled as on its dash: the can, its spout and a drop (centred at x, y; s 1 = about 34 px wide)"""
+    c.save(); c.translate(x, y); c.scale(s, s); c.set_source_rgb(*col); c.set_line_join(cairo.LINE_JOIN_ROUND)
+    c.move_to(-11, -3); c.line_to(-11, 7); c.line_to(7, 7); c.line_to(16, -4); c.line_to(13, -5); c.line_to(6, -1); c.line_to(2, -3); c.close_path(); c.fill()
+    c.set_line_width(2.6); c.move_to(-11, -1); c.line_to(-17, -5); c.line_to(-17, 0); c.stroke()
+    c.rectangle(-5, -7, 3, 4); c.fill(); c.rectangle(-8, -9, 9, 2.6); c.fill()
+    c.move_to(17, 2); c.curve_to(15.5, 5, 15.5, 8, 17, 8); c.curve_to(18.5, 8, 18.5, 5, 17, 2); c.fill(); c.restore()
+
+
+def icon_pump(c, x, y, s=1.0, col=(0.92, 0.93, 0.94)):
+    """BMW's fuel pump and the arrow to the filler side (centred at x, y)"""
+    c.save(); c.translate(x, y); c.scale(s, s); c.set_source_rgb(*col); c.set_line_width(2.0); c.set_line_join(cairo.LINE_JOIN_ROUND)
+    c.rectangle(-11, -9, 11, 17); c.stroke(); c.rectangle(-9, -7, 7, 5); c.fill()
+    c.move_to(0, -5); c.line_to(4, -5); c.line_to(4, 5); c.line_to(6, 5); c.line_to(6, -3); c.stroke()
+    c.move_to(9, -3); c.line_to(14, 0); c.line_to(9, 3); c.close_path(); c.fill(); c.restore()
 
 
 def font(name, size, var=None):
@@ -120,8 +139,11 @@ def glyphs(t, cap, face='orb', sx=1.12):
         bb = f.getbbox(s); w, h = max(1, bb[2] - bb[0]) + 4, int(cap * 1.9)
         m = Image.new('L', (w, h), 0); ImageDraw.Draw(m).text((2 - bb[0], int(cap * 0.45) - bb[1] + int(round(cap / 0.72 * 0.0))), s, font=f, fill=255)
         if ch == ' ': m = Image.new('L', (int(cap * 0.35), h), 0)
-        parts.append(m.resize((max(1, int(m.width * x)), h), Image.LANCZOS))
-    gap = max(1, int(cap * (0.04 if face == 'bmw' else 0.10)))
+        m = m.resize((max(1, int(m.width * x)), h), Image.LANCZOS)
+        if face == 'bmw' and ch != ' ':                             # BMW sets its digits tight: no side padding
+            bx = m.point(lambda v: 255 if v > 40 else 0).getbbox(); m = m.crop((bx[0], 0, bx[2], h)) if bx else m
+        parts.append(m)
+    gap = max(1, int(round(cap * (0.06 if face == 'bmw' else 0.10))))
     out = Image.new('L', (sum(p.width for p in parts) + gap * (len(parts) - 1), parts[0].height), 0); x = 0
     for p in parts: out.paste(p, (x, 0), p); x += p.width + gap
     bb = out.getbbox() or (0, 0, out.width, out.height)
@@ -206,8 +228,8 @@ def main():
     WORD = 'BarlowCondensed-Bold.ttf'
     setbox(1060, 380, 1440, 60, [('ePOWER', 20, 1519, 82, LBL, 'c'), ('eDRIVE', 22, REV_X[7] + 8, REV_Y[7], WORD, 'c'),
                                  ('READY', 22, REV_X[2] + 10, REV_Y[2], WORD, 'c'), ('CHARGE', 22, REV_X[0] + 10, REV_Y[0], WORD, 'c')])
-    setbox(1440, 220, 1370, 400, [('150', 20, 1489, 428, 'bmw', 'c'), ('°C', 17, 1477, 468, LBL, 'c'), ('100', 20, 1439, 507, 'bmw', 'c'), ('50', 20, 1395, 586, 'bmw', 'c')])
-    setbox(1660, 220, 1370, 400, [('100', 20, 1489, 428, 'bmw', 'c'), ('%', 17, 1477, 468, LBL, 'c'), ('50', 20, 1439, 507, 'bmw', 'c'), ('0', 20, 1395, 586, 'bmw', 'c')])
+    setbox(1440, 220, 1370, 400, [('150', 20, 1494, 430, 'bmw', 'c'), ('°C', 17, 1481, 468, LBL, 'c'), ('100', 20, 1445, 507, 'bmw', 'c'), ('50', 20, 1404, 582, 'bmw', 'c')])
+    setbox(1660, 220, 1370, 400, [('100', 20, 1494, 430, 'bmw', 'c'), ('%', 17, 1481, 468, LBL, 'c'), ('50', 20, 1445, 507, 'bmw', 'c'), ('0', 20, 1404, 582, 'bmw', 'c')])
     at[1320:1890] = T
     d = {'w': W, 'h': AT_H, 'z': base64.b64encode(zlib.compress(at.tobytes(), 9)).decode('ascii'), 'fmt': 'r8'}
     with open(os.path.join(HUD, 'art', 'ms-sky.json'), 'w') as f: json.dump(d, f, separators=(',', ':'))

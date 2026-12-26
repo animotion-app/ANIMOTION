@@ -60,15 +60,16 @@ const SKY_FS = [
     // BMW's: a red patch of the dot grid on the panel a little past the needle's end (his photo: about 230 x 60 px at 0)
     '    vec2 gc = nb.zw + dir * 48.0;',
     '    vec2 gq = (p - gc) / vec2(105.0, 38.0);',
-    '    float gl = exp(-dot(gq, gq)) * (0.2 * dial + pan) + 0.22 * exp(-seg(p, nb.xy, nb.zw).x / 16.0) * dial;',
-    '    col = mix(col, RED * clamp(0.22 + 9.0 * Y, 0.0, 1.0), clamp(gl, 0.0, 1.0) * 0.85);',
+    // (his close-up of BMW's, Dec 26: a deep crimson, the grid's dots lit and the gaps between them dark, kept on the panel)
+    '    float gl = exp(-dot(gq, gq)) * (0.06 * dial + pan) + 0.08 * exp(-seg(p, nb.xy, nb.zw).x / 12.0) * dial;',
+    '    col = mix(col, vec3(0.90, 0.05, 0.10) * clamp(0.08 + 22.0 * Y, 0.0, 1.0), clamp(gl, 0.0, 1.0) * 0.92 * (1.0 - smoothstep(0.35, 0.6, Y)));',
     // the needles
     '    vec4 n1 = needle(p, nb, 9.0, 6.0);',
-    '    col += RED * n1.z * 0.45;',
+    '    col += RED * n1.z * 0.22;',
     '    col = mix(col, mix(vec3(0.80, 0.02, 0.02), vec3(1.0, 0.30, 0.22), n1.y), n1.x);',
     '    if (p.y > 400.0 && (p.x < 300.0 || p.x > 1640.0)) {',
     '        vec4 n2 = needle(p, right ? u_nb : u_nf, 8.0, 5.0);',
-    '        col += RED * n2.z * 0.35;',
+    '        col += RED * n2.z * 0.18;',
     '        col = mix(col, mix(vec3(0.80, 0.02, 0.02), vec3(1.0, 0.30, 0.22), n2.y), n2.x);',
     '    }',
     '    vec4 outc = vec4(min(col, vec3(1.0)), 1.0);',
