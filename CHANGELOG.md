@@ -4,6 +4,11 @@ Newest first.
 
 ## Dec 26 2026
 
+### ANIMOTION 1.9.143: M Sport's oil and fuel scales lined up with BMW's
+- Both bars now run the full length of BMW's: from level with 150 / 1 down to level with 50 / 0 (the first extraction stopped at y 567, where BMW's cold or low end segment stops being white; now extended along its slant to y 596).
+- Every label (150, °C, 100, 50; 100, %, 50, 0; 1, 1/2, 0) put at BMW's measured centre, within 1 px, in BMW's wider digits (22 px wide at 20 px tall); oil can and pump moved to BMW's spots.
+- Benched: M Sport petrol on strong, older, weak, weakest, oldsoft and the hybrid menu on older (0 errors).
+
 ### ANIMOTION 1.9.142: his car test of M Sport and BMW M (ID7)
 - M Sport: the oil and fuel numbers set tight as BMW's (each digit's padding cropped); BMW's oil can between 100 and 50 and a fuel pump by the fuel bar; BMW's solid red redline strip in the channel from the redline to 8, with its hook at the top, the yellow marks just below.
 - BMW M (ID7): the picture sharpened (the photo's softness taken out, the halo round the white lines pulled down); the needles' glow a deep crimson on the dot grid as BMW's (grid showing, kept on the panel, the numbers staying white); weaker needle halo.

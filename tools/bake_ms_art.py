@@ -89,12 +89,12 @@ def draw_base():
     c.set_fill_rule(cairo.FILL_RULE_WINDING)
     # (BMW's two yellow shift marks are the layer's, at the car's own red mark: shared/msdash.js)
     for p in V['stops']: path(p); c.set_source_rgb(0.66, 0.66, 0.67); c.fill()
-    icon_oil(c, 1424, 548, 0.95)                                    # BMW's oil can (between 100 and 50)
-    icon_pump(c, 478, 538, 0.85)                                     # its fuel pump (beside the 1/2)
+    icon_oil(c, 1423, 545, 0.95)                                    # BMW's oil can (between 100 and 50)
+    icon_pump(c, 487, 545, 0.85)                                     # its fuel pump (beside the 1/2)
     s.flush()
     bgr = np.frombuffer(s.get_data(), np.uint8).reshape(H, W, 4)[:, :, :3].copy()      # cairo keeps B, G, R, A
     img = Image.fromarray(bgr[:, :, ::-1].copy())
-    for t, x, y in (('1', 413, 430), ('1/2', 474, 497), ('0', 519, 582)): text(img, t, 21, x, y, (225, 227, 230), 'bmw')     # the fuel's (BMW's narrow digits)
+    for t, x, y in (('1', 407, 428), ('1/2', 469, 497), ('0', 513, 586)): text(img, t, 20, x, y, (225, 227, 230), 'bmwl')     # the fuel's (BMW's narrow digits)
     return img
 
 
@@ -125,6 +125,7 @@ def font(name, size, var=None):
 
 def glyphs(t, cap, face='orb', sx=1.12):
     """an L image of text t, its capitals `cap` px tall, in BMW's squared face (Orbitron; Tektur's 7)"""
+    wide = face == 'bmwl'; face = 'bmw' if wide else face
     if face not in ('orb', 'bmw'):                                  # words: set whole, one baseline
         f = font(face, int(round(cap / 0.70))); bb = f.getbbox(t)
         m = Image.new('L', (bb[2] - bb[0] + 6, bb[3] - bb[1] + 6), 0); ImageDraw.Draw(m).text((3 - bb[0], 3 - bb[1]), t, font=f, fill=255)
@@ -132,7 +133,7 @@ def glyphs(t, cap, face='orb', sx=1.12):
     parts = []
     for ch in t:
         if face == 'bmw' and ch == '7': f, s, x = font('Tektur-Medium.ttf', int(round(cap / 0.72))), '7', 0.98
-        elif face == 'bmw': f, s, x = font('Orbitron[wght].ttf', int(round(cap / 0.72)), 'Bold'), ('O' if ch == '0' else ch), 0.86
+        elif face == 'bmw': f, s, x = font('Orbitron[wght].ttf', int(round(cap / 0.72)), 'Bold'), ('O' if ch == '0' else ch), 1.12 if wide else 0.86
         elif face == 'orb' and ch == '7': f, s, x = font('Tektur-Medium.ttf', int(round(cap / 0.72))), '7', 1.22
         elif face == 'orb': f, s, x = font('Orbitron[wght].ttf', int(round(cap / 0.72)), 'SemiBold'), ('O' if ch == '0' else ch), sx
         else: f, s, x = font(face, int(round(cap / 0.70))), ch, 1.0
@@ -228,8 +229,8 @@ def main():
     WORD = 'BarlowCondensed-Bold.ttf'
     setbox(1060, 380, 1440, 60, [('ePOWER', 20, 1519, 82, LBL, 'c'), ('eDRIVE', 22, REV_X[7] + 8, REV_Y[7], WORD, 'c'),
                                  ('READY', 22, REV_X[2] + 10, REV_Y[2], WORD, 'c'), ('CHARGE', 22, REV_X[0] + 10, REV_Y[0], WORD, 'c')])
-    setbox(1440, 220, 1370, 400, [('150', 20, 1494, 430, 'bmw', 'c'), ('°C', 17, 1481, 468, LBL, 'c'), ('100', 20, 1445, 507, 'bmw', 'c'), ('50', 20, 1404, 582, 'bmw', 'c')])
-    setbox(1660, 220, 1370, 400, [('100', 20, 1494, 430, 'bmw', 'c'), ('%', 17, 1481, 468, LBL, 'c'), ('50', 20, 1445, 507, 'bmw', 'c'), ('0', 20, 1404, 582, 'bmw', 'c')])
+    setbox(1440, 220, 1370, 400, [('150', 20, 1489, 428, 'bmwl', 'c'), ('°C', 17, 1477, 468, LBL, 'c'), ('100', 20, 1439, 508, 'bmwl', 'c'), ('50', 20, 1396, 586, 'bmwl', 'c')])
+    setbox(1660, 220, 1370, 400, [('100', 20, 1489, 428, 'bmwl', 'c'), ('%', 17, 1477, 468, LBL, 'c'), ('50', 20, 1439, 508, 'bmwl', 'c'), ('0', 20, 1396, 586, 'bmwl', 'c')])
     at[1320:1890] = T
     d = {'w': W, 'h': AT_H, 'z': base64.b64encode(zlib.compress(at.tobytes(), 9)).decode('ascii'), 'fmt': 'r8'}
     with open(os.path.join(HUD, 'art', 'ms-sky.json'), 'w') as f: json.dump(d, f, separators=(',', ':'))
