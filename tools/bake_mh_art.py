@@ -5,7 +5,7 @@ make a acurate copy of my cluster so he can have a bmw m cluster in his hybrid",
 exactly the same"). Every line is where BMW colour's mask (shared/oem_tint_mask.js, his own dash, flattened to the panel)
 has it; the widths, the glow inside the rings, the grey panels and their dots are measured on his photo of the same dash
 (IMG_1493, Dec 25 2026: flattened to the panel by its 19 scale numbers onto the mask's, 1.6 px rms). Nothing of BMW's is
-copied as pixels: the lines are drawn again along the mask's skeleton, the numbers are text in Orbitron (SIL OFL), narrowed to
+copied as pixels: the lines are drawn again along the mask's skeleton, the numbers are text in Barlow Condensed Bold (SIL OFL), leaning as BMW's, sized to
 BMW's proportions, the M logo is left out.
 
     python3 tools/bake_mh_art.py [photo.jpg]       (the photo only for the preview check; the numbers below are measured)
@@ -23,7 +23,7 @@ hud/art/mh-sky (R8, 1920 x 1980):
     rows 3300..3464  (480 wide) where each pixel is along its scale, a quarter of the size: BMW colour's fades follow it
     Every white glows softly, as BMW's (measured on the photo).
 shared/mh_geo.js: where every number goes, and each needle's path along its scale (generated; do not edit).
-hud/fonts mh_*: Orbitron Bold / Black narrowed (BMW's squared numbers), Barlow Semi Condensed for the units and labels.
+hud/fonts mh_*: Barlow Condensed Bold leaning 0.21 (BMW's slanted numbers, not its typeface), Barlow Semi Condensed for the units and labels.
 """
 import base64
 import json
@@ -53,9 +53,12 @@ BLOOM = (2.6, 0.42)         # BMW's soft glow round its whites (the photo): blur
 RING_W = 6.6            # the rings' bright line, px (the photo, close up)
 RAIL = (6.4, 2.4, 0.66)  # BMW's second, thinner line just outside it: px out from the bright line's middle, width, brightness
 TICK_W = 2.6            # the other lines (under the speed and the gear, the bottom lines)
-TICK = (6.6, 5.6, 0.66)  # the ticks: BMW's grey bar from the ring to each number: width at the ring, at the number end, brightness
+TICK = (7.2, 6.0, 0.92)  # the ticks: BMW's bar from the ring to each number: width at the ring, at the number end, brightness
+                         # (0.66 until Dec 26 2026: it read as a grey smear beside BMW's, whose ticks are near white)
 MINOR = (8.0, 2.4)      # the small marks between two numbers (every 10 mph, every 500 rpm): length inwards, width
 MARK_V = (10.0, 13.0)   # the V hanging from the ring at each number: its width at the ring, its depth
+RIBBON = (29.0, 0.42, 0.88, 2.2)  # BMW's lit ribbon inside each ring (his photo, Dec 26 2026, close up): its width px,
+                                  # its brightness at the inner edge and at its brightest, and its inner edge line px
 GLOW = (0.50, 7.0, 34.0)  # the glow inside a ring: its peak (of white), where it peaks (px in), how fast it fades (px)
 # the panels' inner (chevron) edges: two straight pieces each side (rows 150..570 of the photo)
 CHEV = {'L': [(640, 150), (550, 270), (529, 420), (594, 570)], 'R': [(1288, 150), (1378, 270), (1374, 480), (1333, 570)]}
@@ -72,7 +75,7 @@ ZERO_DIR = (128.8, -102.8)
 # the small gauges' labels on the photo: fuel (left) 1, 1/2, 0 (full .. empty); the right one's 150, 100, 50 places (top ..
 # bottom) are the battery's 100, 50, 0 here; the units and icons
 SMALL = {'fuel': [(70, 470), (104, 547), (160, 603)], 'batt': [(1840, 476), (1816, 545), (1763, 600)]}
-TEXT_BOXES = [(16, 607, 18, 18), (1900, 585, 16, 16), (1887, 616, 20, 16), (457, 623, 34, 18), (1420, 621, 74, 18)]   # fuel / oil icon, C, mph, 1/min x1000
+TEXT_BOXES = [(16, 607, 18, 18), (1900, 585, 16, 16), (1887, 616, 20, 16), (527, 607, 34, 18), (1420, 621, 74, 18)]   # fuel / oil icon, C, mph, 1/min x1000
 
 
 def mask_js():
@@ -213,6 +216,7 @@ def main():
 
     # the glow inside each ring and each small gauge's arc (BMW's lit band), and the panels
     glow = np.zeros((720, W), np.float32)
+    ribbon = np.zeros((720, W), np.float32)
     for p, far in ((rings['L'], [[760, 640], [760, 46]]), (rings['R'], [[1160, 640], [1160, 46]]),
                    (arcs['fuel'], [[260, 660], [260, 440]]), (arcs['batt'], [[1660, 660], [1660, 440]])):
         line = np.full((720, W), 255, np.uint8); cv2.polylines(line, [p.astype(np.int32)], False, 0, 1)
@@ -222,6 +226,14 @@ def main():
         g = a * np.exp(-np.maximum(d - pk, 0) / fall) * np.clip((d - 2) / (pk - 2), 0, 1) * inside
         if p is arcs['fuel'] or p is arcs['batt']: g *= 0.7
         glow = np.maximum(glow, g)
+        # BMW's ribbon: a lit band of a set width inside the ring, brightest a third of the way in, with a crisp line along
+        # its inner edge (the photo close up). The soft glow above alone read as a smear; this is what gives it its body.
+        rw, lo, hi, ew = RIBBON
+        if p is arcs['fuel'] or p is arcs['batt']: rw, hi = rw * 0.55, hi * 0.85
+        f = np.clip(d / rw, 0, 1)
+        band = (lo + (hi - lo) * np.exp(-((f - 0.34) / 0.30) ** 2)) * (d <= rw) * inside
+        band = np.maximum(band, hi * 1.25 * np.clip(1 - np.abs(d - rw) / ew, 0, 1) * inside)   # the inner edge line
+        ribbon = np.maximum(ribbon, band)
     pan = np.zeros((720, W), np.uint8)
     ys, xs = np.mgrid[0:720, 0:W]
     for side in 'LR':
@@ -233,7 +245,8 @@ def main():
         pan = np.maximum(pan, m * keep)
     pan = cv2.GaussianBlur(pan.astype(np.float32) / 255, (0, 0), 0.7)
     glow *= (1 - pan)
-    lines = np.maximum(art, glow)
+    ribbon *= (1 - pan * 0.45)
+    lines = np.maximum(np.maximum(art, glow), ribbon)
     art_bloom_src = art.copy()          # the lines alone: what glows (the rings' inner glow is soft already)
     lines_static = np.zeros((720, W), np.float32)
     at_ = np.zeros((AT_H, W), np.uint8)
@@ -344,7 +357,7 @@ def main():
                 cut.set_source_rgba(0, 0, 0, 1.0); cut.set_line_width(3.0); cut.move_to(*(r - u * 0.5)); cut.line_to(*(r + u * (RING_W / 2 + 0.5))); cut.stroke()
             # one tapered piece, fading a quarter towards the number
             uu = (end - base) / np.hypot(*(end - base)); tt = np.array([-uu[1], uu[0]])
-            g = cairo.LinearGradient(base[0], base[1], end[0], end[1]); g.add_color_stop_rgba(0, 0, 0, 0, al); g.add_color_stop_rgba(1, 0, 0, 0, al * 0.75)
+            g = cairo.LinearGradient(base[0], base[1], end[0], end[1]); g.add_color_stop_rgba(0, 0, 0, 0, al); g.add_color_stop_rgba(1, 0, 0, 0, al * 0.90)
             cx.set_source(g)
             cx.move_to(*(base + tt * w0 / 2)); cx.line_to(*(end + tt * w1 / 2)); cx.line_to(*(end - tt * w1 / 2)); cx.line_to(*(base - tt * w0 / 2)); cx.close_path(); cx.fill()
             cx.set_line_cap(cairo.LINE_CAP_ROUND)
@@ -404,7 +417,7 @@ def main():
     for v, x, y in [(int(round(fr * 200)), x, y) for fr, x, y in SP]: label(A, str(v), 'num', x, y)
     for v, x, y in [(int(round(fr * 8)), x, y) for fr, x, y in RV]: label(A, str(v), 'rev', x, y)
     for s_, (x, y) in zip(('100', '50', '0'), SMALL['batt']): label(A, s_, 'gl', x, y)
-    label(A, 'mph', 'unit', 457, 623)
+    label(A, 'mph', 'unit', 527, 607)
     label(A, '%', 'unit', 1902, 585); battery(A, 1887, 616)
     G = {k: np.zeros((720, W), np.float32) for k in ('L', 'R', 'G')}
     for v, x, y in [(int(round(fr * 200)), x, y) for fr, x, y in SP]: label(G['L'], str(int(round(v / 200 * 300))), 'num', x, y)
@@ -484,9 +497,9 @@ def main():
 
 
 LABEL_FONTS = {
-    'num': ('Orbitron[wght].ttf', 39, 'Black', 0.83),        # the speed scale: 28 px tall, as BMW's (the photo)
-    'rev': ('Orbitron[wght].ttf', 53, 'Black', 0.90),        # the rev scale: 38 px, wider (the photo)
-    'gl': ('Orbitron[wght].ttf', 30, 'Black', 0.80),         # the small gauges
+    'num': ('BarlowCondensed-Bold.ttf', 44, None, 1.0),      # the speed scale: 28 px tall, as BMW's (the photo)
+    'rev': ('BarlowCondensed-Bold.ttf', 60, None, 1.0),      # the rev scale: 38 px, wider (the photo)
+    'gl': ('BarlowCondensed-Bold.ttf', 34, None, 1.0),       # the small gauges
     'unit': ('BarlowSemiCondensed-Medium.ttf', 34, None, 1.0),
     'word': ('BarlowSemiCondensed-SemiBold.ttf', 28, None, 1.0),
 }
@@ -541,8 +554,9 @@ def oilcan(plane, x, y):
     plane[y - 13:y + 13, x - 22:x + 22] = np.maximum(plane[y - 13:y + 13, x - 22:x + 22], a)
 
 
-def bake_font(name, file, size, chars, sx=1.0, weight=None, subs=None, stroke=0):
-    """As tools/bake_fonts.py bake(), each glyph narrowed to sx of its width (BMW's numbers are narrower than Orbitron's)."""
+def bake_font(name, file, size, chars, sx=1.0, weight=None, subs=None, stroke=0, shear=0.0):
+    """As tools/bake_fonts.py bake(), each glyph narrowed to sx of its width and leaned by `shear` (x per y above the
+    baseline): BMW's cluster numbers are narrower than the source's and lean about 12 degrees (his photo, Dec 26 2026)."""
     PAD, ATLAS_W = 2, 1024
     font = ImageFont.truetype(os.path.join(SRC, file), size)
     if weight: font.set_variation_by_name(weight)
@@ -560,9 +574,16 @@ def bake_font(name, file, size, chars, sx=1.0, weight=None, subs=None, stroke=0)
         if c == ' ': cells.append((c, None, 0, round(adv or size * 0.25))); continue
         l, _, r, _ = boxes[c]
         w0 = r - l + 2 * PAD
-        img = Image.new('L', (w0, height), 0)
-        ImageDraw.Draw(img).text((PAD - l, PAD - top), g(c), font=font, fill=255, anchor='ls', stroke_width=stroke, stroke_fill=255)
-        if sx != 1.0: img = img.resize((max(1, int(round(w0 * sx))), height), Image.LANCZOS)
+        base = PAD - top                               # the baseline in the cell
+        lean = int(np.ceil(abs(shear) * max(base, height - base))) if shear else 0
+        img = Image.new('L', (w0 + 2 * lean, height), 0)
+        ImageDraw.Draw(img).text((lean + PAD - l, base), g(c), font=font, fill=255, anchor='ls', stroke_width=stroke, stroke_fill=255)
+        if shear:
+            a = np.array(img, np.float32)
+            M = np.float32([[1, -shear, shear * base], [0, 1, 0]])
+            img = Image.fromarray(cv2.warpAffine(a, M, (img.width, height), flags=cv2.INTER_LANCZOS4).clip(0, 255).astype(np.uint8))
+        if sx != 1.0: img = img.resize((max(1, int(round(img.width * sx))), height), Image.LANCZOS)
+        l -= lean
         shift = (tab - adv) / 2 if c in DIG else 0
         cells.append((c, img, round(l * sx - PAD + shift), round(tab if c in DIG else adv)))
     x = y = 0; placed = {}
@@ -583,13 +604,16 @@ def bake_font(name, file, size, chars, sx=1.0, weight=None, subs=None, stroke=0)
 
 def fonts():
     D = '0123456789'
-    Z = {'0': 'O'}                                   # Orbitron's zero is slashed; BMW's isn't
-    bake_font('mh_num', 'Orbitron[wght].ttf', 36, D, 0.80, 'Black', Z)            # the speed scale: 25 px tall, as BMW's
-    bake_font('mh_rev', 'Orbitron[wght].ttf', 48, D, 0.80, 'Black', Z)            # the rev scale: 34 px
-    bake_font('mh_gl', 'Orbitron[wght].ttf', 30, D + '/', 0.80, 'Black', Z)        # the small gauges: 1, 1/2, 0; 100, 50, 0
-    bake_font('mh_speed', 'Orbitron[wght].ttf', 76, D + '-', 1.28, 'Black', Z, 3)  # the big speed: 60 px, wide and heavy as BMW's
-    bake_font('mh_gear', 'Orbitron[wght].ttf', 88, 'PRNDSM-' + D, 1.28, 'Black', Z, 3)   # the gear letter: 64 px, wide and heavy
-    A = ''.join(chr(i) for i in range(32, 127)) + '°'
+    # BMW's cluster numbers (his photo, Dec 26 2026): a narrow grotesque with flat terminals, leaning about 12 degrees, and a
+    # plain oval zero. Orbitron (used until Dec 26) is a wide rounded face whose zero is slashed, so it was drawn as its O -- a
+    # rounded box, which is why the speed and the gear looked wrong. Barlow Condensed is the closest free face we carry.
+    LEAN = 0.21                                      # x per y above the baseline: BMW's lean
+    bake_font('mh_num', 'BarlowCondensed-Bold.ttf', 40, D, 1.0, None, None, 0, LEAN)        # the speed scale: 25 px tall
+    bake_font('mh_rev', 'BarlowCondensed-Bold.ttf', 54, D, 1.0, None, None, 0, LEAN)        # the rev scale: 34 px
+    bake_font('mh_gl', 'BarlowCondensed-Bold.ttf', 34, D + '/', 1.0, None, None, 0, LEAN)   # the small gauges: 1, 1/2, 0
+    bake_font('mh_speed', 'BarlowCondensed-Bold.ttf', 96, D + '-', 1.0, None, None, 1, LEAN)      # the big speed: 60 px
+    bake_font('mh_gear', 'BarlowCondensed-Bold.ttf', 110, 'PRNDSM-' + D, 1.0, None, None, 1, LEAN)  # the gear letter: 64 px
+    A = ''.join(chr(i) for i in range(32, 127)) + '\u00b0'
     bake_font('mh_unit', 'BarlowSemiCondensed-Medium.ttf', 34, A)                 # mph, 1/min x1000, %
     bake_font('mh_label', 'BarlowSemiCondensed-SemiBold.ttf', 27, A)              # CHARGE, READY, eDRIVE, the mode
 

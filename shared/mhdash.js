@@ -76,8 +76,8 @@ const SKY_FS = [
     '        vec4 nd = right ? u_nr : u_ns;',
     '        vec2 nu = normalize(nd.zw - nd.xy + vec2(0.0001));',
     // BMW's glow: a bright red patch on the panel a little past the needle's end (the photo: about 110 x 55 px)
-    '        vec2 gd = (p - nd.zw - nu * 40.0) / vec2(100.0, 42.0);',
-    '        float gl = exp(-dot(gd, gd)) * 1.35;',
+    '        vec2 gd = (p - nd.zw - nu * 28.0) / vec2(62.0, 29.0);',
+    '        float gl = exp(-dot(gd, gd)) * 1.12;',
     '        float grid = max(step(mod(p.x, 7.0), 1.4), step(mod(p.y, 7.0), 1.4));',
     '        col = mix(col, hot * (0.55 + 0.45 * grid), clamp(gl, 0.0, 1.0) * pan);',
     '    }',

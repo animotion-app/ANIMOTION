@@ -350,6 +350,11 @@ THEMES.fo = Object.assign({}, THEMES.rs, { name: 'Fallout', fg: [255, 236, 200, 
 THEMES.mh = Object.assign({}, THEMES.rs, { name: 'M Hybrid', fg: [238, 238, 230, 255], dim: [176, 178, 180, 230], label: [238, 238, 230, 255],
     mhInk: [240, 240, 232, 255], mhRim: [0, 0, 0, 0], mhSoft: [190, 192, 194, 255], mhRing: [0, 0, 0, 0],
     hot: [240, 30, 30, 255], glow: 0 });
+// M Sport (layout ms): BMW's M Sport cluster; BMW's white for the big speed and the gear, its blue for the unit (the scales and
+// bands are the layer's own)
+THEMES.ms = Object.assign({}, THEMES.rs, { name: 'M Sport', fg: [238, 240, 244, 255], dim: [170, 176, 184, 230], label: [238, 240, 244, 255],
+    msInk: [238, 240, 244, 255], msRim: [0, 0, 0, 0], msBlue: [40, 140, 200, 255], msRing: [0, 0, 0, 0],
+    hot: [240, 30, 40, 255], glow: 0 });
 // One Piece Luffy (layout nt, was Night Tree): the numbers in dark ink on the lantern paper (as the kanji on the owner's lantern); ntSpot the
 // Waze window's warm lantern light round it
 THEMES.nt = Object.assign({}, THEMES.rs, { name: 'One Piece Luffy', fg: [34, 10, 4, 240], dim: [60, 24, 10, 220], label: [34, 10, 4, 240],
