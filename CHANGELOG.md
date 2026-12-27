@@ -4,6 +4,8 @@ Newest first.
 
 ## Dec 27 2026
 
+- **testing at 1.9.161: the same as 1.9.159.** 1.9.160 is a release on own-pack with only the owner's four picks from here (the trip, fuel and power pages, km/h on Mario and the Game Boi themes, the steady speed number, BMW colour whole); the number moves on so testing stays the newer one.
+  - Seen in the owner's log of 1.9.159 (Dec 27, 18:24): ID8 to M Hybrid ran out of the renderer's picture memory (recovered by itself in 0.6 s); after it ID8, ID8 Track and BMW M changed with the M stripes instead of from the middle outwards until the next start (hud.js revealOff). Still to do.
 - **ANIMOTION 1.9.159: km/h right on Mario and the Game Boi themes (testing).** Found on the bench, Dec 27, while filming km/h pictures for the website: with Units on km/h Mario showed the km/h figure with "MPH" under it (87 km/h read 87 MPH). In 1.9.132, what customers have, too. The owner: "fix kmh".
   - **Mario's cluster:** the dial's numbers and its unit are in a picture, drawn for mph only. A second one for km/h, in the same font (0 30 60 90 120 150 180 250 320, KM/H, where the bar already stood for them), shown while Units is km/h and changed as the setting changes (hud.js _artPaint, "artKm"). The small unit beside Waze's map too. The font gets a slash.
   - **The HUDs of Mario and the five Game Boi themes** showed mph whatever Units said: now as Units.
