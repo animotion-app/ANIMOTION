@@ -1,174 +1,62 @@
 'use strict';
 /**
- * ANIMOTION (Dec 5 2026; first called All-in-One): the cluster and the HUD in one app (it took over from Custom Clusters and Custom HUDs).
+ * ANIMOTION on the main branch: not the app, a notice (the owner, Dec 27 2026: "add a red disclaimer telling customers if
+ * they are on the wrong branch and need to go back to own pack with a small step guide").
  *
- * Two engines (shared/hud.js) run side by side: the cluster's (the 1920x720 panel, config as Custom Clusters', data in
- * hud.pack, the cluster's layouts) and the HUD's (800x480, config.hud as Custom HUDs', data in hudw.pack, the HUD's
- * layouts, its own data folder data/hud/). The two need their own copies of the shared modules, because those read
- * their data folder when they load (hud_data.js): the HUD's copy is loaded with global.MGU_HUD_DATA = 'hudw' and the
- * module cache cleared of the app's own files, then the cache is put back. The kit's runtime (kit/) is one for both;
- * its signals.js lets the second engine join the first one's SOME/IP proxies.
- *
- * Settings: one file; the HUD's own settings are "hud_" + key (settings_view.js gives its engine and page the plain
- * names). "HUD: matches the cluster theme" (hud_follow): the HUD shows the layout that goes with the cluster theme
- * picked now, its Sport twin in Sport by itself (hud.js FOLLOW, SPORT_TWIN).
- *
- * The page: the cluster's, with a HUD tab that opens the HUD's page (its own tabs, and Cluster to come back).
- * While this app draws a target, Custom Clusters / Custom HUDs step aside on it (hud.js _mergedBeat).
- *
- * Screens (Dec 8 2026): the centre-screen designs that were the Custom Screens app, a tab on the cluster's page
- * (shared/screens_tab.js); opening one draws it across the screen from the cluster engine's car data.
- * Each start of the app turns "HUD: Match the cluster theme" back on: picking a HUD layout yourself turns it off
- * only until the app next starts (the owner's ask).
+ * The MGU Store lists a repository's main branch first, so customers picked it and got a version from early December. main
+ * holds only the activation server (server/); the app is on own-pack. This takes the app's place under the same id, so a
+ * car that has the old one gets it as an update: BMW's own cluster and HUD come back (this draws only its own page on the
+ * centre screen, starts nothing with the car and reads nothing from it) and the page says how to change to own-pack.
+ * The app's data stays (the activation, the themes picked), so own-pack's update carries on where it was.
+ * Plain Node 8 (the car's 8.16.2).
  */
-const fs = require('fs');
-const path = require('path');
 const mgu = require('./kit/mgu');
-const HudApp = require('./hud');
-const Page = require('./page');
-const { settingsView } = require('./settings_view');
-const { Licence } = require('./licence');
-const ActivatePage = require('./activate_page');
-const { Screens } = require('./screens_tab');
+const G = require('./kit/gauges');
 
-// the theme categories: chips on the Themes and HUD layouts tabs (page.js catChips); BMW's own shows in every one
-const CATS = [{ id: 'all', name: 'All' }, { id: 'anime', name: 'Anime', themes: ['bs'] }, { id: 'gameboi', name: 'Game Boi', themes: ['gb', 'gbc', 'gbb'] }, { id: 'games', name: 'Games', themes: ['mario'] }, { id: 'heroes', name: 'Heroes', themes: ['city', 'spider'] }];
-
-/** The HUD's copy of the engine and page modules, reading hudw.pack. */
-function hudModules() {
-    const mine = (k) => path.dirname(k) === __dirname && k !== __filename;
-    const kept = {};
-    Object.keys(require.cache).forEach((k) => { if (mine(k)) { kept[k] = require.cache[k]; delete require.cache[k]; } });
-    global.MGU_HUD_DATA = 'hudw';
-    try {
-        const out = { HudApp: require('./hud'), Page: require('./page') };
-        try { require('./nav'); require('./hud_nav'); } catch (e) { /* loaded when the nav widget first draws */ }
-        return out;
-    } finally {
-        delete global.MGU_HUD_DATA;
-        Object.keys(require.cache).forEach((k) => { if (mine(k)) delete require.cache[k]; });
-        Object.keys(kept).forEach((k) => { require.cache[k] = kept[k]; });
-    }
-}
-const H = hudModules();
-
-/** The HUD engine's context: its config, its settings seen through settings_view, its own data folder. */
-function hudCtx(ctx) {
-    const dir = path.join(ctx.dataDir, 'hud');
-    try { fs.mkdirSync(dir); } catch (e) { /* there */ }
-    const spec = Object.assign({}, ctx.spec, { id: ctx.spec.id + '_hud', config: (ctx.spec.config || {}).hud || { target: 'hud' } });
-    return Object.assign(Object.create(ctx), { spec, dataDir: dir, settings: settingsView(ctx.settings, 'hud_') });
-}
-
-// the licence (licence.js): one per app run, made by background() or start(), whichever comes first. While the car has no
-// licence the engines don't start (nothing on the cluster or the HUD) and the page is the activation screen.
-let licence = null;
-function getLicence(ctx) {
-    if (!licence) {
-        licence = new Licence({ dataDir: ctx.dataDir, log: ctx.log, signals: ctx.signals });
-        licence.onChange((st) => {
-            // a kept licence that turns out to be another car's (a copied file): stop drawing
-            if (st === 'need' && engines) {
-                ctx.log.info('licence: not for this car, the cluster and the HUD are off');
-                ['cluster', 'hud'].forEach((k) => { try { if (engines[k]) engines[k].stop(); } catch (e) { /* stopping */ } });
-                engines = null;
-            }
-        });
-    }
-    return licence;
-}
-const licensed = (ctx) => getLicence(ctx).state !== 'need';
-
-// settings taken out on Dec 8 2026 (no longer used here): a value saved before is dropped, so it can't still act
-const GONE = ['inHybrid', 'inElectric', 'buttonTest', 'pressureUnits', 'powerUnits', 'shiftCue', 'smartTemps', 'showBoost', 'cameraNotch',
-    'warnOil', 'warnCoolant', 'warnBoost', 'gFlipLat', 'gFlipLong', 'gRange', 'gTrail', 'badge', 'badgeBMW', 'scColor', 'bsClock',
-    'hud_showClock', 'hud_showOil', 'hud_showCoolant', 'hud_showBoost'];
-function dropGone(settings) {
-    const v = settings && settings.values;
-    if (!v || !settings.file) return;
-    const had = GONE.filter((k) => Object.prototype.hasOwnProperty.call(v, k));
-    if (!had.length) return;
-    had.forEach((k) => { delete v[k]; });
-    try { fs.writeFileSync(settings.file, JSON.stringify(v, null, 1)); } catch (e) { /* read-only: they stay in the file, unused */ }
-}
-
-let engines = null;
-/** Both engines, started once (background() at the car's start, or start() when opened first); either may be null. */
-function startEngines(ctx) {
-    if (engines) return engines;
-    dropGone(ctx.settings);
-    // the HUD matches the cluster theme again at every start, even if a layout picked by hand turned it off
-    try { if (ctx.settings.item('hud_follow') && ctx.settings.get('hud_follow') !== true) { ctx.settings.set('hud_follow', true); ctx.log.info('HUD: Match the cluster theme back on (app start)'); } } catch (err) { /* settings not ready */ }
-    const one = (make, what) => {
-        try { const e = make(); e.start(); process.on('exit', () => { try { e.stop(); } catch (err) { /* exiting */ } }); return e; } catch (err) {
-            ctx.log.error(what + ' failed to start: ' + (err && err.stack || err));
-            return null;
-        }
-    };
-    const cluster = one(() => new HudApp(ctx), 'Cluster');
-    const hctx = hudCtx(ctx);
-    const hud = one(() => {
-        const e = new H.HudApp(hctx);
-        // the HUD follows the cluster: the theme the driver picked for now, and a rebuild when the cluster changes
-        if (cluster) {
-            e.follow = () => cluster._pickedName();
-            cluster.onShown = () => { if (e.started && e._layoutName() !== e.activeName) e._rebuild(); };
-        }
-        return e;
-    }, 'HUD');
-    engines = { cluster, hud, hctx };
-    return engines;
-}
+const W = 1600, H = 520;
+const C = { bg: '#2a0508', top: '#7d0f17', text: '#ffffff', soft: '#ffd2d2', card: '#3d0a0f', num: '#ffffff', numText: '#a3121d', gold: '#ffd34d' };
+const STEPS = [
+    ['Open the MGU Store, then Sources', ''],
+    ['Open animotion-app/ANIMOTION and press Remove', 'This only removes the source. Do not uninstall ANIMOTION.'],
+    ['Press Add source and type  animotion-app/ANIMOTION', ''],
+    ['Choose Branch, then own-pack', 'Not main, and not testing.'],
+    ['Open ANIMOTION in the Store and press Update or Install', 'Your activation stays on this car.'],
+];
 
 mgu.run({
-    background(bg) {
-        if (bg.settings.get('autoStart') === false) { bg.log.info('Start with the car is off: waiting to be opened'); return null; }
-        if (!licensed(bg)) {
-            bg.log.info('Not activated: open ANIMOTION to type the activation code');
-            // activated later from the page: start then (and with the car next time)
-            getLicence(bg).onChange((st) => { if (st === 'ok' && !engines) startEngines(bg); });
-            return null;
-        }
-        return startEngines(bg);
-    },
     start(ctx) {
-        if (!licensed(ctx)) {
-            const gate = new ActivatePage(ctx, getLicence(ctx), () => {
-                const e = startEngines(ctx);
-                if (e && e.cluster) openPage(ctx, e, gate);
+        const draw = () => {
+            const cv = ctx.canvas(W, H), bottom = G.pageBottom(cv);
+            cv.clear(C.bg);
+            cv.gradientRect(0, 0, W, bottom + 8, [[0, C.top], [0.5, C.bg], [1, C.bg]]);
+            const T = (s, x, y, size, color, o) => cv.text(s, x, y, size, color, Object.assign({ literal: true }, o));
+            // what is wrong, on the left
+            const x = 40;
+            cv.roundRect(x, 58, 70, 70, 35, C.num);
+            cv.roundRect(x + 30, 71, 10, 28, 5, C.numText); cv.roundRect(x + 29, 105, 12, 12, 6, C.numText);
+            T('WRONG VERSION', x + 90, 107, 42, C.text, { font: 'bold' });
+            T('You picked the main branch.', x, 180, 26, C.text, { font: 'bold' });
+            T('ANIMOTION is on own-pack.', x, 214, 26, C.gold, { font: 'bold' });
+            T('This page is all that main has. It draws nothing', x, 262, 18, C.soft);
+            T('on your cluster or HUD, so BMW\'s own show.', x, 287, 18, C.soft);
+            T('Follow the steps to get your themes back.', x, 312, 18, C.soft);
+            T('Cluster blank? Contact us before you start:', x, 354, 18, C.soft);
+            T('animotionapp.co.uk', x, 379, 18, C.text, { font: 'bold' });
+            T('Park first, and take a photo of this screen.', x, 424, 20, C.gold, { font: 'bold' });
+            // the way back, on the right
+            const X = 590, WD = W - X - 30, y0 = 52, gap = 8, h = Math.floor((bottom - y0 - 4 * gap - 6) / 5);
+            STEPS.forEach(([a, b], i) => {
+                const y = y0 + i * (h + gap), m = y + h / 2;
+                cv.roundRect(X, y, WD, h, 16, C.card);
+                cv.roundRect(X + 16, m - 23, 46, 46, 23, C.num);
+                T(String(i + 1), X + 39, m + 10, 28, C.numText, { align: 'center', font: 'bold' });
+                T(a, X + 82, b ? m - 2 : m + 8, 24, C.text, { font: 'bold' });
+                if (b) T(b, X + 82, m + 24, 17, C.soft);
             });
-            gate.start();
-            return;
-        }
-        const e = ctx.background || startEngines(ctx);
-        if (!e || !e.cluster) return;
-        openPage(ctx, e, null);
+            return ctx.ui.image('MAIN_GFX', cv);
+        };
+        const loop = ctx.loop('MAIN', 1, draw);
+        ctx.onLayout(() => { if (loop && loop.kick) loop.kick(); });
+        draw();
     },
 });
-
-/** The app's page (the cluster's, with the HUD's behind its HUD tab). host: the activation screen, whose loop draws it. */
-function openPage(ctx, e, host) {
-    const page = new Page(ctx, e.cluster, {
-        title: ctx.spec.title, what: 'cluster', host: host || undefined,
-        look: { name: 'Themes', style: 'hero', cats: CATS, tags: { mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', bs: 'space · planet dials', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport' } },
-        tabs: ['look', 'hud', 'screens', 'bmw', 'map', 'phone', 'settings'],
-        settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'holiday', 'demo'],
-        screens: new Screens(ctx, e.cluster),
-        pair: { go: () => { page.guestOn = true; }, value: () => (hudPage ? hudPage.layoutName(hudPage.shownName()) : 'not running') + (e.hud && e.hctx.settings.get('follow') ? ' · follows' : '') },
-    });
-    // the HUD's page: drawn by the cluster page's loop while open; its Cluster tab goes back
-    const hudPage = e.hud ? new H.Page(Object.assign(Object.create(ctx), { settings: e.hctx.settings }), e.hud, {
-        title: ctx.spec.title, what: 'HUD', host: page,
-        look: { name: 'HUD layouts', style: 'cards', cats: CATS, tags: { mario: 'rev bar in Sport', gb: 'pixel · rpm bar in Sport', gbc: 'melting · rpm bar in Sport', gbb: 'silver · rpm bar in Sport', bs: 'space · rpm bar in Sport', city: 'emblem · speed and gear', spider: 'spider logo · speed and gear', sc: 'your picture', lyrics: 'live lyrics', off: "BMW's own HUD" } },
-        tabs: ['cluster', 'look', 'position', 'colours', 'phone', 'settings'],
-        settings: ['on', 'follow', 'navDirections', 'lyricShift'],
-        modeCheck: ['HMI', 'MDrive', 'Sport2'],
-        pair: { go: () => { page.guestOn = false; }, value: () => page.layoutName(page.shownName()) },
-    }) : null;
-    if (hudPage) { page.guest = hudPage; hudPage.start(); } else page.cfg.tabs = page.cfg.tabs.filter((t) => t !== 'hud');
-    // Screens: a design across the screen redraws with the page's loop; a sideways swipe steps through them
-    page.cfg.screens.onChange = () => page.kick();
-    if (ctx.onSwipe) ctx.onSwipe((dir) => { if (page.cfg.screens.open) page.cfg.screens.step(dir === 'left' ? 1 : -1); });
-    page.start();
-    if (host) { host.main = page; host.kick(); }
-}

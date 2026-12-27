@@ -17,7 +17,7 @@ const { t } = require('./i18n');
 
 const OP = {
     CLEAR: 1, RECT: 2, GRAD: 3, RRECT: 4, RSTROKE: 5, CARD: 6, RAMPRECT: 7, ARC: 8, LINE: 9,
-    TRIS: 10, GLYPHS: 11, LAYER: 12, CLIP: 13, NOCLIP: 14, QUAD: 15, ALPHA: 16, XF: 17, IMAGE: 18,
+    TRIS: 10, GLYPHS: 11, LAYER: 12, CLIP: 13, NOCLIP: 14, QUAD: 15, ALPHA: 16, XF: 17, IMAGE: 18, VIDEO: 19,
 };
 
 /* ---------- colours: 0xRRGGBBAA ---------- */
@@ -68,6 +68,12 @@ function setImage(id, w, h, data) {
     imageById.set(id, im);
     return im;
 }
+
+// videos (mgu-render's protocol 4, renderd.js): id -> { path } of a frame file in /dev/shm that another program (or
+// process) writes; a frame draws op 19 (x y w h r id) and the renderer shows that file's newest picture there by
+// itself. Recorded with the images (one set: the transport looks the id up in both).
+const videoById = new Map();
+function setVideo(id, path) { if (path) videoById.set(id, { path: String(path) }); else videoById.delete(id); }
 
 // cached layers (static parts of widgets): drawn once, used by id
 let layerSeq = 0;
@@ -122,6 +128,15 @@ class Recorder {
         if (!im || !(w > 0 && h > 0)) return this;
         this._grow(7); const f = this.f, i = this.n;
         this.u[i] = OP.IMAGE; this.u[i + 1] = id; this.u[i + 2] = im.ver; f[i + 3] = x; f[i + 4] = y; f[i + 5] = w; f[i + 6] = h;
+        this.images.add(id);
+        this.n += 7; return this;
+    }
+    /** Draw video `id` (setVideo): its newest frame fitted into x, y, w, h (shape kept, centred), corners r. Only the
+     *  renderer draws it (mgu-render with video, renderd.js info.video); software drawing leaves the rect as it is. */
+    video(id, x, y, w, h, r) {
+        if (!videoById.has(id) || !(w > 0 && h > 0)) return this;
+        this._grow(7); const f = this.f, i = this.n;
+        this.u[i] = OP.VIDEO; f[i + 1] = x; f[i + 2] = y; f[i + 3] = w; f[i + 4] = h; f[i + 5] = r || 0; this.u[i + 6] = id;
         this.images.add(id);
         this.n += 7; return this;
     }
@@ -354,6 +369,7 @@ function play(words, real) {
         }
         case OP.LAYER: { const L = layerById.get(u[i]); if (L) cv.blit(softLayer(L), f[i + 1], f[i + 2]); i += 3; break; }
         case OP.IMAGE: { const im = imageById.get(u[i]); if (im && cv.drawImage) cv.drawImage(im.data, im.w, im.h, f[i + 2], f[i + 3], f[i + 4], f[i + 5]); i += 6; break; }
+        case OP.VIDEO: i += 6; break;                       // (the renderer's only)
         case OP.CLIP: clip = [f[i], f[i + 1], f[i + 2], f[i + 3]]; i += 4; break;     // (software path: ignored)
         case OP.NOCLIP: clip = null; break;
         case OP.ALPHA: alpha = f[i]; i += 1; break;
@@ -365,4 +381,4 @@ function play(words, real) {
     return real;
 }
 
-module.exports = { Recorder, OP, pack, unpack, rampId, rampList, atlasId, atlasList, atlasById, makeLayer, dropLayer, layerById, play, softLayer, setImage, imageById };
+module.exports = { Recorder, OP, pack, unpack, rampId, rampList, atlasId, atlasList, atlasById, makeLayer, dropLayer, layerById, play, softLayer, setImage, imageById, setVideo, videoById };

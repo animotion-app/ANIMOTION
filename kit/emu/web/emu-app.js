@@ -310,6 +310,7 @@ function renderHmi() {
   $('#screens').replaceChildren(...(screens.length > 1 ? screens.map((s) => el('button', { textContent: 'Open ' + s.name, title: s.kind, on: { click: () => send({ t: 'hmi', a: 'open', screen: s.name }) } })) : []));
   // the shown screen's HMI buttons (the bar of a canvas screen, a menu's entries): pressed as the HMI would
   const top = topScreen();
+  $('#hmi-title').textContent = S.stack.length ? (top && top.title) || (S.spec && S.spec.title) || '' : '';
   const btns = !top ? [] : top.kind === 'canvas' ? (top.buttons || []).map((b) => [b[0], b[1]]) : (top.items || []).filter((i) => i[0] === 'button').map((i) => [i[1], i[2]]);
   $('#hmibtns').replaceChildren(...btns.map(([id, label]) => el('button', { textContent: label || id, title: id, className: id === S.focus ? 'focus' : '', on: { click: () => send({ t: 'click', id }) } })));
 }

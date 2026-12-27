@@ -462,6 +462,8 @@ function wireSettings(ctx) {
     if (ui.comp('BTN_SETTINGS')) {
         ui.onClick('BTN_SETTINGS', () => {
             const d = ctx.display;
+            // an app with its own settings page takes the button (ctx.onSettingsButton returns true when it did)
+            if (typeof ctx.onSettingsButton === 'function') { let took = false; try { took = ctx.onSettingsButton() === true; } catch (e) { /* the list instead */ } if (took) return null; }
             if (d.sheet && d.sheet.settings) { d.closeSheet(); return null; }
             const sh = listSheet(settings, null, { version: SPEC.version });
             sh.settings = true;
@@ -534,6 +536,7 @@ async function runInner(impl) {
     const ui = new Ui(app);
     const display = new Display(ui, log, SPEC, settings, () => themes.theme(settings.get('theme')));
     ui.display = display;
+    display.frontCcu(require('./signals'));      // the controller through the car's messages when the renderer sends none
     const ctx = {
         app, ui, settings, log, spec: SPEC, dataDir: DATA_DIR, display, widget, background,
         signals: require('./signals'),

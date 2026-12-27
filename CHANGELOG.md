@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Dec 27 2026
+
+- **main: the app taken off, a red "wrong version" page in its place (1.9.6).** The MGU Store lists a repository's main branch first, so customers installed the 1.9.5 left here in early December. The owner: "add a red disclaimer telling customers if they are on the wrong branch and need to go back to own pack with a small step guide". The page has the app's id, so cars that have 1.9.5 are offered it as an update; it draws nothing on the cluster or the HUD, doesn't start with the car and leaves the app's data (the activation, the settings) alone. `server/` and `shared/` are not touched. Bench: the five ID7 profiles, 0 layers, 0 errors, the data kept; the activation server's tests pass.
+
 ## Dec 9 2026
 
 - **ANIMOTION 1.9.5: the speedo keeps up with the themes.** The owner's test of 1.9.4: Lighter (30 a second) is much better, but still a little behind. So the cluster's redraws were holding the speed back, and three things change. **Lighter is now the default** for Theme animation (Smooth stays on the Settings tab). **The readouts go out with the theme's frames:** with a theme clock running, the speed, rpm and gauges are updated just before each clock tick (`_frameWidgets`, about 30 a second) instead of on their own 20 Hz timer, so cluster-render draws them in the same frame as the animation instead of in extra frames between its frames (fewer redraws, and the speed goes out up to 30 times a second where it was 20). **A clock tick waits when cluster-render is behind:** when more than 2 KB sent on a connection hasn't been taken yet (`backlog()` in cluster_render_client.js, `CLOCK_BACKLOG`), that tick's clock isn't sent, so the speed's changes queued behind it go first; the clock catches up over the next ticks. The 30 s speed line in the log adds `N held back` when that happened.
