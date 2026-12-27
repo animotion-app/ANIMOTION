@@ -352,7 +352,7 @@ THEMES.mh = Object.assign({}, THEMES.rs, { name: 'M Hybrid', fg: [238, 238, 230,
     hot: [240, 30, 30, 255], glow: 0 });
 // M Sport (layout ms): BMW's M Sport cluster; BMW's white for the big speed and the gear, its blue for the unit (the scales and
 // bands are the layer's own)
-THEMES.ms = Object.assign({}, THEMES.rs, { name: 'M Sport', fg: [238, 240, 244, 255], dim: [170, 176, 184, 230], label: [238, 240, 244, 255],
+THEMES.ms = Object.assign({}, THEMES.rs, { name: 'ID8', fg: [238, 240, 244, 255], dim: [170, 176, 184, 230], label: [238, 240, 244, 255],
     msInk: [238, 240, 244, 255], msRim: [0, 0, 0, 0], msBlue: [40, 140, 200, 255], msRing: [0, 0, 0, 0],
     hot: [240, 30, 40, 255], glow: 0 });
 // BMW M (ID7) (layout m7): the owner's X3 M photo made live; BMW's whites for the speed and gear, its grey for the unit,

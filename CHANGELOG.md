@@ -4,6 +4,10 @@ Newest first.
 
 ## Dec 27 2026
 
+### ANIMOTION 1.9.147: M Sport is now ID8; theme pictures for ID8, ID8 Track and BMW M (ID7)
+- M Sport renamed ID8 in Themes, the HUD layout lists and its layout.
+- ID8, ID8 Track and BMW M (ID7) get their pictures on the phone page (they showed black): shot on the bench by tools/previews.py with the same demo values as every theme (61 mph, 3rd, 4,200 rpm).
+
 ### ANIMOTION 1.9.146: BMW's M stripes, shift lights and power page on M Sport and ID8 Track
 - BMW's M stripes (light blue, dark blue and red, equal bands slanting across the plate, brightest near its top) behind every menu page: M Sport's centre plate, ID8 Track's left plate; not behind Waze or the speedo. Measured on BMW's own picture (shared/mlights.js).
 - BMW's shift lights: an 8-segment bar above each top line, hidden until 1,600 rpm before the redline, then lit from the outer ends inward (six yellow, two red), all lit 200 rpm before it, flashing from there.
