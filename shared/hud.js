@@ -410,6 +410,9 @@ function msgFactor(px, py) {
  */
 const REVEAL_SET = { ms: 'ms-sky', trk: 'trk-sky', m7: 'm7-sky', mh: 'mh-sky' }, REVEAL_TYPES = { mssky: 1, trksky: 1, m7sky: 1, mhsky: 1 };
 const WAZE_HINT_MS = 1500;
+// both clusters' pictures at most this much: his car refused at 14.2 of the renderer's 16 MiB (Waze's map and BMW's share it),
+// Dec 27 2026, and takes 13.0 (BMW M with ID8 Track, the most without M Hybrid)
+const REVEAL_BYTES = 14 * 1048576;
 const REVEAL_MS = 300, REVEAL_SOFT = 60, REVEAL_WAIT_MS = 5000;
 const revealHalf = (h) => h * (960 + REVEAL_SOFT);          // how far from the middle it is open
 function revealShader(fs, lx, w) {
@@ -4537,7 +4540,7 @@ class HudApp {
      *  set aside before stay (the pick changed again before the opening began); false: an ordinary build. */
     _revealBegin(next) {
         const g = this.ghost;
-        const can = this.target === 'panel' && !!REVEAL_SET[next] && !this.revealOff && this.setting('intro') !== false && !this.fxWelcome;
+        const can = this.target === 'panel' && !!REVEAL_SET[next] && this.setting('intro') !== false && !this.fxWelcome;
         if (g && !g.t0 && can) { this.log.info('change: ' + next + ' instead'); g.since = Date.now(); g.done = false; return 'kept'; }
         if (g) this._revealEnd('built again');
         if (!can || !REVEAL_SET[this.activeName] || next === this.activeName || !this.widgets.size || !(this.targetState && this.targetState.state === 'shown')) return false;
@@ -4546,7 +4549,7 @@ class HudApp {
         let held = 0;
         ClusterRender.all().forEach((c) => { const q = c.memBytes(); held += (q.images + q.assets) * 2; });
         const need = held + (art ? art.w * art.h * 2 : 0) + 1.5 * 1048576;
-        if (need > PIXEL_BYTES - 1048576) { this.log.info('change: ' + mib(need) + ' for both, more than the renderer has: under the curtain'); return false; }
+        if (need >= (this.revealCap || REVEAL_BYTES)) { this.log.info('change: ' + mib(need) + ' for both, more than the renderer has: under the curtain'); return false; }
         const use = this._assetsOf(next), old = [];
         const mine = (k) => use.has(String(k));
         this.atlases.forEach((a, k) => {
@@ -4561,7 +4564,7 @@ class HudApp {
         }); });
         const refs = this._layerRefs(), counts = {};
         refs.forEach((r) => { counts[r.ci] = (counts[r.ci] || 0) + 1; });
-        this.ghost = { name: this.activeName, theme: this.theme, widgets: this.widgets, refs, counts, assets: old, since: Date.now(), t0: 0, asked: 0, askAt: 0, done: false, box: this._revealBoxes() };
+        this.ghost = { name: this.activeName, theme: this.theme, widgets: this.widgets, refs, counts, assets: old, since: Date.now(), t0: 0, asked: 0, askAt: 0, done: false, need, box: this._revealBoxes() };
         this.widgets = new Map();
         this.mapWinF = 0;
         clearInterval(this.revealT);
@@ -4634,9 +4637,11 @@ class HudApp {
         if (this.mapLayout && !why) this._guard('map after the change', () => this._wazeWant());
         if (this.menu && !why) this._guard('menu after the change', () => this.menu.tick());
     }
-    /** The renderer has no room for both pictures: this car changes under the curtain from here on, as other themes do. */
+    /** The renderer has no room for both pictures: a change that needs as much goes under the curtain from here on, smaller
+     *  ones still open from the middle (1.9.162: one refusal, ID8 to M Hybrid, had put them all under it until the next start). */
     _revealNoMemory() {
-        this.revealOff = true;
+        this.revealCap = Math.min(this.revealCap || REVEAL_BYTES, this.ghost.need);
+        this.log.info('change: no room for ' + mib(this.ghost.need) + ' of pictures: such a change goes under the curtain from now on');
         this._revealEnd('no pixel memory for both');
         if (this.fx) { this.fxWelcome = true; this._guard('cover', () => this.fx.cover()); }
     }
