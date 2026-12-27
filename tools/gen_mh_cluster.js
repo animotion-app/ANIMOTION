@@ -27,6 +27,11 @@ text('unit', 646, 387, 90, 'mh_unit', '{{u:speedLc}}', { align: 'left' });
 text('gear', 1345, 357, 200, 'mh_gear', '{{gearSport}}', { showWhen: 'mh:nomenu' });
 // the cruise control as BMW's HUD shows it (hud.js "cruise"), under the speed line; nothing there while it's off
 W.push({ id: 'cruise', type: 'cruise', class: 'content', z: 12, x: 330, y: 430, w: 240, h: 110, font: 'badge', labelFont: 'head', conn: 1 });
+// Waze's box empty: what it is waiting for (hud.js _wazeHint), as Game Boi's window says it
+text('wz0', 960, 300, 560, 'mh_unit', '{{wazeHint0}}');
+text('wz1', 960, 344, 600, 'mh_unit', '{{wazeHint1}}');
+text('wz2', 960, 382, 600, 'mh_unit', '{{wazeHint2}}');
+text('wz3', 960, 420, 600, 'mh_unit', '{{wazeHint3}}');
 // the Waze window: the middle, where BMW's map is; open by itself (mapAuto), BC twice shuts or opens it (once steps the menu)
 const mapWin = { rect: MAP_RECT, conn: 0, shift: 0, extMs: 300, winMs: 400, radius: 18, ring: 'mhRing', ringSport: 'mhRing', centre: true };
 const out = {

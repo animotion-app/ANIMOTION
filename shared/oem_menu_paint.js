@@ -467,7 +467,20 @@ function pageFlow(buf, st, accent) {
     text(buf, h.mode || '', 'om_title', 368, 340, WHITE, 'right');
 }
 
-const PAINT = { sport: pageSport, trip: pageTrip, fuel: pageFuel, battery: pageBattery, ranges: pageRanges, power: pagePower, flow: pageFlow, media: pageMedia, gear: pageGear, g: pageG, oilboost: pageOilBoost, mode: pageMode, temps: pageTemps, tyres: pageTyres };
+/** Waze's page: nothing (its map shows there), or with no map to show what it is waiting for (hud.js _wazeHint), in the plate's middle. */
+function pageWaze(buf, st) {
+    if (!st.waze) return;
+    const l = [''];
+    String(st.waze).split(' ').forEach((w) => {
+        const t = l[l.length - 1] ? l[l.length - 1] + ' ' + w : w;
+        if (l[l.length - 1] && textRaster.measure(t, 'om_text', 0) > 372) l.push(w); else l[l.length - 1] = t;
+    });
+    const n = Math.min(l.length, 5), y0 = 180 - (n * 38 + 10) / 2;
+    text(buf, 'WAZE', 'om_title', 190, y0, WHITE, 'center');
+    l.slice(0, n).forEach((t, i) => text(buf, fit(t, 'om_text', 372), 'om_text', 190, y0 + 48 + i * 38, DIM, 'center'));
+}
+
+const PAINT = { waze: pageWaze, sport: pageSport, trip: pageTrip, fuel: pageFuel, battery: pageBattery, ranges: pageRanges, power: pagePower, flow: pageFlow, media: pageMedia, gear: pageGear, g: pageG, oilboost: pageOilBoost, mode: pageMode, temps: pageTemps, tyres: pageTyres };
 
 /** The page drawn: page (one of PAGES), st { accent [r,g,b], units {temp, pressure}, media, gear, oil, coolant, ambient, boost, tyres, setup, trip (trip.js values()), fuelStyle ('m' or 'curve') }. */
 function paint(page, st) {

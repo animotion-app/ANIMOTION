@@ -409,6 +409,7 @@ function msgFactor(px, py) {
  * put outside them, 0.3 s in all. Between these themes only (_reveal...); u_rv.x: 1 all hidden .. 0 all shown.
  */
 const REVEAL_SET = { ms: 'ms-sky', trk: 'trk-sky', m7: 'm7-sky', mh: 'mh-sky' }, REVEAL_TYPES = { mssky: 1, trksky: 1, m7sky: 1, mhsky: 1 };
+const WAZE_HINT_MS = 1500;
 const REVEAL_MS = 300, REVEAL_SOFT = 60, REVEAL_WAIT_MS = 5000;
 const revealHalf = (h) => h * (960 + REVEAL_SOFT);          // how far from the middle it is open
 function revealShader(fs, lx, w) {
@@ -2089,6 +2090,33 @@ class HudApp {
     }
 
     /**
+     * BMW's clusters with Waze's box empty: what it is waiting for ('' : nothing to say), the line Game Boi's window says under
+     * "WAZE" (the owner, Dec 27 2026: "when waze isnt displaying in its box can we have it say the waze comment we normally
+     * put"). ID8 and ID8 Track: on their Waze page. The themes with Waze in the middle by itself (ID7, M Hybrid): only with Maps
+     * on cluster running and its map on, so a car without it keeps BMW's clean middle; BC puts it away with the window. Only
+     * after WAZE_HINT_MS, so a window that opens as usual never flashes it.
+     */
+    _wazeHint() {
+        const s = this.waze && this.waze.st;
+        let on = false;
+        if (this.ghost || this.setting('mapUp') === true) on = false;
+        else if (this.activeName === 'ms' || this.activeName === 'trk') on = this._msCentre() && this.menu.page === 'waze';
+        else if (this.mapAuto === true) on = this.wazeShut !== true && !!s && !/^(off|unsupported)$/.test(s.state);
+        if (!on) { this.wzHintAt = 0; return ''; }
+        const now = Date.now();
+        if (!this.wzHintAt) this.wzHintAt = now;
+        if (now - this.wzHintAt < WAZE_HINT_MS) return '';
+        const t = this.waze ? this.waze.info() : { text: 'Maps on cluster isn\'t running' };
+        return t.up ? '' : String(t.text).toUpperCase().replace(/[^ -~]/g, '');
+    }
+    /** That in lines of at most n letters. */
+    _wazeLines(n) {
+        const out = [''];
+        this._wazeHint().split(' ').forEach((w) => { const l = out[out.length - 1]; if (l && (l + ' ' + w).length > n) out.push(w); else out[out.length - 1] = l ? l + ' ' + w : w; });
+        return out;
+    }
+
+    /**
      * Every clock tick and tick: a "mapWin" layout's Waze window. Opening, the console widens first (Game Boi: "shift" px
      * each way over extMs, the layers marked "mapSide" sliding with it, those marked "mapHide" gone), then the window grows
      * from its middle over winMs once the map is there; closing, the window shuts first, then the console narrows. The
@@ -3564,7 +3592,8 @@ class HudApp {
             if (isNum(live)) { top.nm = Math.max(top.nm, live); if (isNum(pw)) top.kw = Math.max(top.kw, pw); }        // (more than its papers say: the bar's end moves out)
             const tb = isNum(live) ? live / top.nm * 100 : tp, pb = isNum(live) && isNum(pw) ? pw / top.kw * 100 : pp;
             st.sport = { tqP: isNum(tb) ? Math.round(tb) : null, pwP: isNum(pb) ? Math.round(pb) : null, tq: isNum(tq) ? Math.round(tq / 5) * 5 : null, pw: isNum(pw) ? Math.round(pw) : null, us: this.setting('units') === 'us' };
-        } else if (page === 'oilboost') { st.oil = r0(this._raw('oil')); st.boost = isNum(this._raw('boost')) ? Math.round(this._raw('boost') * 50) / 50 : null; }
+        } else if (page === 'waze') st.waze = this._wazeHint();
+        else if (page === 'oilboost') { st.oil = r0(this._raw('oil')); st.boost = isNum(this._raw('boost')) ? Math.round(this._raw('boost') * 50) / 50 : null; }
         else if (page === 'mode') st.setup = this._setup();
         else if ((page === 'trip' || page === 'fuel') && this.trip) {
             // twice a second at most (the live consumption changes all the time), and the trip page only for what it shows
@@ -4330,6 +4359,10 @@ class HudApp {
                 const t = this.waze ? this.waze.info().text : 'Maps on cluster isn\'t running';
                 return String(t).toUpperCase().replace(/[^ -~°]/g, '');
             }
+            case 'wazeHint0': return this._wazeHint() ? 'WAZE' : '';           // BMW's clusters (_wazeHint)
+            case 'wazeHint1': return this._wazeLines(26)[0];
+            case 'wazeHint2': return this._wazeLines(26)[1] || '';
+            case 'wazeHint3': return this._wazeLines(26)[2] || '';
             case 'gearManual': {     // P / R / N, D while the gearbox shifts itself, the gear number in manual (M)
                 const d = this.car.data();
                 if (d.stage === 'P' || d.stage === 'R' || d.stage === 'N') return d.stage;

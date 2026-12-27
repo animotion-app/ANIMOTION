@@ -4,6 +4,11 @@ Newest first.
 
 ## Dec 27 2026
 
+- **ANIMOTION 1.9.153: BMW's clusters say what Waze is waiting for while its box is empty (testing).** The owner, Dec 27: "when waze isnt displaying in its box can we have it say the waze comment we normally put".
+  - "WAZE" and the line Game Boi's window says (shared/waze.js info(), the same words: "MAPS ON CLUSTER ISN'T RUNNING", "WAITING FOR THE MAP" ...), in the middle of the box, wrapped to it (hud.js _wazeHint). ID8 and ID8 Track: on their Waze page (oem_menu_paint.js pageWaze). BMW M (ID7) and M Hybrid: in the middle, only with Maps on cluster running and its map on, so a car without it keeps BMW's clean middle.
+  - Gone as the map shows, back if it is lost; only after 1.5 s without a map, so a window opening as usual never flashes it.
+  - M Hybrid's layout generated again: its speed and gear boxes now as tall as their numbers (the fonts were baked again in 1.9.137, the layout was not); the same place on the screen.
+  - Bench: all four themes on the five ID7 profiles, Maps on cluster not running, waiting, showing, lost, and the longest line: 0 errors. Not on the car yet.
 ### ANIMOTION 1.9.152: the power page's torque and power from the engine itself
 - The power page (ID8, ID8 Track) now shows the engine's real torque and power on a car that sends neither (the owner's X3 M): from the engine unit's standard readings, actual torque (62) less the engine's own friction (8E), as a % of its reference torque (63: 980 Nm on his), and power from that and the revs. Read only, about seven times a second, only while the page shows and the engine runs. A car that sends its own torque keeps it; one with neither keeps the sport display's %.
 - The bars run to the engine's peaks (an M car: 600 Nm, 375 kW), moving out if it makes more.

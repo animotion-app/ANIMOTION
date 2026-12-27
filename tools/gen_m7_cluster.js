@@ -32,6 +32,11 @@ text('gear', 1347, 353, 150, 'm7_gear', '{{gearSport}}', INK);
 text('mode', 300, 436, 220, 'm7_word', '{{wlMode}}', INK, { align: 'left', showWhen: 'wl:car' });     // under the speed's line (clear of a 3-digit speed)
 text('soc', 1798, 522, 110, 'm7_word', '{{hvSoc}}%', INK, { showWhen: 'wl:car' });
 text('erange', 1798, 558, 120, 'm7_word', '{{hyRange}} {{u:distLc}}', BLUE, { showWhen: 'wl:car' });       // inside the gauge, under the %
+// Waze's box empty: what it is waiting for (hud.js _wazeHint), as Game Boi's window says it
+text('wz0', 960, 300, 560, 'm7_unit', '{{wazeHint0}}', INK);
+text('wz1', 960, 344, 600, 'm7_unit', '{{wazeHint1}}', SOFT);
+text('wz2', 960, 382, 600, 'm7_unit', '{{wazeHint2}}', SOFT);
+text('wz3', 960, 420, 600, 'm7_unit', '{{wazeHint3}}', SOFT);
 W.forEach((w) => { if (w.type === 'gtext') { w.chars = '0123456789-'; w.conn = 0; } });
 const mapWin = { rect: MAP_RECT, conn: 0, shift: 0, extMs: 300, winMs: 400, radius: 18, ring: 'm7Ring', ringSport: 'm7Ring', centre: true };
 const out = {
