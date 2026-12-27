@@ -10,25 +10,24 @@
  *   9D   engine fuel rate, g/s: (256A + B) / 50
  *   10   air mass flow, g/s: (256A + B) / 100          } divided by the mixture: 14.7 x lambda, measured (34 or 24), else
  *   66   air mass flow, sensor A, g/s: (256B + C) / 32 } commanded (44), else 1. Lambda at its top (2): no fuel, coasting
- *   43   air per stroke as a % of the engine's size (an M car only: its size told by 63, the engine's reference torque)
  * A diesel runs lean, so there air counts only with a measured lambda. Formulas: SAE J1979 (OBD-II PIDs).
  */
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 const P = (obd, bytes, at, factor, max) => ({ obd, bytes, at, factor, offset: 0, min: 0, max, timeoutMs: 700 });
 const PID = {
     lph: P('5E', 2, 0, 0.05, 400), gps: P('9D', 2, 0, 0.02, 100), maf: P('10', 2, 0, 0.01, 650), maf2: P('66', 2, 1, 1 / 32, 2000),
-    load: P('43', 2, 0, 100 / 255, 1000), lam1: P('34', 2, 0, 2 / 65536, 2), lam2: P('24', 2, 0, 2 / 65536, 2), lamc: P('44', 2, 0, 2 / 65536, 2),
-    type: P('51', 1, 0, 1, 255), torque: P('63', 2, 0, 1, 2000),
+    lam1: P('34', 2, 0, 2 / 65536, 2), lam2: P('24', 2, 0, 2 / 65536, 2), lamc: P('44', 2, 0, 2 / 65536, 2),
+    type: P('51', 1, 0, 1, 255), torque: P('63', 2, 0, 1, 3000),
+    tqPct: { obd: '62', bytes: 1, at: 0, factor: 1, offset: -125, min: -125, max: 125, timeoutMs: 500 }, friction: { obd: '8E', bytes: 1, at: 0, factor: 1, offset: -125, min: 0, max: 60, timeoutMs: 500 },
 };
 const MAPS = [0x00, 0x20, 0x40, 0x60, 0x80, 0xA0];
-const SOURCES = ['lph', 'gps', 'maf', 'maf2', 'load'];
-const NAMES = { lph: 'its fuel rate (5E)', gps: 'its fuel rate (9D)', maf: 'its air flow (10)', maf2: 'its air flow (66)', load: 'its cylinder fill (43)' };
+const SOURCES = ['lph', 'gps', 'maf', 'maf2'];
+const NAMES = { lph: 'its fuel rate (5E)', gps: 'its fuel rate (9D)', maf: 'its air flow (10)', maf2: 'its air flow (66)' };
 const PETROL = { density: 745, stoich: 14.7 }, DIESEL = { density: 835, stoich: 14.5 };   // g a litre; g of air a g of fuel
-const AIR = 1.184;                               // g of air a litre at 25 C, 1 bar (what 43's 100 % means)
-const RETRY_MS = 300000;
+const RETRY_MS = 300000, TORQUE_MS = 140;
 
 class FuelRate {
-    constructor(log) { this.log = log || { info() {} }; this.has = null; this.src = null; this.fuel = PETROL; this.askAt = 0; this.miss = 0; this.offAt = 0; this.lph = null; this.at = 0; this.noteAt = 0; }
+    constructor(log) { this.log = log || { info() {} }; this.has = null; this.src = null; this.fuel = PETROL; this.askAt = 0; this.miss = 0; this.offAt = 0; this.lph = null; this.at = 0; this.noteAt = 0; this.tqMiss = 0; this.tqOff = false; }
 
     /** The PIDs the unit has, asked once (null: it gives no list, each is tried). */
     async _probe(rd) {
@@ -43,24 +42,22 @@ class FuelRate {
         this.has = all || false;
         const t = this._can('type') ? await rd.read(PID.type) : null;
         this.fuel = t === 4 ? DIESEL : PETROL;
-        this.litres = null;
-        if (this._can('load') && this._can('torque')) { const nm = await rd.read(PID.torque); this.refNm = nm; if (isNum(nm) && nm >= 400) this.litres = nm > 700 ? 4.395 : 2.993; }   // BMW's M engines: the V8, the straight six
+        this.refNm = this._can('torque') ? await rd.read(PID.torque) : null;
         this.log.info('live mpg: the engine unit has ' + (all ? all.map((n) => ('0' + n.toString(16)).slice(-2).toUpperCase()).join(' ') : 'no list of its readings') +
             (isNum(t) ? '; fuel type ' + t : '') + (isNum(this.refNm) ? '; reference torque ' + this.refNm + ' Nm' : ''));
         return true;
     }
     _can(k) { return !Array.isArray(this.has) || this.has.indexOf(parseInt(PID[k].obd, 16)) >= 0; }
 
-    /** One source's litres an hour, or null. car: { rpm, mCar } */
+    /** One source's litres an hour, or null. car: { rpm } */
     async _from(rd, k, car) {
         if (!this._can(k)) return null;
-        if (k === 'load' && !(car.mCar && this.litres && isNum(car.rpm))) return null;
         const v = await rd.read(PID[k]);
         this.rawNow = { [k]: v };
         if (!isNum(v)) return null;
         if (k === 'lph') return v;
         if (k === 'gps') return v * 3600 / this.fuel.density;
-        const air = k === 'load' ? v / 100 * AIR * this.litres * car.rpm / 120 : v;       // four strokes: each litre fills every other turn
+        const air = v;
         let lam = null, measured = false;
         for (const l of ['lam1', 'lam2']) if (!isNum(lam) && this._can(l) && this.noLam !== l) { lam = await rd.read(PID[l]); if (isNum(lam) && lam > 0.4) measured = true; else { lam = null; if (!Array.isArray(this.has)) this.noLam = l; } }
         if (!measured && this.fuel === DIESEL) return null;
@@ -89,6 +86,29 @@ class FuelRate {
     }
     /** Whether to ask now (once a second; every 5 minutes after it gave nothing). */
     due(now) { return this.miss >= 5 ? now - this.offAt >= RETRY_MS && ((this.miss = 0), true) : now - this.askAt >= 1000; }
+
+    /**
+     * The engine's torque at the crankshaft now, Nm (the power page; the owner, Dec 27 2026: "yes" to real torque and power):
+     * 62, the torque made in the cylinders as a % of 63 (one fixed figure, 980 Nm on his X3 M), less what the engine itself
+     * takes to turn (8E, asked every 2 s; a unit without it: as 62 says). Null where the unit has no 62 or 63.
+     */
+    async torque(rd, car, now) {
+        this.tqAt = now;
+        if (this.has === null && !(await this._probe(rd))) return null;
+        if (!isNum(this.refNm) && this._can('torque') && !this.refAsked) { this.refAsked = true; this.refNm = await rd.read(PID.torque); }
+        if (!isNum(this.refNm) || this.refNm < 50 || !this._can('tqPct')) { this.tqOff = true; this.log.info('power page: the engine unit gives no torque (62, 63); the car\'s sport display instead'); return null; }
+        if (this._can('friction') && now - (this.frAt || 0) > 2000) { this.frAt = now; const f = await rd.read(PID.friction); if (isNum(f)) this.fr = f; }
+        const p = await rd.read(PID.tqPct);
+        if (!isNum(p)) { if (++this.tqMiss >= 8) { this.tqOff = true; this.log.info('power page: no answer to 62; the car\'s sport display instead'); } return null; }
+        this.tqMiss = 0;
+        const nm = Math.max(0, (p - (this.fr || 0)) / 100 * this.refNm);
+        if (!this.tqNote || now - this.tqNote > 20000 || nm > (this.tqTop || 0) + 40) {
+            this.tqNote = now; this.tqTop = Math.max(this.tqTop || 0, nm);
+            this.log.info('power page: torque ' + p + ' %' + (isNum(this.fr) ? ' less ' + this.fr + ' % friction' : '') + ' of ' + this.refNm + ' Nm = ' + Math.round(nm) + ' Nm at ' + Math.round(car.rpm || 0) + ' rpm = ' + Math.round(nm * (car.rpm || 0) / 9549) + ' kW');
+        }
+        return nm;
+    }
+    torqueDue(now) { return !this.tqOff && now - (this.tqAt || 0) >= TORQUE_MS; }
 }
 
 module.exports = { FuelRate, PID };

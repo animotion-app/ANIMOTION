@@ -434,7 +434,7 @@ function pageSport(buf, st) {
     const rows = [[s.tqP, isNum(s.tq) ? Math.round(us ? s.tq * 0.737562 : s.tq) + (us ? ' lb-ft' : ' Nm') : '--'],
         [s.pwP, isNum(s.pw) ? Math.round(s.pw * 1.34102) + ' hp' : '--']];
     rows.forEach(([p, label], i) => {
-        const y = 148 + i * 66, x0 = 34, x1 = 222, e = x0 + (x1 - x0) * clamp(isNum(p) ? p / 100 : 0, 0, 1);
+        const y = 148 + i * 66, x0 = 34, x1 = 212, e = x0 + (x1 - x0) * clamp(isNum(p) ? p / 100 : 0, 0, 1);
         line(buf, x0, y, x1, y, 14, [120, 22, 34, 150]);
         if (e > x0 + 2) { line(buf, x0, y, e, y, 14, ID8_RED); line(buf, e - 3, y + 7, e + 3, y - 7, 3, [255, 120, 130, 255]); line(buf, e + 5, y + 7, e + 11, y - 7, 3, [255, 120, 130, 255]); }
         text(buf, label, 'om_text', 244, y, WHITE, 'left');

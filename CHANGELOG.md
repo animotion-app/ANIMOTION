@@ -4,6 +4,13 @@ Newest first.
 
 ## Dec 27 2026
 
+### ANIMOTION 1.9.152: the power page's torque and power from the engine itself
+- The power page (ID8, ID8 Track) now shows the engine's real torque and power on a car that sends neither (the owner's X3 M): from the engine unit's standard readings, actual torque (62) less the engine's own friction (8E), as a % of its reference torque (63: 980 Nm on his), and power from that and the revs. Read only, about seven times a second, only while the page shows and the engine runs. A car that sends its own torque keeps it; one with neither keeps the sport display's %.
+- The bars run to the engine's peaks (an M car: 600 Nm, 375 kW), moving out if it makes more.
+- The log has the raw figures every 20 s and at each new high.
+- Live mpg no longer tries the cylinder fill (43): the engine's size can't be told from what the unit says.
+- Benched: ID8 and ID8 Track on strong, older, weak, weakest, oldsoft with a stand-in engine unit, pulling, cruising, coasting, with and without the friction and torque readings.
+
 ### ANIMOTION 1.9.151: BMW's change between ID8, ID8 Track and ID7; Waze at its own size again
 - Changing between ID8, ID8 Track and BMW M (ID7), by a pick, BC or the drive mode, is now BMW's own (the owner's video of an M car): the new cluster opens from the middle out to both sides in 0.3 s, the last one staying put outside it. The last one stays up and live while the new one's picture loads (about a second), so there is no ring, black or gap between them. Waze's window opens in its new place after it. "Opening animation" off: a plain change, as before; other themes change as before. M Hybrid's picture is too big to be held with another: it changes under the curtain.
 - ID8's and ID8 Track's pictures are packed tighter (3.5 MB each before, 2.0 and 2.6 now; pixel for pixel the same on the bench), so two fit in the renderer's memory together and each loads sooner. A car whose renderer refuses the second picture changes under the curtain from then on.

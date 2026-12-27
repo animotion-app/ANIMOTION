@@ -74,7 +74,7 @@ Module._load = function (req) {
                 if (has.indexOf(p) < 0) return [0x7F, 1, 0x12];
                 const rpm = (hud && hud.car && hud.car.data().rpm) || 800;
                 const out = { 0x2F: [120], 0x5E: w(gps * 3600 / 745 * 20), 0x9D: w(gps * 50).concat(w(gps * 50)), 0x10: w(air * 100), 0x66: [1].concat(w(air * 32), [0, 0]), 0x34: w(cut ? 65535 : 32768).concat([128, 0]),
-                    0x24: w(cut ? 65535 : 32768).concat([0, 0]), 0x44: w(32768), 0x51: [1], 0x63: w(600), 0x43: w(air / (1.184 * 2.993 * rpm / 120) * 255) }[p];
+                    0x24: w(cut ? 65535 : 32768).concat([0, 0]), 0x44: w(32768), 0x51: [1], 0x63: w(980), 0x8E: [125 + 6], 0x62: [Math.round(125 + 6 + Math.min(61.3, cut ? 0 : (rpm > 5000 ? 61.3 : lph() * 1.5)))], 0x43: w(air / (1.184 * 2.993 * rpm / 120) * 255) }[p];
                 return [0x41, p].concat(out || [0, 0]);
             }
         }

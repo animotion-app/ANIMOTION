@@ -2270,6 +2270,10 @@ class HudApp {
             ', connection ' + (r.conn + 1) + (this.clients[r.conn].ready ? (this.clients[r.conn].hostLayers ? '' : ' (kept: this cluster-render can\'t host)') : ' (sent once connected)'));
     }
 
+    /** The car sends its own crank torque: only once it has been something other than 0 (a field a car leaves empty reads 0 all
+     *  drive, as his X3 M's live consumption does). */
+    _ownTorque(d) { if (isNum(d.torque) && Math.abs(d.torque) > 1) this.tqOwn = true; return !!this.tqOwn && isNum(d.torque); }
+
     /** Boost, intake, fuel % and hybrid battery from the car's units (config.dme), over the read-only link. */
     _startDme() {
         const dme = this.config.dme;
@@ -2295,7 +2299,10 @@ class HudApp {
             // the live consumption, while our menu's Fuel page shows, the engine runs and the car itself says nothing
             const d = this.car.data(), onFuel = !!this.tripV && this.tripV.page === 'fuel' && now - this.tripV.at < 1500;
             const wantRate = !!rate && onFuel && isNum(d.rpm) && d.rpm > 300 && !this.trip.ownLive() && rate.due(now);
-            if (busy || d.demo || (!wantBoost && !wantIntake && !wantHv && !wantFuel && !wantRate)) return;
+            // the torque, while the power page shows and the car itself sends none (his X3 M: neither the crank torque nor the sport display)
+            const onSport = () => !!this.sportAt && Date.now() - this.sportAt < 700;
+            const wantTorque = !!rate && onSport() && isNum(d.rpm) && d.rpm > 300 && !this._ownTorque(d) && rate.torqueDue(now);
+            if (busy || d.demo || (!wantBoost && !wantIntake && !wantHv && !wantFuel && !wantRate && !wantTorque)) return;
             busy = true;
             (async () => {
                 if (wantFuel) {
@@ -2306,6 +2313,16 @@ class HudApp {
                         this.fuelObd = v; this.fuelObdAt = Date.now(); fuelMiss = 0;
                     } else if (++fuelMiss === 3) {
                         this.log.info('fuel level: the engine unit gives no OBD 2F (' + ((rd.raws[rd.key(FUEL_OBD)] || {}).why || '?') + '); litres / tank size, asked again every 5 min');
+                    }
+                }
+                if (wantTorque) {
+                    // several within this turn of the timer (400 ms), about seven a second: a bar that moves with the pedal
+                    for (let i = 0; i < 3 && onSport() && !rate.tqOff; i++) {
+                        const t = Date.now(), rpm = this.car.data().rpm;
+                        const nm = await rate.torque(rd, { rpm }, t);
+                        if (isNum(nm)) this.obdTq = { nm, at: Date.now() };
+                        const left = 135 - (Date.now() - t);
+                        if (i < 2 && left > 0) await new Promise((r) => setTimeout(r, left));
                     }
                 }
                 if (wantRate) {
@@ -3537,10 +3554,16 @@ class HudApp {
         } else if (page === 'sport') {
             // BMW's power page: the bars from the car's own sport display % (else the crank torque and app.json's peaks),
             // the values from the crank torque when the car sends it, else that % of the peaks
-            const e = this.config.engine || {}, d = this.car.data(), tp = this._raw('torquePct'), pp = this._raw('powerPct');
-            const tq = isNum(d.torque) ? Math.max(0, d.torque) : isNum(tp) ? tp / 100 * (e.torqueNm || 500) : null;
-            const pw = isNum(d.torque) && isNum(d.rpm) ? Math.max(0, d.torque) * d.rpm / 9549 : isNum(pp) ? pp / 100 * (e.powerKw || 285) : null;
-            st.sport = { tqP: isNum(tp) ? Math.round(tp) : null, pwP: isNum(pp) ? Math.round(pp) : null, tq: isNum(tq) ? Math.round(tq / 5) * 5 : null, pw: isNum(pw) ? Math.round(pw) : null, us: this.setting('units') === 'us' };
+            // (neither: worked out from the engine unit's own readings, fuelrate.js torque(); the bars against the engine's peaks)
+            this.sportAt = Date.now();
+            const e = this.mCar ? { torqueNm: 600, powerKw: 375 } : this.config.engine || {}, d = this.car.data(), tp = this._raw('torquePct'), pp = this._raw('powerPct');
+            const own = this._ownTorque(d), live = !own && this.obdTq && Date.now() - this.obdTq.at < 1500 ? this.obdTq.nm : null, nm = own ? Math.max(0, d.torque) : live;
+            const tq = isNum(nm) ? nm : isNum(tp) ? tp / 100 * (e.torqueNm || 500) : null;
+            const pw = isNum(nm) && isNum(d.rpm) ? nm * d.rpm / 9549 : isNum(pp) ? pp / 100 * (e.powerKw || 285) : null;
+            const top = this.sportTop || (this.sportTop = { nm: e.torqueNm || 500, kw: e.powerKw || 285 });
+            if (isNum(live)) { top.nm = Math.max(top.nm, live); if (isNum(pw)) top.kw = Math.max(top.kw, pw); }        // (more than its papers say: the bar's end moves out)
+            const tb = isNum(live) ? live / top.nm * 100 : tp, pb = isNum(live) && isNum(pw) ? pw / top.kw * 100 : pp;
+            st.sport = { tqP: isNum(tb) ? Math.round(tb) : null, pwP: isNum(pb) ? Math.round(pb) : null, tq: isNum(tq) ? Math.round(tq / 5) * 5 : null, pw: isNum(pw) ? Math.round(pw) : null, us: this.setting('units') === 'us' };
         } else if (page === 'oilboost') { st.oil = r0(this._raw('oil')); st.boost = isNum(this._raw('boost')) ? Math.round(this._raw('boost') * 50) / 50 : null; }
         else if (page === 'mode') st.setup = this._setup();
         else if ((page === 'trip' || page === 'fuel') && this.trip) {
