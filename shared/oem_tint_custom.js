@@ -79,6 +79,7 @@ function use(bytes, m, id, slot) {
     const OT = require('./oem_tint'), mask = m.edge ? padded : OT.ringEdge(padded), line = slot !== 'sport' && bytes.length === 2 * MW * MH;
     // a dash laid out as a customer's 118i (1.9.155): its needles' places are known, and the lines along its bottom
     const likeSpeed = OT.dialLike('speed', m.speed), likeRev = !power && OT.dialLike('rev', m.rev);
+    ['speed', 'rev'].forEach((k) => { if (!line && !(k === 'rev' && power) && OT.dialOwn(k, m[k])) OT.midLines(mask, k); });       // the lines under the speed and the gear
     if (likeSpeed && !line) OT.lowLines(mask, 'speed');
     if (likeRev && !line) OT.lowLines(mask, 'rev');
     return { id, name: modeName(slot), mask, likeSpeed, likeRev, line: line ? Buffer.from(bytes.slice(MW * MH)) : null,

@@ -185,7 +185,9 @@ function clockOf(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) 
 
 function pageGear(buf, st, accent) {
     const g = st.gear || {};
-    line(buf, 20, 240, 378, 240, 3, WHITE, [0.1, 0.9]);
+    // BMW's line under it: whole in the colour picked, as the one under the speed (the owner's photo, Dec 27 2026: "half white
+    // and a small colour"); with a fade alone BMW's lines are white, so white with the colour at its end
+    if (st.picked) line(buf, 20, 240, 378, 240, 3, accent); else line(buf, 20, 240, 378, 240, 3, WHITE, [0.1, 0.9]);
     line(buf, 338, 240, 378, 240, 5, accent);
     // P, R, N alone; automatic: D (or S) big and the gear it is in beside it, as the owner asked ("when im not in manual mode
     // it needs to say D", Dec 18 2026); manual: the gear big, M beside it

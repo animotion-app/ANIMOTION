@@ -3571,7 +3571,7 @@ class HudApp {
         // the menu's accent: the colour picked; with the M fade alone, its red
         const st0 = this._oemStyle();
         const c = isNum(h) && h >= 0 && h < 360 && hueRgb ? hueRgb(h) : st0 === 'mfade' ? this._presetAccent() : st0 === 'hue' && hueRgb ? hueRgb(this._hueSetting('oemFadeB', 285)) : [1, 1, 1];
-        const st = { accent: c.map((v) => Math.round(v * 255)), units: { temp: this._us('temp') ? 'F' : 'C', pressure: this._us('pressure') ? 'psi' : 'bar' } };
+        const st = { accent: c.map((v) => Math.round(v * 255)), picked: isNum(h) && h >= 0 && h < 360, units: { temp: this._us('temp') ? 'F' : 'C', pressure: this._us('pressure') ? 'psi' : 'bar' } };
         if (this.activeName === 'ms' || this.activeName === 'trk') { st.style = 'id8'; const tc = this._oemClColours(); st.tint = [tc[1] ? tc[0] : -1, tc[3] ? tc[2] : -1]; }   // (the OEM clusters' colours)
         if (page === 'media') {
             const m = this.media, e = this._mediaElapsed();

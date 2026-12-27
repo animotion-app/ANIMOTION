@@ -237,9 +237,22 @@ function needleLike(which, pts, f) {
  * [x from, x to, y at each end, half the height]. The speed limit sign and the check-control triangle stay clear, as before.
  */
 const LOW_LINES = { speed: [[585, 752, 633, 633, 8]], rev: [[1172, 1492, 633, 634, 8], [1492, 1522, 634, 648, 9], [1522, 1640, 648, 647, 9]] };
-function lowLines(mask, which) {
+function lowLines(mask, which) { return fillLines(mask, LOW_LINES[which]); }
+/**
+ * BMW's lines under the big speed and the gear letter on the owner's X3 M (1.9.156, his photo, Dec 27 2026): the standard mask
+ * and one from his photo coloured the one under the speed only part of the way, the rest white. Read off that photo and the
+ * ID7 theme's picture. For the standard mask, and a mask of a dash laid out as his (its numbers where the standard one's are).
+ */
+const MID_LINES = { speed: [[284, 706, 410, 410, 7]], rev: [[1284, 1640, 411, 411, 7]] };          // (not further left: BMW's map can reach there)
+function midLines(mask, which) { return fillLines(mask, MID_LINES[which]); }
+/** Is a dial (its numbers' path) laid out as the standard mask's, the owner's X3 M? */
+function dialOwn(which, pts) {
+    const L = which === 'speed' ? MK.SPEED : MK.REV;
+    return !!pts && pts.length === L.length && pts.every((q, i) => Math.hypot(q[1] - L[i][1], q[2] - L[i][2]) < 24);
+}
+function fillLines(mask, lines) {
     const w = MK.W;
-    LOW_LINES[which].forEach((q) => {
+    lines.forEach((q) => {
         for (let X = q[0]; X <= q[1]; X += 2) {
             const c = q[2] + (q[3] - q[2]) * (X - q[0]) / (q[1] - q[0]);
             for (let y = Math.round((c - q[4]) / 2); y * 2 + 1 <= c + q[4]; y++) {
@@ -345,7 +358,7 @@ function ringEdge(mask) {
 /** The mask's pixels, unpacked once. */
 let maskPx = null;
 function maskPixels() {
-    if (!maskPx) maskPx = ringEdge(require('zlib').inflateSync(Buffer.from(MK.MASK, 'base64')));
+    if (!maskPx) maskPx = ['speed', 'rev'].reduce(midLines, ringEdge(require('zlib').inflateSync(Buffer.from(MK.MASK, 'base64'))));
     return maskPx;
 }
 
@@ -545,4 +558,4 @@ class OemTint {
     }
 }
 
-module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, TINT_LINE_FS, TINT_STYLE_LINE_FS, LINE_FS, BAND_FS, fadeColours, needleAt, needleLike, dialLike, lowLines, POWER_ICON, numberBoxes, between, maskPixels, ringEdge, styleMapPixels };
+module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, TINT_LINE_FS, TINT_STYLE_LINE_FS, LINE_FS, BAND_FS, fadeColours, needleAt, needleLike, dialLike, dialOwn, lowLines, midLines, POWER_ICON, numberBoxes, between, maskPixels, ringEdge, styleMapPixels };
