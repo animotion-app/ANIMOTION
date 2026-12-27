@@ -2198,9 +2198,17 @@ class HudApp {
             ', connection ' + (r.conn + 1) + (this.clients[r.conn].ready ? (this.clients[r.conn].hostLayers ? '' : ' (kept: this cluster-render can\'t host)') : ' (sent once connected)'));
     }
 
-    /** The car sends its own crank torque: only once it has been something other than 0 (a field a car leaves empty reads 0 all
-     *  drive, as his X3 M's live consumption does). */
-    _ownTorque(d) { if (isNum(d.torque) && Math.abs(d.torque) > 1) this.tqOwn = true; return !!this.tqOwn && isNum(d.torque); }
+    /** The car sends its own crank torque: once five different readings over 5 Nm have come (1.9.163: one stray reading had been
+     *  enough for good, and the power page then stood at 0 on a car whose field is empty; not one engine reading in the
+     *  owner's log of Dec 27). A field a car leaves empty reads 0 all drive, as his X3 M's does; the demo's is made up. */
+    _ownTorque(d) {
+        if (d.demo || !isNum(d.torque)) return false;
+        if (d.torque > 5 && d.torque !== this.tqLast) {
+            this.tqLast = d.torque; this.tqSeen = (this.tqSeen || 0) + 1;
+            if (this.tqSeen === 5) this.log.info('power page: the car sends its own torque, now ' + Math.round(d.torque) + ' Nm');
+        }
+        return (this.tqSeen || 0) >= 5;
+    }
 
     /** Boost, intake, fuel % and hybrid battery from the car's units (config.dme), over the read-only link. */
     _startDme() {
@@ -2228,7 +2236,7 @@ class HudApp {
             const d = this.car.data(), onFuel = !!this.tripV && this.tripV.page === 'fuel' && now - this.tripV.at < 1500;
             const wantRate = !!rate && onFuel && isNum(d.rpm) && d.rpm > 300 && !this.trip.ownLive() && rate.due(now);
             // the torque, while the power page shows and the car itself sends none (his X3 M: neither the crank torque nor the sport display)
-            const onSport = () => !!this.sportAt && Date.now() - this.sportAt < 700;
+            const onSport = () => !!this.powerPageAt && Date.now() - this.powerPageAt < 700;
             const wantTorque = !!rate && onSport() && isNum(d.rpm) && d.rpm > 300 && !this._ownTorque(d) && rate.torqueDue(now);
             if (busy || d.demo || (!wantBoost && !wantIntake && !wantHv && !wantFuel && !wantRate && !wantTorque)) return;
             busy = true;
@@ -3406,7 +3414,7 @@ class HudApp {
             // BMW's power page: the bars from the car's own sport display % (else the crank torque and app.json's peaks),
             // the values from the crank torque when the car sends it, else that % of the peaks
             // (neither: worked out from the engine unit's own readings, fuelrate.js torque(); the bars against the engine's peaks)
-            this.sportAt = Date.now();
+            this.powerPageAt = Date.now();      // (not sportAt, the sport display's: a car that sends it was asked for its torque all drive, the page shut)
             const e = this.mCar ? { torqueNm: 600, powerKw: 375 } : this.config.engine || {}, d = this.car.data(), tp = this._raw('torquePct'), pp = this._raw('powerPct');
             const own = this._ownTorque(d), live = !own && this.obdTq && Date.now() - this.obdTq.at < 1500 ? this.obdTq.nm : null, nm = own ? Math.max(0, d.torque) : live;
             const tq = isNum(nm) ? nm : isNum(tp) ? tp / 100 * (e.torqueNm || 500) : null;

@@ -4,6 +4,11 @@ Newest first.
 
 ## Dec 27 2026
 
+- **ANIMOTION 1.9.163: the power page shows the engine's torque and power, not 0 (fix for 1.9.160).** Found in the owner's log of 1.9.159: 28 seconds on the power page while driving and not one reading asked of the engine unit.
+  - One stray torque reading was enough for the page to take the car as one that sends its own, for good; on a car whose field is empty it then stood at 0 lb-ft and 0 hp. It takes five different readings over 5 Nm now, and the demo's made-up ones never count (hud.js _ownTorque).
+  - On a car that sends BMW's sport display the engine unit was asked for its torque all drive, the page shut: the page's time stamp shared its name with the sport display's (powerPageAt now). Read only, but not needed.
+  - The log says which of the two the page uses.
+  - Bench: both faults shown on 1.9.160 first; a stray reading, a car with the sport display, one that sends its own torque and one that sends none, on the five ID7 profiles; the menu's eleven pages: 0 errors. Not on the car yet.
 - **ANIMOTION 1.9.160 (release to own-pack): three new pages in the right-hand menu, km/h right on Mario and the Game Boi themes, a steady speed number, BMW colour whole.** The owner, Dec 27, after his own drive on 1.9.159: "can we move the following only into own pack: the new menu items we added, the kmh fix, speed number flicker fix, all the colour mask fix". Only those, taken from testing (1.9.136 to 1.9.159) onto 1.9.132; the BMW clusters (ID8, ID8 Track, BMW M (ID7), M Hybrid), their opening and the media page's Arabic titles stay on testing.
   - **New pages in the right-hand menu** (BMW's own cluster with BMW colour on, stepped with BC; after the drive mode page, the power page last before the empty one):
     - **Trip:** BMW's trip computer: the total, "Values since" the reset, the distance and the average speed.
