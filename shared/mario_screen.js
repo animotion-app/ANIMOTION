@@ -216,7 +216,7 @@ function draw(cv, d, o) {
     // the speed: digits, unit, bars
     const spd = us ? kmh * 0.621371 : kmh, top = us ? 160 : 260;
     mario(cv, 'mario_speed', String(Math.round(spd)), SPEED[0], SPEED[1], 'center', '#ffffff', 1, true);
-    mario(cv, 'mario_label', us ? 'MPH' : 'KM-H', SPEED[0], SPEED[1] + cellH('mario_speed') + 12, 'center', SKY, 1, true);
+    mario(cv, 'mario_label', us ? 'MPH' : 'KM/H', SPEED[0], SPEED[1] + cellH('mario_speed') + 12, 'center', SKY, 1, true);
     bars(cv, SPEED[0] - 168, SPEED[1] + 160, 12, 28, 34, Math.min(1, spd / top), (s) => (s < 0.6 ? GREEN : s < 0.85 ? ORANGE : RED));
     mario(cv, 'mario_label', '0', SPEED[0] - 168, SPEED[1] + 204, 'left', '#ffffffaa');
     mario(cv, 'mario_label', String(top), SPEED[0] + 168, SPEED[1] + 204, 'right', '#ffffffaa');

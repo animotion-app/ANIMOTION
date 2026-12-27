@@ -8,7 +8,7 @@ Every glyph cell has one height; digits share one advance (tabular) so a changin
 """
 import base64, json, os, sys
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -21,10 +21,10 @@ FONTS = [
     ('hud', 'mario_speed', 105, DIGITS),
     ('hud', 'mario_speed_s', 64, DIGITS),
     ('hud', 'mario_gear', 30, DIGITS + 'PRNDSM-'),
-    ('hud', 'mario_label', 20, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
+    ('hud', 'mario_label', 20, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-/'),
     ('hudw', 'mario_gear', 70, DIGITS + 'PRND-'),
     ('hudw', 'mario_val', 26, DIGITS + ' -.'),
-    ('hudw', 'mario_label', 16, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'),
+    ('hudw', 'mario_label', 16, ' ' + DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-/'),
 ]
 
 def sheet_bank():
@@ -43,6 +43,12 @@ def sheet_bank():
         for ch, (_, idx, o) in zip(chars, items):
             mask = ndi.binary_dilation(lab[o] == idx, iterations=2)
             bank[ch] = np.clip((205 - sheet[o]) / 205, 0, 1) * mask
+    # the sheet has no slash (KM/H): a slanted bar as thick as the letters' strokes, drawn 4x and scaled down
+    h = max(b.shape[0] for b in bank.values())
+    w, t = int(h * 0.62), int(h * 0.27)
+    im = Image.new('L', (w * 4, h * 4), 0)
+    ImageDraw.Draw(im).polygon([((w - t) * 4, 0), (w * 4 - 1, 0), (t * 4, h * 4 - 1), (0, h * 4 - 1)], fill=255)
+    bank['/'] = np.asarray(im.resize((w, h), Image.LANCZOS)).astype(float) / 255
     return bank
 
 def bake(bank, cap, chars):
@@ -90,9 +96,10 @@ def bake(bank, cap, chars):
     return {'source': 'font-sheet.png (Super Mario)', 'size': cap, 'cellHeight': cell, 'baseline': cap, 'glyphs': glyphs,
             'width': W, 'height': H, 'alpha': base64.b64encode(atlas.tobytes()).decode('ascii')}
 
-bank = sheet_bank()
-for app, name, cap, chars in FONTS:
-    d = os.path.join(APPS, 'custom_allinone', app, 'fonts')      # hud/ the cluster's, hudw/ the HUD's
-    with open(os.path.join(d, name + '.json'), 'w') as f:
-        json.dump(bake(bank, cap, chars), f, separators=(',', ':'))
-    print(app, name, cap)
+if __name__ == '__main__':
+    bank = sheet_bank()
+    for app, name, cap, chars in FONTS:
+        d = os.path.join(APPS, 'custom_allinone', app, 'fonts')      # hud/ the cluster's, hudw/ the HUD's
+        with open(os.path.join(d, name + '.json'), 'w') as f:
+            json.dump(bake(bank, cap, chars), f, separators=(',', ':'))
+        print(app, name, cap)

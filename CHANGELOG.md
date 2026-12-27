@@ -2,6 +2,19 @@
 
 Newest first.
 
+## Dec 27 2026
+
+- **ANIMOTION 1.9.160 (release to own-pack): three new pages in the right-hand menu, km/h right on Mario and the Game Boi themes, a steady speed number, BMW colour whole.** The owner, Dec 27, after his own drive on 1.9.159: "can we move the following only into own pack: the new menu items we added, the kmh fix, speed number flicker fix, all the colour mask fix". Only those, taken from testing (1.9.136 to 1.9.159) onto 1.9.132; the BMW clusters (ID8, ID8 Track, BMW M (ID7), M Hybrid), their opening and the media page's Arabic titles stay on testing.
+  - **New pages in the right-hand menu** (BMW's own cluster with BMW colour on, stepped with BC; after the drive mode page, the power page last before the empty one):
+    - **Trip:** BMW's trip computer: the total, "Values since" the reset, the distance and the average speed.
+    - **Fuel:** the average and the live consumption, on an M car's bar or the standard dash's curve (setting oemFuel, Automatic). Where the car sends no live value, it is worked out from the engine unit's own fuel rate (shared/fuelrate.js, read only, only while the page shows).
+    - **Power:** the engine's torque and power now, from the car, else the engine unit.
+    - The values: shared/trip.js, from ResetLogic, ConsumptionHistory2 and KombiIF.statusBordcomputerAverage, all optional: a car without one shows "--" there and nothing else changes.
+  - **km/h:** with Units on km/h Mario showed the km/h figure over "MPH" and a dial numbered in mph; it has its own km/h dial now. The HUDs of Mario and the five Game Boi themes always showed mph; the end of KM/H was cut off on the Game Boi clusters. With mph nothing changes.
+  - **The speed number:** at a held speed it flicked between two numbers with every reading (every 21 ms). It turns back only 0.3 past the half (hud.js _steady), and the lead is left out while the speed is held; speeding up and slowing down it is as quick as before.
+  - **BMW colour:** the lines under the speed and the gear and along the bottom whole, the oil's symbol and the small gauges' thin outer lines too, the needles' clear strips no longer leaving white on them (X3 M: standard mask and masks from a photo). On a 118i's dash the outline and bottom lines whole and BMW's battery in the Power % dial clear of the gradient. No new photo needed.
+  - Bench: every theme on the cluster and the HUD, mph and km/h, Comfort and Sport Plus, beside 1.9.132; the menu's eleven pages; BMW colour on the X3 M's and the 118i's dash; the hybrids' themes; BMW's own HUD with the rev counter and Waze; on the five ID7 profiles: 0 errors (oldsoft draws no BMW colour, so no menu, as before). In the owner's X3 M: 1.9.159, where these came from.
+
 ## Dec 25 2026
 
 - **ANIMOTION 1.9.132: Themes, HUD layouts and Screens in pages to swipe through, with room for their names (testing).** The owner, Dec 25, a photo of the HUD page on 1.9.131: "everything is cramped and texts are not fitting we need to start adding swipe ... so when on all we can swipe to another page to see more designs".
