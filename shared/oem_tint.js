@@ -41,6 +41,7 @@ uniform vec4 u_n1a;
 uniform vec4 u_n1b;
 uniform vec4 u_n2a;
 uniform vec4 u_n2b;
+uniform vec4 u_ico;
 // the needle's keep-clear strip: square at its inner end (nothing kept clear behind it), so the number the needle rests
 // by keeps its colour (the owner's photos, Dec 18 2026: the 0 mph and the 1 of the revs stayed white at rest)
 float seg(vec2 p, vec4 s) {
@@ -62,7 +63,8 @@ void main() {
     float k = step(960.0, p.x);
     float clear = smoothstep(13.0, 24.0, seg(p, mix(u_nd1, u_nd2, k)));
     clear = max(clear, max(inBox(p, mix(u_n1a, u_n2a, k)), inBox(p, mix(u_n1b, u_n2b, k))));
-    m *= clear;
+    vec2 id = abs(p - u_ico.xy) - u_ico.zw;
+    m *= clear * smoothstep(2.0, 8.0, max(id.x, id.y));
     gl_FragColor = vec4(mix(vec3(1.0), u_tcol.rgb, m * u_tcol.a), 1.0);
 }
 `;
@@ -125,6 +127,7 @@ uniform vec4 u_nd2;
 uniform vec4 u_b0;
 uniform vec4 u_bm;
 uniform vec4 u_b1;
+uniform vec4 u_ico;
 float seg(vec2 p, vec4 s) {
     vec2 pa = p - s.xy, ba = s.zw - s.xy;
     float t = dot(pa, ba) / max(dot(ba, ba), 1.0);
@@ -135,6 +138,8 @@ void main() {
     vec2 p = v_uv * vec2(${W.toFixed(1)}, ${LH.toFixed(1)});
     vec4 sm = texture2D(u_smap, vec2(v_uv.x, v_uv.y * ${(LH / H).toFixed(6)}));
     float k = sm.r * smoothstep(13.0, 24.0, seg(p, u_nd1)) * smoothstep(13.0, 24.0, seg(p, u_nd2));
+    vec2 id = abs(p - u_ico.xy) - u_ico.zw;
+    k *= smoothstep(0.0, 26.0, length(max(id, 0.0)));
     vec3 band = mix(mix(u_b0.rgb, u_bm.rgb, smoothstep(0.3, 0.575, sm.g)), u_b1.rgb, smoothstep(0.575, 0.85, sm.g));
     gl_FragColor = vec4(band * k * 0.92, 1.0);
 }
@@ -176,6 +181,78 @@ function needleAt(pts, f, pivot) {
     return [x + nx * 26, y + ny * 26, x + nx * 120, y + ny * 120];      // from just past the number (1.9.108: was 20, round-ended)
 }
 const SPEED_MID = [600, 470], REV_MID = [1320, 470];
+/**
+ * The dash of a 118i (F40) customer, Dec 25 2026 (1.9.155; "only a few small sections of the lower outlines remain white"),
+ * and of others laid out as his: a speedo of eight numbers (0 to 260 km/h, 0 to 160 mph), a rev counter to 7. Its needles don't
+ * point from needleAt()'s pivots: the strip kept clear for them lay some 25 px off, a white piece in the outline. Read off his
+ * Sport photo, put on the panel by its 16 numbers (3 px): each number's tick, [x, y] where it meets the outline and the way it
+ * points. The needle points the same way and ends just inside the outline, so the outline keeps its colour whole. nums: where
+ * the numbers are, to know such a dash by (docs/phone/dashmask.js PRESETS); a dash that isn't one keeps needleAt().
+ */
+const LIKE = {
+    speed: { nums: [[390, 586], [286, 558], [204, 457], [160, 338], [249, 225], [368, 141], [527, 107], [699, 94]],
+        ticks: [[360, 645, -20, 10], [227, 597, -21, 6], [138, 475, -24, 2], [85, 335, -22, -2], [176, 195, -23, -3], [316, 96, -25, -9], [500, 59, -17, -7], [694, 41, -16, -14]] },
+    rev: { nums: [[1528, 597], [1646, 560], [1719, 451], [1768, 335], [1677, 217], [1545, 137], [1377, 102], [1199, 88]],
+        ticks: [[1558, 647, 16, 11], [1695, 598, 23, 4], [1778, 478, 23, 1], [1832, 344, 26, 0], [1740, 203, 26, 1], [1598, 101, 26, -8], [1411, 62, 15, -10], [1222, 40, 19, -17]] },
+};
+/** Is a dial (its numbers' path, [f, x, y]) laid out as that dash's? Every number within 24 px of its place. */
+function dialLike(which, pts) {
+    const L = LIKE[which];
+    return !!pts && pts.length === L.nums.length && pts.every((q, i) => Math.hypot(q[1] - L.nums[i][0], q[2] - L.nums[i][1]) < 24);
+}
+/** How far along a line of points [x, y] the place on it nearest to p is; and the point `at` along it. */
+function alongOf(R, p) {
+    let best = 1e9, at = 0, sum = 0;
+    for (let i = 1; i < R.length; i++) {
+        const a = R[i - 1], dx = R[i][0] - a[0], dy = R[i][1] - a[1], l = Math.hypot(dx, dy), t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (l * l)));
+        const d = Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
+        if (d < best) { best = d; at = sum + l * t; }
+        sum += l;
+    }
+    return at;
+}
+function pointAt(R, at) {
+    for (let i = 1; i < R.length; i++) {
+        const l = Math.hypot(R[i][0] - R[i - 1][0], R[i][1] - R[i - 1][1]);
+        if (at <= l || i === R.length - 1) { const t = Math.min(1, at / l); return [R[i - 1][0] + (R[i][0] - R[i - 1][0]) * t, R[i - 1][1] + (R[i][1] - R[i - 1][1]) * t]; }
+        at -= l;
+    }
+    return R[0];
+}
+/** The strip kept clear on such a dash for the needle at `f`: from past the numbers to just inside the outline. */
+function needleLike(which, pts, f) {
+    const i = between(pts, f), a = LIKE[which].ticks[i[0]], b = LIKE[which].ticks[i[1]], R = MASK_RINGS[which === 'speed' ? 0 : 1];
+    const t = Math.max(0, Math.min(1, (Math.max(0, Math.min(1, f)) - pts[i[0]][0]) / ((pts[i[1]][0] - pts[i[0]][0]) || 1)));
+    // along the outline from tick to tick, each tick's own few px off the ring's line eased between them
+    const sa = alongOf(R, a), sb = alongOf(R, b), pa = pointAt(R, sa), pb = pointAt(R, sb), p = pointAt(R, sa + (sb - sa) * t);
+    const x = p[0] + (a[0] - pa[0]) * (1 - t) + (b[0] - pb[0]) * t, y = p[1] + (a[1] - pa[1]) * (1 - t) + (b[1] - pb[1]) * t;
+    const la = Math.hypot(a[2], a[3]), lb = Math.hypot(b[2], b[3]);
+    let dx = a[2] / la * (1 - t) + b[2] / lb * t, dy = a[3] / la * (1 - t) + b[3] / lb * t;
+    const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    return [x - dx * 74, y - dy * 74, x - dx * 31, y - dy * 31];      // (the shader's strip reaches 13 to 24 px past its end)
+}
+/**
+ * The lines along the bottom of that dash, from the rings to the middle: BMW's own, always in the same place, so filled in on
+ * the car (the photo's mask had missed the right one, and leaves out the left one's tip with the warning lights under it).
+ * [x from, x to, y at each end, half the height]. The speed limit sign and the check-control triangle stay clear, as before.
+ */
+const LOW_LINES = { speed: [[585, 752, 633, 633, 8]], rev: [[1172, 1492, 633, 634, 8], [1492, 1522, 634, 648, 9], [1522, 1640, 648, 647, 9]] };
+function lowLines(mask, which) {
+    const w = MK.W;
+    LOW_LINES[which].forEach((q) => {
+        for (let X = q[0]; X <= q[1]; X += 2) {
+            const c = q[2] + (q[3] - q[2]) * (X - q[0]) / (q[1] - q[0]);
+            for (let y = Math.round((c - q[4]) / 2); y * 2 + 1 <= c + q[4]; y++) {
+                const Y = y * 2 + 1;
+                if (Math.hypot(X - 537, Y - 607) < 58 || Math.hypot(X - 1268, Y - 622) < 32) continue;
+                mask[y * w + (X >> 1)] = 255;
+            }
+        }
+    });
+    return mask;
+}
+/** BMW's battery in the Power % dial's band (that 118i in Comfort: "the colour gradient covers it"): [centre x, y, half width, height]. */
+const POWER_ICON = [1705, 538, 15, 12];
 const NO_BOX = [-9999, -9999, 1, 1];
 
 /**
@@ -287,6 +364,7 @@ class OemTint {
      * fade () => [hue at the dials' 0, hue at their top] (the Hue style), wanted () => bool (the theme off), values () => [speed, rpm, red, fuel, oil] 0..1,
      * custom () => the owner's own mask from their photo (oem_tint_custom.js: { mask, speed, rev }) or null, customVersion () => a number that changes with it,
      * fades () => a drive mode's own setup has a fade, aside () => hide the layers for now (oem_aside.js),
+     * hybrid () => a plug-in hybrid (its power meter has no battery mark),
      * hasLine () => one of the owner's masks has BMW's blue rings to draw over ({ line }) }
      */
     constructor(opts) {
@@ -426,17 +504,21 @@ class OemTint {
         // don't drive it (a strip kept clear at the revs' place would wander over its lines)
         // no needle kept clear in Hybrid and Electric (a mask with the blue rings): BMW's needle there is a white line that takes
         // the colour, and a strip would leave a gap of blue in the ring
-        const none = [-9999, -9999, -9999, -9998], n1 = cu && cu.line ? none : needleAt(cu ? cu.speed : MK.SPEED, v[0] || 0, SPEED_MID).map(Math.round);
-        const n2 = cu && !cu.rev ? none : needleAt(cu ? cu.rev : MK.REV, v[1] || 0, REV_MID).map(Math.round);
+        const none = [-9999, -9999, -9999, -9998], n1 = cu && cu.line ? none : (cu && cu.likeSpeed ? needleLike('speed', cu.speed, v[0] || 0) : needleAt(cu ? cu.speed : MK.SPEED, v[0] || 0, SPEED_MID)).map(Math.round);
+        const n2 = cu && !cu.rev ? none : (cu && cu.likeRev ? needleLike('rev', cu.rev, v[1] || 0) : needleAt(cu ? cu.rev : MK.REV, v[1] || 0, REV_MID)).map(Math.round);
         const b = this._boxes(cu), i1 = between(cu ? cu.speed : MK.SPEED, v[0] || 0), i2 = cu && !cu.rev ? null : between(cu ? cu.rev : MK.REV, v[1] || 0);
         const key = n1.join(',') + '|' + n2.join(',');
         if (!force && key === this.last) return;
         this.last = key;
         this.c.uniform(this.ref, 'u_nd1', n1, { type: 'vec4' });
         this.c.uniform(this.ref, 'u_nd2', n2, { type: 'vec4' });
-        const bk = i1[0] + ',' + (i2 ? i2[0] : -1) + ',' + this.boxVer;
+        // BMW's battery in a petrol or diesel car's Power % dial: no colour over it (a plug-in hybrid's meter has none there)
+        const ico = cu && !cu.rev && !cu.line && cu.likeSpeed && !(this.o.hybrid && this.o.hybrid()) ? POWER_ICON : NO_BOX;
+        const bk = i1[0] + ',' + (i2 ? i2[0] : -1) + ',' + this.boxVer + ',' + ico[0];
         if (force || bk !== this.lastBox) {
             this.lastBox = bk;
+            this.c.uniform(this.ref, 'u_ico', ico, { type: 'vec4' });
+            if (this.band) this.c.uniform(this.band, 'u_ico', ico, { type: 'vec4' });
             this.c.uniform(this.ref, 'u_n1a', b.speed[i1[0]], { type: 'vec4' });
             this.c.uniform(this.ref, 'u_n1b', b.speed[i1[1]], { type: 'vec4' });
             this.c.uniform(this.ref, 'u_n2a', i2 ? b.rev[i2[0]] : NO_BOX, { type: 'vec4' });
@@ -463,4 +545,4 @@ class OemTint {
     }
 }
 
-module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, TINT_LINE_FS, TINT_STYLE_LINE_FS, LINE_FS, BAND_FS, fadeColours, needleAt, numberBoxes, between, maskPixels, ringEdge, styleMapPixels };
+module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, TINT_LINE_FS, TINT_STYLE_LINE_FS, LINE_FS, BAND_FS, fadeColours, needleAt, needleLike, dialLike, lowLines, POWER_ICON, numberBoxes, between, maskPixels, ringEdge, styleMapPixels };

@@ -949,6 +949,7 @@ class HudApp {
             custom: () => this.tintCustom && this.tintCustom.get(maskSlot(this.driveMode, this.drivePhev)),
             customVersion: () => this.tintCustom ? this.tintCustom.version(maskSlot(this.driveMode, this.drivePhev)) : 0,
             hasLine: () => !!this.tintCustom && this.tintCustom.hasLine(),
+            hybrid: () => !!this.hybrid && this.hybrid.seen,
             // the M fade style alone (no colour picked) draws on BMW's white: 360
             hue: () => { const v = this._oemVal('oemTint'); return isNum(v) && v >= 0 ? v : this._oemStyle() !== 'plain' ? 360 : -1; },
             style: () => this._oemStyle(),

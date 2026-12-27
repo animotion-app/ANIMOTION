@@ -76,8 +76,12 @@ function padNumbers(mask, paths) {
 function use(bytes, m, id, slot) {
     const bare = Buffer.from(bytes.slice(0, MW * MH)), power = m.right === 'power', padded = m.pads ? bare : padNumbers(bare, [m.speed, power ? null : m.rev]);
     // the rings' outer edge, for a mask from a phone page before 1.9.127
-    const mask = m.edge ? padded : require('./oem_tint').ringEdge(padded);
-    return { id, name: modeName(slot), mask, line: slot !== 'sport' && bytes.length === 2 * MW * MH ? Buffer.from(bytes.slice(MW * MH)) : null,
+    const OT = require('./oem_tint'), mask = m.edge ? padded : OT.ringEdge(padded), line = slot !== 'sport' && bytes.length === 2 * MW * MH;
+    // a dash laid out as a customer's 118i (1.9.155): its needles' places are known, and the lines along its bottom
+    const likeSpeed = OT.dialLike('speed', m.speed), likeRev = !power && OT.dialLike('rev', m.rev);
+    if (likeSpeed && !line) OT.lowLines(mask, 'speed');
+    if (likeRev && !line) OT.lowLines(mask, 'rev');
+    return { id, name: modeName(slot), mask, likeSpeed, likeRev, line: line ? Buffer.from(bytes.slice(MW * MH)) : null,
         pad: PAD, speed: m.speed, rev: power ? null : m.rev, right: power ? 'power' : 'rev', speedTop: m.speedTop, revTop: m.revTop || 8, at: m.at || 0 };
 }
 const about = (m) => m.speed.length + ' speed numbers to ' + m.speedTop + (m.right === 'power' ? ', a power meter on the right)' : ', ' + m.rev.length + ' rev numbers to ' + m.revTop + 'k)');
