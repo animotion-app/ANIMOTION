@@ -57,7 +57,13 @@ class OemMenu {
         this.key = '';
         this.tick();
     }
+    /** The change between BMW's clusters (hud.js _reveal...): how far from the panel's middle the page's middle is, and the
+     *  page gone as the opening passes it; the next tick after the change puts it in its new place. */
+    fromMiddle() { return this.img ? Math.abs(this.ax + P.W / 2 - 960) : 0; }
+    veil() { if (this.img && !this.veiled) { this.veiled = true; this.c.set(this.img, { visible: false }); if (this.dotRef) this.c.set(this.dotRef, { visible: false }); this.dotAt = ''; } }
     tick() {
+        const held = !!(this.o.hold && this.o.hold());
+        if (held && this.c) return;
         if (!this.o.wanted()) { this._off(); return; }
         if (!this.c) {
             this.c = new ClusterRender(this.o.id + '_menu', this.o.socketPath);
@@ -70,7 +76,12 @@ class OemMenu {
         }
         if (!this.c.ready) return;
         const at = (this.o.at && this.o.at()) || [P.PANEL_X, P.PANEL_Y];
-        if (this.img && (at[0] !== this.ax || at[1] !== this.ay)) { this._off(); return; }     // another place (another theme): made again
+        // another place (another theme): moved there, hidden until its page is painted for it
+        if (this.img && (at[0] !== this.ax || at[1] !== this.ay)) {
+            if (!this.veiled) this.veil();
+            this.ax = at[0]; this.ay = at[1]; this.key = ''; this.dotAt = '';
+            this.c.set(this.img, { x: at[0], y: at[1] });
+        }
         if (!this.img) {
             this.ax = at[0]; this.ay = at[1];
             this.img = this.c.image({ target: 'panel', klass: 'overlay', z: 60, x: at[0], y: at[1], w: P.W, h: P.H, iw: P.W, ih: P.H });
@@ -91,6 +102,7 @@ class OemMenu {
             this.key = key;
             this._send(P.paint(this.page, st));
         }
+        if (this.veiled) { this.veiled = false; this.c.set(this.img, { visible: true }); }
         this._dot();
     }
     /** The page's pixels: only the box round what changed since the last (all of it the first time). */
@@ -136,7 +148,7 @@ class OemMenu {
     }
     _off() {
         if (this.c) { try { this.c.close(); } catch (e) { /* gone */ } this.log.info('bmw menu: off'); }
-        this.c = null; this.img = 0; this.dotRef = 0; this.prev = null; this.key = ''; this.dotAt = ''; this.hid = false;
+        this.c = null; this.img = 0; this.dotRef = 0; this.prev = null; this.key = ''; this.dotAt = ''; this.hid = false; this.veiled = false;
     }
 }
 

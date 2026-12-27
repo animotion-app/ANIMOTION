@@ -259,7 +259,8 @@ def stamp(plane, t, cap, x, y, face='orb', anchor='c'):
 
 # --- the live maps -------------------------------------------------------------------------------------------------------
 def band_map():
-    """where each band pixel is along its scale (0..1, the numbers' ticks, 0 at the band's foot), and which pixels are the band's"""
+    """which pixels are the band's (where each is along its scale the shader works out from its height, by the ticks: a map of
+    positions blended towards 0 at its edge and lit dots along the thin inner line, Dec 27 2026)"""
     # the band as it is drawn, its corners rounded alike (cut straight, the light broke up at the tips), a little wider: its
     # smooth edge is the picture's own (the shader), the map only has to cover it, in the black beside it
     surf = cairo.ImageSurface(cairo.FORMAT_A8, W, H); c = cairo.Context(surf)
@@ -267,9 +268,38 @@ def band_map():
     a, b = edge(BAND_I), edge(BAND_O); rounded(c, [a[0], a[1], a[2], b[2], b[1], b[0]]); c.fill(); surf.flush()
     m = np.frombuffer(surf.get_data(), np.uint8).reshape(H, surf.get_stride())[:, :W] > 0
     m = (m | m[:, ::-1]).astype(np.uint8)
-    hit = cv2.dilate(m, np.ones((3, 5), np.uint8)) > 0
-    pos = np.clip(np.interp(np.arange(H) + 0.5, TICK_Y[::-1], list(range(8, -1, -1))) / 8.0, 0, 1)
-    return np.repeat(pos[:, None], W, 1).astype(np.float32) * hit, hit
+    hit = cv2.dilate(m, np.ones((3, 3), np.uint8)) > 0
+    return hit.astype(np.float32), hit
+
+
+# where everything sits in the file (Dec 27 2026: 2.0 MB for the renderer, was 3.5: two of BMW's clusters must fit in its picture
+# memory together while one opens over the other; nothing is drawn smaller, only the empty room left out). shared/msdash.js
+# reads it with the same numbers
+PK = dict(y0=100, rows=1110, chroma=560, text=840, half=365,
+          left=(314.0, 128.0, 0.58, -84, 144), right=(306.0, 1773.0, -0.58, -40, 106), sets=(('kmh', 0, 'left'), ('mph', 288, 'left'), ('rev', 576, 'right'), ('pow', 788, 'right')),
+          unit=(('rpm', 1000, 840, 1444, 150), ('pwr', 1000, 880, 1444, 150), ('kmh', 1000, 920, 308, 80), ('mph', 1080, 920, 308, 80)), lab=((1160, 1440), (1312, 1660)), band=(1470, 1500, 110))
+
+
+def pack(a):
+    """the parts above (rows 0..1889) moved into the small file"""
+    out = np.zeros((PK['rows'], W), np.uint8); T = a[1320:1890]; lost = T.copy(); y0 = PK['y0']; tx = PK['text']
+    out[:560] = a[y0:660]; assert not a[:y0].any()
+    out[560:840] = a[660 + 50:990]
+    box = {'kmh': (0, 60, 340), 'mph': (340, 60, 340), 'rev': (680, 1440, 380), 'pow': (1060, 1440, 380)}        # in T: from x, panel x, w (panel y 60)
+    for name, ax, side in PK['sets']:
+        cy, cx, k, lo, wid = PK[side]; ox, px, w = box[name]
+        for y in range(100, 630):
+            v = cx + k * abs(y + 0.5 - cy); assert abs(v - round(v)) > 0.004, (name, y)
+            s = int(np.floor(v)) + lo - px + ox; lower = y >= PK['half']
+            c0, c1 = max(s, ox), min(s + wid, ox + w)
+            out[tx + y - 100 - (265 if lower else 0), ax + (wid if lower else 0) + c0 - s:ax + (wid if lower else 0) + c1 - s] = T[y - 60, c0:c1]; lost[y - 60, c0:c1] = 0
+    src = {'rpm': 'rev', 'pwr': 'pow', 'kmh': 'kmh', 'mph': 'mph'}
+    for name, ax, ay, x, w in PK['unit']:
+        ox, px, _ = box[src[name]]; out[ay:ay + 40, ax:ax + w] = T[0:40, ox + x - px:ox + x - px + w]; lost[0:40, ox + x - px:ox + x - px + w] = 0
+    for ax, ox in PK['lab']: out[tx:tx + 200, ax:ax + 150] = T[10:210, ox:ox + 150]; lost[10:210, ox:ox + 150] = 0      # panel x 1370.., y 410..
+    ax, x, w = PK['band']; out[tx:tx + 250, ax:ax + w] = a[990 + 50:990 + 300, x // 2:x // 2 + w]
+    assert lost.max() < 8, ('text outside its place', np.argwhere(lost >= 8)[:4], lost.max())
+    return out
 
 
 def main():
@@ -298,9 +328,10 @@ def main():
     setbox(1440, 220, 1370, 400, [('150', 20, 1489, 428, 'bmwl', 'c'), ('°C', 17, 1477, 468, LBL, 'c'), ('100', 20, 1439, 508, 'bmwl', 'c'), ('50', 20, 1396, 586, 'bmwl', 'c')])
     setbox(1660, 220, 1370, 400, [('100', 20, 1489, 428, 'bmwl', 'c'), ('%', 17, 1477, 468, LBL, 'c'), ('50', 20, 1439, 508, 'bmwl', 'c'), ('0', 20, 1396, 586, 'bmwl', 'c')])
     atl[1320:1890] = T
-    d = {'w': W, 'h': AT_H, 'z': base64.b64encode(zlib.compress(atl.tobytes(), 9)).decode('ascii'), 'fmt': 'r8'}
+    atl = pack(atl); AT = atl.shape[0]
+    d = {'w': W, 'h': AT, 'z': base64.b64encode(zlib.compress(atl.tobytes(), 9)).decode('ascii'), 'fmt': 'r8'}
     with open(os.path.join(HUD, 'art', 'ms-sky.json'), 'w') as f: json.dump(d, f, separators=(',', ':'))
-    print('art ms-sky %dx%d, %d KB' % (W, AT_H, len(d['z']) // 1024))
+    print('art ms-sky %dx%d, %d KB' % (W, AT, len(d['z']) // 1024))
     cv2.imwrite('/tmp/ms_atlas.png', atl)
     # the big speed and the gear letter
     spec = importlib.util.spec_from_file_location('mh', os.path.join(HERE, 'bake_mh_art.py')); mh = importlib.util.module_from_spec(spec); spec.loader.exec_module(mh)

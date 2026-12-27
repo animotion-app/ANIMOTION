@@ -212,7 +212,7 @@ def maps():
     def fill(p):
         def fn(c): path(c, p); c.fill()
         return fn
-    out['rev'] = np.where(mask(fill(BAND), (3, 3)), rpos[:, None], -1)
+    out['rev'] = np.where(mask(fill(BAND), (3, 3)) & (yy[:, None] >= 128), rpos[:, None], -1)            # (under the top line)
     r = np.where(mask(lambda c: speed_rail(c, 2.0)), spos[:, None], -1); r[(r >= 0) & (yy[:, None] < 122)] = 1; out['rail'] = r
     for k, G in GAUGES.items():
         (y0, y1), (tl, tr), (bl, br) = G['y'], *G['bar']
@@ -226,6 +226,21 @@ def maps():
 
 def enc(m):
     return np.where(m >= 0, 1 + np.round(np.clip(m, 0, 1) * 254), 0).astype(np.uint8)
+
+
+def pack(a):
+    """the parts laid out above (1925 rows) moved into the file the renderer gets (Dec 27 2026: 1425 rows, 2.6 MB, was 3.5: two of
+    BMW's clusters must fit in its picture memory together while one opens over the other; only empty room left out): rows 0..569
+    B's brightness from y 90; 570..854 its Cb | Cr; 855..1424: x 0..469 A's brightness over panel x 350..819; x 470.. rows
+    855..1139 A's Cb, Cr (235 each), the maps rev, rail, oil, fuelA, fuelB, the ticks; rows 1140..1414 the speed numbers"""
+    o = np.zeros((1425, W), np.uint8); assert not a[:90].any() and not a[990:1080, :820].any() and not (a[1080:1650, :350] > 20).any()
+    o[:570] = a[90:660]; o[570:855] = a[660 + 45:990]
+    o[855:1425, :470] = a[1080:1650, 350:820]
+    x = 470
+    for sx, w, row in ((820 + 175, 235, 990), (1230 + 175, 235, 990), (820, 255, 1320), (1075, 170, 1320), (1245, 90, 1320), (1335, 80, 1320), (1415, 90, 1320), (1640, 255, 990)):
+        o[855:1140, x:x + w] = a[row + 45:row + 330, sx:sx + w]; x += w
+    o[1140:1415, 470:1670] = a[1650:1925, :1200]
+    return o
 
 
 def main():
@@ -244,7 +259,8 @@ def main():
     M = maps(); x = 820
     for k in ('rev', 'rail', 'oil', 'fuelA', 'fuelB', 'plate'):
         a, b = MAPS[k]; w = (b - a) // 2
-        at[1320:1650, x:x + w] = CH.map_half(np.ascontiguousarray(enc(M[k][:, a:b])), w, 330); print('map', k, 'at x', x, 'w', w); x += w
+        at[1320:1650, x:x + w] = CH.map_half(np.ascontiguousarray(np.where(M[k][:, a:b] >= 0, 255, 0).astype(np.uint8)), w, 330); print('map', k, 'at x', x, 'w', w); x += w
+    # (these maps only say which pixels are lit: where each is along its scale the shader works out from its height, below)
     a, b = MAPS['rev']; at[990:1320, 1640:1640 + (b - a) // 2] = CH.map_half(np.ascontiguousarray(enc(M['ticks'][:, a:b])), (b - a) // 2, 330)
     # the speed numbers and unit, km/h and mph (panel x 400..699, y 90..639)
     for ox, labels, unit in ((0, KMH, 'km/h'), (300, MPH, 'mph')):
@@ -252,9 +268,10 @@ def main():
         for t, xx, (v, _, yy) in zip(labels[::-1], SPEED_R, V['speed']): MS.stamp(p, t, 23, xx - 400, yy - 90, 'orb', 'r')
         MS.stamp(p, unit, 18, V['units']['speed'][0] - 400, V['units']['speed'][1] - 90, LBL, 'c')
         at[1650:1925, ox * 2:ox * 2 + 300] = p[:275]; at[1650:1925, ox * 2 + 300:ox * 2 + 600] = p[275:]   # top half | bottom half
-    d = {'w': W, 'h': AT_H, 'z': base64.b64encode(zlib.compress(at.tobytes(), 9)).decode('ascii'), 'fmt': 'r8'}
+    at = pack(at)
+    d = {'w': W, 'h': at.shape[0], 'z': base64.b64encode(zlib.compress(at.tobytes(), 9)).decode('ascii'), 'fmt': 'r8'}
     with open(os.path.join(HUD, 'art', 'trk-sky.json'), 'w') as f: json.dump(d, f, separators=(',', ':'))
-    print('art trk-sky %dx%d, %d KB' % (W, AT_H, len(d['z']) // 1024))
+    print('art trk-sky %dx%d, %d KB' % (W, at.shape[0], len(d['z']) // 1024))
     cv2.imwrite('/tmp/trk_atlas.png', at)
     _m = importlib.util.spec_from_file_location('mh', os.path.join(HERE, 'bake_mh_art.py')); mh = importlib.util.module_from_spec(_m); _m.loader.exec_module(mh)
     D = '0123456789'

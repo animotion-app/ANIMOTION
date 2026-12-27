@@ -16,21 +16,26 @@ const ML = require('./mlights');
  * the plate, eased by hud.js), .z the redline /8000 (its 0..8 scale), .w the red mark; u_nv, u_hy, u_hz, u_ha as Wasteland's;
  * u_wzw the Waze window (declared here: the cut is this shader's, inside the plate).
  */
-const LW = 1920, LH = 660, AT_H = 1925;
+const LW = 1920, LH = 660, AT_H = 1425;
 // B's left plate, clockwise (tools/bake_trk_art.py L_PLATE): Waze fills it, cut to its edges here
 const PLATE = [[199.8, 161.5], [784.4, 161.5], [536, 580], [167, 580, 33], [60.2, 401.5]];
 const MAP_RECT = [60, 160, 726, 421];                    // the plate's bounds
 // Waze's arrow: 60 % down (its place in every theme) and midway between the plate's slanting sides at that height
-const MAP_ARROW = [351, 413];
+const MAP_ARROW = [351, 467];
+const f = (n) => (+n).toFixed(4);
 const SPEEDS = { us: [0, 20, 40, 60, 80, 100, 120, 160, 200], metric: [0, 30, 60, 90, 120, 150, 210, 270, 330] };
-// the maps (bake_trk_art.py MAPS): panel x from, atlas x at (half size, rows 1320..1649)
-const MAP = { rev: [1060, 820, 255], rail: [380, 1075, 170], oil: [1380, 1245, 90], fuelA: [340, 1335, 80], fuelB: [1520, 1415, 90], plate: [0, 1505, 410], ticks: [1060, 1640, 255] };
+// the maps (bake_trk_art.py MAPS, pack()): panel x from, atlas x at (half size, rows 855..1139 from y 90)
+const MAP = { rev: [1060, 940, 255], rail: [380, 1195, 170], oil: [1380, 1365, 90], fuelA: [340, 1455, 80], fuelB: [1520, 1535, 90], ticks: [1060, 1625, 255] };
+// each scale's heights on the panel: its 0 first, then every number (bake_trk_art.py: V rev, V speed), and the gauges' foot, top
+const REV_Y = [608, 551, 493, 436, 378, 320, 265, 210, 155], SPEED_Y = [603, 545, 487, 429, 371, 313, 259, 205, 150];
+const GAUGE_Y = { oil: [607.6, 431.0], fuelA: [598.3, 421.3], fuelB: [609.4, 432.6] };
+/** GLSL: 0..1 along a scale at p.y (a map of positions blended towards 0 at its edge and lit specks there, Dec 27 2026) */
+const along = (Y) => '((' + Y.slice(1).map((y, i) => 'clamp((' + f(Y[i]) + ' - p.y) / ' + f(Y[i] - y) + ', 0.0, 1.0)').join(' + ') + ') / ' + f(Y.length - 1) + ')';
 const SLANT = 0.58;                                        // the plate's right edge: x + 0.58 y is about constant along it
 const SWEEP = [250.0, 1210.0];                             // x + 0.58 y from the plate's left tip to the far corner of the left side
 
-const f = (n) => (+n).toFixed(4);
 // (each map read inside its own columns: the next one's or the picture's never blends in at its edge)
-const mp = (k, rows) => 'tx(vec2(' + f(MAP[k][1]) + ' + clamp((p.x - ' + f(MAP[k][0]) + ') * 0.5, 0.5, ' + f(MAP[k][2] - 0.5) + '), ' + f(rows || 1320) + ' + clamp(p.y * 0.5, 0.5, 329.5)))';
+const mp = (k) => 'tx(vec2(' + f(MAP[k][1]) + ' + clamp((p.x - ' + f(MAP[k][0]) + ') * 0.5, 0.5, ' + f(MAP[k][2] - 0.5) + '), ' + '810.0 + clamp(p.y * 0.5, 45.5, 329.5)))';
 
 const SKY_FS = [
     'precision highp float;',
@@ -40,24 +45,23 @@ const SKY_FS = [
     'float tx(vec2 q) { return texture2D(u_ctex, q / vec2(' + f(LW) + ', ' + f(AT_H) + ')).r; }',
     'vec3 ycc(float Y, float cb, float cr) { cb -= 0.502; cr -= 0.502; float ck = smoothstep(0.015, 0.09, Y); cb *= ck; cr *= ck; return clamp(vec3(Y + 1.402 * cr, Y - 0.344 * cb - 0.714 * cr, Y + 1.772 * cb), 0.0, 1.0); }',
     ML.HUE,
-    'float pos(float v) { return (v * 255.0 - 1.0) / 254.0; }',
     'void main() {',
     '    vec2 p = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
     '    float t = u_clock, st = clamp(u_cm.y, 0.0, 1.0);',
     // B everywhere
-    '    vec2 h = clamp(p * 0.5, vec2(0.5), vec2(959.5, 329.5));',
-    '    vec3 col = ycc(tx(clamp(p, vec2(0.5), vec2(1919.5, 659.5))), tx(vec2(h.x, 660.0 + h.y)), tx(vec2(960.0 + h.x, 660.0 + h.y)));',
+    '    vec2 h = clamp(p * 0.5, vec2(0.5, 45.5), vec2(959.5, 329.5));',
+    '    vec3 col = ycc(p.y < 90.0 ? 0.0 : tx(vec2(p.x, clamp(p.y - 90.0, 0.5, 569.5))), tx(vec2(h.x, 525.0 + h.y)), tx(vec2(960.0 + h.x, 525.0 + h.y)));',
     // the left side: A over x 0..819, swept away along the plate's slant as the plate opens (and back as it shuts)
     '    float sw = p.x + ' + f(SLANT) + ' * p.y, edge = mix(' + f(SWEEP[0] - 30) + ', ' + f(SWEEP[1] + 30) + ', st);',
     '    float showB = smoothstep(edge + 5.0, edge - 5.0, sw);',
     '    float moving = st * (1.0 - st) * 4.0;',
     '    if (p.x < 820.0) {',
-    '        vec2 ha = clamp(vec2(p.x, p.y) * 0.5, vec2(0.5), vec2(409.5, 329.5));',
-    '        vec3 ca = ycc(tx(vec2(clamp(p.x, 0.5, 819.5), 990.0 + clamp(p.y, 0.5, 659.5))), tx(vec2(820.0 + ha.x, 990.0 + ha.y)), tx(vec2(1230.0 + ha.x, 990.0 + ha.y)));',
+    '        vec2 ha = vec2(clamp(p.x * 0.5 - 175.0, 0.5, 234.5), 810.0 + clamp(p.y * 0.5, 45.5, 329.5));',
+    '        vec3 ca = p.x < 350.0 || p.y < 90.0 ? vec3(0.0) : ycc(tx(vec2(p.x - 350.0, 765.0 + min(p.y, 659.5))), tx(vec2(470.0 + ha.x, ha.y)), tx(vec2(705.0 + ha.x, ha.y)));',
     // the speed rail lit from 0 to the speed, a white mark at it (A)
     '        float rl = ' + mp('rail') + ';',
-    '        if (rl > 0.002 && p.x > 380.0 && p.x < 720.0) {',
-    '            float u = pos(rl), v = u_nv.x, lum = max(max(ca.r, ca.g), ca.b);',
+    '        if (rl > 0.5 && p.x > 380.0 && p.x < 720.0) {',
+    '            float u = ' + along(SPEED_Y) + ', v = u_nv.x, lum = max(max(ca.r, ca.g), ca.b);',
     '            float on = smoothstep(v + 0.004, v - 0.002, u) * step(0.001, v + u * 0.0);',
     // (his car, Dec 26: the lit rail didn't show; now the rail bright cyan-white to the speed with a soft glow round it)
     '            float ln = smoothstep(0.15, 0.5, lum) * smoothstep(604.0, 588.0, p.y);',
@@ -67,20 +71,20 @@ const SKY_FS = [
     // the speed numbers and unit: km/h or mph (A)
     '        if (p.x > 400.0 && p.x < 699.0 && p.y > 90.0 && p.y < 639.0) {',
     '            float lo = step(365.0, p.y);',                         // each set in two halves side by side
-    '            vec2 nq = vec2(p.x - 400.0 + lo * 300.0, 1650.0 + p.y - 90.0 - lo * 275.0);',
+    '            vec2 nq = vec2(470.0 + p.x - 400.0 + lo * 300.0, 1140.0 + p.y - 90.0 - lo * 275.0);',
     '            float n = mix(tx(nq + vec2(600.0, 0.0)), tx(nq), u_ha.y);',
     '            ca = mix(ca, vec3(0.93, 0.94, 0.95), n);',
     '        }',
     // A's fuel bar lit from its foot
     '        float fa = ' + mp('fuelA') + ';',
-    '        if (fa > 0.002 && p.x > 340.0 && p.x < 500.0) ca *= mix(0.60, 1.0, smoothstep(u_nv.w + 0.006, u_nv.w - 0.006, pos(fa)));',
+    '        if (fa > 0.5 && p.x > 340.0 && p.x < 500.0) ca *= mix(0.60, 1.0, smoothstep(u_nv.w + 0.006, u_nv.w - 0.006, ' + along(GAUGE_Y.fuelA) + '));',
     '        col = mix(ca, col, showB);',
     '        col += vec3(0.25, 0.85, 1.0) * exp(-abs(sw - edge) / 4.0) * moving * step(' + f(SWEEP[0] - 40) + ', sw) * 0.9;',
     '    }',
     // B's fuel bar (beside the oil's): only with the plate open, lit from its foot
     '    if (p.x > 1520.0 && p.x < 1720.0 && p.y > 400.0 && p.y < 640.0) {',
     '        float fb = ' + mp('fuelB') + ';',
-    '        if (fb > 0.002 && p.x < 1700.0) col *= mix(0.60, 1.0, smoothstep(u_nv.w + 0.006, u_nv.w - 0.006, pos(fb)));',
+    '        if (fb > 0.5 && p.x < 1700.0) col *= mix(0.60, 1.0, smoothstep(u_nv.w + 0.006, u_nv.w - 0.006, ' + along(GAUGE_Y.fuelB) + '));',
     // hidden with the plate shut: B's fuel bar and what lies right of the oil bar, never the oil bar itself (his car, Dec 26:
     // the oil bar's top was cut off by this box)
     '        float hide = max(step(0.002, fb), step(1556.0 - (p.y - 429.0) * 0.626, p.x));',
@@ -88,23 +92,23 @@ const SKY_FS = [
     '    }',
     // the oil bar (a plug-in hybrid: the battery), lit from its foot
     '    float ob = p.x > 1380.0 && p.x < 1560.0 ? ' + mp('oil') + ' : 0.0;',
-    '    if (ob > 0.002) {',
+    '    if (ob > 0.5) {',
     '        float oil = clamp((110.0 * u_nv.z - 10.0) / 100.0, 0.0, 1.0), lv = mix(oil, u_hy.w, u_hz.x);',
-    '        col *= mix(0.60, 1.0, smoothstep(lv + 0.006, lv - 0.006, pos(ob)));',
+    '        col *= mix(0.60, 1.0, smoothstep(lv + 0.006, lv - 0.006, ' + along(GAUGE_Y.oil) + '));',
     '    }',
     // the rev band: lit red to the revs, a white leading edge; its ticks yellow before the redline
     '    float top = max(u_ha.x, 1.0), rv = u_nv.y * top / 8.0, R8 = u_cm.z * 8.0;',
     '    if (p.x > 1060.0 && p.x < 1570.0) {',
     '        float bv = ' + mp('rev') + ';',
-    '        if (bv > 0.002) {',
-    '            float u = pos(bv);',
+    '        if (bv > 0.5) {',
+    '            float u = ' + along(REV_Y) + ';',
     '            float lit = smoothstep(rv + 0.004, rv - 0.002, u) * step(0.003, rv);',
     '            vec3 lc = mix(vec3(1.0, 0.10, 0.18), vec3(1.0, 0.22, 0.16), step(R8 / 8.0, u));',
     '            float cov = smoothstep(0.03, 0.16, max(max(col.r, col.g), col.b));',   // the picture's own smooth edge (the map is half size)
     '            col = mix(col, lc * (0.72 + 0.4 * u), lit * 0.9 * cov);',
     '            col += vec3(1.0, 0.75, 0.75) * exp(-abs(u - rv) * 170.0) * step(0.003, rv) * 0.8 * cov;',
     '        }',
-    '        float tk = ' + mp('ticks', 990) + ';',
+    '        float tk = ' + mp('ticks') + ';',
     '        if (tk > 0.5) {',
     '            float ry = 8.0 - (p.y - 155.0) / 56.6;',               // the rev scale at this height (BMW's: 56.6 px a thousand)
     '            float yel = step(R8 - 0.75, ry) * step(ry, R8 - 0.01) * step(0.5, R8);',

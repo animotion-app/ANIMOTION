@@ -596,7 +596,10 @@ const renderServer = net.createServer((sock) => {
                 if (CAR && CAR.noStatus) return;           // older cluster-render: no answer
                 const conns = new Set(Array.from(layers.values()).map((l) => l.conn)).size;
                 const assets = layers.size - layerCount();
-                writeEv(sock, { ev: 'status', text: 'bench: ' + layerCount() + ' layers' + (assets ? ' and ' + assets + ' asset' + (assets > 1 ? 's' : '') : '') + ' on ' + conns + ' connection(s), layer cap ' + (layerCap || 'off') + ', ' + overCap() + ' over it, pixel memory ' + mib(pixelBytes()) + ' of ' + (PIXEL_BYTES ? mib(PIXEL_BYTES) : 'unlimited') + (hudLists === null ? '' : '\nslot 0x200 status 1: 0x0 class 0 map 0\nslot 0x202 status ' + (listOpen ? 2 : 1) + ': 0x1000351 class 512 map ' + (listOpen ? 1 : 0) + '\nslot 0x322 status ' + (hudLists ? 1 : 0) + ': 0x0 class 0 map 0\nslot 0x372 status 0: 0x0 class 0 map 0') });
+                // each picture as the car's status lists it: written once its bytes have gone through at the car's upload limit (3.5 MB/s)
+                const arts = CAR ? Array.from(layers.values()).filter((l) => l.kind === 'asset').map((l) => { const kb = Math.round(l.w * l.h * l.bpp / 1024), up = l.gotFrame && Date.now() - l.madeAt > kb / 3.5;
+                    return '\nasset ' + l.ref + ' ' + l.format + ' ' + l.w + 'x' + l.h + ' of ' + l.app + ' on ' + l.target + ': ' + (up ? 1 : 0) + ' writes, ' + (up ? kb : 0) + ' KB, 0 failed'; }).join('') : '';
+                writeEv(sock, { ev: 'status', text: 'bench: ' + layerCount() + ' layers' + (assets ? ' and ' + assets + ' asset' + (assets > 1 ? 's' : '') : '') + ' on ' + conns + ' connection(s), layer cap ' + (layerCap || 'off') + ', ' + overCap() + ' over it, pixel memory ' + mib(pixelBytes()) + ' of ' + (PIXEL_BYTES ? mib(PIXEL_BYTES) : 'unlimited') + (hudLists === null ? '' : '\nslot 0x200 status 1: 0x0 class 0 map 0\nslot 0x202 status ' + (listOpen ? 2 : 1) + ': 0x1000351 class 512 map ' + (listOpen ? 1 : 0) + '\nslot 0x322 status ' + (hudLists ? 1 : 0) + ': 0x0 class 0 map 0\nslot 0x372 status 0: 0x0 class 0 map 0') + arts });
                 return;
             case 'host': {
                 // PROTOCOL.md "Hosting from layers": only "into" (no scene files on the bench), the map only

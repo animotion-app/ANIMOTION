@@ -16,22 +16,25 @@ const ML = require('./mlights');
  * u_hz (.x a plug-in hybrid), u_ha (.x the rev scale's top in thousands, .y 1 km/h / 0 mph); u_wzw the Waze window (hud.js
  * mapWin, animated from the middle), declared here so hud.js leaves the cut to this shader.
  */
-const LW = 1920, LH = 660, AT_H = 1890;
+const LW = 1920, LH = 660, AT_H = 1110;
 const READY = 0.25;                                       // the power meter's READY: the rev scale's 2 (bake_ms_art.py)
 // the centre plate, clockwise [x, y, corner radius] (BMW's, as tools/bake_ms_art.py M_PLATE): Waze fills it, cut to its edges here
 const PLATE = [[713, 147.6], [1353.1, 147.6], [1146, 561.1], [632.2, 561.1, 32], [569, 435.1]];
 const MAP_RECT = [568, 146, 786, 416];                    // the plate's bounds
 // Waze's arrow: 60 % down (its place in every theme) and midway between the plate's slanting sides at that height
-const MAP_ARROW = [910, 395];
+const MAP_ARROW = [889, 448];
 const RAIL_X = (y) => '(1639.1 + 0.533 * (' + y + ' - 140.0))';      // the rev rail's inside edge (bake_ms_art.py RAIL_I)
 const SPEEDS = { us: [0, 20, 40, 60, 80, 100, 120, 160, 200], metric: [0, 30, 60, 90, 120, 150, 210, 270, 330] };
-// the number sets in the atlas (rows 1320..): [atlas x, panel x, panel y, w, h]
-const SETS = { kmh: [0, 60, 60, 340, 570], mph: [340, 60, 60, 340, 570], rev: [680, 1440, 60, 380, 570], pow: [1060, 1440, 60, 380, 570],
-    oil: [1440, 1370, 400, 220, 220], bat: [1660, 1370, 400, 220, 220] };
-
+// the file's own layout (tools/bake_ms_art.py PK): the picture from y 100 (rows 0..559), its colours at half size (560..839), the
+// texts: numbers in strips that lean along with the rails, cut in two at y 365; the unit words; the small gauges' labels; the
+// band's map (the right one; the left its mirror)
+const LEAN = { left: [314.0, 128.0, 0.58, -84, 144], right: [306.0, 1773.0, -0.58, -40, 106] };
 const f = (n) => (+n).toFixed(4);
-const inBox = (s) => 'p.x > ' + f(s[1]) + ' && p.x < ' + f(s[1] + s[3]) + ' && p.y > ' + f(s[2]) + ' && p.y < ' + f(s[2] + s[4]);
-const nTx = (s) => 'tx(vec2(p.x - ' + f(s[1] - s[0]) + ', p.y - ' + f(s[2] - 1320) + '))';
+const TICK_Y = [592, 543.5, 485.5, 426.5, 366.5, 307, 250.5, 193.5, 137];        // the scale's 0 (the band's foot), its ticks 1..8 (bake_ms_art.py)
+/** GLSL: a number set's alpha at p. side: which strip; ax: its atlas x */
+const strip = (side, ax) => { const L = LEAN[side]; return 'strip(p, floor(' + f(L[1]) + ' + ' + f(L[2]) + ' * abs(p.y - ' + f(L[0]) + ')) + ' + f(L[3]) + ', ' + f(L[4]) + ', ' + f(ax) + ')'; };
+/** GLSL: a plain box's alpha at p: panel x, y, w, h; atlas x, y */
+const box = (x, y, w, h, ax, ay) => '(p.x > ' + f(x) + ' && p.x < ' + f(x + w) + ' && p.y > ' + f(y) + ' && p.y < ' + f(y + h) + ' ? tx(p - vec2(' + f(x - ax) + ', ' + f(y - ay) + ')) : 0.0)';
 
 const SKY_FS = [
     'precision highp float;',
@@ -39,13 +42,14 @@ const SKY_FS = [
     'uniform vec4 u_wzw;', 'uniform vec4 u_wzc;',
     'varying vec2 v_uv;',
     'float tx(vec2 q) { return texture2D(u_ctex, q / vec2(' + f(LW) + ', ' + f(AT_H) + ')).r; }',
+    'float strip(vec2 p, float x0, float w, float ax) { float u = p.x - x0, lo = step(365.0, p.y); if (u < 0.0 || u > w || p.y < 100.0 || p.y > 630.0) return 0.0; return tx(vec2(ax + u + lo * w, 740.0 + p.y - lo * 265.0)); }',
     ML.HUE,
     'void main() {',
     '    vec2 p = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
     '    float t = u_clock;',
     // the picture (Y full size, Cb Cr at half)
-    '    vec2 h = clamp(p * 0.5, vec2(0.5), vec2(959.5, 329.5));',
-    '    float Y = tx(clamp(p, vec2(0.5), vec2(1919.5, 659.5))), cb = tx(vec2(h.x, 660.0 + h.y)) - 0.502, cr = tx(vec2(960.0 + h.x, 660.0 + h.y)) - 0.502;',
+    '    vec2 h = clamp(p * 0.5, vec2(0.5, 50.5), vec2(959.5, 329.5));',
+    '    float Y = p.y < 100.0 ? 0.0 : tx(vec2(p.x, clamp(p.y - 100.0, 0.5, 559.5))), cb = tx(vec2(h.x, 510.0 + h.y)) - 0.502, cr = tx(vec2(960.0 + h.x, 510.0 + h.y)) - 0.502;',
     '    float ck = smoothstep(0.015, 0.09, Y); cb *= ck; cr *= ck;',  // (near-black kept neutral: the half-size colour doesn't tint the black beside a coloured edge)
     '    vec3 col = clamp(vec3(Y + 1.402 * cr, Y - 0.344 * cb - 0.714 * cr, Y + 1.772 * cb), 0.0, 1.0);',
     // the state: the revs on BMW's 0..8 scale, its red mark; a plug-in hybrid with the engine off shows the power meter
@@ -54,16 +58,18 @@ const SKY_FS = [
     '    float pw = ' + f(READY) + ' + ' + f(1 - READY) + ' * u_hy.y - ' + f(READY) + ' * u_hy.z;',
     '    vec3 BLUE = vec3(0.12, 0.58, 1.0), RED = vec3(1.0, 0.10, 0.26), HOT = vec3(1.0, 0.86, 0.30);',
     // the bands: lit to the value, a white leading edge (the right one from READY as the power meter)
-    '    float bv = tx(vec2(h.x, 990.0 + h.y));',
-    '    if (bv > 0.002) {',
-    '        float u = (bv * 255.0 - 1.0) / 254.0, right = step(960.0, p.x);',
+    '    float bx = (abs(p.x - 960.0) + 960.0 - 1500.0) * 0.5, bv = bx > 0.0 && bx < 110.0 && p.y > 100.0 && p.y < 600.0 ? tx(vec2(1470.0 + clamp(bx, 0.5, 109.5), 840.0 + clamp((p.y - 100.0) * 0.5, 0.5, 249.5))) : 0.0;',
+    '    if (bv > 0.5) {',
+    '        float u = (' + TICK_Y.slice(1).map((y, i) => 'clamp((' + f(TICK_Y[i]) + ' - p.y) / ' + f(TICK_Y[i] - y) + ', 0.0, 1.0)').join(' + ') + ') / 8.0, right = step(960.0, p.x);',
     '        float val = mix(u_nv.x, mix(rv, pw, ev), right), org = right * ev * ' + f(READY) + ';',
     '        float lo = min(org, val), hi = max(org, val);',
     '        float lit = smoothstep(lo - 0.004, lo + 0.002, u) * smoothstep(hi + 0.004, hi - 0.002, u) * step(0.003, hi - lo + 0.003 * (1.0 - ev));',
     '        vec3 lc = mix(BLUE, mix(RED, mix(vec3(0.20, 0.62, 1.0), vec3(0.25, 0.95, 1.0), step(u, ' + f(READY) + ')), ev), right);',   // the power meter: driving blue, charging cyan
     '        lc = mix(lc, vec3(1.0, 0.16, 0.12), right * (1.0 - ev) * step(red, u));',
-    '        float cov = smoothstep(0.015, 0.12, Y);',   // the picture's own smooth edge (the map is half size)
-    '        col = mix(col, lc * (0.70 + 0.45 * u), lit * 0.92 * cov);',
+    // the picture's own smooth edge, against the unlit band's brightness at this height (it darkens towards the foot, where one
+    // threshold for all of it left the lit band a third as strong: his car, Dec 27 2026, "the colour is faint")
+    '        float dn = clamp((p.y - 107.0) / 487.0, 0.0, 1.0), cov = smoothstep(0.15, 0.85, Y / mix(mix(0.122, 0.046, dn), mix(0.203, 0.085, dn), right));',
+    '        col = mix(col, lc * mix(0.95 + 0.15 * u, 0.70 + 0.45 * u, right), lit * mix(1.0, 0.92, right) * cov);',
     '        float edge = exp(-abs(u - val) * 160.0) * step(0.004, abs(val - org) + (1.0 - ev));',
     '        col += mix(lc, vec3(1.0), 0.6) * edge * 0.75 * step(0.003, val + ev) * cov;',
     '    }',
@@ -96,18 +102,18 @@ const SKY_FS = [
     '    }',
     // the numbers: km/h or mph; the revs, or the power meter's words (fading between them); the oil's labels or the battery's
     '    float met = u_ha.y;',
-    '    if (' + inBox(SETS.kmh) + ') {',
-    '        float n = mix(' + nTx(SETS.mph) + ', ' + nTx(SETS.kmh) + ', met);',
+    '    if (p.x < 420.0 && p.y > 60.0) {',
+    '        float n = mix(' + strip('left', 288) + ' + ' + box(308, 60, 80, 40, 1080, 920) + ', ' + strip('left', 0) + ' + ' + box(308, 60, 80, 40, 1000, 920) + ', met);',
     '        col = mix(col, mix(vec3(0.46, 0.80, 0.96), vec3(0.62, 0.64, 0.66), step(p.y, 100.0)), n);',
     '    }',
-    '    if (' + inBox(SETS.rev) + ') {',
-    '        float nr = ' + nTx(SETS.rev) + ', np = ' + nTx(SETS.pow) + ';',
+    '    if (p.x > 1440.0 && p.y > 60.0) {',
+    '        float nr = ' + strip('right', 576) + ' + ' + box(1444, 60, 150, 40, 1000, 840) + ', np = ' + strip('right', 788) + ' + ' + box(1444, 60, 150, 40, 1000, 880) + ';',
     '        vec3 rc = mix(vec3(0.99, 0.77, 0.78), vec3(0.78, 0.59, 0.60), clamp((p.y - 127.0) / 455.0, 0.0, 1.0));',   // BMW's: every number pink, dimmer towards the foot
     '        col = mix(col, rc, nr * (1.0 - ev));',
     '        col = mix(col, mix(vec3(0.62, 0.84, 1.0), vec3(0.92, 0.94, 0.96), step(p.y, 470.0) * step(400.0, p.y)), np * ev);',
     '    }',
-    '    if (' + inBox(SETS.oil) + ') {',
-    '        float n = mix(' + nTx(SETS.oil) + ', ' + nTx(SETS.bat) + ', u_hz.x);',
+    '    if (p.x > 1370.0 && p.x < 1520.0 && p.y > 410.0 && p.y < 610.0) {',
+    '        float n = mix(' + box(1370, 410, 150, 200, 1160, 840) + ', ' + box(1370, 410, 150, 200, 1312, 840) + ', u_hz.x);',
     '        col = mix(col, vec3(0.93, 0.93, 0.94), n);',
     '    }',
 ].concat(
@@ -125,4 +131,4 @@ const SKY_FS = [
     '}',
 ])).join('\n');
 
-module.exports = { mssky: SKY_FS, SPEEDS, layout: { LW, LH, AT_H, MAP_RECT, MAP_ARROW, READY, SETS } };
+module.exports = { mssky: SKY_FS, SPEEDS, layout: { LW, LH, AT_H, MAP_RECT, MAP_ARROW, READY } };

@@ -4,6 +4,15 @@ Newest first.
 
 ## Dec 27 2026
 
+### ANIMOTION 1.9.151: BMW's change between ID8, ID8 Track and ID7; Waze at its own size again
+- Changing between ID8, ID8 Track and BMW M (ID7), by a pick, BC or the drive mode, is now BMW's own (the owner's video of an M car): the new cluster opens from the middle out to both sides in 0.3 s, the last one staying put outside it. The last one stays up and live while the new one's picture loads (about a second), so there is no ring, black or gap between them. Waze's window opens in its new place after it. "Opening animation" off: a plain change, as before; other themes change as before. M Hybrid's picture is too big to be held with another: it changes under the curtain.
+- ID8's and ID8 Track's pictures are packed tighter (3.5 MB each before, 2.0 and 2.6 now; pixel for pixel the same on the bench), so two fit in the renderer's memory together and each loads sooner. A car whose renderer refuses the second picture changes under the curtain from then on.
+- Waze in ID8 and ID8 Track is drawn at its own size again (1.9.149 drew it 1.45 times bigger), its arrow still midway between the plate's sides.
+- The lit bands, the speed rail and the gauges keep to their own edges: tiny lit dots showed along ID8's thin inner line and at ID8 Track's top line.
+- The speed number holds still at a constant speed, in every theme and on the HUD: between two numbers it flicked with each reading, 21 ms apart (the owner's video at 30 to 31 mph). It goes on as quickly as before and only turns back 0.3 past the half (hud.js _steady); the lead on the readings rests while the speed holds.
+- ID8's speed band is lit bright blue all the way down: the darker foot of the unlit band had left the light a third as strong there, where 20 to 60 mph is.
+- Benched: the change between ID8 and ID8 Track on strong, older, weak, weakest, oldsoft; ID7 and ID8 on weak, strong; four picks within two seconds; to Luffy, BMW's own and back; M Hybrid.
+
 ### ANIMOTION 1.9.150: live mpg worked out from the engine unit
 - The Fuel page's live figure stayed at -- on the owner's X3 M: the car sends every field of BMW's live consumption signal empty, all drive. Where the car sends none, it is now worked out from the engine unit's standard OBD readings (shared/fuelrate.js): its fuel rate (5E or 9D), else its air flow and measured mixture (10 or 66, with 34, 24 or 44), else on an M car its cylinder fill (43). A car that sends its own figure keeps it.
 - Read only, through the kit's read-only link; asked once a second, only while the Fuel page shows and the engine runs. The engine unit's list of readings goes in the log once, and a line with the raw values every 20 s.
