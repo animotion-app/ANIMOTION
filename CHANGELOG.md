@@ -4,7 +4,7 @@ Newest first.
 
 ## Dec 27 2026
 
-- **ANIMOTION 1.9.164: the power page shows the engine's torque and power, not 0 (testing; own-pack gets it as 1.9.163).** Found in the owner's log of 1.9.159: 28 seconds on the power page while driving and not one reading asked of the engine unit.
+- **ANIMOTION 1.9.164: the power page shows the engine's torque and power, not 0 (testing; on own-pack since Dec 27 as 1.9.163, with the media page's Arabic titles of 1.9.149).** Found in the owner's log of 1.9.159: 28 seconds on the power page while driving and not one reading asked of the engine unit.
   - One stray torque reading was enough for the page to take the car as one that sends its own, for good; on a car whose field is empty it then stood at 0 lb-ft and 0 hp. It takes five different readings over 5 Nm now, and the demo's made-up ones never count (hud.js _ownTorque).
   - On a car that sends BMW's sport display the engine unit was asked for its torque all drive, the page shut: the page's time stamp shared its name with the sport display's (powerPageAt now). Read only, but not needed.
   - The log says which of the two the page uses.
