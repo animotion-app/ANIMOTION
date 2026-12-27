@@ -26,6 +26,12 @@
  *                               match (read only). The cron keeps one a day in report:latest and emails ALERT_EMAIL
  *                               (with RESEND_API_KEY + MAIL_FROM) when something doesn't match. VAT_RATE (e.g. "20")
  *                               adds a net-of-VAT figure; REPORT_HOUR (UTC, default 7) sets when the daily one runs.
+ *   POST /v1/review             { order, email, stars, text, name, car, agree: true } from the website's /review page: kept as
+ *                               "waiting" when that order is real and its code is on a car (one review per order; sending
+ *                               again replaces it). The email only finds the order: it isn't kept with the review.
+ *   GET  /v1/reviews            the reviews the owner has let through: { reviews: [{ stars, text, name, car, at }] }
+ *   GET  /admin/reviews         Bearer ADMIN_KEY; every review with its order number and state
+ *   POST /admin/review          Bearer ADMIN_KEY; { id, state: 'shown' | 'hidden' | 'waiting' | 'deleted' }
  *   POST /v1/lyrics             { licence, sig, track, artist, duration } -> { lrc, copyright, pixel, script, length, source }
  *                               | { error: 'off' | 'none' | ... }: timed lyrics from Musixmatch for an activated car (the
  *                               licence is checked here: signature, app, code not switched off). The API key stays here.
@@ -554,6 +560,62 @@ async function sendMail(env, to, code, orderName) {
     });
 }
 
+/* ---------- buyers' reviews (the website, Dec 27 2026) ----------
+ * review:<order id> = { id, orderName, stars, text, name, car, at, state }. reviews:shown = what the website shows, one key, so a
+ * visit costs one read. UK law (Digital Markets, Competition and Consumers Act 2024): real buyers only, and a poor review is
+ * not left out for being poor: hide one only for abuse, personal details, or not being about ANIMOTION. */
+const REVIEW_STATES = ['waiting', 'shown', 'hidden', 'deleted'];
+const cors = (r) => { r.headers.set('access-control-allow-origin', '*'); r.headers.set('access-control-allow-headers', 'content-type'); r.headers.set('access-control-allow-methods', 'GET, POST, OPTIONS'); r.headers.set('access-control-max-age', '86400'); return r; };
+/** One line of plain text: no control characters, single spaces. */
+const line = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+/** The order's code from its number and checkout email, or null. */
+async function orderCode(env, order, email) {
+    const name = String(order || '').replace(/[#\s]/g, '').slice(0, 50), mail = String(email || '').toLowerCase().trim();
+    const id = name && mail && await env.LICENCES.get('ordername:' + name);
+    const code = id && await env.LICENCES.get('order:' + id);
+    const rec = code && await getCode(env, code);
+    return rec && rec.email === mail ? rec : null;
+}
+/** Puts one review in or out of what the website shows. */
+async function showReview(env, r) {
+    const list = ((await env.LICENCES.get('reviews:shown', 'json')) || []).filter((x) => x.id !== r.id);
+    if (r.state === 'shown') list.push({ id: r.id, stars: r.stars, text: r.text, name: r.name, car: r.car, at: r.at });
+    list.sort((a, b) => (a.at < b.at ? 1 : -1));
+    await env.LICENCES.put('reviews:shown', JSON.stringify(list));
+}
+async function review(req, env, ctx) {
+    if (await limited(env, req, 'review', 10)) return json({ error: 'Too many tries. Wait 10 minutes.' }, 429);
+    let b;
+    try { b = await req.json(); } catch (e) { return json({ error: 'Bad request' }, 400); }
+    const stars = Number(b && b.stars), text = line(b && b.text, 1000), name = line(b && b.name, 40), car = line(b && b.car, 60);
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5) return json({ error: 'Choose from 1 to 5 stars.' }, 400);
+    if (text.length < 10) return json({ error: 'Write a few words about how it is in your car.' }, 400);
+    if (!name || !car) return json({ error: 'Add your first name and your car.' }, 400);
+    if (b.agree !== true) return json({ error: 'Tick the box so we can show your review.' }, 400);
+    const rec = await orderCode(env, b.order, b.email);
+    // a code switched off since (a refund) still counts: they had it in their car
+    if (!rec || !rec.order) return json({ error: 'No order found with that number and email. Use the email from your checkout.' }, 404);
+    if (!rec.vin && !rec.lastSeen) return json({ error: 'That order hasn\'t been activated in a car yet. Come back once ANIMOTION is running.' }, 409);
+    const r = { id: String(rec.order), orderName: rec.orderName || '', stars, text, name, car, at: new Date().toISOString(), state: 'waiting' };
+    await env.LICENCES.put('review:' + r.id, JSON.stringify(r));
+    await showReview(env, r);                                       // a new version of one already showing waits again
+    if (env.ALERT_EMAIL && env.RESEND_API_KEY && env.MAIL_FROM) {
+        const job = fetch('https://api.resend.com/emails', {
+            method: 'POST', headers: { authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json' },
+            body: JSON.stringify({ from: env.MAIL_FROM, to: [env.ALERT_EMAIL], subject: (env.SHOP_NAME || 'ANIMOTION') + ': a new ' + stars + '-star review to look at',
+                html: '<p>' + esc(name) + ', ' + esc(car) + ' (order #' + esc(r.orderName) + '), ' + stars + ' of 5:</p><blockquote>' + esc(text) + '</blockquote><p>Show or hide it: open <a href="' + esc(new URL(req.url).origin) + '/admin">the admin page</a> and press Reviews.</p>' }),
+        }).catch(() => {});
+        if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+    }
+    return json({ ok: true });
+}
+async function shownReviews(env) {
+    const list = (await env.LICENCES.get('reviews:shown', 'json')) || [];
+    const r = json({ reviews: list.slice(0, 60).map((x) => ({ stars: x.stars, text: x.text, name: x.name, car: x.car, at: x.at })) });
+    r.headers.set('cache-control', 'public, max-age=60');
+    return r;
+}
+
 /* ---------- the "find your code" page ---------- */
 // the owner, Dec 9 2026: under the code, in red (also on the website's /activate page and in the email)
 const SAVE_WARN = '<p class="warn">Important: save your activation code somewhere safe. It is linked to your car, and if you ever need to reinstall ANIMOTION you will need this same code again.</p>';
@@ -608,7 +670,7 @@ function adminPage(env) {
         + '<label for="c">Code (to reset or switch off)</label><input id="c" placeholder="ANIM-XXXX-XXXX">'
         + '<button id="rs" style="background:#2a1f4d">Free from its car</button><button id="rv" style="background:#2a1f4d">Switch off</button><button id="ur" style="background:#2a1f4d">Switch back on</button>'
         + '<button id="ff" style="background:#2a1f4d">Fulfil this code\'s order</button><button id="fa" style="background:#2a1f4d">Fulfil every activated order</button>'
-        + '<button id="ls" style="background:#2a1f4d">List every code</button><button id="rp" style="background:#2a1f4d">Orders vs codes (last 30 days)</button><div id="out" class="code" style="font-size:15px;text-align:left;white-space:pre-wrap;display:none"></div>'
+        + '<button id="ls" style="background:#2a1f4d">List every code</button><button id="rp" style="background:#2a1f4d">Orders vs codes (last 30 days)</button><button id="rw" style="background:#2a1f4d">Reviews</button><div id="rev"></div><div id="out" class="code" style="font-size:15px;text-align:left;white-space:pre-wrap;display:none"></div>'
         + '<script>(function(){var $=function(i){return document.getElementById(i)};var out=$("out");'
         + 'function show(t){out.style.display="block";out.textContent=t}'
         + 'function call(path,body){fetch("/admin/"+path,{method:body?"POST":"GET",headers:{authorization:"Bearer "+$("k").value,"content-type":"application/json"},body:body?JSON.stringify(body):undefined})'
@@ -626,7 +688,16 @@ function adminPage(env) {
         + '$("ff").onclick=function(){call("fulfil",{code:$("c").value})};'
         + '$("fa").onclick=function(){call("fulfil-activated",{})};'
         + '$("ls").onclick=function(){call("list")};'
-        + '$("rp").onclick=function(){call("report?days=30")};})();</script>');
+        + '$("rp").onclick=function(){call("report?days=30")};'
+        // the reviews: each with its order, words and Show / Hide / Delete. Text goes in as text, never as HTML.
+        + 'function el(t,s,p){var e=document.createElement(t);e.textContent=s;p.appendChild(e);return e}'
+        + 'function rq(path,body){return fetch("/admin/"+path,{method:body?"POST":"GET",headers:{authorization:"Bearer "+$("k").value,"content-type":"application/json"},body:body?JSON.stringify(body):undefined}).then(function(r){return r.json()}).then(function(j){if(j.error)throw new Error(j.error);return j})}'
+        + 'function revs(){rq("reviews").then(function(j){var d=$("rev");d.textContent="";out.style.display="none";el("p",j.reviews.length?"Hide a review only for abuse, personal details, or if it isn\'t about ANIMOTION. A poor review has to be shown too.":"No reviews yet.",d);'
+        + 'j.reviews.forEach(function(r){var b=el("div","",d);b.style.cssText="border:1px solid #3b2f66;border-radius:12px;padding:12px;margin:12px 0";'
+        + 'el("b",({waiting:"WAITING",shown:"SHOWING",hidden:"HIDDEN"}[r.state])+" - "+r.stars+" of 5 - order #"+r.orderName,b);el("p",r.text,b).style.color="#f4eeff";el("p",r.name+", "+r.car+", "+r.at.slice(0,10),b);'
+        + '[["Show","shown"],["Hide","hidden"],["Delete","deleted"]].forEach(function(a){if(a[1]===r.state)return;var t=el("button",a[0],b);t.style.cssText="width:auto;margin:0 8px 0 0;padding:9px 16px"+(a[1]==="shown"?"":";background:#2a1f4d");'
+        + 't.onclick=function(){if(a[1]==="deleted"&&!confirm("Delete this review for good?"))return;rq("review",{id:r.id,state:a[1]}).then(revs).catch(function(e){show("Error: "+e.message)})}})})}).catch(function(e){show("Error: "+e.message)})}'
+        + '$("rw").onclick=revs;})();</script>');
 }
 function isAdmin(req, env) {
     const h = req.headers.get('authorization') || '';
@@ -648,8 +719,28 @@ async function admin(req, env, what) {
         const r = await buildReport(env, new URL(req.url).searchParams.get('days'));
         return json(Object.assign(r, { text: reportText(r) }));
     }
+    if (what === 'reviews') {
+        const out = [];
+        let cursor;
+        do {
+            const page = await env.LICENCES.list({ prefix: 'review:', cursor });
+            for (const k of page.keys) { const r = await env.LICENCES.get(k.name, 'json'); if (r) out.push(r); }
+            cursor = page.list_complete ? null : page.cursor;
+        } while (cursor);
+        const rank = { waiting: 0, shown: 1, hidden: 2 };
+        return json({ reviews: out.sort((a, b) => rank[a.state] - rank[b.state] || (a.at < b.at ? 1 : -1)) });
+    }
     let body = {};
     try { body = await req.json(); } catch (e) { /* empty */ }
+    if (what === 'review') {
+        const id = String(body.id || ''), r = /^\d+$/.test(id) && await env.LICENCES.get('review:' + id, 'json');
+        if (!r) return json({ error: 'review not found' }, 404);
+        if (!REVIEW_STATES.includes(body.state)) return json({ error: 'Bad request' }, 400);
+        r.state = body.state;
+        if (r.state === 'deleted') await env.LICENCES.delete('review:' + id); else await env.LICENCES.put('review:' + id, JSON.stringify(r));
+        await showReview(env, r);
+        return json({ ok: true });
+    }
     if (what === 'issue') {
         const fields = { email: String(body.email || '').toLowerCase(), note: String(body.note || ''), source: 'admin' };
         // the test copy only (TEST_SERVER = "1", no webhook points at it): a code tied to a Shopify order by hand,
@@ -713,6 +804,9 @@ export default {
             if (m === 'POST' && p === '/v1/activate') return await activate(req, env, ctx);
             if (m === 'POST' && p === '/v1/check') return await check(req, env);
             if (m === 'POST' && p === '/v1/lyrics') return await lyrics(req, env);
+            if (p === '/v1/review' && m === 'OPTIONS') return cors(new Response(null, { status: 204 }));
+            if (p === '/v1/review' && m === 'POST') return cors(await review(req, env, ctx));
+            if (p === '/v1/reviews' && m === 'GET') return cors(await shownReviews(env));
             if (m === 'GET' && p === '/v1/public-key') return await new Response(await publicPem(env), { headers: { 'content-type': 'text/plain' } });
             if (m === 'POST' && p === '/shopify/orders-paid') return await ordersPaid(req, env);
             if (m === 'GET' && (p === '/admin' || p === '/admin/')) return await adminPage(env);
@@ -721,7 +815,8 @@ export default {
         } catch (e) {
             // the admin sees what went wrong (e.g. Shopify's answer); everyone else a plain message
             if (p.indexOf('/admin/') === 0 && isAdmin(req, env)) return json({ error: 'Server error: ' + String(e && e.message || e).slice(0, 300) }, 500);
-            return json({ error: 'Server error, try again shortly' }, 500);
+            const fail = json({ error: 'Server error, try again shortly' }, 500);
+            return p.indexOf('/v1/review') === 0 ? cors(fail) : fail;
         }
     },
     async scheduled(event, env, ctx) {

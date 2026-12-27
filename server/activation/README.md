@@ -119,6 +119,20 @@ emails or VINs.
 - **Daily:** the hourly cron makes one report a day after `REPORT_HOUR` (UTC, default 7), keeps it as `report:latest`, and
   emails `ALERT_EMAIL` when something doesn't match (needs `RESEND_API_KEY` and `MAIL_FROM`). Nothing to fix, no email.
 
+## 7. Buyers' reviews
+
+The website's **/review** page sends a review here (`POST /v1/review`): stars, words, first name, car, and the order number and
+checkout email to check it. Only an order whose code has been on a car can leave one, and one each: sending again replaces it.
+The email is only used to find the order and isn't kept with the review.
+
+- **Letting one through:** the admin page, **Reviews**: Show, Hide or Delete. Nothing shows on the website until you press Show;
+  it is there within a minute or two, with no publishing. A review sent again waits again.
+- **An email for each new one** goes to `ALERT_EMAIL` (needs `RESEND_API_KEY` and `MAIL_FROM`).
+- **Fairness (UK law):** show poor reviews too. Hide one only for abuse, personal details, or not being about ANIMOTION, and
+  never write one. If someone was given anything for a review, it has to say so.
+- **Someone asks for theirs to go:** Delete removes it for good.
+- `GET /v1/reviews` is what the website reads: stars, words, name, car and date, no order numbers or emails.
+
 ## Managing codes
 
 Easiest: open `https://animotion-activate.abbas-03-aa.workers.dev/admin` (works on a phone), type the admin key, and make, list, free or switch off codes.
@@ -144,7 +158,7 @@ before it was turned on stay as they are.
 
 ## Tests
 
-`node server/activation/test_check.mjs` asks the Worker with the car's own `shared/licence.js` (the daily check, refunds). `node server/activation/test.mjs` runs the Worker against an in-memory store and checks its licences with `shared/licence.js` (the car's check).
+`node server/activation/test_check.mjs` asks the Worker with the car's own `shared/licence.js` (the daily check, refunds). `node server/activation/test.mjs` runs the Worker against an in-memory store and checks its licences with `shared/licence.js` (the car's check). `node server/activation/test_reviews.mjs` checks the reviews.
 
 ## Limits, honestly
 
