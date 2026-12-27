@@ -154,6 +154,8 @@ setInterval(() => {
     hu.feed('de.bmw.infotainment.vehicle.CDS', 'statusEngineTemperature', { temperatureEngineDrive: raw('temp', num('coolant', 90)), temperatureEngineOilDrive: raw('temp', num('oil', 100)) });
     hu.feed('de.bmw.infrastructure.VehicleInformation', 'statusGearboxDrive', { statusActualGearDrive: g > 0 ? 'G' + g : 'N_OR_P', statusActualStageDrive: g > 0 ? 'D' : 'P' });
     hu.feed('de.bmw.infotainment.drivingexcitement.FES', 'statusActualValueTorque2', { actualValueTorqueCrankshaft: raw('torque', num('torque', 0)) });
+    // the sport display's power and torque in %, only when the POST carries `sportPct` (255: the car sends the event, empty)
+    if (typeof v.sportPct === 'number') hu.feed('de.bmw.infotainment.drivingexcitement.FES', 'statusVehicleDynamicEngine', { displaySportEnginePower: v.sportPct, displaySportEngineTorque: v.sportPct });
     hu.feed('de.bmw.infotainment.drivingexcitement.FES', 'statusSwitchDriveDynamicSport2', { displayBoostPressure: raw('boost', Math.max(0, num('boost', 0))) });
     hu.feed('de.bmw.infotainment.KombiIF', 'statusRangeTankStatus', { fluidLevelFuelTank: Math.round(num('fuelL', 40)), range: Math.round(num('range', 450)) });
     // BMW's trip computer (shared/trip.js), only when the POST carries `trip` { miles, total, since, speed, hours, avg, now, what, igr }: as his X3 M showed on Dec 26

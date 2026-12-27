@@ -4,6 +4,11 @@ Newest first.
 
 ## Dec 27 2026
 
+- **ANIMOTION 1.9.164: the power page shows the engine's torque and power, not 0 (testing; own-pack gets it as 1.9.163).** Found in the owner's log of 1.9.159: 28 seconds on the power page while driving and not one reading asked of the engine unit.
+  - One stray torque reading was enough for the page to take the car as one that sends its own, for good; on a car whose field is empty it then stood at 0 lb-ft and 0 hp. It takes five different readings over 5 Nm now, and the demo's made-up ones never count (hud.js _ownTorque).
+  - On a car that sends BMW's sport display the engine unit was asked for its torque all drive, the page shut: the page's time stamp shared its name with the sport display's (powerPageAt now). Read only, but not needed.
+  - The log says which of the two the page uses.
+  - Bench: both faults shown on 1.9.160 first; a stray reading, a car with the sport display, one that sends its own torque and one that sends none, on the five ID7 profiles; the menu's eleven pages: 0 errors. Not on the car yet.
 - **ANIMOTION 1.9.162: the change from the middle outwards kept after M Hybrid (testing).** The owner's log of 1.9.159: ID8 to M Hybrid asked for 14.2 MiB of the renderer's 16 (Waze's map takes some too) and was refused; the theme was built again, and from then on ID8, ID8 Track and BMW M changed with the M stripes until the next start.
   - Two clusters whose pictures together need 14 MiB or more (M Hybrid with any other) go straight to the M stripes, so nothing is refused; the others (13.0 at most) keep the change from the middle.
   - A refusal now only rules out changes that need as much, not all of them (hud.js revealCap).
