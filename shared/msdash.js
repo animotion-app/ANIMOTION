@@ -84,8 +84,8 @@ const SKY_FS = [
     '        float strip = smoothstep(R8 + 0.15 - e, R8 + 0.15 + e, rvy) * smoothstep(7.93 + e, 7.93 - e, rvy);',
     '        float free = smoothstep(3.2, 4.2, abs(fract(rvy + 0.5) - 0.5) * 56.7);',
     '        float past = step(red, rv) * step(0.5, fract(t * 7.0)) * (1.0 - ev);',
-    '        col = mix(col, vec3(1.0, 0.13, 0.30), strip * chan * free);',
-    '        col = mix(col, mix(vec3(1.0, 0.95, 0.25), vec3(1.0, 1.0, 0.75), past), (m1 + m2) * chan * free);',
+    '        col = mix(col, vec3(1.0, 0.13, 0.30), strip * chan * free * (1.0 - ev));',
+    '        col = mix(col, mix(vec3(1.0, 0.95, 0.25), vec3(1.0, 1.0, 0.75), past), (m1 + m2) * chan * free * (1.0 - ev));',
     '    }',
     // the fuel bar (left) and the oil bar (right; a plug-in hybrid: the battery), lit from the foot (y 596) to the top (418)
     '    if (p.y > 416.0 && p.y < 598.0) {',
@@ -99,6 +99,8 @@ const SKY_FS = [
     '            col = mix(col, col * vec3(1.0, 0.55, 0.30) * 1.3, on * (1.0 - right) * step(u_nv.w, 0.15) * step(0.4, Y));',   // low fuel: amber
     '            col = mix(col, col * vec3(0.55, 0.85, 1.25), on * right * u_hz.x * step(0.4, Y));',                              // the battery: blue-white
     '        }',
+    // (the battery's thin line plain white: the oil's is red at its hot end and blue at its cold)
+    '        if (right > 0.5 && gx > 1561.0 && gx < 1574.0) col = mix(col, vec3(0.90, 0.91, 0.92) * smoothstep(0.05, 0.75, max(max(col.r, col.g), col.b)), u_hz.x);',
     '    }',
     // the numbers: km/h or mph; the revs, or the power meter's words (fading between them); the oil's labels or the battery's
     '    float met = u_ha.y;',
@@ -110,7 +112,7 @@ const SKY_FS = [
     '        float nr = ' + strip('right', 576) + ' + ' + box(1444, 60, 150, 40, 1000, 840) + ', np = ' + strip('right', 788) + ' + ' + box(1444, 60, 150, 40, 1000, 880) + ';',
     '        vec3 rc = mix(vec3(0.99, 0.77, 0.78), vec3(0.78, 0.59, 0.60), clamp((p.y - 127.0) / 455.0, 0.0, 1.0));',   // BMW's: every number pink, dimmer towards the foot
     '        col = mix(col, rc, nr * (1.0 - ev));',
-    '        col = mix(col, mix(vec3(0.62, 0.84, 1.0), vec3(0.92, 0.94, 0.96), step(p.y, 470.0) * step(400.0, p.y)), np * ev);',
+    '        col = mix(col, mix(vec3(0.62, 0.84, 1.0), vec3(0.92, 0.94, 0.96), step(p.y, 520.0) * step(460.0, p.y)), np * ev);',
     '    }',
     '    if (p.x > 1370.0 && p.x < 1520.0 && p.y > 410.0 && p.y < 610.0) {',
     '        float n = mix(' + box(1370, 410, 150, 200, 1160, 840) + ', ' + box(1370, 410, 150, 200, 1312, 840) + ', u_hz.x);',

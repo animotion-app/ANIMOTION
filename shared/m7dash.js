@@ -48,6 +48,12 @@ const SKY_FS = [
     '    float mk = tx(vec2(qq.x, 990.0 + qq.y)), pan = smoothstep(0.7, 0.95, mk), dial = smoothstep(0.3, 0.5, mk) * (1.0 - pan);',
     '    float mapv = tx(vec2(620.0 + qq.x, 990.0 + qq.y));',
     '    vec3 RED = vec3(1.0, 0.06, 0.05);',
+    // a plug-in hybrid's battery gauge: the oil's red hot end and blue cold end plain, and the last bit of its symbol gone
+    '    if (u_mg.x > 0.001 && p.x > 1720.0 && p.y > 430.0) {',
+    '        float mx = max(max(col.r, col.g), col.b), mn = min(min(col.r, col.g), col.b);',
+    '        col = mix(col, vec3(0.95, 0.95, 0.86) * mx, smoothstep(0.35, 0.6, (mx - mn) / max(mx, 0.02)) * u_mg.x);',
+    '        col *= 1.0 - u_mg.x * step(1865.0, p.x) * step(603.0, p.y) * step(p.y, 640.0);',
+    '    }',
     // the right gauge's labels: the oil's or the battery's (BMW's digits)
     '    vec2 lq = (p - vec2(' + f(LBOX[0]) + ', ' + f(LBOX[1]) + ')) * 0.5;',
     '    if (lq.x > 0.5 && lq.x < ' + f(LBOX[2] / 2 - 0.5) + ' && lq.y > 0.5 && lq.y < ' + f(LBOX[3] / 2 - 0.5) + ') {',

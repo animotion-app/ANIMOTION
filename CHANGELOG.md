@@ -4,6 +4,12 @@ Newest first.
 
 ## Dec 27 2026
 
+- **ANIMOTION 1.9.154: ID8, ID8 Track and BMW M (ID7) finished for plug-in hybrids (testing).** The owner, Dec 27: "how will it work for hybrid people will the cluster automatically change for a hybrid layout?" It does (the car's battery, electric range or hybrid drive mode: shared/hybrid.js); what was wrong or missing on it, "yes" to each:
+  - **ID8 Track:** its battery bar still had the oil's 150 100 50 °C beside it (71 % read as about 120 °C); now 100 50 0 % and a battery. With the engine off the rev band is a power meter, as ID8's: ePOWER, eDRIVE, READY, CHARGE for the revs' numbers, blue from READY up as the motor drives, cyan below it as it charges; the revs come back as the engine starts. The words sit in empty room of the same file (1920 x 1425, no more picture memory).
+  - **ID8:** a battery in the oil can's place on a hybrid (both now with the labels, not in the picture); eDRIVE clear of the rail, READY white; the shift marks and redline strip gone while the power meter shows.
+  - **ID8, ID8 Track, ID7:** the battery gauge's ends plain; they kept the oil's red at the hot end and blue at the cold, so a full battery looked like a warning. ID7: a battery for the last bit of the oil's symbol.
+  - Petrol and diesel cars: the same as before.
+  - Bench: a hybrid's drive (ready, driving, charging, engine start, redline) and a petrol car on the five ID7 profiles: 0 errors. Not seen on a real plug-in hybrid yet.
 - **ANIMOTION 1.9.153: BMW's clusters say what Waze is waiting for while its box is empty (testing).** The owner, Dec 27: "when waze isnt displaying in its box can we have it say the waze comment we normally put".
   - "WAZE" and the line Game Boi's window says (shared/waze.js info(), the same words: "MAPS ON CLUSTER ISN'T RUNNING", "WAITING FOR THE MAP" ...), in the middle of the box, wrapped to it (hud.js _wazeHint). ID8 and ID8 Track: on their Waze page (oem_menu_paint.js pageWaze). BMW M (ID7) and M Hybrid: in the middle, only with Maps on cluster running and its map on, so a car without it keeps BMW's clean middle.
   - Gone as the map shows, back if it is lost; only after 1.5 s without a map, so a window opening as usual never flashes it.

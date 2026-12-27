@@ -243,6 +243,25 @@ def pack(a):
     return o
 
 
+# a plug-in hybrid's own words (the shader puts them over the revs' numbers and the oil's labels): panel x, y, w, h; in the file x, y
+HY = {'bat': (1360, 428, 150, 184, 1672, 1142), 'eDRIVE': (1472, 196, 92, 28, 1826, 1142), 'READY': (1296, 479, 92, 28, 1826, 1174),
+      'CHARGE': (1259, 537, 92, 28, 1826, 1206), 'ePOWER': (1357, 92, 92, 28, 1826, 1238)}
+
+
+def hybrid(o):
+    WORD = 'BarlowCondensed-Bold.ttf'
+    def put(k, items, icon=None):
+        x, y, w, h, ax, ay = HY[k]; p = np.zeros((h, w), np.uint8)
+        for t, cap, tx, ty, face, anc in items: MS.stamp(p, t, cap, tx - x, ty - y, face, anc)
+        if icon: MS.stamp_icon(p, MS.icon_battery, icon[0] - x, icon[1] - y, 0.8)
+        assert not o[ay:ay + h, ax:ax + w].any() and not p[0].any() and not p[-1].any() and not p[:, 0].any() and not p[:, -1].any(), k
+        o[ay:ay + h, ax:ax + w] = p
+    put('bat', [(t, 20 if t != '%' else 17, x, y, 'bmwl' if t != '%' else LBL, 'c') for t, (_, x, y) in zip(('100', '%', '50', '0'), V['oil'])], V['oil_icon'])
+    rev = {v: (x, y) for v, x, y in V['rev']}
+    for t, v in (('eDRIVE', 7), ('READY', 2), ('CHARGE', 1)): put(t, [(t, 22, rev[v][0] - 14, rev[v][1], WORD, 'l')])
+    put('ePOWER', [('ePOWER', 19, V['units']['rev'][0], V['units']['rev'][1], LBL, 'c')])
+
+
 def main():
     A, B = draw('A'), draw('B')
     numbers(A, 'A'); numbers(B, 'B')
@@ -268,7 +287,7 @@ def main():
         for t, xx, (v, _, yy) in zip(labels[::-1], SPEED_R, V['speed']): MS.stamp(p, t, 23, xx - 400, yy - 90, 'orb', 'r')
         MS.stamp(p, unit, 18, V['units']['speed'][0] - 400, V['units']['speed'][1] - 90, LBL, 'c')
         at[1650:1925, ox * 2:ox * 2 + 300] = p[:275]; at[1650:1925, ox * 2 + 300:ox * 2 + 600] = p[275:]   # top half | bottom half
-    at = pack(at)
+    at = pack(at); hybrid(at)
     d = {'w': W, 'h': at.shape[0], 'z': base64.b64encode(zlib.compress(at.tobytes(), 9)).decode('ascii'), 'fmt': 'r8'}
     with open(os.path.join(HUD, 'art', 'trk-sky.json'), 'w') as f: json.dump(d, f, separators=(',', ':'))
     print('art trk-sky %dx%d, %d KB' % (W, at.shape[0], len(d['z']) // 1024))

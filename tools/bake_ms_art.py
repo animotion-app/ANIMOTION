@@ -173,7 +173,7 @@ def draw_base():
     c.restore()
     side(c, False); side(c, True)
     # (BMW's two yellow shift marks and its red strip are the layer's, at the car's own red mark: shared/msdash.js)
-    icon_oil(c, 1421, 546, 0.95)                                    # BMW's oil can (between 100 and 50)
+    # (BMW's oil can, or a plug-in hybrid's battery, comes with the labels: main())
     icon_pump(c, 487, 548, 1.0)                                     # its fuel pump (beside the 1/2)
     s.flush()
     bgr = np.frombuffer(s.get_data(), np.uint8).reshape(H, W, 4)[:, :, :3].copy()      # cairo keeps B, G, R, A
@@ -196,6 +196,20 @@ def icon_oil(c, x, y, s=1.0, col=(0.92, 0.93, 0.94)):
     c.set_line_width(1.8); c.move_to(-15, 11)
     for k in range(6): c.curve_to(-13 + k * 5, 9, -12 + k * 5, 13, -10 + k * 5, 11)
     c.stroke(); c.restore()
+
+
+def icon_battery(c, x, y, s=1.0, col=(0.92, 0.93, 0.94)):
+    """a battery's outline with its pole and its charge, in the oil can's line weight (centred at x, y; s 1: 34 px wide)"""
+    c.save(); c.translate(x, y); c.scale(s, s); c.set_source_rgb(*col); c.set_line_join(cairo.LINE_JOIN_ROUND); c.set_line_width(2.0)
+    c.rectangle(-16, -8, 29, 16); c.stroke(); c.rectangle(14, -3.5, 3.5, 7); c.fill()
+    for k in range(3): c.rectangle(-12.5 + k * 7.6, -4.5, 5.6, 9); c.fill()
+    c.restore()
+
+
+def stamp_icon(plane, fn, x, y, s):
+    """a symbol into an alpha plane (max), centred at x, y"""
+    h, w = plane.shape; su = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h); c = cairo.Context(su); fn(c, x, y, s, (1, 1, 1)); su.flush()
+    np.maximum(plane, np.frombuffer(su.get_data(), np.uint8).reshape(h, su.get_stride())[:, :w * 4:4], out=plane)
 
 
 def icon_pump(c, x, y, s=1.0, col=(0.92, 0.93, 0.94)):
@@ -323,10 +337,12 @@ def main():
     setbox(340, 340, 60, 60, [(t, 24, x, y, 'orb', 'c') for t, x, y in zip(MPH, SPEED_X, SPEED_Y)] + [('mph', 20, 348, 82, LBL, 'c')])
     setbox(680, 380, 1440, 60, [(str(i), 30, x, y, 'bmw', 'c') for i, (x, y) in enumerate(zip(REV_X, REV_Y)) if i] + [('1/min x 1000', 20, 1519, 82, LBL, 'c')])
     WORD = 'BarlowCondensed-Bold.ttf'
-    setbox(1060, 380, 1440, 60, [('ePOWER', 20, 1519, 82, LBL, 'c'), ('eDRIVE', 22, REV_X[7] + 8, REV_Y[7], WORD, 'c'),
+    setbox(1060, 380, 1440, 60, [('ePOWER', 20, 1519, 82, LBL, 'c'), ('eDRIVE', 20, REV_X[7] + 11, REV_Y[7], WORD, 'c'),
                                  ('READY', 22, REV_X[2] + 10, REV_Y[2], WORD, 'c'), ('CHARGE', 22, REV_X[0] + 10, REV_Y[0], WORD, 'c')])
     setbox(1440, 220, 1370, 400, [('150', 20, 1489, 428, 'bmwl', 'c'), ('°C', 17, 1477, 468, LBL, 'c'), ('100', 20, 1439, 508, 'bmwl', 'c'), ('50', 20, 1396, 586, 'bmwl', 'c')])
     setbox(1660, 220, 1370, 400, [('100', 20, 1489, 428, 'bmwl', 'c'), ('%', 17, 1477, 468, LBL, 'c'), ('50', 20, 1439, 508, 'bmwl', 'c'), ('0', 20, 1396, 586, 'bmwl', 'c')])
+    for ox, fn in ((1440, icon_oil), (1660, icon_battery)):             # the oil's symbol, the battery's (between the middle and foot numbers)
+        q = T[:, ox:ox + 220].copy(); stamp_icon(q, fn, 1421 - 1370, 546 - 400, 0.95); T[:, ox:ox + 220] = q
     atl[1320:1890] = T
     atl = pack(atl); AT = atl.shape[0]
     d = {'w': W, 'h': AT, 'z': base64.b64encode(zlib.compress(atl.tobytes(), 9)).decode('ascii'), 'fmt': 'r8'}

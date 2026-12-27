@@ -37,6 +37,12 @@ const SWEEP = [250.0, 1210.0];                             // x + 0.58 y from th
 // (each map read inside its own columns: the next one's or the picture's never blends in at its edge)
 const mp = (k) => 'tx(vec2(' + f(MAP[k][1]) + ' + clamp((p.x - ' + f(MAP[k][0]) + ') * 0.5, 0.5, ' + f(MAP[k][2] - 0.5) + '), ' + '810.0 + clamp(p.y * 0.5, 45.5, 329.5)))';
 
+// a plug-in hybrid's own words (bake_trk_art.py HY): panel x, y, w, h; in the file x, y; and its power meter's READY, at the scale's 2
+const HY = { bat: [1360, 428, 150, 184, 1672, 1142], eDRIVE: [1472, 196, 92, 28, 1826, 1142], READY: [1296, 479, 92, 28, 1826, 1174], CHARGE: [1259, 537, 92, 28, 1826, 1206], ePOWER: [1357, 92, 92, 28, 1826, 1238] };
+const READY = 0.25, FOOT = 0.125;                          // (FOOT: the band's own foot, at the scale's 1: full charge)
+/** GLSL: a word's alpha at p */
+const word = (k) => { const [x, y, w, h, ax, ay] = HY[k]; return '(p.x > ' + f(x) + ' && p.x < ' + f(x + w) + ' && p.y > ' + f(y) + ' && p.y < ' + f(y + h) + ' ? tx(p - vec2(' + f(x - ax) + ', ' + f(y - ay) + ')) : 0.0)'; };
+
 const SKY_FS = [
     'precision highp float;',
     'uniform sampler2D u_ctex;', 'uniform float u_clock;', 'uniform vec4 u_cm;', 'uniform vec4 u_tc;', 'uniform vec4 u_nv;', 'uniform vec4 u_hy;', 'uniform vec4 u_hz;', 'uniform vec4 u_ha;',
@@ -90,28 +96,49 @@ const SKY_FS = [
     '        float hide = max(step(0.002, fb), step(1556.0 - (p.y - 429.0) * 0.626, p.x));',
     '        col *= mix(1.0, smoothstep(0.35, 0.9, st), hide);',
     '    }',
-    // the oil bar (a plug-in hybrid: the battery), lit from its foot
+    // a plug-in hybrid (u_hz.x): the oil's labels make way for the battery's, its thin line's red and blue ends for plain white;
+    // with the engine off (ev) the revs' numbers for BMW's power meter: CHARGE below READY, eDRIVE above
+    '    float ev = u_hz.x * (1.0 - u_hy.x);',
+    '    if (u_hz.x > 0.001 && p.x > 1340.0 && p.x < 1560.0 && p.y > 426.0 && p.y < 614.0) {',
+    '        float gx = p.x + 0.618 * (p.y - 431.0);',                                    // the bar's left edge at 1521.9, its line 1540..1546
+    '        float lab = step(1420.0, gx) * step(gx, 1518.0);',
+    '        col *= 1.0 - lab * u_hz.x;',
+    '        col = mix(col, vec3(0.90, 0.91, 0.92) * smoothstep(0.05, 0.75, max(max(col.r, col.g), col.b)), step(1538.9, gx) * step(gx, 1549.0) * u_hz.x);',
+    '        col = mix(col, vec3(0.93, 0.94, 0.95), ' + word('bat') + ' * u_hz.x);',
+    '    }',
+    '    if (ev > 0.001 && p.x > 1200.0 && p.x < 1580.0 && p.y > 88.0 && p.y < 624.0) {',
+    '        float rx = p.x - (1494.3 - 0.6125 * (p.y - 140.0));',                         // from the rail's outer edge
+    '        col *= 1.0 - ev * max(step(3.0, rx) * step(rx, 64.0) * step(130.0, p.y), step(1325.0, p.x) * step(p.x, 1482.0) * step(p.y, 117.0));',
+    '        float n = ' + ['eDRIVE', 'READY', 'CHARGE', 'ePOWER'].map(word).join(' + ') + ';',
+    '        col = mix(col, mix(vec3(0.62, 0.84, 1.0), vec3(0.92, 0.94, 0.96), step(p.y, 520.0) * step(460.0, p.y)), n * ev);',
+    '    }',
+    // the oil bar (a plug-in hybrid: the battery, blue-white), lit from its foot
     '    float ob = p.x > 1380.0 && p.x < 1560.0 ? ' + mp('oil') + ' : 0.0;',
     '    if (ob > 0.5) {',
     '        float oil = clamp((110.0 * u_nv.z - 10.0) / 100.0, 0.0, 1.0), lv = mix(oil, u_hy.w, u_hz.x);',
-    '        col *= mix(0.60, 1.0, smoothstep(lv + 0.006, lv - 0.006, ' + along(GAUGE_Y.oil) + '));',
+    '        float on = smoothstep(lv + 0.006, lv - 0.006, ' + along(GAUGE_Y.oil) + ');',
+    '        col *= mix(0.60, 1.0, on);',
+    '        col = mix(col, col * vec3(0.55, 0.85, 1.25), on * u_hz.x);',
     '    }',
-    // the rev band: lit red to the revs, a white leading edge; its ticks yellow before the redline
+    // the rev band: lit red to the revs, a white leading edge; its ticks yellow before the redline. As the power meter: from READY
+    // up blue as the motor drives, down cyan as it charges (as ID8's, shared/msdash.js)
     '    float top = max(u_ha.x, 1.0), rv = u_nv.y * top / 8.0, R8 = u_cm.z * 8.0;',
+    '    float pw = ' + f(READY) + ' + ' + f(1 - READY) + ' * u_hy.y - ' + f(READY - FOOT) + ' * u_hy.z;',
     '    if (p.x > 1060.0 && p.x < 1570.0) {',
     '        float bv = ' + mp('rev') + ';',
     '        if (bv > 0.5) {',
     '            float u = ' + along(REV_Y) + ';',
-    '            float lit = smoothstep(rv + 0.004, rv - 0.002, u) * step(0.003, rv);',
-    '            vec3 lc = mix(vec3(1.0, 0.10, 0.18), vec3(1.0, 0.22, 0.16), step(R8 / 8.0, u));',
+    '            float val = mix(rv, pw, ev), org = ' + f(READY) + ' * ev, lo = min(org, val), hi = max(org, val);',
+    '            float lit = mix(1.0, smoothstep(lo - 0.004, lo + 0.002, u), step(0.001, ev)) * smoothstep(hi + 0.004, hi - 0.002, u) * step(0.003, hi - lo);',
+    '            vec3 lc = mix(mix(vec3(1.0, 0.10, 0.18), vec3(1.0, 0.22, 0.16), step(R8 / 8.0, u)), mix(vec3(0.20, 0.62, 1.0), vec3(0.25, 0.95, 1.0), step(u, ' + f(READY) + ')), ev);',
     '            float cov = smoothstep(0.03, 0.16, max(max(col.r, col.g), col.b));',   // the picture's own smooth edge (the map is half size)
     '            col = mix(col, lc * (0.72 + 0.4 * u), lit * 0.9 * cov);',
-    '            col += vec3(1.0, 0.75, 0.75) * exp(-abs(u - rv) * 170.0) * step(0.003, rv) * 0.8 * cov;',
+    '            col += mix(vec3(1.0, 0.75, 0.75), vec3(0.80, 0.93, 1.0), ev) * exp(-abs(u - val) * 170.0) * step(0.003, val) * 0.8 * cov;',
     '        }',
     '        float tk = ' + mp('ticks') + ';',
     '        if (tk > 0.5) {',
     '            float ry = 8.0 - (p.y - 155.0) / 56.6;',               // the rev scale at this height (BMW's: 56.6 px a thousand)
-    '            float yel = step(R8 - 0.75, ry) * step(ry, R8 - 0.01) * step(0.5, R8);',
+    '            float yel = step(R8 - 0.75, ry) * step(ry, R8 - 0.01) * step(0.5, R8) * (1.0 - ev);',
     '            float past = step(R8 / 8.0, rv) * step(0.5, fract(t * 7.0));',
     '            col = mix(col, mix(vec3(1.0, 0.82, 0.12), vec3(1.0, 1.0, 0.7), past), yel * smoothstep(0.03, 0.16, max(max(col.r, col.g), col.b)) * smoothstep(1.0, -1.0, p.x - (1434.7 - 0.6125 * (p.y - 200.0))));',
     '        }',

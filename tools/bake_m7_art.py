@@ -172,6 +172,8 @@ def main(photo):
     zero = glyph['50'][:, glyph['50'].shape[1] // 2:]
     pct = np.zeros((36, 30), np.uint8); ImageDraw.Draw(im := Image.fromarray(pct)).text((3, 2), '%', font=ImageFont.truetype(os.path.join(HERE, 'fonts-src', 'BarlowSemiCondensed-Medium.ttf'), 28), fill=255); pct = np.asarray(im)
     bat = plane([(glyph['100'], (1812, 460)), (zero, (1752, 584)), (pct, (1888, 572))])
+    _ms = importlib.util.spec_from_file_location('ms', os.path.join(HERE, 'bake_ms_art.py')); MS = importlib.util.module_from_spec(_ms); _ms.loader.exec_module(MS)
+    MS.stamp_icon(bat, MS.icon_battery, (1895 - LBOX[0]) / 2, (621 - LBOX[1]) / 2, 0.52)      # its symbol, where the oil's is
     at[990:1100, 490:620] = oil                      # the oil's labels (half size)
     at[1045:1155, 1110:1240] = bat                   # the battery's
     d = {'w': W, 'h': AT_H, 'z': base64.b64encode(zlib.compress(at.tobytes(), 9)).decode('ascii'), 'fmt': 'r8'}
