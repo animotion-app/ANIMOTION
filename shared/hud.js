@@ -3460,6 +3460,11 @@ class HudApp {
         return this.activeName === 'off' && ((isNum(h) && h >= 0) || this._oemStyle() !== 'plain') && (ts === 'showing' || ts === 'waiting')
             && !this.vehHeld && !this.guardHit && !this.waitPick && !this.layouts.has('oemcolor');
     }
+    /** BMW colour, OEM clusters (settings oemClA, oemClB; -1 BMW's own): [hue A 0..1, A on, hue B 0..1, B on] for the shaders. */
+    _oemClColours() {
+        const a = this.setting('oemClA'), b = this.setting('oemClB'), ok = (v) => isNum(v) && v >= 0 && v < 360;
+        return [ok(a) ? Math.round(a) / 360 : 0, ok(a) ? 1 : 0, ok(b) ? Math.round(b) / 360 : 0, ok(b) ? 1 : 0];
+    }
     /** What the menu's pages show (oem_menu_paint.js), rounded to what they draw, so it repaints only on a change. */
     _menuState() {
         const r1 = (v) => (isNum(v) ? Math.round(v * 10) / 10 : null), r0 = (v) => (isNum(v) ? Math.round(v) : null);
@@ -3469,7 +3474,7 @@ class HudApp {
         const st0 = this._oemStyle();
         const c = isNum(h) && h >= 0 && h < 360 && hueRgb ? hueRgb(h) : st0 === 'mfade' ? this._presetAccent() : st0 === 'hue' && hueRgb ? hueRgb(this._hueSetting('oemFadeB', 285)) : [1, 1, 1];
         const st = { accent: c.map((v) => Math.round(v * 255)), units: { temp: this._us('temp') ? 'F' : 'C', pressure: this._us('pressure') ? 'psi' : 'bar' } };
-        if (this.activeName === 'ms' || this.activeName === 'trk') st.style = 'id8';
+        if (this.activeName === 'ms' || this.activeName === 'trk') { st.style = 'id8'; const tc = this._oemClColours(); st.tint = [tc[1] ? tc[0] : -1, tc[3] ? tc[2] : -1]; }   // (the OEM clusters' colours)
         if (page === 'media') {
             const m = this.media, e = this._mediaElapsed();
             st.media = this._mediaOn() ? { title: m.title, artist: m.artist, elapsed: e === null ? null : Math.floor(e), total: m.total || 0 } : {};
@@ -5108,6 +5113,7 @@ class HudApp {
             c.uniform(ref, 'u_cb', [0, 0, 0, 0], { type: 'vec4' });
             if (SWEEP_SKY[w.type]) { c.uniform(ref, 'u_nv', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_g5', [this._g5Plus() ? 1 : 0, -10000, 0, 0], { type: 'vec4' }); x.nv = null; x.g5 = null; }
             if (WL_TYPES[w.type]) { ['u_nv', 'u_hy', 'u_hz', 'u_ha'].forEach((k) => c.uniform(ref, k, [0, 0, 0, 0], { type: 'vec4' })); x.wl = null; }
+            if (w.type === 'mssky' || w.type === 'trksky') { c.uniform(ref, 'u_tc', [0, 0, 0, 0], { type: 'vec4' }); x.tc = null; }
             if (w.type === 'mhsky' || w.type === 'm7sky') { ['u_ns', 'u_nr', 'u_nf', 'u_nb', 'u_mh', 'u_mg'].forEach((k) => c.uniform(ref, k, [0, 0, 0, 0], { type: 'vec4' })); ['u_ta', 'u_tb', 'u_tc'].forEach((k) => c.uniform(ref, k, [1, 1, 1, 0], { type: 'vec4' })); x.mh = null; }
             if (w.type === 'ntsky') { c.uniform(ref, 'u_nv', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_ns', [0, this.gtextOff ? 0 : 1, this.ntTS || 0, this.ntTG || 0], { type: 'vec4' }); c.uniform(ref, 'u_nw', [-1, 0, 0, 0], { type: 'vec4' }); x.nv = null; x.ns = null; x.nw = -1; }
             x.last = null; x.cb = null;
@@ -6312,6 +6318,9 @@ class HudApp {
                 const pg = this._msCentre() && this.menu && this.menu.page !== 'waze' && this.menu.page !== 'speedo' ? 1 : 0;
                 x.stripe = !isNum(x.stripe) || force ? pg : x.stripe + (pg - x.stripe) * k;
                 m[0] = Math.abs(x.stripe - pg) < 0.01 ? pg : Math.round(x.stripe * 100) / 100;
+                // BMW colour, OEM clusters: the colours for BMW's blue and its red (-1: BMW's own)
+                const tc = this._oemClColours(), tk = tc.join('|');
+                if (force || tk !== x.tc) { x.tc = tk; x.c.uniform(x.ref, 'u_tc', tc, { type: 'vec4' }); }
             }
             if (w.type === 'mssky' || w.type === 'trksky') m[2] = Math.round(Math.min(Math.max(this.setting('redline') || 7000, 3000), 8000) / 8) / 1000;
             // ID8 Track: its left side, 0 the speedo .. 1 the plate (a page or Waze in it), swept over 0.45 s either way

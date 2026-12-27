@@ -40,7 +40,14 @@ const WHITE = [242, 242, 238, 255], DIM = [168, 172, 182, 255], TRACK = [96, 100
 const TILE = [26, 30, 40, 235];
 // M Sport's centre plate (BMW's ID8 M Sport cluster, st.style 'id8'): BMW's blue for what's lit, its red for the top of a
 // drive mode's bars (as BMW's setup view in the middle of that cluster), on the plate's own blue (nothing painted behind)
-const ID8_BLUE = [70, 160, 255, 255], ID8_RED = [232, 36, 56, 255];
+const ID8_BLUE0 = [70, 160, 255, 255], ID8_RED0 = [232, 36, 56, 255];
+let ID8_BLUE = ID8_BLUE0, ID8_RED = ID8_RED0;
+/** BMW's blue or red moved to the hue h (0..1) picked in BMW colour, OEM clusters (as the theme's shader: its brightness and depth kept). */
+function hued(c, h) {
+    if (!(h >= 0)) return c;
+    const mx = Math.max(c[0], c[1], c[2]), s = (mx - Math.min(c[0], c[1], c[2])) / mx;
+    return [0, 4, 2].map((o) => Math.round(mx * (1 - s + s * clamp(Math.abs(((h * 6 + o) % 6) - 3) - 1, 0, 1)))).concat([c[3]]);
+}
 let ID8 = false;
 // the g-meter's centre and its scale (px per g) in the image, and the dot's size (oem_menu.js moves it)
 const G = { cx: 220, cy: 173, pxPerG: 92, dot: 24 };
@@ -450,6 +457,7 @@ function paint(page, st) {
     const buf = Buffer.alloc(W * H * 4, 0);
     const f = PAINT[page];
     ID8 = !!(st && st.style === 'id8');
+    const tn = (st && st.tint) || []; ID8_BLUE = hued(ID8_BLUE0, tn[0]); ID8_RED = hued(ID8_RED0, tn[1]);
     if (f) f(buf, st || {}, ID8 ? ID8_BLUE : st && st.accent ? [st.accent[0], st.accent[1], st.accent[2], 255] : WHITE);
     return buf;
 }

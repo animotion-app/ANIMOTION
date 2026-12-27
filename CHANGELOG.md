@@ -4,6 +4,12 @@ Newest first.
 
 ## Dec 27 2026
 
+### ANIMOTION 1.9.148: your own colours for ID8 and ID8 Track (BMW colour, OEM clusters)
+- BMW colour has two sections: BMW's own dash (as before) and OEM clusters. OEM clusters: the colour wheel for ID8 and ID8 Track, with Blue parts and Red parts: everything BMW draws blue (plates, speed side, the M stripes' blues) takes the first colour, everything red (rev band, rail, lines) the second, each keeping BMW's shading and glows; tap the middle for BMW's own. A small ID8 preview in the colours picked; the cluster changes at once, the menu pages too.
+- On Themes, ID8 and ID8 Track show a Colours button by their name (with both colours) that opens it; the rail says the colours under BMW colour.
+- Settings oemClA, oemClB (-1 BMW's own), set on the page only (the car's string budget).
+- Benched: ID8 and ID8 Track on strong, older, weak, weakest, oldsoft; purple and orange on weakest; the hybrid menu on older; the phone page's Themes and BMW colour tabs.
+
 ### ANIMOTION 1.9.147: M Sport is now ID8; theme pictures for ID8, ID8 Track and BMW M (ID7)
 - M Sport renamed ID8 in Themes, the HUD layout lists and its layout.
 - ID8, ID8 Track and BMW M (ID7) get their pictures on the phone page (they showed black): shot on the bench by tools/previews.py with the same demo values as every theme (61 mph, 3rd, 4,200 rpm).

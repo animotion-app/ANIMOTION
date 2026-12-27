@@ -57,4 +57,27 @@ function shift(o) {
     ].concat(bar(o.left[0], o.left[1], true), bar(o.right[0], o.right[1], false), ['    }']);
 }
 
-module.exports = { stripes, shift };
+/**
+ * The OEM clusters' colours (BMW colour, OEM clusters: settings oemClA, oemClB; the owner, Dec 27 2026, from photos of
+ * an ID8 cluster in purple and orange): every pixel of BMW's blue family takes the first colour's hue, of its red family
+ * the second's, keeping its own brightness and depth of colour (so BMW's shading, glows and stripes stay); whites, greys,
+ * yellows and Waze untouched. u_tc = [hue A 0..1, A on, hue B 0..1, B on].
+ */
+function tint() {
+    const rot = (hv) => 'clamp(abs(mod(' + hv + ' * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0)';
+    return [
+        '    if (u_tc.y > 0.5 || u_tc.w > 0.5) {',
+        '        float mx = max(col.r, max(col.g, col.b)), mn = min(col.r, min(col.g, col.b)), d = mx - mn;',
+        '        if (d > 0.035) {',
+        '            float hh = mx == col.r ? mod((col.g - col.b) / d, 6.0) : mx == col.g ? (col.b - col.r) / d + 2.0 : (col.r - col.g) / d + 4.0;',
+        '            hh /= 6.0;',
+        '            float s = d / mx, wb = smoothstep(0.11, 0.06, abs(hh - 0.6)) * u_tc.y;',
+        '            float dr = min(abs(hh - 0.97), 1.0 - abs(hh - 0.97)), wr = smoothstep(0.10, 0.06, dr) * u_tc.w;',
+        '            vec3 ta = mx * mix(vec3(1.0), ' + rot('u_tc.x') + ', s), tb = mx * mix(vec3(1.0), ' + rot('u_tc.z') + ', s);',
+        '            col = mix(col, ta, wb); col = mix(col, tb, wr);',
+        '        }',
+        '    }',
+    ];
+}
+
+module.exports = { stripes, shift, tint };

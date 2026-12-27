@@ -416,7 +416,7 @@ class Page {
         if (id === 'alerts') { const n = WARN_KEYS.filter((k) => this.get(k) > 0).length; return n ? n + ' warning' + (n > 1 ? 's' : '') + ' on' : 'warnings off'; }
         if (id === 'gmeter') return this.optLabel('gRange', this.get('gRange')) + ' · trail ' + this.optLabel('gTrail', this.get('gTrail')).toLowerCase();
         if (id === 'colours') return this.valueText('hudTheme').replace(/ \(.*\)$/, '');
-        if (id === 'bmw') return this.oemText(this.hud.oemUsed ? this.hud.oemUsed() : '');
+        if (id === 'bmw') return OEM_CL[this.hud.activeName] ? this.oemClText() : this.oemText(this.hud.oemUsed ? this.hud.oemUsed() : '');
         if (id === 'phone') return this.hud.relay ? (this.hud.relay.state === 'on' ? 'ready · scan to send' : this.hud.relay.state === 'offline' ? 'car offline' : 'connecting') : 'off';
         if (id === 'settings') return (this.get('units') === 'metric' ? 'km/h' : 'mph') + ' · ' + fmtInt(this.get('redline')) + ' rpm';
         return '';
@@ -437,7 +437,20 @@ class Page {
         this.picture(cv, shown, 'big', px, py, pw, ph);
         // right: name, tag line, the drive modes side by side
         const rx = px + pw + 28, rw = CR - rx;
-        cv.text(fit(cv, this.layoutName(shown), 34, 'bold', rw), rx, py + 32, 34, '#ffffff', { font: 'bold', literal: true });
+        // the OEM clusters' colours, right there (the owner, Dec 27 2026: "make it obvious where you can change the colour"):
+        // a Colours button with its two colours, opening BMW colour's OEM clusters section
+        let nw = rw;
+        if (OEM_CL[shown]) {
+            const pure = (hue) => hueRgb ? '#' + hueRgb(hue).map((v) => ('0' + Math.round((v - 0.15) / 0.85 * 255).toString(16)).slice(-2)).join('') : '#ffffff';
+            const a = this.get('oemClA'), b = this.get('oemClB'), bw = 150, by = py + 6;
+            const bx = rx + Math.min(cv.textWidth(this.layoutName(shown), 34, { font: 'bold', literal: true }), rw - bw - 12) + 18;   // just after the name
+            cv.roundRect(bx, by, bw, 38, 19, C.blue);
+            [[isNum(a) && a >= 0 ? pure(a) : '#0e82fa', 0], [isNum(b) && b >= 0 ? pure(b) : '#e22740', 1]].forEach((d) => { cv.circle(bx + 20 + d[1] * 16, by + 19, 9, '#ffffff'); cv.circle(bx + 20 + d[1] * 16, by + 19, 7.5, d[0]); });
+            cv.text('Colours', bx + 58, by + 25, 16, '#ffffff', { font: 'bold', literal: true });
+            cv.target(bx, by, bw, 38, () => { this.tab = 'bmw'; this.bmwSec = 'oem'; this.picker = null; this.kick(); }, 'look:colours', 19);
+            nw = bx - rx - 18;
+        }
+        cv.text(fit(cv, this.layoutName(shown), 34, 'bold', nw), rx, py + 32, 34, '#ffffff', { font: 'bold', literal: true });
         cv.text(this.yieldNote() || this.tag(shown), rx, py + 58, 17, this.yieldNote() ? '#e0a340' : C.dim, { literal: true });
         const y = this.toggleRow(cv, rx, py + 72, rw, 'Change with the drive mode', 'byMode', 46);
         if (this.get('byMode') === true) {
@@ -803,10 +816,13 @@ class Page {
         return OEM_MODES.SLOTS.filter((s) => ph || (s[0] !== 'hybrid' && s[0] !== 'electric'));
     }
     /** The row over the tab: every mode, then each drive mode; a dot in its colour on those with their own, the car's now ringed. */
-    oemModeRow(cv, x, y, rgb) {
-        const M = this.hud.oemModes, cur = this.oemSlot(), now = this.hud.oemSlot();
-        [['', 'All modes']].concat(this.oemSlots()).forEach((s) => {
-            const own = !!s[0] && M.has(s[0]), on = s[0] === cur, fs = 16, h = 38, d = own ? 18 : 0;
+    oemModeRow(cv, x, y, rgb, maxX) {
+        const M = this.hud.oemModes, cur = this.oemSlot(), now = this.hud.oemSlot(), all = [['', 'All modes']].concat(this.oemSlots());
+        // smaller words when the row would reach maxX (the demo badges; BMW colour's section chips come first)
+        const need = (f) => all.reduce((t, s) => t + cv.textWidth(s[1], f, { font: 'bold', literal: true }) + 30 + (s[0] && M.has(s[0]) ? 18 : 0) + 8, 0);
+        const fs0 = maxX && x + need(16) > maxX ? (x + need(14) > maxX ? 12 : 14) : 16;
+        all.forEach((s) => {
+            const own = !!s[0] && M.has(s[0]), on = s[0] === cur, fs = fs0, h = 38, d = own ? 18 : 0;
             const w = cv.textWidth(s[1], fs, { font: 'bold', literal: true }) + 30 + d;
             cv.roundRect(x, y, w, h, h / 2, on ? C.blue : C.cell2);
             if (s[0] && s[0] === now) cv.strokeRoundRect(x + 1, y + 1, w - 2, h - 2, h / 2 - 1, 2, C.live);
@@ -826,11 +842,94 @@ class Page {
         const pk = PHEV_KEY[slot], v = pk && this.item(pk) ? this.get(pk) : 'same';
         return pk && v !== 'same' ? v : this.get(MODE_KEY[slot === 'sportplus' ? 'sport' : pk ? 'comfort' : slot] || 'hudLayout') || this.get('hudLayout');
     }
+    /** The BMW colour tab's section: the OEM clusters while one is showing, else BMW's own dash (until one is picked). */
+    bmwSection() { return this.bmwSec || (OEM_CL[this.hud.activeName] ? 'oem' : 'dash'); }
+    /** The OEM clusters' two colours in words: "Purple · Orange" (or BMW's own). */
+    oemClText() {
+        const s = this.item('oemFadeA'), lab = (k) => { const v = this.get(k); return isNum(v) && v >= 0 ? (s && s.labels && s.labels[String(v)]) || String(v) : null; };
+        const a = lab('oemClA'), b = lab('oemClB');
+        return a || b ? (a || 'BMW blue') + ' · ' + (b || 'BMW red') : 'BMW\'s own colours';
+    }
+    /**
+     * BMW colour, OEM clusters: the colours of ID8 and ID8 Track. BMW's blue (the plates, the speed side, the M stripes'
+     * blues) and BMW's red (the rev side, its band and lines) each take a colour from the wheel, or stay BMW's own; the
+     * whites, greys and yellows stay. A small ID8 beside it in the colours picked; the cluster changes at once.
+     */
+    oemClTab(cv, bottom, x0) {
+        const ed = this.oemClEdit === 'B' ? 'B' : 'A', key = ed === 'A' ? 'oemClA' : 'oemClB';
+        const val = (k) => { const v = this.get(k); return isNum(v) && v >= 0 ? v : -1; }, h = val(key), on = h >= 0;
+        const hex = (c) => '#' + c.map((v) => ('0' + Math.round(Math.max(0, Math.min(255, v))).toString(16)).slice(-2)).join('');
+        const pure = (hue) => hueRgb ? hueRgb(hue).map((v) => Math.round((v - 0.15) / 0.85 * 255)) : [255, 255, 255];
+        // which colour: BMW's blue or its red, each with a dot of what it is now
+        let x = x0 || CX;
+        [['A', 'Blue parts', [14, 130, 250]], ['B', 'Red parts', [226, 39, 64]]].forEach((o) => {
+            const v = val(o[0] === 'A' ? 'oemClA' : 'oemClB'), w = cv.textWidth(o[1], 16, { font: 'bold', literal: true }) + 64, sel = ed === o[0];
+            cv.roundRect(x, FILTER_Y, w, 38, 19, sel ? C.blue : C.cell2);
+            cv.circle(x + 22, FILTER_Y + 19, 10, '#ffffff'); cv.circle(x + 22, FILTER_Y + 19, 8.5, hex(v >= 0 ? pure(v) : o[2]));
+            cv.text(o[1], x + 40, FILTER_Y + 25, 16, sel ? '#ffffff' : C.off, { font: 'bold', literal: true });
+            cv.target(x, FILTER_Y, w, 38, () => { this.oemClEdit = o[0]; this.kick(); }, 'oemcl:' + o[0], 19);
+            x += w + 10;
+        });
+        // the wheel: tap a hue; the middle the colour picked, or BMW's own (tap it to go back)
+        const cx = CX + 220, cy = Math.min(320, (bottom + 84) / 2 + 10), R = 168;
+        for (let i = 0; i < 24; i++) {
+            const hue = i * 15, a = (hue - 90) * Math.PI / 180, px = cx + R * Math.cos(a), py = cy + R * Math.sin(a), sel = on && h === hue;
+            if (sel) cv.circle(px, py, 33, '#ffffff');
+            cv.circle(px, py, sel ? 28 : 25, hex(pure(hue)));
+            cv.target(px - 30, py - 30, 60, 60, () => this.set(key, hue), 'oemclhue:' + hue, 30);
+        }
+        const s = this.item('oemFadeA'), base = ed === 'A' ? [14, 130, 250] : [226, 39, 64];   // (names: the Hue colours')
+        cv.circle(cx, cy, 96, A('#ffffff', 0.10));
+        cv.circle(cx, cy, 84, hex(on ? pure(h) : base));
+        cv.text(on ? (s && s.labels && s.labels[String(h)]) || String(h) : 'BMW\'s own', cx, cy - 2, 22, '#0b0e13', { align: 'center', font: 'bold', literal: true });
+        cv.text(on ? 'tap for BMW\'s own' : (ed === 'A' ? 'blue' : 'red'), cx, cy + 24, 15, '#0b0e13', { align: 'center', literal: true });
+        cv.target(cx - 84, cy - 84, 168, 168, () => this.set(key, -1), 'oemclhue:off', 84);
+        // the preview: a small ID8 in the colours picked (BMW's blue and red moved as the theme's shader moves them)
+        const px = cx + R + 110, pw = CR - px, py = cy - 150, ph = 300;
+        glass(cv, px, py, pw, ph, false);
+        const hued = (c, hv) => {
+            if (!(hv >= 0)) return c;
+            const mx = Math.max(c[0], c[1], c[2]), sat = (mx - Math.min(c[0], c[1], c[2])) / mx, t = hv / 60;
+            return [0, 4, 2].map((o) => mx * (1 - sat + sat * Math.max(0, Math.min(1, Math.abs(((t + o) % 6) - 3) - 1))));
+        };
+        const ha = val('oemClA'), hb = val('oemClB'), B = (c) => hex(hued(c, ha)), Rr = (c) => hex(hued(c, hb));
+        const mx0 = px + 20, my0 = py + 60, mw = pw - 40, mh = 170, k = mw / 1200;
+        const X = (v) => mx0 + v * k, Y = (v) => my0 + v * k * 1.0;
+        const q = (pts, col) => cv.quad(pts.map((p) => [X(p[0]), Y(p[1])]), col);
+        // speed side: two chevron rails; rev side: the band and its rail; the centre plate and its M stripes
+        q([[150, 0], [190, 0], [90, 90], [50, 90]], B([30, 150, 255])); q([[50, 90], [90, 90], [190, 180], [150, 180]], B([30, 150, 255]));
+        q([[205, 10], [235, 10], [140, 90], [110, 90]], B([17, 70, 140])); q([[110, 90], [140, 90], [235, 170], [205, 170]], B([17, 70, 140]));
+        q([[330, 20], [870, 20], [800, 160], [260, 160]], B([17, 59, 112]));
+        q([[560, 20], [600, 20], [530, 160], [490, 160]], B([14, 130, 250]));
+        q([[600, 20], [640, 20], [570, 160], [530, 160]], B([24, 34, 98]));
+        q([[640, 20], [680, 20], [610, 160], [570, 160]], Rr([199, 40, 72]));
+        q([[1010, 0], [1050, 0], [1150, 90], [1110, 90]], Rr([226, 30, 60])); q([[1110, 90], [1150, 90], [1050, 180], [1010, 180]], Rr([226, 30, 60]));
+        q([[965, 10], [1000, 10], [1095, 90], [1060, 90]], Rr([120, 22, 36])); q([[1060, 90], [1095, 90], [1000, 170], [965, 170]], Rr([120, 22, 36]));
+        cv.text('61', X(330), Y(110), 30, '#ffffff', { align: 'center', font: 'bold', literal: true });
+        cv.text('3', X(900), Y(110), 30, '#ffffff', { align: 'center', font: 'bold', literal: true });
+        cv.text('preview', px + 16, py + 28, 15, C.dim, { literal: true });
+        const shown = this.hud.activeName;
+        note(cv, px, py + ph + 30, [
+            OEM_CL[shown] ? 'On the ' + this.layoutName(shown) + ' theme now.' : 'For the ID8 and ID8 Track themes (Themes, OEM).',
+            'Each colour takes BMW\'s shading; the numbers, gauges and yellow marks stay as BMW\'s.',
+        ]);
+    }
     /** A colour wheel for BMW's own dash (oem_tint.js): 24 hues round a ring, the one picked in the middle, a preview. */
     bmwTab(cv, bottom) {
+        // two sections (the owner, Dec 27 2026: "in bmw colour add a section for oem clusters and put the colour wheel
+        // there"): BMW's own dash, and the OEM clusters (ID8, ID8 Track); opens on the OEM clusters while one is showing
+        const sec = this.bmwSection();
+        // first in the top row, left (clear of the demo badges at its right), a gap, then the section's own row
+        let scx = CX;
+        [['dash', 'BMW\'s own dash'], ['oem', 'OEM clusters']].forEach((o) => {
+            scx += miniChip(cv, scx, FILTER_Y, o[1], sec === o[0], () => { this.bmwSec = o[0]; this.kick(); }, 'bmwsec:' + o[0], true) + 8;
+        });
+        cv.line(scx + 6, FILTER_Y + 6, scx + 6, FILTER_Y + 32, 2, C.cell2);
+        scx += 20;
+        if (sec === 'oem') { this.oemClTab(cv, bottom, scx); return; }
         const h = this.oemGet('oemTint'), on = isNum(h) && h >= 0;
         const rgb = (hue) => { const c = hueRgb(hue); return '#' + c.map((v) => ('0' + Math.round(v * 255).toString(16)).slice(-2)).join(''); };
-        if (this.hud.oemModes) this.oemModeRow(cv, CX, FILTER_Y, rgb); else label(cv, CX, 70, 'BMW\'s own dash in a colour');
+        if (this.hud.oemModes) this.oemModeRow(cv, scx, FILTER_Y, rgb, CR - 400); else label(cv, scx, 70, 'BMW\'s own dash in a colour');
         const cx = CX + 220, cy = Math.min(320, (bottom + 84) / 2 + 10), R = 168;
         // the ring: tap a hue
         for (let i = 0; i < 24; i++) {
@@ -1408,6 +1507,7 @@ function miniChip(cv, x, y, text, on, run, key, big, pad) {
     cv.target(x, y, w, h, run, key, h / 2);
     return w;
 }
+const OEM_CL = { ms: true, trk: true };   // the OEM clusters BMW colour's OEM clusters section colours (ID8, ID8 Track)
 const FILTER_Y = 43;      // a filter row's chips (big): 43..81, the heading's baseline 70, the content from 82
 function stepBtn(cv, x, y, sign, live, run, key) {
     cv.roundRect(x, y, 48, 38, 10, live ? C.cell2 : '#ffffff0a');

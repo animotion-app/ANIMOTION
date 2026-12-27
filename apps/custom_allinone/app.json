@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "The next generation of custom clusters, HUDs and screens, all at your fingertips. ANIMOTION brings your BMW to life with animated themes that move with the car: speed, revs, gear, drive mode and your music, all live. Pick a world for your cluster: Mario's haunted night sky, Beerus in deep space, Batman's city with a billowing cape, SpiderMan swinging over a sunset skyline, the Joker's neon city under helicopter searchlights, or the Game Boi consoles. Your head-up display matches it in one tap, and the centre screen gets a full-screen design to go with it. Switch to Sport and the themes change with you, with night falling, lights blazing and rev bars appearing. Send your own picture or video from your phone, follow the lyrics of the song playing on your HUD, and open Waze right inside your theme with the BC button. One app. Every screen. Your style.",
-  "version": "1.9.147",
+  "version": "1.9.148",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -1558,12 +1558,30 @@
       "type": "choice",
       "default": "mfade",
       "options": [
-        ["mfade", "M fade (yellow to red)"],
-        ["mstripe", "M stripes (light blue, blue, red)"],
-        ["ice", "Ice (white to deep blue)"],
-        ["sunset", "Sunset (amber, pink, violet)"],
-        ["aurora", "Aurora (green, teal, violet)"],
-        ["toxic", "Toxic (lime to emerald)"]
+        [
+          "mfade",
+          "M fade (yellow to red)"
+        ],
+        [
+          "mstripe",
+          "M stripes (light blue, blue, red)"
+        ],
+        [
+          "ice",
+          "Ice (white to deep blue)"
+        ],
+        [
+          "sunset",
+          "Sunset (amber, pink, violet)"
+        ],
+        [
+          "aurora",
+          "Aurora (green, teal, violet)"
+        ],
+        [
+          "toxic",
+          "Toxic (lime to emerald)"
+        ]
       ]
     },
     {
@@ -1681,6 +1699,74 @@
         "330": "Rose",
         "345": "Crimson"
       }
+    },
+    {
+      "key": "oemClA",
+      "label": "OEM clusters (ID8, ID8 Track): the colour for BMW's blue",
+      "type": "number",
+      "default": -1,
+      "steps": [
+        -1,
+        0,
+        15,
+        30,
+        45,
+        60,
+        75,
+        90,
+        105,
+        120,
+        135,
+        150,
+        165,
+        180,
+        195,
+        210,
+        225,
+        240,
+        255,
+        270,
+        285,
+        300,
+        315,
+        330,
+        345
+      ],
+      "pageOnly": true
+    },
+    {
+      "key": "oemClB",
+      "label": "OEM clusters (ID8, ID8 Track): the colour for BMW's red",
+      "type": "number",
+      "default": -1,
+      "steps": [
+        -1,
+        0,
+        15,
+        30,
+        45,
+        60,
+        75,
+        90,
+        105,
+        120,
+        135,
+        150,
+        165,
+        180,
+        195,
+        210,
+        225,
+        240,
+        255,
+        270,
+        285,
+        300,
+        315,
+        330,
+        345
+      ],
+      "pageOnly": true
     },
     {
       "key": "screenDesign",

@@ -30,7 +30,7 @@ const mp = (k, rows) => 'tx(vec2(' + f(MAP[k][1]) + ' + clamp((p.x - ' + f(MAP[k
 
 const SKY_FS = [
     'precision highp float;',
-    'uniform sampler2D u_ctex;', 'uniform float u_clock;', 'uniform vec4 u_cm;', 'uniform vec4 u_nv;', 'uniform vec4 u_hy;', 'uniform vec4 u_hz;', 'uniform vec4 u_ha;',
+    'uniform sampler2D u_ctex;', 'uniform float u_clock;', 'uniform vec4 u_cm;', 'uniform vec4 u_tc;', 'uniform vec4 u_nv;', 'uniform vec4 u_hy;', 'uniform vec4 u_hz;', 'uniform vec4 u_ha;',
     'uniform vec4 u_wzw;', 'uniform vec4 u_wzc;',
     'varying vec2 v_uv;',
     'float tx(vec2 q) { return texture2D(u_ctex, q / vec2(' + f(LW) + ', ' + f(AT_H) + ')).r; }',
@@ -111,6 +111,7 @@ const SKY_FS = [
     // BMW's M stripes behind a menu page in the left plate (open), and its shift lights above the top lines (mlights.js)
     ML.stripes({ blueX: 400, w: 64, slope: 0.55, yRef: 240, top: 160, bottom: 500, gate: 'u_cm.x * showB' }),
     ML.shift({ y0: 69, y1: 91, left: [330, 730], right: [1213, 1500] }), [
+].concat(ML.tint(), [
     '    vec4 outc = vec4(min(col, vec3(1.0)), 1.0);',
     // Waze: see-through in the left plate, inside the window as it opens (with the plate open)
     '    if (u_wzw.z > 0.5 && p.x < 820.0) {',
@@ -121,6 +122,6 @@ const SKY_FS = [
     '    }',
     '    gl_FragColor = outc;',
     '}',
-]).join('\n');
+])).join('\n');
 
 module.exports = { trksky: SKY_FS, SPEEDS, layout: { LW, LH, AT_H, MAP_RECT, MAP } };
