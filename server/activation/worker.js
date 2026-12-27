@@ -576,12 +576,26 @@ async function orderCode(env, order, email) {
     const rec = code && await getCode(env, code);
     return rec && rec.email === mail ? rec : null;
 }
-/** Puts one review in or out of what the website shows. */
-async function showReview(env, r) {
-    const list = ((await env.LICENCES.get('reviews:shown', 'json')) || []).filter((x) => x.id !== r.id);
-    if (r.state === 'shown') list.push({ id: r.id, stars: r.stars, text: r.text, name: r.name, car: r.car, at: r.at });
-    list.sort((a, b) => (a.at < b.at ? 1 : -1));
-    await env.LICENCES.put('reviews:shown', JSON.stringify(list));
+/** Every review kept. */
+async function allReviews(env) {
+    const out = [];
+    let cursor;
+    do {
+        const page = await env.LICENCES.list({ prefix: 'review:', cursor });
+        for (const k of page.keys) { const r = await env.LICENCES.get(k.name, 'json'); if (r) out.push(r); }
+        cursor = page.list_complete ? null : page.cursor;
+    } while (cursor);
+    return out;
+}
+/** What the website shows, made again from the reviews themselves. It used to be the old list with one taken out: KV can
+ *  hand back a list up to a minute old, so a review just deleted could come back, with nothing left on the admin page to
+ *  delete it by (Dec 27 2026). `changed`: the review just changed, as KV may still give its old copy. */
+async function showReviews(env, reviews, changed) {
+    const all = reviews.filter((x) => !changed || x.id !== changed.id).concat(changed || []);
+    const list = all.filter((x) => x.state === 'shown').sort((a, b) => (a.at < b.at ? 1 : -1))
+        .map((x) => ({ id: x.id, stars: x.stars, text: x.text, name: x.name, car: x.car, at: x.at }));
+    const next = JSON.stringify(list);
+    if (next !== JSON.stringify((await env.LICENCES.get('reviews:shown', 'json')) || []) || changed) await env.LICENCES.put('reviews:shown', next);
 }
 async function review(req, env, ctx) {
     if (await limited(env, req, 'review', 10)) return json({ error: 'Too many tries. Wait 10 minutes.' }, 429);
@@ -598,7 +612,7 @@ async function review(req, env, ctx) {
     if (!rec.vin && !rec.lastSeen) return json({ error: 'That order hasn\'t been activated in a car yet. Come back once ANIMOTION is running.' }, 409);
     const r = { id: String(rec.order), orderName: rec.orderName || '', stars, text, name, car, at: new Date().toISOString(), state: 'waiting' };
     await env.LICENCES.put('review:' + r.id, JSON.stringify(r));
-    await showReview(env, r);                                       // a new version of one already showing waits again
+    await showReviews(env, await allReviews(env), r);               // a new version of one already showing waits again
     if (env.ALERT_EMAIL && env.RESEND_API_KEY && env.MAIL_FROM) {
         const job = fetch('https://api.resend.com/emails', {
             method: 'POST', headers: { authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json' },
@@ -610,9 +624,9 @@ async function review(req, env, ctx) {
     return json({ ok: true });
 }
 async function shownReviews(env) {
-    const list = (await env.LICENCES.get('reviews:shown', 'json')) || [];
+    const list = (await env.LICENCES.get('reviews:shown', { type: 'json', cacheTtl: 30 })) || [];
     const r = json({ reviews: list.slice(0, 60).map((x) => ({ stars: x.stars, text: x.text, name: x.name, car: x.car, at: x.at })) });
-    r.headers.set('cache-control', 'public, max-age=60');
+    r.headers.set('cache-control', 'no-store');                     // hidden or deleted: gone at the next visit, not a minute on
     return r;
 }
 
@@ -692,7 +706,7 @@ function adminPage(env) {
         // the reviews: each with its order, words and Show / Hide / Delete. Text goes in as text, never as HTML.
         + 'function el(t,s,p){var e=document.createElement(t);e.textContent=s;p.appendChild(e);return e}'
         + 'function rq(path,body){return fetch("/admin/"+path,{method:body?"POST":"GET",headers:{authorization:"Bearer "+$("k").value,"content-type":"application/json"},body:body?JSON.stringify(body):undefined}).then(function(r){return r.json()}).then(function(j){if(j.error)throw new Error(j.error);return j})}'
-        + 'function revs(){rq("reviews").then(function(j){var d=$("rev");d.textContent="";out.style.display="none";el("p",j.reviews.length?"Hide a review only for abuse, personal details, or if it isn\'t about ANIMOTION. A poor review has to be shown too.":"No reviews yet.",d);'
+        + 'function revs(){rq("reviews").then(function(j){var d=$("rev");d.textContent="";out.style.display="none";el("p",j.reviews.length?"Hide a review only for abuse, personal details, or if it isn\'t about ANIMOTION. A poor review has to be shown too. The website follows within about a minute.":"No reviews yet.",d);'
         + 'j.reviews.forEach(function(r){var b=el("div","",d);b.style.cssText="border:1px solid #3b2f66;border-radius:12px;padding:12px;margin:12px 0";'
         + 'el("b",({waiting:"WAITING",shown:"SHOWING",hidden:"HIDDEN"}[r.state])+" - "+r.stars+" of 5 - order #"+r.orderName,b);el("p",r.text,b).style.color="#f4eeff";el("p",r.name+", "+r.car+", "+r.at.slice(0,10),b);'
         + '[["Show","shown"],["Hide","hidden"],["Delete","deleted"]].forEach(function(a){if(a[1]===r.state)return;var t=el("button",a[0],b);t.style.cssText="width:auto;margin:0 8px 0 0;padding:9px 16px"+(a[1]==="shown"?"":";background:#2a1f4d");'
@@ -720,13 +734,8 @@ async function admin(req, env, what) {
         return json(Object.assign(r, { text: reportText(r) }));
     }
     if (what === 'reviews') {
-        const out = [];
-        let cursor;
-        do {
-            const page = await env.LICENCES.list({ prefix: 'review:', cursor });
-            for (const k of page.keys) { const r = await env.LICENCES.get(k.name, 'json'); if (r) out.push(r); }
-            cursor = page.list_complete ? null : page.cursor;
-        } while (cursor);
+        const out = await allReviews(env);
+        await showReviews(env, out);                                // opening the list puts right anything left on the website
         const rank = { waiting: 0, shown: 1, hidden: 2 };
         return json({ reviews: out.sort((a, b) => rank[a.state] - rank[b.state] || (a.at < b.at ? 1 : -1)) });
     }
@@ -738,7 +747,7 @@ async function admin(req, env, what) {
         if (!REVIEW_STATES.includes(body.state)) return json({ error: 'Bad request' }, 400);
         r.state = body.state;
         if (r.state === 'deleted') await env.LICENCES.delete('review:' + id); else await env.LICENCES.put('review:' + id, JSON.stringify(r));
-        await showReview(env, r);
+        await showReviews(env, await allReviews(env), r);
         return json({ ok: true });
     }
     if (what === 'issue') {
