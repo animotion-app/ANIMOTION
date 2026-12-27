@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import worker from './worker.js';
 
-const kv = new Map();
+const kv = new Map(), stale = {};      // stale: an old copy KV still hands out for a key
 const KV = {
-    async get(k, type) { const v = kv.has(k) ? kv.get(k) : null; return v !== null && type === 'json' ? JSON.parse(v) : v; },
+    async get(k, type) { const v = k in stale ? stale[k] : kv.has(k) ? kv.get(k) : null; return v !== null && (type === 'json' || (type && type.type === 'json')) ? JSON.parse(v) : v; },
     async put(k, v) { kv.set(k, String(v)); },
     async delete(k) { kv.delete(k); },
     async list({ prefix }) { return { keys: [...kv.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })), list_complete: true }; },
@@ -65,6 +65,23 @@ await call('POST', '/admin/review', { id: '503', state: 'hidden' }, ADM);
 assert.deepEqual(await shown(), []);
 await call('POST', '/admin/review', { id: '503', state: 'deleted' }, ADM);
 assert.equal(kv.has('review:503'), false);
+
+// deleting two in a row while KV still hands out the old list: the first doesn't come back
+await call('POST', '/admin/review', { id: '501', state: 'shown' }, ADM);
+assert.equal((await call('POST', '/v1/review', Object.assign({}, good, { order: '1103', email: 'c@example.com', stars: 2 }))).status, 200);
+await call('POST', '/admin/review', { id: '503', state: 'shown' }, ADM);
+assert.equal((await shown()).length, 2);
+stale['reviews:shown'] = kv.get('reviews:shown');
+await call('POST', '/admin/review', { id: '501', state: 'deleted' }, ADM);
+await call('POST', '/admin/review', { id: '503', state: 'deleted' }, ADM);
+delete stale['reviews:shown'];
+assert.deepEqual(await shown(), []);
+// one already stuck on the website (its record is gone) goes when the owner opens the list
+kv.set('reviews:shown', JSON.stringify([{ id: '77', stars: 5, text: 'Test words', name: 'Test', car: 'Test car', at: '2026-12-27T12:00:00.000Z' }]));
+assert.equal((await shown()).length, 1);
+await call('GET', '/admin/reviews', undefined, ADM);
+assert.deepEqual(await shown(), []);
+assert.equal((await call('GET', '/v1/reviews')).headers.get('cache-control'), 'no-store');
 
 // one caller can't hammer it
 let last;
