@@ -659,6 +659,11 @@ function mediaText(v) {
     return t.replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"')
         .replace(/[\u2013\u2014]/g, '-').replace(/\u2026/g, '...').replace(/[^\x20-\x7e]/g, '').replace(/\s+/g, ' ').trim();
 }
+/** Whether mediaText leaves s readable: most of its letters are Latin (a title half in another script isn't kept as its scraps). */
+function mediaReadable(s) {
+    const t = String(s || ''), other = (t.match(/[\u0370-\u1dff\u2e80-\ud7ff\ufb50-\ufdff\ufe70-\ufeff]/g) || []).length;
+    return !!mediaText(t) && (!other || (mediaText(t).match(/[A-Za-z]/g) || []).length > other);
+}
 /** Seconds as m:ss. */
 function clockOf(sec) { const t = Math.max(0, Math.floor(sec)); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }   // its speed scale: 0..200 mph by 20, 0..330 km/h by 30 (linear)
 const ROAD_DASH_M = 12;            // the Sport road: metres per dash and gap (shaders.js sdash u_road)
@@ -3405,7 +3410,7 @@ class HudApp {
         const st = { accent: c.map((v) => Math.round(v * 255)), picked: isNum(h) && h >= 0 && h < 360, units: { temp: this._us('temp') ? 'F' : 'C', pressure: this._us('pressure') ? 'psi' : 'bar' } };
         if (page === 'media') {
             const m = this.media, e = this._mediaElapsed();
-            st.media = this._mediaOn() ? { title: m.title, artist: m.artist, elapsed: e === null ? null : Math.floor(e), total: m.total || 0 } : {};
+            st.media = this._mediaOn() ? { title: m.titleFull || m.title, artist: m.titleFull ? m.artistFull : m.artist, elapsed: e === null ? null : Math.floor(e), total: m.total || 0 } : {};
         } else if (page === 'gear') {
             const d = this.car.data();
             st.gear = d.stage === 'P' || d.stage === 'R' || d.stage === 'N' ? { letter: d.stage }
@@ -5366,19 +5371,28 @@ class HudApp {
         if (this.mediaLogged <= 6) this.log.info('media ' + kind + ': ' + JSON.stringify(v).slice(0, 300));
         if (kind === 'meta') {
             const type = (t) => MEDIA_TYPES[t] || String(t || '').toUpperCase();
-            const lines = [[mediaText(v.firstLineText), type(v.firstLineType)], [mediaText(v.secondLineText), type(v.secondLineType)]];
+            const line = (s) => String(s === undefined || s === null ? '' : s).replace(/\s+/g, ' ').trim();
+            const lines = [[line(v.firstLineText), type(v.firstLineType)], [line(v.secondLineText), type(v.secondLineType)]];
             let title = '', artist = '';
             lines.forEach(([t, k]) => { if (!t) return; if (k === 'TITLE' && !title) title = t; else if (k === 'ARTIST' && !artist) artist = t; });
             if (!title) title = (lines.find(([t, k]) => t && k !== 'ARTIST' && t !== artist) || [''])[0];
             if (!artist) artist = (lines.find(([t]) => t && t !== title) || [''])[0];
             if (!title && v.threeRowText) {
-                const rows = String(v.threeRowText).split(/[\r\n]+/).map(mediaText).filter(Boolean);
+                const rows = String(v.threeRowText).split(/[\r\n]+/).map(line).filter(Boolean);
                 title = rows[0] || ''; artist = rows[1] || '';
             }
+            // the song as the car sends it, for our menu's media page, which draws Arabic too (arabic.js); the themes' own
+            // fonts have Latin letters only: a title they can't show gives its place to the artist (the owner's car, Dec 27
+            // 2026: an Arabic title was dropped whole and every theme took it for nothing playing)
+            const otherSong = title !== (m.titleFull || '') && !mediaReadable(title);
+            m.titleFull = title; m.artistFull = artist;
+            m.latin = mediaReadable(title);
+            artist = mediaReadable(artist) ? mediaText(artist) : '';
+            if (m.latin) title = mediaText(title); else { title = title ? artist || 'Playing' : ''; artist = ''; }
             // what the car sent, for the Lyric HUD's check on the page (_mediaDiag)
             m.raw = [mediaText(v.firstLineText), v.firstLineType, mediaText(v.secondLineText), v.secondLineType, v.threeRowText ? mediaText(String(v.threeRowText).replace(/[\r\n]+/g, ' / ')) : ''];
-            if (title !== m.title || artist !== m.artist) {
-                if (title) this.log.info('media: now "' + title + '" by ' + (artist || '?') + ' (lines: ' + JSON.stringify(m.raw.slice(0, 4)) + (m.raw[4] ? ', rows ' + m.raw[4] : '') + ', track ' + v.trackId + ')');
+            if (title !== m.title || artist !== m.artist || otherSong) {
+                if (title) this.log.info('media: now ' + (m.latin ? '' : '(title in another script, on the menu\'s media page) ') + '"' + title + '" by ' + (artist || '?') + ' (lines: ' + JSON.stringify(m.raw.slice(0, 4)) + (m.raw[4] ? ', rows ' + m.raw[4] : '') + ', track ' + v.trackId + ')');
                 // a new song: its progress may already have come (the head unit sends either first); kept when it is this track's
                 const same = m.progTrack !== undefined && v.trackId !== undefined && String(m.progTrack) === String(v.trackId);
                 if (!same) { m.elapsed = 0; m.total = 0; m.moved = 0; m.base = 0; m.baseAt = Date.now(); m.playing = true; m.fine = false; }
@@ -5399,7 +5413,7 @@ class HudApp {
 
     /** The Lyric HUD's texts (lyrics.js): looked up once per song, the line for the song's position now. */
     _lyricText(tok) {
-        const on = this._mediaOn(), m = this.media;
+        const m = this.media, on = this._mediaOn() && m.latin !== false;      // (lyrics in another script can't be drawn)
         if (!on) { this.lyrics.song('', '', 0); return tok === 'lyricInfo' ? 'NOTHING PLAYING' : ''; }
         // the song's length picks the right version of it: wait for it (5 s at most: some sources never send one)
         if (m.total > 0 || Date.now() - (m.since || 0) > 5000) this.lyrics.song(m.title, m.artist, m.total || 0);

@@ -64,6 +64,7 @@
     "oem_aside.js",
     "oem_modes.js",
     "oem_menu_paint.js",
+    "arabic.js",
     "trip.js",
     "fuelrate.js",
     "hud_mrev.js",

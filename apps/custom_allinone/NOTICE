@@ -50,6 +50,10 @@ Besides its own code, the app ships with:
    words): pre-rendered glyphs of UnifrakturMaguntia, Copyright (c) 2010, j. 'mach' wust, with Reserved Font Name
    UnifrakturMaguntia, Copyright (c) 2009, Peter Wiegel, under the SIL Open Font License 1.1 (the same licence text as below).
 
+4g. The Cairo typeface (hud.pack, fonts/om_title_ar and om_text_ar: Arabic song titles in the menu's media page):
+   pre-rendered glyphs of Cairo, Copyright 2009 The Cairo Project Authors (https://github.com/Gue3bara/Cairo), under the
+   SIL Open Font License 1.1 (the same licence text as below).
+
 5. The pixel-diff text update in hud.js (changes(): only the rectangle that changed goes up the link) is
    adapted from PenguinDukeYDAuto/idrive7-EVAHUD (shared/eva_canvas.js): MIT, Copyright (c) 2026 DukeAPenguin.
    https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD
