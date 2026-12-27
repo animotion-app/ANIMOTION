@@ -4,6 +4,14 @@ Newest first.
 
 ## Dec 27 2026
 
+- **ANIMOTION 1.9.159: km/h right on Mario and the Game Boi themes (testing).** Found on the bench, Dec 27, while filming km/h pictures for the website: with Units on km/h Mario showed the km/h figure with "MPH" under it (87 km/h read 87 MPH). In 1.9.132, what customers have, too. The owner: "fix kmh".
+  - **Mario's cluster:** the dial's numbers and its unit are in a picture, drawn for mph only. A second one for km/h, in the same font (0 30 60 90 120 150 180 250 320, KM/H, where the bar already stood for them), shown while Units is km/h and changed as the setting changes (hud.js _artPaint, "artKm"). The small unit beside Waze's map too. The font gets a slash.
+  - **The HUDs of Mario and the five Game Boi themes** showed mph whatever Units said: now as Units.
+  - **The Game Boi clusters:** the end of KM/H was cut off; one size smaller so it fits. MPH as before.
+  - **Mario's centre screen:** KM/H (was KM-H).
+  - With mph: the same as before.
+  - Bench: all six themes, cluster and HUD, mph and km/h, the setting changed while showing, on the five ID7 profiles, and the Game Boi Sport HUDs: 0 errors. Not on the car yet.
+  - Still to do before its release: BMW M (ID7) shows km/h figures on a dial drawn in mph.
 - **ANIMOTION 1.9.158: BMW colour on a 118i's dash: the right bottom line whole under the warning triangle (testing).** The owner, Dec 27, on the short white piece left there in 1.9.155: "colour it".
   - The check-control triangle stands just above that line (measured on the owner's X3 M photo), so the line is coloured whole below it and the triangle keeps BMW's own colour (oem_tint.js SIGNS). Only that piece changes, only in a mask of a dash laid out as the 118i's; the X3 M's masks are the same byte for byte.
   - Bench: his Sport dash from his photo with the triangle lit, standing and driving, on the five ID7 profiles: 0 errors (oldsoft draws no BMW colour, as before). Comfort the same as before. Not on his car yet.

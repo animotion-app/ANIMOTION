@@ -29,7 +29,7 @@ const text = (id, x, y, w, font, txt, extra) => {
 const [gx0, gy0, gx1, gy1] = G.GEAR_BOX;
 text('rpm_l', 495 + DX, 183, 90, 'gb_m', 'RPM');
 text('rpm_v', 976 + DX, 183, 124, 'gb_m', '{{rpm}}', { align: 'right' });
-text('spd_u', 495 + DX, 282, 110, 'gb_m', '{{u:speed}}');
+text('spd_u', 495 + DX, 282, 110, 'gb_m', '{{u:speed}}', { fit: ['gb_s'] });
 text('spd_v', 610 + DX, 236, 300, 'gb_xl', '{{speed}}', { align: 'center', spacing: 0 });
 text('gear_l', gx0 + 14, gy0 + 12, 110, 'gb_s', 'GEAR');
 // P / R / N, the gear number in Sport and in manual (M), else D

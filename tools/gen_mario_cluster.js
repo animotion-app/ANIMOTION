@@ -18,7 +18,9 @@ W.push({ id: 'sky', type: 'mariosky', class: 'ambient', z: 0, x: 0, y: 0, w: 192
 // the static art, merged into a few images by tools/bake_mario_art.py (each carries its panel x, y and z)
 ['art-moon', 'art-trees', 'art-scale-l', 'art-scale-r', 'art-centre'].forEach((n) => {
     const a = art(n);
-    W.push(Object.assign({ id: n.replace(/-/g, '_'), type: 'artimg', art: n, own: true, class: 'content', z: a.z_order, x: a.x, y: a.y, w: a.w, h: a.h }, n === 'art-centre' ? { hideWhenMap: true } : null));
+    // the dial's numbers and the unit are in these two: the km/h ones while Units is km/h (hud.js _artPaint)
+    const km = n === 'art-scale-l' || n === 'art-centre' ? { artKm: n + '-km' } : null;
+    W.push(Object.assign({ id: n.replace(/-/g, '_'), type: 'artimg', art: n, own: true, class: 'content', z: a.z_order, x: a.x, y: a.y, w: a.w, h: a.h }, km, n === 'art-centre' ? { hideWhenMap: true } : null));
 });
 // A ghost is drawn by its shader inside a box big enough for its drift and its wild panic (amp px each way).
 const ghost = (id, g, seed, extra) => {
@@ -37,7 +39,7 @@ const ssh = cell('mario_speed_s'), sh = cell('mario_speed'), gh = cell('mario_ge
 W.push({ id: 'speed', type: 'text', z: 60, x: 766, y: Math.round(330 - sh / 2), w: 400, h: sh, text: '{{speed}}', font: 'mario_speed', color: 'fg', align: 'center', spacing: -4, showWhen: '!mapUp' , rate: 100 });
 // map up: the ghosts puff away and the speed moves into the big ghost's place (its centre 585, 375)
 W.push({ id: 'speed_map', type: 'text', z: 60, x: 455, y: Math.round(365 - ssh / 2), w: 260, h: ssh, text: '{{speed}}', font: 'mario_speed_s', color: 'fg', align: 'center', spacing: -3, showWhen: 'mapUp' , rate: 100 });
-W.push({ id: 'speed_map_unit', type: 'text', z: 60, x: 455, y: Math.round(425 - cell('mario_label') / 2), w: 260, h: cell('mario_label'), text: 'MPH', font: 'mario_label', color: 'sky', align: 'center', showWhen: 'mapUp' });
+W.push({ id: 'speed_map_unit', type: 'text', z: 60, x: 455, y: Math.round(425 - cell('mario_label') / 2), w: 260, h: cell('mario_label'), text: '{{u:speed}}', font: 'mario_label', color: 'sky', align: 'center', showWhen: 'mapUp' });
 W.push({ id: 'gear', type: 'text', z: 61, x: 866, y: Math.round(540 - gh / 2), w: 200, h: gh, text: '{{gearMario}}', font: 'mario_gear', color: 'fg', align: 'center' });
 W.push({ id: 'mode', type: 'text', z: 62, x: 866, y: Math.round(588 - lh / 2), w: 200, h: lh, text: '{{mode}}', font: 'mario_label', color: 'sky', align: 'center', spacing: 1 });
 

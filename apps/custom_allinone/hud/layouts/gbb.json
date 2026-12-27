@@ -123,6 +123,9 @@
       "h": 35,
       "text": "{{u:speed}}",
       "font": "gb_m",
+      "fit": [
+        "gb_s"
+      ],
       "color": "fg",
       "align": "left",
       "conn": 0,

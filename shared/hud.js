@@ -5075,7 +5075,7 @@ class HudApp {
             c.uniform(ref, 'u_scsize', [w.w, w.h]);
             c.uniform(ref, 'u_scaux', [0, 0, 0, 0], { type: 'vec4' });
         } else if (w.type === 'scvideo') this._scPlayer();
-        else if (w.type === 'artimg') { const a = Mario.artRgba(hudData, w.art); if (a) this._blit(x, null, a.rgba); else this.log.warn('widget "' + w.id + '": art "' + w.art + '" missing'); }
+        else if (w.type === 'artimg') { x.artName = null; this._artPaint(x); }
         else if (w.type === 'sdash') {
             c.uniform(ref, 'u_size', [w.w, w.h]);
             c.uniform(ref, 'u_geo', w.geo);
@@ -6130,6 +6130,16 @@ class HudApp {
         g[name] = { from: at, to: v.slice(), t: now, ms, anim };
     }
 
+    /** A picture from hud/art. "artKm": the same picture for km/h (Mario's dial: its numbers and unit are in the picture),
+     *  shown while Units is km/h; painted again only when that changes. */
+    _artPaint(x) {
+        const w = x.w, name = w.artKm && this.setting('units') !== 'us' ? w.artKm : w.art;
+        if (x.artName === name) return;
+        x.artName = name;
+        const a = Mario.artRgba(hudData, name);
+        if (a) this._blit(x, null, a.rgba); else this.log.warn('widget "' + w.id + '": art "' + name + '" missing');
+    }
+
     _update(x, now, force) {
         const w = x.w;
         if (w.type === 'atext') {
@@ -6157,7 +6167,8 @@ class HudApp {
             const g = this._gCodes(x, s);
             x.c.uniform(x.ref, 'u_gc', g.gc, { type: 'vec4' });
             x.c.uniform(x.ref, 'u_gl', g.gl, { type: 'vec4' });
-        } else if (w.type === 'nav') this._navUpdate(x, now, force);
+        } else if (w.type === 'artimg') { if (w.artKm) this._artPaint(x); }
+        else if (w.type === 'nav') this._navUpdate(x, now, force);
         else if (w.type === 'cruise') this._cruisePaint(x, force);
         else if (w.type === 'garland') this._garlandTick(x, now);
         else if (w.type === 'text') {
