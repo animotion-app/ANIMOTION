@@ -4,6 +4,16 @@ Newest first.
 
 ## Dec 27 2026
 
+### ANIMOTION 1.9.146: BMW's M stripes, shift lights and power page on M Sport and ID8 Track
+- BMW's M stripes (light blue, dark blue and red, equal bands slanting across the plate, brightest near its top) behind every menu page: M Sport's centre plate, ID8 Track's left plate; not behind Waze or the speedo. Measured on BMW's own picture (shared/mlights.js).
+- BMW's shift lights: an 8-segment bar above each top line, hidden until 1,600 rpm before the redline, then lit from the outer ends inward (six yellow, two red), all lit 200 rpm before it, flashing from there.
+- BMW's power page in the menu (after Waze): the engine's torque and power now, two red bars with BMW's slashes and their values (lb-ft / Nm, hp), from the car's sport display.
+- The drive mode rows in BMW's style on the ID8 themes: the lit segments white, the top one red (Sport Plus: white, white, red).
+- ID8 Track: the speed in the other unit under it, smaller (as BMW's: mph, then km/h).
+- M Sport's fuel and oil gauges as BMW's close-ups: the thin line along the bar's outer edge (was the inner), on the oil red at its hot top and blue at its cold bottom; empty segments mid grey, filled light grey; BMW's oil temperature symbol (outlined can, thermometer, oil line) and a bigger fuel pump with its arrow.
+- ID8 Track's gauges the same way: narrower segments (16 px, as BMW's against its labels), light grey filled and mid grey empty, one thin line with its coloured ends (it looked dashed: the level map reached it), BMW's wide label digits.
+- Benched: M Sport and ID8 Track petrol on strong, older, weak, weakest, oldsoft; the stripes, shift lights and pages on weakest; the hybrid menu on older; ID7 on weakest.
+
 ### ANIMOTION 1.9.145: M Sport and ID8 Track menus step the moment BC is pressed
 - Each BC press now steps the menu as soon as the button is let go (it waited 0.45 s for a possible triple press, and quick presses merged into one step). On these two themes three quick presses step three pages; Waze's map on the HUD stays in Settings. Holding BC still changes theme; M Hybrid unchanged.
 - Benched: 7 presses (4 of them 0.36 s apart) each step a page on ID8 Track (strong, older, weak) and M Sport (weakest, oldsoft), 0 errors; ID7 petrol on weakest clean.

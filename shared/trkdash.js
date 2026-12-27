@@ -1,4 +1,5 @@
 'use strict';
+const ML = require('./mlights');
 /**
  * ID8 Track (Dec 26 2026): BMW's ID8 M Sport cluster in its Track view (the owner, with BMCM's photos: "this will be id8
  * track cluster the left hand side will be the rotating menu so all bmw menus waze but then the speedo need to also come
@@ -67,14 +68,14 @@ const SKY_FS = [
     '        }',
     // A's fuel bar lit from its foot
     '        float fa = ' + mp('fuelA') + ';',
-    '        if (fa > 0.002 && p.x > 320.0 && p.x < 480.0) ca *= mix(0.22, 1.0, smoothstep(u_nv.w + 0.006, u_nv.w - 0.006, pos(fa)));',
+    '        if (fa > 0.002 && p.x > 320.0 && p.x < 480.0) ca *= mix(0.60, 1.0, smoothstep(u_nv.w + 0.006, u_nv.w - 0.006, pos(fa)));',
     '        col = mix(ca, col, showB);',
     '        col += vec3(0.25, 0.85, 1.0) * exp(-abs(sw - edge) / 4.0) * moving * step(' + f(SWEEP[0] - 40) + ', sw) * 0.9;',
     '    }',
     // B's fuel bar (beside the oil's): only with the plate open, lit from its foot
     '    if (p.x > 1520.0 && p.x < 1720.0 && p.y > 400.0 && p.y < 640.0) {',
     '        float fb = ' + mp('fuelB') + ';',
-    '        if (fb > 0.002 && p.x < 1700.0) col *= mix(0.22, 1.0, smoothstep(u_nv.w + 0.006, u_nv.w - 0.006, pos(fb)));',
+    '        if (fb > 0.002 && p.x < 1700.0) col *= mix(0.60, 1.0, smoothstep(u_nv.w + 0.006, u_nv.w - 0.006, pos(fb)));',
     // hidden with the plate shut: B's fuel bar and what lies right of the oil bar, never the oil bar itself (his car, Dec 26:
     // the oil bar's top was cut off by this box)
     '        float hide = max(step(0.002, fb), step(1556.0 - (p.y - 429.0) * 0.626, p.x));',
@@ -84,7 +85,7 @@ const SKY_FS = [
     '    float ob = p.x > 1380.0 && p.x < 1560.0 ? ' + mp('oil') + ' : 0.0;',
     '    if (ob > 0.002) {',
     '        float oil = clamp((110.0 * u_nv.z - 10.0) / 100.0, 0.0, 1.0), lv = mix(oil, u_hy.w, u_hz.x);',
-    '        col *= mix(0.22, 1.0, smoothstep(lv + 0.006, lv - 0.006, pos(ob)));',
+    '        col *= mix(0.60, 1.0, smoothstep(lv + 0.006, lv - 0.006, pos(ob)));',
     '    }',
     // the rev band: lit red to the revs, a white leading edge; its ticks yellow before the redline
     '    float top = max(u_ha.x, 1.0), rv = u_nv.y * top / 8.0, R8 = u_cm.z * 8.0;',
@@ -106,6 +107,10 @@ const SKY_FS = [
     '            col = mix(col, mix(vec3(1.0, 0.82, 0.12), vec3(1.0, 1.0, 0.7), past), yel * smoothstep(0.03, 0.16, max(max(col.r, col.g), col.b)));',
     '        }',
     '    }',
+].concat(
+    // BMW's M stripes behind a menu page in the left plate (open), and its shift lights above the top lines (mlights.js)
+    ML.stripes({ blueX: 400, w: 64, slope: 0.55, yRef: 240, top: 160, bottom: 500, gate: 'u_cm.x * showB' }),
+    ML.shift({ y0: 69, y1: 91, left: [330, 730], right: [1213, 1500] }), [
     '    vec4 outc = vec4(min(col, vec3(1.0)), 1.0);',
     // Waze: see-through in the left plate, inside the window as it opens (with the plate open)
     '    if (u_wzw.z > 0.5 && p.x < 820.0) {',
@@ -116,6 +121,6 @@ const SKY_FS = [
     '    }',
     '    gl_FragColor = outc;',
     '}',
-].join('\n');
+]).join('\n');
 
 module.exports = { trksky: SKY_FS, SPEEDS, layout: { LW, LH, AT_H, MAP_RECT, MAP } };

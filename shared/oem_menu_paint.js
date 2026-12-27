@@ -11,6 +11,7 @@
  *   gear      the gear, big, with the gearbox program beside it, over a line          (BMW's gear page)
  *   g         rings at 0.8 g and 1.2 g and a cross; the dot is a layer of its own      (BMW's g-meter)
  *   oilboost  engine oil temperature and boost, each a bar on its scale               (BMW's page)
+ *   sport     the engine's torque and power now, two red bars and their values        (BMW's M Sport cluster)
  *   mode      engine, chassis and steering, each with three bars                      (BMW's drive mode page)
  *   trip      total, "Values since" the reset picked: distance and average speed          (BMW's trip computer)
  *   fuel      average and live consumption: an M car's bar, or the standard dash's curve    (BMW's, both)
@@ -30,7 +31,7 @@
 const textRaster = require('./hud_text');
 
 const W = 400, H = 360, PANEL_X = 1200, PANEL_Y = 170;
-const PAGES = ['media', 'gear', 'g', 'oilboost', 'mode', 'trip', 'fuel', 'temps', 'tyres', 'off'];
+const PAGES = ['media', 'gear', 'g', 'oilboost', 'mode', 'trip', 'fuel', 'temps', 'tyres', 'sport', 'off'];
 // M Hybrid's menu on a plug-in hybrid (the owner, Dec 25 2026: battery and electric range, fuel and total range, the electric
 // power, the engine and the drive mode, "what ever oem bmw hybrids have for their menu", tyre pressures and media)
 const HYBRID_PAGES = ['media', 'battery', 'ranges', 'power', 'flow', 'tyres', 'off'];
@@ -222,7 +223,9 @@ function pageMode(buf, st, accent) {
         text(buf, v, 'om_row', 98, y, WHITE, 'left');
         for (let b = 0; b < 3; b++) {
             const x0 = 94 + b * 94, x1 = x0 + 84;
-            line(buf, x0, y + 28, x1, y + 28, 6, b < lit ? (ID8 && b === 2 ? ID8_RED : accent) : TRACK);
+            // BMW's ID8 M Sport: the lit segments white, the top one red, none past it (the owner's photo, Dec 27 2026)
+            if (ID8) { if (b < lit) line(buf, x0, y + 28, x1, y + 28, 5, b === lit - 1 ? ID8_RED : WHITE); continue; }
+            line(buf, x0, y + 28, x1, y + 28, 6, b < lit ? accent : TRACK);
         }
     });
 }
@@ -400,6 +403,19 @@ function pageRanges(buf, st, accent) {
     text(buf, 'TOTAL', 'om_text', 40, 268, DIM, 'left');
     text(buf, num(total) + u, 'om_title', 368, 312, WHITE, 'right');
 }
+/** BMW's M Sport power page: the engine's torque and power now, each a red bar (with BMW's two slashes at its end) and
+ *  its value (the video of BMW's cluster while driving, Dec 27 2026) */
+function pageSport(buf, st) {
+    const s = st.sport || {}, us = !!s.us;
+    const rows = [[s.tqP, isNum(s.tq) ? Math.round(us ? s.tq * 0.737562 : s.tq) + (us ? ' lb-ft' : ' Nm') : '--'],
+        [s.pwP, isNum(s.pw) ? Math.round(s.pw * 1.34102) + ' hp' : '--']];
+    rows.forEach(([p, label], i) => {
+        const y = 148 + i * 66, x0 = 34, x1 = 222, e = x0 + (x1 - x0) * clamp(isNum(p) ? p / 100 : 0, 0, 1);
+        line(buf, x0, y, x1, y, 14, [120, 22, 34, 150]);
+        if (e > x0 + 2) { line(buf, x0, y, e, y, 14, ID8_RED); line(buf, e - 3, y + 7, e + 3, y - 7, 3, [255, 120, 130, 255]); line(buf, e + 5, y + 7, e + 11, y - 7, 3, [255, 120, 130, 255]); }
+        text(buf, label, 'om_text', 244, y, WHITE, 'left');
+    });
+}
 function pagePower(buf, st, accent) {
     const h = st.hybrid || {};
     text(buf, h.state || '--', 'om_title', 368, 40, WHITE, 'right');
@@ -427,7 +443,7 @@ function pageFlow(buf, st, accent) {
     text(buf, h.mode || '', 'om_title', 368, 340, WHITE, 'right');
 }
 
-const PAINT = { trip: pageTrip, fuel: pageFuel, battery: pageBattery, ranges: pageRanges, power: pagePower, flow: pageFlow, media: pageMedia, gear: pageGear, g: pageG, oilboost: pageOilBoost, mode: pageMode, temps: pageTemps, tyres: pageTyres };
+const PAINT = { sport: pageSport, trip: pageTrip, fuel: pageFuel, battery: pageBattery, ranges: pageRanges, power: pagePower, flow: pageFlow, media: pageMedia, gear: pageGear, g: pageG, oilboost: pageOilBoost, mode: pageMode, temps: pageTemps, tyres: pageTyres };
 
 /** The page drawn: page (one of PAGES), st { accent [r,g,b], units {temp, pressure}, media, gear, oil, coolant, ambient, boost, tyres, setup, trip (trip.js values()), fuelStyle ('m' or 'curve') }. */
 function paint(page, st) {

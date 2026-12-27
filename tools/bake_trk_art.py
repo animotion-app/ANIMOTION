@@ -56,20 +56,25 @@ def grad(c, P, rgb):
     c.set_source(g)
 
 
+BAR_W = 16.0                                                     # the bars' width (BMW's, against its labels)
+
+
 def bar(c, top, bot, empty_end, caps):
-    """BMW's gauge bar: four segments light to dark from the full end, a thin line along its outer side, coloured end caps"""
+    """BMW's gauge bar (his close-ups of BMW's, Dec 27 2026): four light grey segments (the layer dims the empty ones to mid
+    grey), and one thin line along its outer side, coloured at its ends (oil: red hot top, blue cold bottom; fuel: red at 0)"""
     top, bot = np.array(top, float), np.array(bot, float); ax = (bot - top) / np.linalg.norm(bot - top); L = np.linalg.norm(bot - top)
-    nrm = np.array([-ax[1], ax[0]]); wid = 20.0
+    nrm = np.array([-ax[1], ax[0]]); wid = BAR_W
     for k in range(4):
         a0 = top + ax * (L * k / 4 + 2); a1 = top + ax * (L * (k + 1) / 4 - 2)
         path(c, [a0 - nrm * wid / 2, a0 + nrm * wid / 2, a1 + nrm * wid / 2, a1 - nrm * wid / 2])
-        sh = 0.93 - 0.14 * k; c.set_source_rgb(sh, sh, sh * 1.01); c.fill()
-    for at, col in caps:                                            # 'top' / 'bot': a short coloured tip on the outer line
-        p0 = top if at == 'top' else bot; d = ax if at == 'top' else -ax
-        q0 = p0 - nrm * (wid / 2 + 5); q1 = q0 + d * 18
-        path(c, [q0 - nrm * 1.6, q1 - nrm * 1.6, q1 + nrm * 1.6, q0 + nrm * 1.6]); c.set_source_rgb(*col); c.fill()
-    e = nrm * (wid / 2 + 5)
-    c.set_source_rgba(0.88, 0.89, 0.91, 0.9); c.set_line_width(2.2); c.move_to(*(top - e + ax * 18)); c.line_to(*(bot - e - ax * 18)); c.stroke()
+        g = cairo.LinearGradient(0, min(a0[1], a1[1]), 0, max(a0[1], a1[1])); sh = 0.90 - 0.03 * k
+        g.add_color_stop_rgb(0, min(1, sh * 1.06), min(1, sh * 1.06), min(1, sh * 1.08)); g.add_color_stop_rgb(1, sh * 0.9, sh * 0.9, sh * 0.92)
+        c.set_source(g); c.fill()
+    e = -nrm * (wid / 2 + 5); cap = dict(caps)
+    c.set_line_width(2.4); c.set_line_cap(cairo.LINE_CAP_ROUND)
+    for t0, t1, col in ((0.0, 0.17, cap.get('top')), (0.17, 0.85, None), (0.85, 1.0, cap.get('bot'))):
+        c.set_source_rgba(*(col or (0.88, 0.89, 0.90)), 0.95); c.move_to(*(top + e + (bot - top) * t0)); c.line_to(*(top + e + (bot - top) * t1)); c.stroke()
+    c.set_line_cap(cairo.LINE_CAP_BUTT)
 
 
 # --- BMW's rev band, drawn clean (his car, Dec 26: the traced band was grainy round the red) --------------------------
@@ -165,8 +170,8 @@ def clean_red(rgb):
 def numbers(img, st):
     for v, x, y in V['rev']: MS.text(img, str(v), 27, x, y, PINK, 'bmw')
     MS.text(img, '1/min x 1000', 19, V['units']['rev'][0], V['units']['rev'][1], (240, 150, 160), 'label')
-    for t, x, y in V['oil']: MS.text(img, t, 19 if t != '°C' else 17, x, y, WHITE, 'bmw' if t != '°C' else 'label')
-    for t, x, y in (V['fuelA'] if st == 'A' else V['fuelB']): MS.text(img, t, 19, x, y, WHITE, 'bmw')
+    for t, x, y in V['oil']: MS.text(img, t, 20 if t != '°C' else 17, x, y, WHITE, 'bmwl' if t != '°C' else 'label')   # BMW's wide label digits
+    for t, x, y in (V['fuelA'] if st == 'A' else V['fuelB']): MS.text(img, t, 20, x, y, WHITE, 'bmwl')
     # (A's speed unit is the layer's, with its numbers: km/h or mph)
 
 
@@ -189,7 +194,7 @@ def maps():
     r = np.where(rail > 0, spos[:, None], -1); r[(rail > 0) & (yy[:, None] > 601)] = 0; r[(rail > 0) & (yy[:, None] < 122)] = 1; out['rail'] = r
     for k, (top, bot) in V['bars'].items():
         top, bot = np.array(top, float), np.array(bot, float); ax = bot - top; L2 = float(ax @ ax); nrm = np.array([-ax[1], ax[0]]) / np.sqrt(L2)
-        q = np.array([top - nrm * 13, top + nrm * 13, bot + nrm * 13, bot - nrm * 13], np.int32); m = np.zeros((H, W), np.uint8); cv2.fillPoly(m, [q], 1)
+        q = np.array([top - nrm * (BAR_W / 2 + 1), top + nrm * (BAR_W / 2 + 1), bot + nrm * (BAR_W / 2 + 1), bot - nrm * (BAR_W / 2 + 1)], np.int32); m = np.zeros((H, W), np.uint8); cv2.fillPoly(m, [q], 1)   # (short of the thin line)
         ys, xs = np.where(m > 0); t = np.clip(((xs - top[0]) * ax[0] + (ys - top[1]) * ax[1]) / L2, 0, 1)
         g = np.full((H, W), -1.0); g[ys, xs] = 1 - t; out[k] = g
     pm = np.zeros((H, W), np.uint8); cv2.fillPoly(pm, [np.int32(V['plate'])], 1); out['plate'] = np.where(pm > 0, 1.0, -1)

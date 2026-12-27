@@ -88,6 +88,42 @@
       "glow": false,
       "conn": 1,
       "align": "left"
+    },
+    {
+      "id": "speed2",
+      "type": "text",
+      "z": 10,
+      "x": 888,
+      "y": 490,
+      "w": 90,
+      "h": 26,
+      "text": "{{speed2}}",
+      "font": "trk_unit",
+      "color": "trkInk",
+      "outline": "trkRim",
+      "sportColor": "trkInk",
+      "sportOutline": "trkRim",
+      "glow": false,
+      "conn": 1,
+      "align": "right"
+    },
+    {
+      "id": "unit2",
+      "type": "text",
+      "z": 10,
+      "x": 984,
+      "y": 490,
+      "w": 70,
+      "h": 26,
+      "text": "{{u:speed2Lc}}",
+      "font": "trk_unit",
+      "color": "trkInk",
+      "outline": "trkRim",
+      "sportColor": "trkInk",
+      "sportOutline": "trkRim",
+      "glow": false,
+      "conn": 1,
+      "align": "left"
     }
   ]
 }

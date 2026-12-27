@@ -76,23 +76,35 @@ def draw_base():
         for k in range(4):
             a0 = top + ax * L * (k / 4) + ax * 1.5; a1 = top + ax * L * ((k + 1) / 4) - ax * 1.5
             path([a0 - nrm * wid / 2, a0 + nrm * wid / 2, a1 + nrm * wid / 2, a1 - nrm * wid / 2])
-            sh = 0.92 - 0.16 * k; g = cairo.LinearGradient(0, min(a0[1], a1[1]), 0, max(a0[1], a1[1]))
+            sh = 0.90 - 0.03 * k; g = cairo.LinearGradient(0, min(a0[1], a1[1]), 0, max(a0[1], a1[1]))   # BMW's: all light grey (lit)
             g.add_color_stop_rgb(0, *np.clip(np.array([sh, sh, sh * 1.02]) * 1.08, 0, 1)); g.add_color_stop_rgb(1, *(np.array([sh, sh, sh * 1.02]) * 0.9))
             c.set_source(g); c.fill()
+        # BMW's thin line along the bar's outer edge (his close-ups, Dec 27 2026: ours was on the inner edge); on the oil, red
+        # at its hot top and blue at its cold bottom, one line
         e = nrm * (wid / 2 + 4) * (1 if G['i'] == 2 else -1)
-        c.set_source_rgba(0.85, 0.86, 0.88, 0.9); c.set_line_width(2.2); c.move_to(*(top - e)); c.line_to(*(bot - e)); c.stroke()
+        c.set_line_width(2.4); c.set_line_cap(cairo.LINE_CAP_ROUND)
+        if G['i'] == 2: c.set_source_rgba(0.88, 0.89, 0.90, 0.95); c.move_to(*(top + e)); c.line_to(*(bot + e)); c.stroke()
+        else:
+            for t0, t1, col in ((0.0, 0.17, (0.92, 0.16, 0.24)), (0.17, 0.85, (0.88, 0.89, 0.90)), (0.85, 1.0, (0.20, 0.62, 1.0))):
+                c.set_source_rgba(*col, 0.95); c.move_to(*(top + e + (bot - top) * t0)); c.line_to(*(top + e + (bot - top) * t1)); c.stroke()
+        c.set_line_cap(cairo.LINE_CAP_BUTT)
     for x0, x1, col in ((360, 905, (0.05, 0.45, 0.85)), (1015, 1560, (0.85, 0.08, 0.16))):   # the glow under the bottom rails
         g = cairo.LinearGradient(0, 618, 0, 640); g.add_color_stop_rgba(0, *col, 0.26); g.add_color_stop_rgba(1, *col, 0.0)
         c.set_source(g); c.rectangle(x0, 618, x1 - x0, 22); c.fill()
     c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)                       # the rails, walls, ticks: with their holes
+    def by_bar_end(L):
+        r0 = np.array(L['rings'][0], np.float32); cx, cy = r0.mean(0); col = np.array(L['rgb'])
+        if cv2.contourArea(r0) > 260 or col.max() - col.min() < 0.25: return False
+        return any(np.hypot(cx - q[0], cy - q[1]) < 34 for G in V['gauges'] for q in (G['top'], G['bot']))
     for L in V['lineart']:
+        if by_bar_end(L): continue
         for r in L['rings']: path(r)
         c.set_source_rgb(*L['rgb']); c.fill()
     c.set_fill_rule(cairo.FILL_RULE_WINDING)
     # (BMW's two yellow shift marks are the layer's, at the car's own red mark: shared/msdash.js)
     for p in V['stops']: path(p); c.set_source_rgb(0.66, 0.66, 0.67); c.fill()
-    icon_oil(c, 1423, 545, 0.95)                                    # BMW's oil can (between 100 and 50)
-    icon_pump(c, 487, 545, 0.85)                                     # its fuel pump (beside the 1/2)
+    icon_oil(c, 1421, 546, 0.95)                                    # BMW's oil can (between 100 and 50)
+    icon_pump(c, 487, 548, 1.0)                                     # its fuel pump (beside the 1/2)
     s.flush()
     bgr = np.frombuffer(s.get_data(), np.uint8).reshape(H, W, 4)[:, :, :3].copy()      # cairo keeps B, G, R, A
     img = Image.fromarray(bgr[:, :, ::-1].copy())
@@ -101,20 +113,28 @@ def draw_base():
 
 
 def icon_oil(c, x, y, s=1.0, col=(0.92, 0.93, 0.94)):
-    """BMW's oil can, filled as on its dash: the can, its spout and a drop (centred at x, y; s 1 = about 34 px wide)"""
-    c.save(); c.translate(x, y); c.scale(s, s); c.set_source_rgb(*col); c.set_line_join(cairo.LINE_JOIN_ROUND)
-    c.move_to(-11, -3); c.line_to(-11, 7); c.line_to(7, 7); c.line_to(16, -4); c.line_to(13, -5); c.line_to(6, -1); c.line_to(2, -3); c.close_path(); c.fill()
-    c.set_line_width(2.6); c.move_to(-11, -1); c.line_to(-17, -5); c.line_to(-17, 0); c.stroke()
-    c.rectangle(-5, -7, 3, 4); c.fill(); c.rectangle(-8, -9, 9, 2.6); c.fill()
-    c.move_to(17, 2); c.curve_to(15.5, 5, 15.5, 8, 17, 8); c.curve_to(18.5, 8, 18.5, 5, 17, 2); c.fill(); c.restore()
+    """BMW's oil temperature symbol, outlined as on its dash: the oil can (spout, lid), a thermometer in it and the wavy
+    oil line under it (his close-up of BMW's, Dec 27 2026); centred at x, y, s 1 about 36 px wide"""
+    c.save(); c.translate(x, y); c.scale(s, s); c.set_source_rgb(*col); c.set_line_join(cairo.LINE_JOIN_ROUND); c.set_line_cap(cairo.LINE_CAP_ROUND)
+    c.set_line_width(2.0)
+    c.move_to(-12, -1); c.line_to(-12, 7); c.line_to(7, 7); c.line_to(15, -1); c.line_to(6, 1); c.line_to(1, -1); c.close_path(); c.stroke()
+    c.move_to(-12, 1); c.line_to(-17, -2); c.line_to(-17, 2); c.stroke()
+    c.move_to(15, -1); c.line_to(18, -3); c.stroke(); c.arc(18.5, 3.5, 1.3, 0, 6.3); c.fill()
+    c.set_line_width(2.2); c.move_to(-3, 4); c.line_to(-3, -10); c.stroke()
+    for k in range(3): c.move_to(-3, -8 + k * 3); c.line_to(0, -8 + k * 3); c.stroke()
+    c.arc(-3, 4, 2.2, 0, 6.3); c.fill()
+    c.set_line_width(1.8); c.move_to(-15, 11)
+    for k in range(6): c.curve_to(-13 + k * 5, 9, -12 + k * 5, 13, -10 + k * 5, 11)
+    c.stroke(); c.restore()
 
 
 def icon_pump(c, x, y, s=1.0, col=(0.92, 0.93, 0.94)):
-    """BMW's fuel pump and the arrow to the filler side (centred at x, y)"""
-    c.save(); c.translate(x, y); c.scale(s, s); c.set_source_rgb(*col); c.set_line_width(2.0); c.set_line_join(cairo.LINE_JOIN_ROUND)
-    c.rectangle(-11, -9, 11, 17); c.stroke(); c.rectangle(-9, -7, 7, 5); c.fill()
-    c.move_to(0, -5); c.line_to(4, -5); c.line_to(4, 5); c.line_to(6, 5); c.line_to(6, -3); c.stroke()
-    c.move_to(9, -3); c.line_to(14, 0); c.line_to(9, 3); c.close_path(); c.fill(); c.restore()
+    """BMW's fuel pump and the arrow to the filler side (centred at x, y), as on its dash"""
+    c.save(); c.translate(x, y); c.scale(s, s); c.set_source_rgb(*col); c.set_line_join(cairo.LINE_JOIN_ROUND)
+    c.move_to(-11, -11); c.line_to(1, -11); c.line_to(1, 11); c.line_to(-11, 11); c.close_path(); c.fill()
+    c.set_source_rgb(0, 0, 0); c.rectangle(-8.5, -8.5, 7, 6); c.fill(); c.set_source_rgb(*col)
+    c.set_line_width(2.0); c.move_to(1, -6); c.line_to(5, -6); c.line_to(6, 6); c.curve_to(6, 9, 9, 9, 9, 6); c.line_to(8, -4); c.line_to(5, -8); c.stroke()
+    c.move_to(12, -5); c.line_to(18, 0); c.line_to(12, 5); c.close_path(); c.fill(); c.restore()
 
 
 def font(name, size, var=None):

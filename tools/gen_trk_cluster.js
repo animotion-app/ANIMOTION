@@ -27,6 +27,9 @@ const text = (id, x, y, w, f, txt, look, extra) => {
 text('gear', 940, 334, 170, 'trk_gear', '{{gearSport}}', INK);
 text('speed', 978, 462, adv('trk_speed') * 3 + 16, 'trk_speed', '{{speed}}', INK, { type: 'gtext', rate: 100, align: 'right' });
 text('unit', 984, 472, 70, 'trk_unit', '{{u:speedLc}}', INK, { align: 'left' });
+// the speed in the other unit under it, smaller (BMW's ID8 Track: 121 km/h, 75 mph; the owner's photo, Dec 27 2026)
+text('speed2', 978, 503, 90, 'trk_unit', '{{speed2}}', INK, { align: 'right' });
+text('unit2', 984, 503, 70, 'trk_unit', '{{u:speed2Lc}}', INK, { align: 'left' });
 W.forEach((w) => { if (w.type === 'gtext') { w.chars = '0123456789-'; w.conn = 0; } });
 const mapWin = { rect: MAP_RECT, conn: 0, shift: 0, extMs: 300, winMs: 400, radius: 18, ring: 'trkRing', ringSport: 'trkRing', centre: true };
 const out = {

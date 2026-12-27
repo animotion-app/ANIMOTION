@@ -324,7 +324,7 @@ const MS = require('./msdash');                     // M Sport's (BMW's M Sport 
 const TRK = require('./trkdash');                   // ID8 Track's (BMW's Track view: the left side turning with BC)
 // the plug-in hybrids' themes: their layers get the hybrid's uniforms (_wlTick), and the speed scale each one draws
 // M Sport's centre plate: Waze and our menu's pages in turn (BC steps them); no gear page (the gear is big beside it)
-const MS_PAGES = ['waze', 'mode', 'media', 'trip', 'fuel', 'oilboost', 'temps', 'tyres', 'g'];
+const MS_PAGES = ['waze', 'sport', 'mode', 'media', 'trip', 'fuel', 'oilboost', 'temps', 'tyres', 'g'];   // (sport: BMW's power page)
 const MS_PAGES_HYBRID = ['waze', 'battery', 'ranges', 'power', 'flow', 'media', 'trip', 'fuel', 'tyres'];
 const MS_MENU_AT = [760, 174];          // the 400 x 360 page in the middle of the plate (572..1349 x 147..561)
 // ID8 Track's left side: the speedo, Waze, then the pages, round again (BC); the page in the big left plate (60..780 x 156..579)
@@ -3477,6 +3477,13 @@ class HudApp {
             const d = this.car.data();
             st.gear = d.stage === 'P' || d.stage === 'R' || d.stage === 'N' ? { letter: d.stage }
                 : { num: isNum(d.gear) && d.gear > 0 ? d.gear : null, prog: d.stage === 'D' ? this._program(d) : '' };
+        } else if (page === 'sport') {
+            // BMW's power page: the bars from the car's own sport display % (else the crank torque and app.json's peaks),
+            // the values from the crank torque when the car sends it, else that % of the peaks
+            const e = this.config.engine || {}, d = this.car.data(), tp = this._raw('torquePct'), pp = this._raw('powerPct');
+            const tq = isNum(d.torque) ? Math.max(0, d.torque) : isNum(tp) ? tp / 100 * (e.torqueNm || 500) : null;
+            const pw = isNum(d.torque) && isNum(d.rpm) ? Math.max(0, d.torque) * d.rpm / 9549 : isNum(pp) ? pp / 100 * (e.powerKw || 285) : null;
+            st.sport = { tqP: isNum(tp) ? Math.round(tp) : null, pwP: isNum(pp) ? Math.round(pp) : null, tq: isNum(tq) ? Math.round(tq / 5) * 5 : null, pw: isNum(pw) ? Math.round(pw) : null, us: this.setting('units') === 'us' };
         } else if (page === 'oilboost') { st.oil = r0(this._raw('oil')); st.boost = isNum(this._raw('boost')) ? Math.round(this._raw('boost') * 50) / 50 : null; }
         else if (page === 'mode') st.setup = this._setup();
         else if ((page === 'trip' || page === 'fuel') && this.trip) {
@@ -6300,6 +6307,12 @@ class HudApp {
             const m = x.cm.map((v) => Math.round(v * 1000) / 1000);
             if (WL_TYPES[w.type]) { m[3] = this._wl().red; this._wlTick(x, force); }
             // M Sport: its shift marks end at the redline itself (Settings, redline) on its 0..8 scale
+            // M Sport, ID8 Track: BMW's M stripes behind a menu page (not Waze, not the speedo), eased in and out
+            if (w.type === 'mssky' || w.type === 'trksky') {
+                const pg = this._msCentre() && this.menu && this.menu.page !== 'waze' && this.menu.page !== 'speedo' ? 1 : 0;
+                x.stripe = !isNum(x.stripe) || force ? pg : x.stripe + (pg - x.stripe) * k;
+                m[0] = Math.abs(x.stripe - pg) < 0.01 ? pg : Math.round(x.stripe * 100) / 100;
+            }
             if (w.type === 'mssky' || w.type === 'trksky') m[2] = Math.round(Math.min(Math.max(this.setting('redline') || 7000, 3000), 8000) / 8) / 1000;
             // ID8 Track: its left side, 0 the speedo .. 1 the plate (a page or Waze in it), swept over 0.45 s either way
             if (w.type === 'trksky') {

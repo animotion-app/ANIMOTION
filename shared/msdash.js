@@ -1,4 +1,5 @@
 'use strict';
+const ML = require('./mlights');
 /**
  * M Sport (Dec 26 2026): BMW's own M Sport cluster, for the owner ("make it exact", "waze would be in the middle and fit
  * exactly like bmw"). The picture is redrawn from his references (tools/bake_ms_art.py, tools/msport_vec.json); live here:
@@ -86,7 +87,7 @@ const SKY_FS = [
     '            float oil = clamp((110.0 * u_nv.z - 10.0) / 100.0, 0.0, 1.0);',
     '            float lv = mix(u_nv.w, mix(oil, u_hy.w, u_hz.x), right);',
     '            float on = smoothstep(lv + 0.006, lv - 0.006, u);',
-    '            col *= mix(0.22, 1.0, on);',
+    '            col *= mix(0.60, 1.0, on);',   // BMW's: the empty segments mid grey (his close-ups, Dec 27 2026)
     '            col = mix(col, col * vec3(1.0, 0.55, 0.30) * 1.3, on * (1.0 - right) * step(u_nv.w, 0.15) * step(0.4, Y));',   // low fuel: amber
     '            col = mix(col, col * vec3(0.55, 0.85, 1.25), on * right * u_hz.x * step(0.4, Y));',                              // the battery: blue-white
     '        }',
@@ -107,6 +108,10 @@ const SKY_FS = [
     '        float n = mix(' + nTx(SETS.oil) + ', ' + nTx(SETS.bat) + ', u_hz.x);',
     '        col = mix(col, vec3(0.93, 0.93, 0.94), n);',
     '    }',
+].concat(
+    // BMW's M stripes behind a menu page in the centre plate, and its shift lights above the top lines (mlights.js)
+    ML.stripes({ blueX: 939, w: 61, slope: 0.507, yRef: 270, top: 146, bottom: 420, gate: 'u_cm.x' }),
+    ML.shift({ y0: 47, y1: 69, left: [290, 690], right: [1232, 1632] }), [
     '    vec4 outc = vec4(min(col, vec3(1.0)), 1.0);',
     // Waze: see-through in the centre plate, inside the window as it opens from the middle (hud.js mapWin)
     '    if (u_wzw.z > 0.5 && wz > 0.0) {',
@@ -116,6 +121,6 @@ const SKY_FS = [
     '    }',
     '    gl_FragColor = outc;',
     '}',
-].join('\n');
+]).join('\n');
 
 module.exports = { mssky: SKY_FS, SPEEDS, layout: { LW, LH, AT_H, MAP_RECT, READY, SETS } };
