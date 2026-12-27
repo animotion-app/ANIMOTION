@@ -244,7 +244,8 @@ function needleLike(which, pts, f, set) {
 /**
  * The lines along the bottom of that dash, from the rings to the middle: BMW's own, always in the same place, so filled in on
  * the car (the photo's mask had missed the right one, and leaves out the left one's tip with the warning lights under it).
- * [x from, x to, y at each end, half the height]. The speed limit sign and the check-control triangle stay clear, as before.
+ * [x from, x to, y at each end, half the height]. The speed limit sign stays clear, and the check-control triangle, which stands just above the right
+ * one (as on the owner's X3 M): that line whole below it (1.9.158, the owner: "colour it").
  */
 const LOW_LINES = { speed: [[585, 752, 633, 633, 8]], rev: [[1172, 1492, 633, 634, 8], [1492, 1522, 634, 648, 9], [1522, 1640, 648, 647, 9]] };
 function lowLines(mask, which) { return fillLines(mask, LOW_LINES[which]); }
@@ -259,7 +260,7 @@ const MID_LINES = {
     rev: [[1330, 1640, 411, 411, 7], [1070, 1182, 621, 621, 6], [1180, 1224, 622, 645, 10], [1222, 1640, 645, 645, 8]],          // (411: not further left, BMW's map can reach there)
 };
 // the speed limit sign and the check-control triangle on that dash ([x, y, r]): its line runs clear below the triangle
-const OWN_SIGNS = [[544, 616, 46], [1265, 608, 22]], SIGNS = [[537, 607, 58], [1268, 622, 32]];
+const OWN_SIGNS = [[544, 616, 46], [1265, 608, 22]], SIGNS = [[537, 607, 58], [1265, 606, 20]];
 // the small gauges' thin outer lines [x, y] (white: a mask has only the inner ones), and the oil's symbol with its °C, whole
 // (1.9.157, his close-up: "the oil logo on the right is messy": a photo's mask had half of its strokes): [x, y, w, h]
 const OWN_RIMS = {

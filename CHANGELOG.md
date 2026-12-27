@@ -4,6 +4,9 @@ Newest first.
 
 ## Dec 27 2026
 
+- **ANIMOTION 1.9.158: BMW colour on a 118i's dash: the right bottom line whole under the warning triangle (testing).** The owner, Dec 27, on the short white piece left there in 1.9.155: "colour it".
+  - The check-control triangle stands just above that line (measured on the owner's X3 M photo), so the line is coloured whole below it and the triangle keeps BMW's own colour (oem_tint.js SIGNS). Only that piece changes, only in a mask of a dash laid out as the 118i's; the X3 M's masks are the same byte for byte.
+  - Bench: his Sport dash from his photo with the triangle lit, standing and driving, on the five ID7 profiles: 0 errors (oldsoft draws no BMW colour, as before). Comfort the same as before. Not on his car yet.
 - **ANIMOTION 1.9.157: the BMW clusters open with the M stripes; BMW colour: the bottom lines, the oil's symbol and the small gauges' lines whole; Waze there when ID8 is picked (testing).** The owner, Dec 27: "when clicking on oem cluster can we change thr start uo animation to the m stripes and then they move away and the cluster appears", and two photos of his X3 M: "small bit missing on the bottom left above bridge road", "also the oil logo on the right is messy".
   - **The opening** (cluster_fx.js, style `stripes`): the three stripes run up on black, then part to both sides with the cluster behind them, about 1.7 s, in place of the round hole. ID8, ID8 Track, BMW M (ID7) and M Hybrid, when picked from another theme or from BMW's own dash. Between ID8, ID8 Track and BMW M the change from the middle outwards stays (1.9.151), and the other themes keep their own openings.
   - **The lines along the bottom** (oem_tint.js MID_LINES): the pieces near the middle, both sides, filled in on the car. The strips kept clear for BMW's needles measured again on his dash (OWN) and ended above the bottom line, which keeps its colour whole at 0 and OFF; under the needle at 0 on the 118i's dash too.
