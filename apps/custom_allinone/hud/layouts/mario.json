@@ -59,11 +59,12 @@
       "own": true,
       "class": "content",
       "z": 50,
-      "x": 115,
+      "x": 89,
       "y": 118,
-      "w": 296,
+      "w": 322,
       "h": 512,
-      "conn": 2
+      "conn": 2,
+      "artKm": "art-scale-l-km"
     },
     {
       "id": "art_scale_r",
@@ -90,7 +91,8 @@
       "w": 174,
       "h": 310,
       "hideWhenMap": true,
-      "conn": 2
+      "conn": 2,
+      "artKm": "art-centre-km"
     },
     {
       "id": "ghost_big",
@@ -282,7 +284,7 @@
       "y": 415,
       "w": 260,
       "h": 20,
-      "text": "MPH",
+      "text": "{{u:speed}}",
       "font": "mario_label",
       "color": "sky",
       "align": "center",

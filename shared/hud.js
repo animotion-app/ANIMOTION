@@ -347,6 +347,8 @@ const { TintCustom, maskSlot } = optional('./oem_tint_custom');
 const { OemMenu } = optional('./oem_menu');
 const { OemAside } = optional('./oem_aside');
 const { OemModes, slotOf: oemSlotOf } = optional('./oem_modes');
+const { FuelRate } = optional('./fuelrate');     // the live consumption from the engine unit, where the car sends none
+const { Trip } = optional('./trip');               // BMW's trip computer and fuel consumption, for the right-hand menu's Trip and Fuel pages
 const { HudMRev } = optional('./hud_mrev');        // BMW's own HUD in Sport Plus: an M style rev counter of ours over it          // BMW's own cluster in a colour: our right-hand menu in place of BMW's, BC steps it         // BMW's own dash in a colour (theme off, the BMW colour wheel)
 const { ClusterFx } = optional('./cluster_fx');
 const memProbe = optional('./mem_probe');                  // "Measure cluster memory": cluster-render's pixel memory, measured (1.9.40)             // the themes' welcome and goodbye, the weather in the theme (1.7.0)
@@ -862,6 +864,7 @@ class HudApp {
         this.carUnits = { press: null, temp: null, psiSeen: false };   // the car's display units, for the TPMS values
         this.program = null;             // 'S' / 'M' from the MDrive gearbox display, else null (D)
         this.gradeMode = null;           // the same display for the shift grades: D / S / M, null while unknown
+        this.trip = this.target === 'panel' && Trip ? new Trip(this.log) : null;   // BMW's trip computer (trip.js)
         this.fuelL = null; this.rangeKm = null; this.ambient = null;   // KombiIF tank / range, outside temperature
         this.tyres = { p: {}, t: {} };                                  // TPMS pressure (bar) and temperature (C) per corner FL FR RL RR
         this.activeName = null;          // the layout shown now ('off' = nothing)
@@ -910,6 +913,7 @@ class HudApp {
             custom: () => this.tintCustom && this.tintCustom.get(maskSlot(this.driveMode, this.drivePhev)),
             customVersion: () => this.tintCustom ? this.tintCustom.version(maskSlot(this.driveMode, this.drivePhev)) : 0,
             hasLine: () => !!this.tintCustom && this.tintCustom.hasLine(),
+            hybrid: () => !!this.hybrid && this.hybrid.seen,
             // the M fade style alone (no colour picked) draws on BMW's white: 360
             hue: () => { const v = this._oemVal('oemTint'); return isNum(v) && v >= 0 ? v : this._oemStyle() !== 'plain' ? 360 : -1; },
             style: () => this._oemStyle(),
@@ -936,6 +940,7 @@ class HudApp {
             wanted: () => this._menuWanted(),
             aside: () => !!this.oemAside && this.oemAside.active(),
             state: () => this._menuState(),
+            opened: (page) => { if (this.trip && (page === 'trip' || page === 'fuel')) this.trip.note(page); },
             g: () => { const S = this._gSigns(null), lat = this._raw('gLat'), lon = this._raw('gLong'); return isNum(lat) && isNum(lon) ? [S[0] * lat, S[1] * lon] : null; },
         }) : null;
         // BMW's own HUD in Sport Plus: our M style rev counter right of BMW's own items (hud_mrev.js, the owner, Dec 18 2026)
@@ -1693,6 +1698,7 @@ class HudApp {
                     const f = v && v.fluidLevelFuelTank, r = v && v.range;
                     this.fuelL = isNum(f) && f >= 0 && f < 255 ? f : null;
                     this.rangeKm = isNum(r) && r >= 0 && r < 4095 ? r : null;
+                    if (this.trip) this.trip.feedTank(v);
                 },
                 displayRangeElectricVehicle: (v) => this.hybrid.feedRange(v),
             },
@@ -1727,6 +1733,7 @@ class HudApp {
                 controlDisplayMSystems: (v) => {
                     this._diag('MDrive', v);
                     const m = mEngineModeOf(v);
+                    if (m) this.mCar = true;                       // an M car (M Setup): its dash has the M style fuel bar
                     if (!m || this.fesWorks) return;
                     if (!this.mDrive) this.log.info('drive mode: from M Drive (M Setup\'s engine mode)');
                     this.mDrive = true;
@@ -1796,6 +1803,19 @@ class HudApp {
                 },
             },
         };
+        // BMW's trip computer and fuel consumption (trip.js), for the cluster's right-hand menu. Optional (app.json)
+        if (this.trip) {
+            const T = this.trip;
+            extra['de.bmw.infotainment.KombiIF'].statusBordcomputerAverage = (v) => T.feedOld(v);
+            // re-read every 2 s: the live consumption isn't notified while driving on every unit (his car, Dec 26: the fuel
+            // page's mpg stayed empty), as the media position wasn't
+            extra['de.bmw.infotainment.resetlogic.ResetLogic'] = {
+                $pollMs: 2000,
+                bcDataAll: (v) => T.feedAll(v), averageConsumption: (v) => T.feedAverage(v), currentConsumption: (v) => T.feedCurrent(v),
+                gwsz: (v) => T.feedTotal(v), statusCoastingIgr: (v) => T.feedIgr(v),
+            };
+            extra['de.bmw.infotainment.ConsumptionHistory2'] = { counterDistance: (v) => T.feedSince(v), unitDistance: (v) => T.feedSinceUnit(v) };
+        }
         // now playing (the Vector layouts' music panel): the head unit's own media state, front screen only. Optional
         // (app.json): not every unit may have it, and whether CarPlay fills it is not known yet. Added last, so the
         // one-at-a-time SOME/IP setup (signals.js) reaches every vehicle signal before it, whatever this one does
@@ -2178,6 +2198,10 @@ class HudApp {
             ', connection ' + (r.conn + 1) + (this.clients[r.conn].ready ? (this.clients[r.conn].hostLayers ? '' : ' (kept: this cluster-render can\'t host)') : ' (sent once connected)'));
     }
 
+    /** The car sends its own crank torque: only once it has been something other than 0 (a field a car leaves empty reads 0 all
+     *  drive, as his X3 M's live consumption does). */
+    _ownTorque(d) { if (isNum(d.torque) && Math.abs(d.torque) > 1) this.tqOwn = true; return !!this.tqOwn && isNum(d.torque); }
+
     /** Boost, intake, fuel % and hybrid battery from the car's units (config.dme), over the read-only link. */
     _startDme() {
         const dme = this.config.dme;
@@ -2193,13 +2217,20 @@ class HudApp {
             Promise.resolve().then(() => link.init()).catch((e) => this.log.info('engine unit link not available: ' + (e && e.message || e)));
             rd = new DidReader(link, { ecu: (dme && dme.ecu) || 18 });
         } catch (e) { this.log.info('engine unit boost off: ' + (e && e.message || e)); return; }
+        const rate = FuelRate && this.trip ? new FuelRate(this.log) : null;
         this.dmeTimer = setInterval(() => this._guard('engine unit boost', () => {
             const now = Date.now();
             const wantBoost = hasBoost && this.needsBoost && now - this.boostFesAt >= FRESH_MS;
             const wantIntake = hasIntake && this.needsIntake && now - intakeAsk >= 2000;   // a temperature: every 2 s is plenty
             const wantHv = this.needsHv && (this.hybrid.seen || !this.wlOn) && now - hvAsk >= (hvMiss >= 3 ? HV_RETRY_MS : HV_EVERY_MS);
             const wantFuel = this.needsFuel && now - fuelAsk >= (fuelMiss >= 3 ? FUEL_RETRY_MS : FUEL_EVERY_MS);
-            if (busy || this.car.data().demo || (!wantBoost && !wantIntake && !wantHv && !wantFuel)) return;
+            // the live consumption, while our menu's Fuel page shows, the engine runs and the car itself says nothing
+            const d = this.car.data(), onFuel = !!this.tripV && this.tripV.page === 'fuel' && now - this.tripV.at < 1500;
+            const wantRate = !!rate && onFuel && isNum(d.rpm) && d.rpm > 300 && !this.trip.ownLive() && rate.due(now);
+            // the torque, while the power page shows and the car itself sends none (his X3 M: neither the crank torque nor the sport display)
+            const onSport = () => !!this.sportAt && Date.now() - this.sportAt < 700;
+            const wantTorque = !!rate && onSport() && isNum(d.rpm) && d.rpm > 300 && !this._ownTorque(d) && rate.torqueDue(now);
+            if (busy || d.demo || (!wantBoost && !wantIntake && !wantHv && !wantFuel && !wantRate && !wantTorque)) return;
             busy = true;
             (async () => {
                 if (wantFuel) {
@@ -2211,6 +2242,20 @@ class HudApp {
                     } else if (++fuelMiss === 3) {
                         this.log.info('fuel level: the engine unit gives no OBD 2F (' + ((rd.raws[rd.key(FUEL_OBD)] || {}).why || '?') + '); litres / tank size, asked again every 5 min');
                     }
+                }
+                if (wantTorque) {
+                    // several within this turn of the timer (400 ms), about seven a second: a bar that moves with the pedal
+                    for (let i = 0; i < 3 && onSport() && !rate.tqOff; i++) {
+                        const t = Date.now(), rpm = this.car.data().rpm;
+                        const nm = await rate.torque(rd, { rpm }, t);
+                        if (isNum(nm)) this.obdTq = { nm, at: Date.now() };
+                        const left = 135 - (Date.now() - t);
+                        if (i < 2 && left > 0) await new Promise((r) => setTimeout(r, left));
+                    }
+                }
+                if (wantRate) {
+                    const v = await rate.read(rd, { rpm: d.rpm, speed: d.speed, mCar: this.mCar }, now);
+                    if (isNum(v)) this.trip.feedEngine(v, isNum(d.speed) ? d.speed : null, Date.now());
                 }
                 if (wantHv) {
                     hvAsk = now;
@@ -3349,7 +3394,7 @@ class HudApp {
         // the menu's accent: the colour picked; with the M fade alone, its red
         const st0 = this._oemStyle();
         const c = isNum(h) && h >= 0 && h < 360 && hueRgb ? hueRgb(h) : st0 === 'mfade' ? this._presetAccent() : st0 === 'hue' && hueRgb ? hueRgb(this._hueSetting('oemFadeB', 285)) : [1, 1, 1];
-        const st = { accent: c.map((v) => Math.round(v * 255)), units: { temp: this._us('temp') ? 'F' : 'C', pressure: this._us('pressure') ? 'psi' : 'bar' } };
+        const st = { accent: c.map((v) => Math.round(v * 255)), picked: isNum(h) && h >= 0 && h < 360, units: { temp: this._us('temp') ? 'F' : 'C', pressure: this._us('pressure') ? 'psi' : 'bar' } };
         if (page === 'media') {
             const m = this.media, e = this._mediaElapsed();
             st.media = this._mediaOn() ? { title: m.title, artist: m.artist, elapsed: e === null ? null : Math.floor(e), total: m.total || 0 } : {};
@@ -3357,8 +3402,33 @@ class HudApp {
             const d = this.car.data();
             st.gear = d.stage === 'P' || d.stage === 'R' || d.stage === 'N' ? { letter: d.stage }
                 : { num: isNum(d.gear) && d.gear > 0 ? d.gear : null, prog: d.stage === 'D' ? this._program(d) : '' };
+        } else if (page === 'sport') {
+            // BMW's power page: the bars from the car's own sport display % (else the crank torque and app.json's peaks),
+            // the values from the crank torque when the car sends it, else that % of the peaks
+            // (neither: worked out from the engine unit's own readings, fuelrate.js torque(); the bars against the engine's peaks)
+            this.sportAt = Date.now();
+            const e = this.mCar ? { torqueNm: 600, powerKw: 375 } : this.config.engine || {}, d = this.car.data(), tp = this._raw('torquePct'), pp = this._raw('powerPct');
+            const own = this._ownTorque(d), live = !own && this.obdTq && Date.now() - this.obdTq.at < 1500 ? this.obdTq.nm : null, nm = own ? Math.max(0, d.torque) : live;
+            const tq = isNum(nm) ? nm : isNum(tp) ? tp / 100 * (e.torqueNm || 500) : null;
+            const pw = isNum(nm) && isNum(d.rpm) ? nm * d.rpm / 9549 : isNum(pp) ? pp / 100 * (e.powerKw || 285) : null;
+            const top = this.sportTop || (this.sportTop = { nm: e.torqueNm || 500, kw: e.powerKw || 285 });
+            if (isNum(live)) { top.nm = Math.max(top.nm, live); if (isNum(pw)) top.kw = Math.max(top.kw, pw); }        // (more than its papers say: the bar's end moves out)
+            const tb = isNum(live) ? live / top.nm * 100 : tp, pb = isNum(live) && isNum(pw) ? pw / top.kw * 100 : pp;
+            st.sport = { tqP: isNum(tb) ? Math.round(tb) : null, pwP: isNum(pb) ? Math.round(pb) : null, tq: isNum(tq) ? Math.round(tq / 5) * 5 : null, pw: isNum(pw) ? Math.round(pw) : null, us: this.setting('units') === 'us' };
         } else if (page === 'oilboost') { st.oil = r0(this._raw('oil')); st.boost = isNum(this._raw('boost')) ? Math.round(this._raw('boost') * 50) / 50 : null; }
         else if (page === 'mode') st.setup = this._setup();
+        else if ((page === 'trip' || page === 'fuel') && this.trip) {
+            // twice a second at most (the live consumption changes all the time), and the trip page only for what it shows
+            const nowT = Date.now();
+            if (!this.tripV || this.tripV.page !== page || nowT - this.tripV.at >= 500) {
+                const v = this.trip.values();
+                if (page === 'trip') { delete v.now; delete v.nowUnit; delete v.regen; delete v.avg; }
+                this.tripV = { page, at: nowT, v };
+            }
+            st.trip = this.tripV.v;
+            const f = this.ctx.settings.item('oemFuel') ? this.setting('oemFuel') : 'auto';
+            if (page === 'fuel') st.fuelStyle = f === 'm' || f === 'curve' ? f : this.mCar ? 'm' : 'curve';
+        }
         else if (page === 'temps') { st.oil = r0(this._raw('oil')); st.coolant = r0(this._raw('coolant')); st.ambient = r1(this._raw('ambient')); }
         else if (page === 'tyres') {
             st.tyres = { p: {}, t: {} };
@@ -3906,12 +3976,24 @@ class HudApp {
     _speedLeadMs() { return Math.max(60, Math.min(300, this.spLead.iv * 1.2)); }
 
     /** The speed to show: `raw` (km/h, the car's last reading) carried forward by its trend (above). */
+    /**
+     * The whole number a speed reads as, steady: the owner's car at a constant 30 to 31 mph flicked between the two with every
+     * reading (every 21 ms; his video, Dec 27 2026). It goes on in the direction it last went 0.1 past the half, and turns back
+     * only 0.3 past it: speeding up or slowing down it is as quick as before, holding a speed it stays put.
+     */
+    _steady(key, v) {
+        const m = this.spShown || (this.spShown = {}), s = m[key] || (m[key] = { n: Math.round(v), dir: 0 });
+        const d = v - s.n, dir = d > 0 ? 1 : -1;
+        if (Math.abs(d) >= 1.5 || Math.abs(d) > (dir === s.dir ? 0.6 : 0.8) || (v < 0.3 && s.n)) { const n = Math.round(v); if (n !== s.n) { s.dir = n > s.n ? 1 : -1; s.n = n; } }
+        return s.n;
+    }
     _speedNow(raw) {
         const s = this.spLead;
         if (s.v === null || raw !== s.v || !s.slope || this.setting('smoothGauges') === false) return raw;
         const L = this._speedLeadMs(), age = Date.now() - s.t;
         const ext = age <= L ? Math.max(0, age) : age < 2 * L ? L * (1 - (age - L) / L) : 0;
-        return Math.max(0, raw + s.slope * ext);
+        // holding a speed (under about 0.03 g) the trend is only the readings' own jitter: no lead, full from 0.06 g
+        return Math.max(0, raw + s.slope * ext * Math.min(1, Math.max(0, (Math.abs(s.slope) - 0.001) / 0.001)));
     }
 
     /** Where the red and orange marks start on a rev scale that ends at `max` rpm, as fractions 0..1: red from the
@@ -3968,8 +4050,8 @@ class HudApp {
             case 'scLine3': return this.shows && (this.shows.hasPicture() || this.shows.hasClip()) || !this.relay ? '' : this.relay.state === 'on' ? 'The car is online' : this.relay.state === 'offline' ? 'Get the car online first' : 'Connecting...';
             case 'badgeRs': return badges.text(this.setting('badge'), false) || '992 GT3 RS';   // the model name alone (X3 M), the theme's own name without one
             case 'badge': return badges.text(this.setting('badge'), this.setting('badgeBMW') === true);
-            case 'speed': { const v = this._raw('speed'); return fix(isNum(v) ? (us ? v * 0.621371 : v) : v, 0); }
-            case 'speedMph': { const v = this._raw('speed'); return fix(isNum(v) ? v * 0.621371 : v, 0); }   // always mph, whatever the Units setting
+            case 'speed': { const v = this._raw('speed'); return fix(isNum(v) ? this._steady(us ? 'mph' : 'kmh', us ? v * 0.621371 : v) : v, 0); }
+            case 'speedMph': { const v = this._raw('speed'); return fix(isNum(v) ? this._steady('mph', v * 0.621371) : v, 0); }   // always mph, whatever the Units setting
             case 'u:speed': return us ? 'MPH' : 'KM/H';
             case 'mediaTitle': return this._mediaOn() ? this.media.title : '';
             // the Lyric HUD: the line being sung (wrapped over two rows), the next one, and what is going on without one
@@ -3980,7 +4062,7 @@ class HudApp {
             case 'mediaArtist': return this._mediaOn() ? this.media.artist : '';
             case 'mediaElapsed': { const e = this._mediaElapsed(); return e === null ? '' : clockOf(e); }
             case 'mediaLeft': { const e = this._mediaElapsed(); return e === null ? '' : '-' + clockOf(this.media.total - e); }
-            case 'speed2': { const v = this._raw('speed'); return fix(isNum(v) ? (us ? v : v * 0.621371) : v, 0); }   // the other unit
+            case 'speed2': { const v = this._raw('speed'); return fix(isNum(v) ? this._steady(us ? 'kmh' : 'mph', us ? v : v * 0.621371) : v, 0); }   // the other unit
             case 'u:speed2Lc': return us ? 'km/h' : 'mph';
             case 'u:speed2': return us ? 'KM/H' : 'MPH';
             case 'oilC': { const v = this._raw('oil'); return fix(v, 0); }          // always °C (Game Boi)
@@ -4645,7 +4727,7 @@ class HudApp {
             c.uniform(ref, 'u_scsize', [w.w, w.h]);
             c.uniform(ref, 'u_scaux', [0, 0, 0, 0], { type: 'vec4' });
         } else if (w.type === 'scvideo') this._scPlayer();
-        else if (w.type === 'artimg') { const a = Mario.artRgba(hudData, w.art); if (a) this._blit(x, null, a.rgba); else this.log.warn('widget "' + w.id + '": art "' + w.art + '" missing'); }
+        else if (w.type === 'artimg') { x.artName = null; this._artPaint(x); }
         else if (w.type === 'sdash') {
             c.uniform(ref, 'u_size', [w.w, w.h]);
             c.uniform(ref, 'u_geo', w.geo);
@@ -5687,6 +5769,16 @@ class HudApp {
         g[name] = { from: at, to: v.slice(), t: now, ms, anim };
     }
 
+    /** A picture from hud/art. "artKm": the same picture for km/h (Mario's dial: its numbers and unit are in the picture),
+     *  shown while Units is km/h; painted again only when that changes. */
+    _artPaint(x) {
+        const w = x.w, name = w.artKm && this.setting('units') !== 'us' ? w.artKm : w.art;
+        if (x.artName === name) return;
+        x.artName = name;
+        const a = Mario.artRgba(hudData, name);
+        if (a) this._blit(x, null, a.rgba); else this.log.warn('widget "' + w.id + '": art "' + name + '" missing');
+    }
+
     _update(x, now, force) {
         const w = x.w;
         if (w.type === 'atext') {
@@ -5714,7 +5806,8 @@ class HudApp {
             const g = this._gCodes(x, s);
             x.c.uniform(x.ref, 'u_gc', g.gc, { type: 'vec4' });
             x.c.uniform(x.ref, 'u_gl', g.gl, { type: 'vec4' });
-        } else if (w.type === 'nav') this._navUpdate(x, now, force);
+        } else if (w.type === 'artimg') { if (w.artKm) this._artPaint(x); }
+        else if (w.type === 'nav') this._navUpdate(x, now, force);
         else if (w.type === 'cruise') this._cruisePaint(x, force);
         else if (w.type === 'garland') this._garlandTick(x, now);
         else if (w.type === 'text') {
