@@ -4,6 +4,14 @@ Newest first.
 
 ## Dec 27 2026
 
+### ANIMOTION 1.9.149: the media page plays every song; ID8 and ID8 Track redrawn with straight lines; Waze centred
+- The menu's media page said "No media" during a song with an Arabic title (the owner's log: every letter outside the Latin alphabet was dropped, so the title was empty). Arabic titles and artists are now shown, joined and right to left (shared/arabic.js, Cairo, SIL OFL); a title in another script gives its place to the artist's name, and a playing song never reads "No media". Themes whose own fonts have Latin letters only show the artist.
+- ID8: the picture is drawn from fitted geometry instead of traced outlines: every line straight, one width, no missing bits; the right side drawn and the left its exact mirror about the panel's middle. The live bands, the shift marks and the gauges are placed by BMW's ticks (the bands read about 10 px off before) and follow the rounded tips.
+- ID8 Track: the same, every straight edge fitted to BMW's photos (its plates, rails and foot had waves and stray marks). Added what was missing: the dash at each speed, the thin lines on the plates, the pink line inside the rev rail, the strip's edge under the foot; the speed numbers sit against the rail; the gauges' ends cut level as BMW's and the fuel bar's thin line on its own side.
+- Waze in ID8 and ID8 Track: its arrow sits midway between the plate's slanting sides, 60 % down as in every theme (it was 72 % down and up to 70 px right of the middle); the map is drawn about 1.45 times bigger for it, its cut edge sharp.
+- With your own colours, the M stripes fade in their colour (their ends went grey) and ID8's small speed unit follows the blue.
+- Benched: ID8 and ID8 Track on strong, older, weak, weakest, oldsoft; the media page with Arabic, Japanese and Latin songs; own colours on weakest; the hybrid menu on older; ID7 on weak.
+
 ### ANIMOTION 1.9.148: your own colours for ID8 and ID8 Track (BMW colour, OEM clusters)
 - BMW colour has two sections: BMW's own dash (as before) and OEM clusters. OEM clusters: the colour wheel for ID8 and ID8 Track, with Blue parts and Red parts: everything BMW draws blue (plates, speed side, the M stripes' blues) takes the first colour, everything red (rev band, rail, lines) the second, each keeping BMW's shading and glows; tap the middle for BMW's own. A small ID8 preview in the colours picked; the cluster changes at once, the menu pages too.
 - On Themes, ID8 and ID8 Track show a Colours button by their name (with both colours) that opens it; the rail says the colours under BMW colour.

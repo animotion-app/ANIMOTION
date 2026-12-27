@@ -29,6 +29,7 @@
  * paint(page, st) -> straight RGBA Buffer (W*H*4). Plain Node 8.
  */
 const textRaster = require('./hud_text');
+const arabic = require('./arabic');
 
 const W = 400, H = 360, PANEL_X = 1200, PANEL_Y = 170;
 const PAGES = ['media', 'gear', 'g', 'oilboost', 'mode', 'trip', 'fuel', 'temps', 'tyres', 'sport', 'off'];
@@ -134,6 +135,14 @@ function fit(s, font, maxW) {
     while (s.length > 1 && textRaster.measure(s + '...', font, 0) > maxW) s = s.slice(0, -1);
     return s.replace(/\s+$/, '') + '...';
 }
+/** An Arabic-script title laid out for its font (arabic.js), its end cut with "..." to fit maxW. */
+function fitVisual(s, font, maxW) {
+    let v = arabic.visual(s);
+    if (textRaster.measure(v, font, 0) <= maxW) return v;
+    let t = s;
+    while (t.length > 1 && textRaster.measure(v, font, 0) > maxW) { t = t.slice(0, -1).replace(/\s+$/, ''); v = arabic.visual(t + '...'); }
+    return v;
+}
 /** Letters our fonts have: accents dropped (é -> e), anything else out. */
 function plain(s) {
     let t = String(s || '');
@@ -158,8 +167,16 @@ function pageMedia(buf, st, accent) {
     disc(buf, 207, 112, 13, accent); disc(buf, 247, 102, 13, accent);
     line(buf, 219, 112, 219, 58, 5, accent); line(buf, 259, 102, 259, 50, 5, accent); line(buf, 219, 60, 259, 50, 8, accent);
     if (!m.title) { text(buf, 'No media', 'om_text', 220, 214, DIM, 'center'); return; }
-    text(buf, fit(plain(m.title), 'om_title', 372), 'om_title', 220, 214, WHITE, 'center');
-    if (m.artist) text(buf, fit(plain(m.artist), 'om_text', 372), 'om_text', 220, 258, DIM, 'center');
+    // Arabic script in its own fonts, joined and right to left (arabic.js); a title in letters no font here has gives its
+    // place to the artist, so a song that plays never shows as nothing (the owner's car, Dec 27 2026)
+    const show = (s, font, y, c) => {
+        if (arabic.has(s)) { text(buf, fitVisual(String(s), font + '_ar', 372), font + '_ar', 220, y, c, 'center'); return; }
+        text(buf, fit(plain(s), font, 372), font, 220, y, c, 'center');
+    };
+    const drawn = (s) => arabic.has(s) || !!plain(s);
+    const title = drawn(m.title) ? m.title : m.artist, artist = title === m.artist ? '' : m.artist;
+    if (drawn(title)) show(title, 'om_title', 214, WHITE); else text(buf, 'Playing', 'om_title', 220, 214, WHITE, 'center');
+    if (artist && drawn(artist)) show(artist, 'om_text', 258, DIM);
     if (isNum(m.elapsed)) text(buf, clockOf(m.elapsed), 'om_small', 340, 310, WHITE, 'right');
     line(buf, 37, 342, 340, 342, 2, TRACK);
     if (isNum(m.elapsed) && isNum(m.total) && m.total > 0) line(buf, 37, 342, 37 + 303 * clamp(m.elapsed / m.total, 0, 1), 342, 4, accent);
@@ -474,4 +491,4 @@ function dot() {
     return buf;
 }
 
-module.exports = { paint, dot, PAGES, HYBRID_PAGES, W, H, PANEL_X, PANEL_Y, G, plain };
+module.exports = { hued, paint, dot, PAGES, HYBRID_PAGES, W, H, PANEL_X, PANEL_Y, G, plain };

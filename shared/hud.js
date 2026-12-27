@@ -674,6 +674,11 @@ function mediaText(v) {
     return t.replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"')
         .replace(/[\u2013\u2014]/g, '-').replace(/\u2026/g, '...').replace(/[^\x20-\x7e]/g, '').replace(/\s+/g, ' ').trim();
 }
+/** Whether mediaText leaves s readable: most of its letters are Latin (a title half in another script isn't kept as its scraps). */
+function mediaReadable(s) {
+    const t = String(s || ''), other = (t.match(/[\u0370-\u1dff\u2e80-\ud7ff\ufb50-\ufdff\ufe70-\ufeff]/g) || []).length;
+    return !!mediaText(t) && (!other || (mediaText(t).match(/[A-Za-z]/g) || []).length > other);
+}
 /** Seconds as m:ss. */
 function clockOf(sec) { const t = Math.max(0, Math.floor(sec)); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }   // its speed scale: 0..200 mph by 20, 0..330 km/h by 30 (linear)
 const ROAD_DASH_M = 12;            // the Sport road: metres per dash and gap (shaders.js sdash u_road)
@@ -2207,6 +2212,18 @@ class HudApp {
         // for all new clusters"; the rows under the window or the map's middle ("centre", Gear 5's) had put the arrow from
         // 64 % down (One Piece Luffy) to 96 % (Mario), half off the window)
         r.src_y = clamp(MAP_ARROW_Y - MAP_ARROW_AT * r.src_h, MAP_SLOT[3] - r.src_h);
+        // "arrow" [x, y] (the OEM clusters' slanting plates; the owner, Dec 27 2026: "waze needs to be center in the cutout"):
+        // where on the panel Waze's arrow goes. The map has only 480 - MAP_ARROW_Y rows under its arrow, too few for a tall
+        // window at 1:1 (the arrow sat 72 % down in ID8's), so it is drawn bigger, just enough to reach the window's edges
+        if (mw && Array.isArray(mw.arrow) && mw.arrow.length === 2 && mw.arrow.every(isNum)) {
+            const dx = mw.arrow[0] - r.x, dy = mw.arrow[1] - r.y, mid = MAP_SLOT[2] / 2;
+            if (dx > 0 && dy > 0 && dx < r.w && dy < r.h) {
+                const z = Math.max(1, dy / MAP_ARROW_Y, (r.h - dy) / (MAP_SLOT[3] - MAP_ARROW_Y), dx / mid, (r.w - dx) / mid);
+                r.src_w = Math.min(MAP_SLOT[2], Math.round(r.w / z)); r.src_h = Math.min(MAP_SLOT[3], Math.round(r.h / z));
+                r.src_x = clamp(mid - dx / z, MAP_SLOT[2] - r.src_w);
+                r.src_y = clamp(MAP_ARROW_Y - dy / z, MAP_SLOT[3] - r.src_h);
+            }
+        }
         // "srcY": the map's rows from there ("bottom": its lowest), for a window high on the panel whose rows under it miss
         // the car: Waze draws its arrow about 366 rows down its 480 (One Piece Luffy's scroll, 160 rows down the panel,
         // showed rows 40..360 and no arrow: the owner, Dec 17 2026, "my waze icon is off the page")
@@ -3460,6 +3477,13 @@ class HudApp {
         return this.activeName === 'off' && ((isNum(h) && h >= 0) || this._oemStyle() !== 'plain') && (ts === 'showing' || ts === 'waiting')
             && !this.vehHeld && !this.guardHit && !this.waitPick && !this.layouts.has('oemcolor');
     }
+    /** A text role's colour; ID8's blue unit in the colour picked for BMW's blue (BMW colour, OEM clusters). */
+    _oemInk(role) {
+        const c = color(this.theme, role);
+        if (role !== 'msBlue' || !OemMenuPages || !OemMenuPages.hued) return c;
+        const tc = this._oemClColours();
+        return tc[1] ? OemMenuPages.hued(c, tc[0]) : c;
+    }
     /** BMW colour, OEM clusters (settings oemClA, oemClB; -1 BMW's own): [hue A 0..1, A on, hue B 0..1, B on] for the shaders. */
     _oemClColours() {
         const a = this.setting('oemClA'), b = this.setting('oemClB'), ok = (v) => isNum(v) && v >= 0 && v < 360;
@@ -3477,7 +3501,7 @@ class HudApp {
         if (this.activeName === 'ms' || this.activeName === 'trk') { st.style = 'id8'; const tc = this._oemClColours(); st.tint = [tc[1] ? tc[0] : -1, tc[3] ? tc[2] : -1]; }   // (the OEM clusters' colours)
         if (page === 'media') {
             const m = this.media, e = this._mediaElapsed();
-            st.media = this._mediaOn() ? { title: m.title, artist: m.artist, elapsed: e === null ? null : Math.floor(e), total: m.total || 0 } : {};
+            st.media = this._mediaOn() ? { title: m.titleFull || m.title, artist: m.titleFull ? m.artistFull : m.artist, elapsed: e === null ? null : Math.floor(e), total: m.total || 0 } : {};
         } else if (page === 'gear') {
             const d = this.car.data();
             st.gear = d.stage === 'P' || d.stage === 'R' || d.stage === 'N' ? { letter: d.stage }
@@ -5449,19 +5473,28 @@ class HudApp {
         if (this.mediaLogged <= 6) this.log.info('media ' + kind + ': ' + JSON.stringify(v).slice(0, 300));
         if (kind === 'meta') {
             const type = (t) => MEDIA_TYPES[t] || String(t || '').toUpperCase();
-            const lines = [[mediaText(v.firstLineText), type(v.firstLineType)], [mediaText(v.secondLineText), type(v.secondLineType)]];
+            const line = (s) => String(s === undefined || s === null ? '' : s).replace(/\s+/g, ' ').trim();
+            const lines = [[line(v.firstLineText), type(v.firstLineType)], [line(v.secondLineText), type(v.secondLineType)]];
             let title = '', artist = '';
             lines.forEach(([t, k]) => { if (!t) return; if (k === 'TITLE' && !title) title = t; else if (k === 'ARTIST' && !artist) artist = t; });
             if (!title) title = (lines.find(([t, k]) => t && k !== 'ARTIST' && t !== artist) || [''])[0];
             if (!artist) artist = (lines.find(([t]) => t && t !== title) || [''])[0];
             if (!title && v.threeRowText) {
-                const rows = String(v.threeRowText).split(/[\r\n]+/).map(mediaText).filter(Boolean);
+                const rows = String(v.threeRowText).split(/[\r\n]+/).map(line).filter(Boolean);
                 title = rows[0] || ''; artist = rows[1] || '';
             }
+            // the song as the car sends it, for our menu's media page, which draws Arabic too (arabic.js); the themes' own
+            // fonts have Latin letters only: a title they can't show gives its place to the artist (the owner's car, Dec 27
+            // 2026: an Arabic title was dropped whole and every theme took it for nothing playing)
+            const otherSong = title !== (m.titleFull || '') && !mediaReadable(title);
+            m.titleFull = title; m.artistFull = artist;
+            m.latin = mediaReadable(title);
+            artist = mediaReadable(artist) ? mediaText(artist) : '';
+            if (m.latin) title = mediaText(title); else { title = title ? artist || 'Playing' : ''; artist = ''; }
             // what the car sent, for the Lyric HUD's check on the page (_mediaDiag)
             m.raw = [mediaText(v.firstLineText), v.firstLineType, mediaText(v.secondLineText), v.secondLineType, v.threeRowText ? mediaText(String(v.threeRowText).replace(/[\r\n]+/g, ' / ')) : ''];
-            if (title !== m.title || artist !== m.artist) {
-                if (title) this.log.info('media: now "' + title + '" by ' + (artist || '?') + ' (lines: ' + JSON.stringify(m.raw.slice(0, 4)) + (m.raw[4] ? ', rows ' + m.raw[4] : '') + ', track ' + v.trackId + ')');
+            if (title !== m.title || artist !== m.artist || otherSong) {
+                if (title) this.log.info('media: now ' + (m.latin ? '' : '(title in another script, on the menu\'s media page) ') + '"' + title + '" by ' + (artist || '?') + ' (lines: ' + JSON.stringify(m.raw.slice(0, 4)) + (m.raw[4] ? ', rows ' + m.raw[4] : '') + ', track ' + v.trackId + ')');
                 // a new song: its progress may already have come (the head unit sends either first); kept when it is this track's
                 const same = m.progTrack !== undefined && v.trackId !== undefined && String(m.progTrack) === String(v.trackId);
                 if (!same) { m.elapsed = 0; m.total = 0; m.moved = 0; m.base = 0; m.baseAt = Date.now(); m.playing = true; m.fine = false; }
@@ -5482,7 +5515,7 @@ class HudApp {
 
     /** The Lyric HUD's texts (lyrics.js): looked up once per song, the line for the song's position now. */
     _lyricText(tok) {
-        const on = this._mediaOn(), m = this.media;
+        const m = this.media, on = this._mediaOn() && m.latin !== false;      // (lyrics in another script can't be drawn)
         if (!on) { this.lyrics.song('', '', 0); return tok === 'lyricInfo' ? 'NOTHING PLAYING' : ''; }
         // the song's length picks the right version of it: wait for it (5 s at most: some sources never send one)
         if (m.total > 0 || Date.now() - (m.since || 0) > 5000) this.lyrics.song(m.title, m.artist, m.total || 0);
@@ -5928,7 +5961,7 @@ class HudApp {
                     }), 33);
                 } else { wide = 0; x.scrollText = null; }
             } else x.scrollText = null;
-            const key = s + '|' + role + '|' + scrollX + (w.outline ? '|' + sportNow : '');
+            const key = s + '|' + role + '|' + scrollX + (w.outline ? '|' + sportNow : '') + (role === 'msBlue' ? '|' + this._oemInk(role) : '');
             if (!force && key === x.last) return;
             x.last = key; x.lastPaint = now;
             if (wide) {
@@ -5957,7 +5990,7 @@ class HudApp {
                 font = f;
             }
             const buf = textRaster.drawText(w.w, w.h, s, {
-                font, offsetY, color: color(this.theme, role), align: w.align, spacing: w.spacing,
+                font, offsetY, color: this._oemInk(role), align: w.align, spacing: w.spacing,
                 color2: w.color2 && role !== 'hot' ? color(this.theme, (sportNow && w.sportColor2) || w.color2) : null,
                 glow: w.glow ? this.theme.glow : 0,
                 // a two-tone font (alpha2): the glyph's outline in this role, its fill in role / color2

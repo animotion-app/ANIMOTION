@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """
 M Sport (Dec 26 2026): BMW's own M Sport cluster (the blue speed rail, the red rev rail, the plates between), for the owner:
-"make it exact". Drawn again from the geometry in tools/msport_vec.json: every rail, band, plate, grid line and gauge bar
-measured off his reference pictures (ID8_4, ID8_6) flattened to the panel, kept as polygons and colours. No picture is
-copied, no BMW typeface (Orbitron for the squared numbers, Tektur's 7 for BMW's diagonal one), no M logo.
+"make it exact". Drawn from the geometry below: every rail, band, plate, grid line and gauge bar fitted to BMW's own picture
+(ID8_4) flattened to the panel, as straight lines and arcs, the left side the right's mirror. No picture is copied, no BMW typeface (Orbitron for the squared numbers, Tektur's 7 for BMW's diagonal one), no M logo.
 
     python3 tools/bake_ms_art.py
 
@@ -11,8 +10,7 @@ hud/art/ms-sky (R8, 1920 x 1890), as Fallout's (tools/bake_fo_art.py):
     rows    0..659   the art's brightness (Y), everything that doesn't move
     rows  660..989   960 wide halves at half size: Cb | Cr
     rows  990..1319  at half size: x 0..959 where each band pixel is along its scale (1..255 for 0..1; 0 elsewhere);
-                     x 960..1919 where each gauge bar pixel is along its bar, empty end to full (1..255); the centre
-                     plate, where Waze opens, 255
+                     x 960..1919 unused (the gauges and the Waze plate are worked out in the shader, msdash.js)
     rows 1320..1889  the numbers and words, each set in its own box (alpha), the shader picks a set:
                      x    0..339  the speed scale in km/h and its unit    (panel x 60..399, y 60..629)
                      x  340..679  the speed scale in mph and its unit
@@ -39,7 +37,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HUD = os.path.join(HERE, '..', 'apps', 'custom_allinone', 'hud')
 SRC = os.path.join(HERE, 'fonts-src')
 W, H, AT_H = 1920, 660, 1890
-V = json.load(open(os.path.join(HERE, 'msport_vec.json')))
 
 # the scales: each number's place on the panel (measured on the reference), position 0 at the bottom
 SPEED_Y = [608, 549, 491, 432, 374, 314, 258, 201, 144]
@@ -51,58 +48,131 @@ REV_X = [1612, 1633, 1676, 1715, 1742, 1773, 1748, 1714, 1687]
 READY = 0.25                                                        # the power meter's READY: at the rev scale's 2
 
 # --- the picture -------------------------------------------------------------------------------------------------------
+# BMW's geometry, fitted to its own picture edge by edge (Dec 27 2026: the rails were traced pixel by pixel before, and on his
+# car they waved, changed width and had bits missing). Everything is on the right-hand side; the left is its exact mirror
+# about the panel's middle, x 960, as BMW's is. x at a height: upper part from y 140, lower part from y 360, px across per
+# px down.
+TOP, BOT = 103.0, 594.4                                             # the rails' top line and their cut ends
+RAIL_O = ((1655.3, 0.535), (1711.0, -0.6265), 32)                   # the outer rail: outside edge (upper, lower, corner radius)
+RAIL_I = ((1639.1, 0.533), (1701.2, -0.621), 28)                    #                 inside edge
+BAND_I = ((1564.7, 0.5355), (1653.6, -0.6200), 38)                  # the band: its edge towards the plates
+BAND_O = ((1614.7, 0.534), (1679.0, -0.6250), 23)                   #           its edge towards the rail
+WALL_C = ((1556.9, 0.534), (1645.3, -0.6205), 30.5, 4.5)            # the thin inner line: its middle, radius, width
+TICK_Y = [592.0, 543.5, 485.5, 426.5, 366.5, 307.0, 250.5, 193.5, 137.0]   # the scale's 0 (the band's foot), then its ticks 1..8
+GAUGE = dict(y0=418.0, y1=596.0, l=1540.4, r=1559.9, k=-0.6160, lin=(1562.4, 1567.9))   # the small bars, x at y 420
+# the plates: corners (x, y, radius)
+M_PLATE = [(713.0, 147.6, 0), (1353.1, 147.6, 0), (1146.0, 561.1, 0), (632.2, 561.1, 32), (569.0, 435.1, 0)]
+R_PLATES = [[(1362.1, 147.6, 0), (1519.5, 147.6, 24), (1557.5, 222.7, 0), (1530.4, 276.8, 0), (1297.3, 276.8, 0)],
+            [(1562.0, 231.6, 0), (1606.9, 320.8, 0), (1551.7, 320.8, 0), (1534.6, 286.6, 0)],
+            [(1238.0, 395.3, 0), (1471.0, 395.3, 0), (1387.9, 561.1, 32), (1154.9, 561.1, 0)]]
+L_PLATES = [[(395.4, 147.6, 24), (480.7, 147.6, 0), (343.8, 420.0, 0), (297.1, 339.8, 26)],
+            [(489.8, 147.6, 0), (586.4, 147.6, 38), (645.3, 264.9, 0), (625.2, 305.0, 0), (410.6, 305.0, 0)],
+            [(508.5, 313.4, 0), (621.0, 313.4, 0), (564.1, 427.2, 0)]]
+# BMW's blue down the plates (both sides alike, as in his photos of BMW's; the picture's left half lies in a shadow)
+BLUE_Y = [(148, 0.055, 0.275, 0.540), (176, 0.059, 0.255, 0.502), (212, 0.059, 0.235, 0.447), (265, 0.067, 0.204, 0.384), (312, 0.067, 0.184, 0.349),
+          (409, 0.067, 0.157, 0.322), (455, 0.063, 0.169, 0.341), (500, 0.055, 0.184, 0.365), (561, 0.043, 0.196, 0.373)]
+GRID = [[(868.4, 147.6), (661.0, 561.1)], [(560.0, 315.0), (673.2, 533.7)], [(1024.2, 147.6), (1232.8, 561.1)], [(1089.0, 274.2), (1600.0, 274.2)],
+        [(1274.7, 147.6), (1340.0, 276.8)], [(557.7, 304.2), (786.3, 304.2)], [(612.0, 192.5), (557.7, 304.2)], [(551.0, 313.4), (529.5, 356.3)],
+        [(926.6, 561.1), (963.2, 486.3), (1184.0, 486.3)], [(1400.4, 395.3), (1436.0, 466.5)]]
+RAIL_RED = [(103, 255, 48, 92), (150, 255, 36, 88), (190, 255, 29, 85), (230, 255, 19, 84), (270, 255, 16, 72), (310, 255, 17, 60), (350, 255, 17, 50),
+            (390, 245, 16, 42), (430, 231, 17, 34), (470, 217, 30, 40), (510, 203, 43, 48), (550, 189, 56, 54), (594, 170, 65, 58)]
+RAIL_BLUE = [(103, 70, 180, 231), (150, 43, 164, 225), (190, 27, 156, 222), (230, 10, 148, 219), (270, 7, 146, 220), (350, 7, 143, 222), (390, 7, 136, 214),
+             (430, 8, 131, 205), (470, 12, 133, 196), (510, 16, 132, 186), (550, 20, 137, 176), (594, 22, 134, 164)]
+
+
+def at(e, y):
+    """an edge's x at height y (its straight parts)"""
+    return e[0][0] + e[0][1] * (y - 140.0) if y < corner(e)[1] else e[1][0] + e[1][1] * (y - 360.0)
+
+
+def corner(e):
+    """where an edge's two straight parts meet"""
+    (a, ka), (b, kb) = e[0], e[1]
+    y = (b - 360.0 * kb - a + 140.0 * ka) / (ka - kb)
+    return a + ka * (y - 140.0), y
+
+
+def rounded(c, pts, close=True):
+    """a path through pts [(x, y, radius)], each corner an arc touching both its sides"""
+    n = len(pts); P = [np.array(p[:2], float) for p in pts]
+    for i in range(n):
+        p, r = P[i], (pts[i][2] if len(pts[i]) > 2 else 0)
+        end = not close and i in (0, n - 1)
+        if r <= 0 or end:
+            (c.line_to if i else c.move_to)(*p); continue
+        a, b = P[i - 1] - p, P[(i + 1) % n] - p; a /= np.linalg.norm(a); b /= np.linalg.norm(b)
+        half = np.arccos(np.clip(a @ b, -1, 1)) / 2; t = r / np.tan(half); s = p + a * t; e = p + b * t
+        k = 4 / 3 * np.tan((np.pi - 2 * half) / 4) * r
+        (c.line_to if i else c.move_to)(*s); c.curve_to(*(s - a * k), *(e - b * k), *e)
+    if close: c.close_path()
+
+
+def down(stops, y0, y1, div=255.0, alpha=1.0):
+    g = cairo.LinearGradient(0, y0, 0, y1)
+    for y, *col in stops: g.add_color_stop_rgba(min(1, max(0, (y - y0) / (y1 - y0))), *[v / div for v in col], alpha)
+    return g
+
+
+def side(c, left):
+    """one side's rails, band, ticks and gauge, drawn on the right; the left mirrored about x 960"""
+    c.save()
+    if left: c.translate(1920, 0); c.scale(-1, 1)
+    rail = down(RAIL_BLUE if left else RAIL_RED, TOP, BOT)
+    edge = lambda e: [(at(e, 107.0), 107.0), (*corner(e), e[2]), (at(e, BOT), BOT)]
+    # the band (the layer lights it)
+    a, b = edge(BAND_I), edge(BAND_O); rounded(c, [a[0], a[1], a[2], b[2], b[1], b[0]])
+    c.set_source(down([(107, 2, 40, 61), (190, 2, 38, 58), (270, 2, 33, 51), (350, 3, 30, 46), (430, 4, 25, 38), (510, 3, 19, 27), (594, 4, 14, 21)] if left else
+                      [(107, 126, 18, 31), (190, 122, 18, 31), (270, 105, 18, 29), (350, 94, 17, 27), (430, 74, 16, 23), (510, 59, 15, 20), (594, 41, 13, 17)], TOP, BOT)); c.fill()
+    # the outer rail, with the top line it starts from
+    a, b = edge(RAIL_O), edge(RAIL_I)
+    rounded(c, [(at(RAIL_O, TOP), TOP), a[1], a[2], b[2], b[1], (at(RAIL_I, 107.2), 107.2), (1250.8, 107.2), (1248.8, TOP)]); c.set_source(rail); c.fill()
+    # the thin inner line, one width all along, curving out of the top line
+    c.set_line_width(WALL_C[3]); c.set_line_cap(cairo.LINE_CAP_BUTT); c.save(); c.rectangle(1200, TOP, 600, BOT - TOP); c.clip()
+    x, y = corner(WALL_C); top = 105.0
+    rounded(c, [(1440.0, top), (at(WALL_C, top), top, 30.5), (x, y, WALL_C[2]), (at(WALL_C, 602.0), 602.0)], close=False); c.set_source(rail); c.stroke(); c.restore()
+    # a tick at each number, bright at its free end, fading into the rail
+    for y in TICK_Y[1:]:
+        k = RAIL_I[0][1] if y < 306 else RAIL_I[1][1]; xr = at(RAIL_I, y) - (4.0 if abs(y - 307) < 1 else 0.0); x0 = xr - 14.5
+        rounded(c, [(x0 - 2 * k, y - 2.0), (xr - 2 * k + 1, y - 2.0), (xr + 2 * k + 1, y + 2.0), (x0 + 2 * k, y + 2.0)])
+        g = cairo.LinearGradient(x0, 0, xr + 1, 0); col = (0.16, 0.66, 0.90) if left else (1.0, 0.18, 0.33); dim = 1.0 if y < 400 else 0.85
+        g.add_color_stop_rgb(0, *[v * dim for v in col]); g.add_color_stop_rgb(0.45, *[v * dim * 0.9 for v in col]); g.add_color_stop_rgb(1, *[v * 0.35 for v in col]); c.set_source(g); c.fill()
+    # the small bar: four segments cut level, as BMW's, and its thin line: on the oil, red at the hot end and blue at the cold
+    G = GAUGE; gx = lambda x, y: x + G['k'] * (y - 420.0); H4 = (G['y1'] - G['y0']) / 4
+    for n in range(4):
+        ya, yb = G['y0'] + n * H4 + (0.8 if n else 0), G['y0'] + (n + 1) * H4 - (0.8 if n < 3 else 0)
+        rounded(c, [(gx(G['l'], ya), ya), (gx(G['r'], ya), ya), (gx(G['r'], yb), yb), (gx(G['l'], yb), yb)])
+        g = cairo.LinearGradient(0, ya, 0, yb); sh = 0.92 - 0.02 * n; g.add_color_stop_rgb(0, sh, sh, sh * 1.01); g.add_color_stop_rgb(1, sh * 0.88, sh * 0.88, sh * 0.90); c.set_source(g); c.fill()
+    parts = [(G['y0'], G['y1'], (0.86, 0.87, 0.88))] if left else [(G['y0'], 434.0, (0.92, 0.14, 0.30)), (435.6, 577.0, (0.86, 0.87, 0.88)), (578.6, G['y1'], (0.12, 0.62, 0.86))]
+    for ya, yb, col in parts:
+        rounded(c, [(gx(G['lin'][0], ya), ya), (gx(G['lin'][1], ya), ya), (gx(G['lin'][1], yb), yb), (gx(G['lin'][0], yb), yb)]); c.set_source_rgb(*col); c.fill()
+    # the foot: the white stop, the bottom rail and its reflection
+    rounded(c, [(1495.6, 598.4), (1562.2, 598.4), (1558.0, 605.6), (1491.4, 605.6)]); c.set_source_rgb(0.66, 0.66, 0.67); c.fill()
+    c.move_to(1555.5, 609.6); c.curve_to(1547, 617, 1538, 620.8, 1523.5, 620.8); c.line_to(1015.2, 620.8); c.line_to(1011.4, 613.8); c.line_to(1477, 613.8); c.line_to(1489, 609.6); c.close_path()
+    c.set_source_rgb(*((0.0, 0.345, 0.62) if left else (0.62, 0.066, 0.20))); c.fill()
+    c.save(); c.move_to(1330, 626.3); c.line_to(1523.5, 626.3); c.curve_to(1545, 626.3, 1558, 634, 1574, 650); c.line_to(1330, 650); c.close_path(); c.clip()
+    col = (0.0, 0.33, 0.60) if left else (0.62, 0.05, 0.12)
+    g = cairo.LinearGradient(1365, 0, 1525, 0); g.add_color_stop_rgba(0, *col, 0); g.add_color_stop_rgba(1, *col, 1); c.set_source(g); c.paint()
+    g = cairo.LinearGradient(0, 626, 0, 650); g.add_color_stop_rgba(0, 0, 0, 0, 0); g.add_color_stop_rgba(1, 0, 0, 0, 1); c.set_source(g); c.paint(); c.restore()
+    c.restore()
+
+
 def draw_base():
     s = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H); c = cairo.Context(s)
     c.set_source_rgb(0, 0, 0); c.paint()
-    c.set_line_join(cairo.LINE_JOIN_ROUND); c.set_line_cap(cairo.LINE_CAP_ROUND)
-
-    def path(p):
-        c.move_to(*p[0])
-        for q in p[1:]: c.line_to(*q)
-        c.close_path()
-    for P in V['plates']:                                           # each plate shaded top to bottom as measured
-        p = np.array(P['poly'])
-        if P['i'] not in (0, 10):                                   # BMW's plates are straight-edged: close the notches the reference's digits left
-            p = cv2.convexHull(p.astype(np.float32)).reshape(-1, 2)
-        y0, y1 = P['y']; path(p)
-        g = cairo.LinearGradient(0, y0, 0, y1)
-        for yy, col in P['stops']: g.add_color_stop_rgb(min(1, max(0, (yy - y0) / max(1, y1 - y0))), *col)
-        c.set_source(g); c.fill()
-    c.set_line_width(1.6); c.set_source_rgba(0.16, 0.40, 0.80, 0.55)   # BMW's thin lines across the plates
-    for x1, y1, x2, y2 in V['grid']: c.move_to(x1, y1); c.line_to(x2, y2); c.stroke()
-    for G in V['gauges']:                                           # the fuel and oil bars: four segments, light to dark
-        top, bot = np.array(G['top']), np.array(G['bot']); ax = (bot - top) / np.linalg.norm(bot - top)
-        nrm = np.array([-ax[1], ax[0]]); wid = G['wid']; L = np.linalg.norm(bot - top)
-        for k in range(4):
-            a0 = top + ax * L * (k / 4) + ax * 1.5; a1 = top + ax * L * ((k + 1) / 4) - ax * 1.5
-            path([a0 - nrm * wid / 2, a0 + nrm * wid / 2, a1 + nrm * wid / 2, a1 - nrm * wid / 2])
-            sh = 0.90 - 0.03 * k; g = cairo.LinearGradient(0, min(a0[1], a1[1]), 0, max(a0[1], a1[1]))   # BMW's: all light grey (lit)
-            g.add_color_stop_rgb(0, *np.clip(np.array([sh, sh, sh * 1.02]) * 1.08, 0, 1)); g.add_color_stop_rgb(1, *(np.array([sh, sh, sh * 1.02]) * 0.9))
-            c.set_source(g); c.fill()
-        # BMW's thin line along the bar's outer edge (his close-ups, Dec 27 2026: ours was on the inner edge); on the oil, red
-        # at its hot top and blue at its cold bottom, one line
-        e = nrm * (wid / 2 + 4) * (1 if G['i'] == 2 else -1)
-        c.set_line_width(2.4); c.set_line_cap(cairo.LINE_CAP_ROUND)
-        if G['i'] == 2: c.set_source_rgba(0.88, 0.89, 0.90, 0.95); c.move_to(*(top + e)); c.line_to(*(bot + e)); c.stroke()
-        else:
-            for t0, t1, col in ((0.0, 0.17, (0.92, 0.16, 0.24)), (0.17, 0.85, (0.88, 0.89, 0.90)), (0.85, 1.0, (0.20, 0.62, 1.0))):
-                c.set_source_rgba(*col, 0.95); c.move_to(*(top + e + (bot - top) * t0)); c.line_to(*(top + e + (bot - top) * t1)); c.stroke()
-        c.set_line_cap(cairo.LINE_CAP_BUTT)
-    for x0, x1, col in ((360, 905, (0.05, 0.45, 0.85)), (1015, 1560, (0.85, 0.08, 0.16))):   # the glow under the bottom rails
-        g = cairo.LinearGradient(0, 618, 0, 640); g.add_color_stop_rgba(0, *col, 0.26); g.add_color_stop_rgba(1, *col, 0.0)
-        c.set_source(g); c.rectangle(x0, 618, x1 - x0, 22); c.fill()
-    c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)                       # the rails, walls, ticks: with their holes
-    def by_bar_end(L):
-        r0 = np.array(L['rings'][0], np.float32); cx, cy = r0.mean(0); col = np.array(L['rgb'])
-        if cv2.contourArea(r0) > 260 or col.max() - col.min() < 0.25: return False
-        return any(np.hypot(cx - q[0], cy - q[1]) < 34 for G in V['gauges'] for q in (G['top'], G['bot']))
-    for L in V['lineart']:
-        if by_bar_end(L): continue
-        for r in L['rings']: path(r)
-        c.set_source_rgb(*L['rgb']); c.fill()
-    c.set_fill_rule(cairo.FILL_RULE_WINDING)
-    # (BMW's two yellow shift marks are the layer's, at the car's own red mark: shared/msdash.js)
-    for p in V['stops']: path(p); c.set_source_rgb(0.66, 0.66, 0.67); c.fill()
+    plates = [M_PLATE] + R_PLATES + L_PLATES
+    for P in plates: rounded(c, P)
+    c.set_source(down(BLUE_Y, 148, 561, 1.0)); c.fill()
+    c.save()                                                        # BMW's thin lines, on the plates only
+    for P in plates: rounded(c, P)
+    c.clip(); c.set_line_width(1.5); c.set_line_join(cairo.LINE_JOIN_MITER)
+    c.set_source(down([(148, 0.09, 0.50, 0.86), (230, 0.09, 0.38, 0.82), (420, 0.09, 0.28, 0.72), (561, 0.09, 0.38, 0.80)], 148, 561, 1.0, 0.8))
+    for g in GRID:
+        c.move_to(*g[0])
+        for q in g[1:]: c.line_to(*q)
+        c.stroke()
+    c.restore()
+    side(c, False); side(c, True)
+    # (BMW's two yellow shift marks and its red strip are the layer's, at the car's own red mark: shared/msdash.js)
     icon_oil(c, 1421, 546, 0.95)                                    # BMW's oil can (between 100 and 50)
     icon_pump(c, 487, 548, 1.0)                                     # its fuel pump (beside the 1/2)
     s.flush()
@@ -189,55 +259,29 @@ def stamp(plane, t, cap, x, y, face='orb', anchor='c'):
 
 # --- the live maps -------------------------------------------------------------------------------------------------------
 def band_map():
-    """where each band pixel is along its scale (0..1 at the numbers' heights, position 0 at the bottom), at full size"""
-    out = np.zeros((H, W), np.float32)
-    for side, ys in (('L', SPEED_Y), ('R', REV_Y)):
-        m = np.zeros((H, W), np.uint8); cv2.fillPoly(m, [np.array(V['bands'][side], np.int32)], 1)
-        m = cv2.dilate(m, np.ones((3, 3), np.uint8))
-        yy = np.arange(H, dtype=np.float32)
-        pos = np.interp(yy, ys[::-1], list(range(8, -1, -1))) / 8.0            # y increases downwards; the scale goes up
-        pos = np.clip(pos, 0, 1)
-        out[m > 0] = np.repeat(pos[:, None], W, 1)[m > 0]
-    return out, (out > 0) | band_hit()
-
-
-def band_hit():
-    m = np.zeros((H, W), bool)
-    for side in 'LR':
-        k = np.zeros((H, W), np.uint8); cv2.fillPoly(k, [np.array(V['bands'][side], np.int32)], 1); m |= cv2.dilate(k, np.ones((3, 3), np.uint8)) > 0
-    return m
-
-
-def gauge_map():
-    out = np.zeros((H, W), np.float32); hit = np.zeros((H, W), bool)
-    for G in V['gauges']:
-        top, bot = np.array(G['top']), np.array(G['bot']); ax = bot - top; L2 = float(ax @ ax)
-        nrm = np.array([-ax[1], ax[0]]) / np.sqrt(L2); wid = G['wid'] + 6
-        quad = np.array([top - nrm * wid / 2, top + nrm * wid / 2, bot + nrm * wid / 2, bot - nrm * wid / 2], np.int32)
-        m = np.zeros((H, W), np.uint8); cv2.fillPoly(m, [quad], 1)
-        ys, xs = np.where(m > 0)
-        t = np.clip(((xs - top[0]) * ax[0] + (ys - top[1]) * ax[1]) / L2, 0, 1)
-        out[ys, xs] = 1 - t                                                     # the top is full (fuel) or hot (oil)
-        hit[ys, xs] = True
-    for P in V['plates']:                                                       # the centre plate, where Waze opens: 1
-        if P['i'] == 4:
-            m = np.zeros((H, W), np.uint8); cv2.fillPoly(m, [cv2.convexHull(np.array(P['poly'], np.float32)).reshape(-1, 2).astype(np.int32)], 1)
-            out[m > 0] = 1.0; hit[m > 0] = True
-    return out, hit
+    """where each band pixel is along its scale (0..1, the numbers' ticks, 0 at the band's foot), and which pixels are the band's"""
+    # the band as it is drawn, its corners rounded alike (cut straight, the light broke up at the tips), a little wider: its
+    # smooth edge is the picture's own (the shader), the map only has to cover it, in the black beside it
+    surf = cairo.ImageSurface(cairo.FORMAT_A8, W, H); c = cairo.Context(surf)
+    edge = lambda e: [(at(e, 107.0), 107.0), (*corner(e), e[2]), (at(e, BOT), BOT)]
+    a, b = edge(BAND_I), edge(BAND_O); rounded(c, [a[0], a[1], a[2], b[2], b[1], b[0]]); c.fill(); surf.flush()
+    m = np.frombuffer(surf.get_data(), np.uint8).reshape(H, surf.get_stride())[:, :W] > 0
+    m = (m | m[:, ::-1]).astype(np.uint8)
+    hit = cv2.dilate(m, np.ones((3, 5), np.uint8)) > 0
+    pos = np.clip(np.interp(np.arange(H) + 0.5, TICK_Y[::-1], list(range(8, -1, -1))) / 8.0, 0, 1)
+    return np.repeat(pos[:, None], W, 1).astype(np.float32) * hit, hit
 
 
 def main():
     img = draw_base()
     img.save('/tmp/ms_base.png')
     ycc = np.asarray(img.convert('YCbCr'))
-    at = np.zeros((AT_H, W), np.uint8)
-    at[:660] = ycc[..., 0]
-    half = lambda c: np.asarray(Image.fromarray(c).resize((960, 330), Image.BOX))
-    at[660:990, :960], at[660:990, 960:] = CH.half(ycc[..., 1], ycc[..., 2], 960, 330)
-    bm, bh = band_map(); gm, gh = gauge_map()
+    atl = np.zeros((AT_H, W), np.uint8)
+    atl[:660] = ycc[..., 0]
+    atl[660:990, :960], atl[660:990, 960:] = CH.half(ycc[..., 1], ycc[..., 2], 960, 330)
+    bm, bh = band_map()
     enc = lambda v, h: np.where(h, 1 + np.round(v * 254), 0).astype(np.uint8)
-    hb = lambda a: cv2.resize(a, (960, 330), interpolation=cv2.INTER_NEAREST)
-    at[990:1320, :960] = CH.map_half(enc(bm, bh), 960, 330); at[990:1320, 960:] = CH.map_half(enc(gm, gh), 960, 330)
+    atl[990:1320, :960] = CH.map_half(enc(bm, bh), 960, 330)
     # the numbers and words, each set in its box
     T = np.zeros((570, W), np.uint8)
     def setbox(ox, w, x0, y0, items):
@@ -253,11 +297,11 @@ def main():
                                  ('READY', 22, REV_X[2] + 10, REV_Y[2], WORD, 'c'), ('CHARGE', 22, REV_X[0] + 10, REV_Y[0], WORD, 'c')])
     setbox(1440, 220, 1370, 400, [('150', 20, 1489, 428, 'bmwl', 'c'), ('°C', 17, 1477, 468, LBL, 'c'), ('100', 20, 1439, 508, 'bmwl', 'c'), ('50', 20, 1396, 586, 'bmwl', 'c')])
     setbox(1660, 220, 1370, 400, [('100', 20, 1489, 428, 'bmwl', 'c'), ('%', 17, 1477, 468, LBL, 'c'), ('50', 20, 1439, 508, 'bmwl', 'c'), ('0', 20, 1396, 586, 'bmwl', 'c')])
-    at[1320:1890] = T
-    d = {'w': W, 'h': AT_H, 'z': base64.b64encode(zlib.compress(at.tobytes(), 9)).decode('ascii'), 'fmt': 'r8'}
+    atl[1320:1890] = T
+    d = {'w': W, 'h': AT_H, 'z': base64.b64encode(zlib.compress(atl.tobytes(), 9)).decode('ascii'), 'fmt': 'r8'}
     with open(os.path.join(HUD, 'art', 'ms-sky.json'), 'w') as f: json.dump(d, f, separators=(',', ':'))
     print('art ms-sky %dx%d, %d KB' % (W, AT_H, len(d['z']) // 1024))
-    cv2.imwrite('/tmp/ms_atlas.png', at)
+    cv2.imwrite('/tmp/ms_atlas.png', atl)
     # the big speed and the gear letter
     spec = importlib.util.spec_from_file_location('mh', os.path.join(HERE, 'bake_mh_art.py')); mh = importlib.util.module_from_spec(spec); spec.loader.exec_module(mh)
     D = '0123456789'

@@ -17,10 +17,14 @@ const ML = require('./mlights');
  * u_wzw the Waze window (declared here: the cut is this shader's, inside the plate).
  */
 const LW = 1920, LH = 660, AT_H = 1925;
-const MAP_RECT = [60, 150, 725, 435];                    // B's left plate's bounds: Waze fills the plate inside it
+// B's left plate, clockwise (tools/bake_trk_art.py L_PLATE): Waze fills it, cut to its edges here
+const PLATE = [[199.8, 161.5], [784.4, 161.5], [536, 580], [167, 580, 33], [60.2, 401.5]];
+const MAP_RECT = [60, 160, 726, 421];                    // the plate's bounds
+// Waze's arrow: 60 % down (its place in every theme) and midway between the plate's slanting sides at that height
+const MAP_ARROW = [351, 413];
 const SPEEDS = { us: [0, 20, 40, 60, 80, 100, 120, 160, 200], metric: [0, 30, 60, 90, 120, 150, 210, 270, 330] };
 // the maps (bake_trk_art.py MAPS): panel x from, atlas x at (half size, rows 1320..1649)
-const MAP = { rev: [1060, 820, 255], rail: [380, 1075, 170], oil: [1380, 1245, 90], fuelA: [320, 1335, 80], fuelB: [1520, 1415, 90], plate: [0, 1505, 410], ticks: [1060, 1640, 255] };
+const MAP = { rev: [1060, 820, 255], rail: [380, 1075, 170], oil: [1380, 1245, 90], fuelA: [340, 1335, 80], fuelB: [1520, 1415, 90], plate: [0, 1505, 410], ticks: [1060, 1640, 255] };
 const SLANT = 0.58;                                        // the plate's right edge: x + 0.58 y is about constant along it
 const SWEEP = [250.0, 1210.0];                             // x + 0.58 y from the plate's left tip to the far corner of the left side
 
@@ -35,6 +39,7 @@ const SKY_FS = [
     'varying vec2 v_uv;',
     'float tx(vec2 q) { return texture2D(u_ctex, q / vec2(' + f(LW) + ', ' + f(AT_H) + ')).r; }',
     'vec3 ycc(float Y, float cb, float cr) { cb -= 0.502; cr -= 0.502; float ck = smoothstep(0.015, 0.09, Y); cb *= ck; cr *= ck; return clamp(vec3(Y + 1.402 * cr, Y - 0.344 * cb - 0.714 * cr, Y + 1.772 * cb), 0.0, 1.0); }',
+    ML.HUE,
     'float pos(float v) { return (v * 255.0 - 1.0) / 254.0; }',
     'void main() {',
     '    vec2 p = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
@@ -55,8 +60,8 @@ const SKY_FS = [
     '            float u = pos(rl), v = u_nv.x, lum = max(max(ca.r, ca.g), ca.b);',
     '            float on = smoothstep(v + 0.004, v - 0.002, u) * step(0.001, v + u * 0.0);',
     // (his car, Dec 26: the lit rail didn't show; now the rail bright cyan-white to the speed with a soft glow round it)
-    '            float ln = smoothstep(0.15, 0.5, lum);',
-    '            ca = mix(ca, mix(ca * 0.35, vec3(0.62, 0.96, 1.0), on), ln);',   // above the speed dimmed, up to it bright
+    '            float ln = smoothstep(0.15, 0.5, lum) * smoothstep(604.0, 588.0, p.y);',
+    '            ca = mix(ca, mix(ca * 0.5, vec3(0.62, 0.96, 1.0), on), ln);',   // above the speed dimmed, up to it bright
     '            ca += vec3(1.0) * exp(-abs(u - v) * 160.0) * ln * step(0.002, v);',   // (only the rail's own pixels: the map's blended border would light an outline)
     '        }',
     // the speed numbers and unit: km/h or mph (A)
@@ -68,7 +73,7 @@ const SKY_FS = [
     '        }',
     // A's fuel bar lit from its foot
     '        float fa = ' + mp('fuelA') + ';',
-    '        if (fa > 0.002 && p.x > 320.0 && p.x < 480.0) ca *= mix(0.60, 1.0, smoothstep(u_nv.w + 0.006, u_nv.w - 0.006, pos(fa)));',
+    '        if (fa > 0.002 && p.x > 340.0 && p.x < 500.0) ca *= mix(0.60, 1.0, smoothstep(u_nv.w + 0.006, u_nv.w - 0.006, pos(fa)));',
     '        col = mix(ca, col, showB);',
     '        col += vec3(0.25, 0.85, 1.0) * exp(-abs(sw - edge) / 4.0) * moving * step(' + f(SWEEP[0] - 40) + ', sw) * 0.9;',
     '    }',
@@ -104,24 +109,22 @@ const SKY_FS = [
     '            float ry = 8.0 - (p.y - 155.0) / 56.6;',               // the rev scale at this height (BMW's: 56.6 px a thousand)
     '            float yel = step(R8 - 0.75, ry) * step(ry, R8 - 0.01) * step(0.5, R8);',
     '            float past = step(R8 / 8.0, rv) * step(0.5, fract(t * 7.0));',
-    '            col = mix(col, mix(vec3(1.0, 0.82, 0.12), vec3(1.0, 1.0, 0.7), past), yel * smoothstep(0.03, 0.16, max(max(col.r, col.g), col.b)));',
+    '            col = mix(col, mix(vec3(1.0, 0.82, 0.12), vec3(1.0, 1.0, 0.7), past), yel * smoothstep(0.03, 0.16, max(max(col.r, col.g), col.b)) * smoothstep(1.0, -1.0, p.x - (1434.7 - 0.6125 * (p.y - 200.0))));',
     '        }',
     '    }',
 ].concat(
     // BMW's M stripes behind a menu page in the left plate (open), and its shift lights above the top lines (mlights.js)
-    ML.stripes({ blueX: 400, w: 64, slope: 0.55, yRef: 240, top: 160, bottom: 500, gate: 'u_cm.x * showB' }),
-    ML.shift({ y0: 69, y1: 91, left: [330, 730], right: [1213, 1500] }), [
-].concat(ML.tint(), [
+    ML.shift({ y0: 69, y1: 91, left: [330, 730], right: [1213, 1500] }), ML.PLATE, ML.tint(),
+    ML.stripes({ blueX: 400, w: 64, slope: 0.55, yRef: 240, top: 160, bottom: 500, gate: 'u_cm.x * showB' }), [
     '    vec4 outc = vec4(min(col, vec3(1.0)), 1.0);',
     // Waze: see-through in the left plate, inside the window as it opens (with the plate open)
     '    if (u_wzw.z > 0.5 && p.x < 820.0) {',
-    '        float pl = ' + mp('plate') + ';',
+].concat(ML.polygon('pd', PLATE), [
     '        vec2 wd = abs(p - (u_wzw.xy + 0.5 * u_wzw.zw)) - 0.5 * u_wzw.zw;',
-    '        float inside = smoothstep(2.0, -8.0, max(wd.x, wd.y)) * smoothstep(0.5, 0.95, pos(pl)) * showB;',
-    '        outc *= 1.0 - inside;',
+    '        outc *= 1.0 - smoothstep(0.6, -0.6, pd) * smoothstep(8.0, 0.0, max(wd.x, wd.y)) * showB;',
     '    }',
     '    gl_FragColor = outc;',
     '}',
 ])).join('\n');
 
-module.exports = { trksky: SKY_FS, SPEEDS, layout: { LW, LH, AT_H, MAP_RECT, MAP } };
+module.exports = { trksky: SKY_FS, SPEEDS, layout: { LW, LH, AT_H, MAP_RECT, MAP_ARROW, MAP } };

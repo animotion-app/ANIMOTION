@@ -18,7 +18,12 @@ const ML = require('./mlights');
  */
 const LW = 1920, LH = 660, AT_H = 1890;
 const READY = 0.25;                                       // the power meter's READY: the rev scale's 2 (bake_ms_art.py)
-const MAP_RECT = [572, 147, 778, 414];                    // the centre plate's bounds: Waze fills the plate inside it
+// the centre plate, clockwise [x, y, corner radius] (BMW's, as tools/bake_ms_art.py M_PLATE): Waze fills it, cut to its edges here
+const PLATE = [[713, 147.6], [1353.1, 147.6], [1146, 561.1], [632.2, 561.1, 32], [569, 435.1]];
+const MAP_RECT = [568, 146, 786, 416];                    // the plate's bounds
+// Waze's arrow: 60 % down (its place in every theme) and midway between the plate's slanting sides at that height
+const MAP_ARROW = [910, 395];
+const RAIL_X = (y) => '(1639.1 + 0.533 * (' + y + ' - 140.0))';      // the rev rail's inside edge (bake_ms_art.py RAIL_I)
 const SPEEDS = { us: [0, 20, 40, 60, 80, 100, 120, 160, 200], metric: [0, 30, 60, 90, 120, 150, 210, 270, 330] };
 // the number sets in the atlas (rows 1320..): [atlas x, panel x, panel y, w, h]
 const SETS = { kmh: [0, 60, 60, 340, 570], mph: [340, 60, 60, 340, 570], rev: [680, 1440, 60, 380, 570], pow: [1060, 1440, 60, 380, 570],
@@ -34,6 +39,7 @@ const SKY_FS = [
     'uniform vec4 u_wzw;', 'uniform vec4 u_wzc;',
     'varying vec2 v_uv;',
     'float tx(vec2 q) { return texture2D(u_ctex, q / vec2(' + f(LW) + ', ' + f(AT_H) + ')).r; }',
+    ML.HUE,
     'void main() {',
     '    vec2 p = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
     '    float t = u_clock;',
@@ -61,32 +67,28 @@ const SKY_FS = [
     '        float edge = exp(-abs(u - val) * 160.0) * step(0.004, abs(val - org) + (1.0 - ev));',
     '        col += mix(lc, vec3(1.0), 0.6) * edge * 0.75 * step(0.003, val + ev) * cov;',
     '    }',
-    // BMW's two yellow shift marks, just outside the rev band, ending at the car's own red mark (BMW's reference: 6.7 and 7.1
-    // under a 7,200 rpm redline); always lit, flashing past the red mark with the engine running
-    '    if (p.x > 1600.0 && p.x < 1760.0 && p.y > 100.0 && p.y < 320.0) {',
-    '        float R8 = u_cm.z * 8.0, rvy = 8.0 - (p.y - 127.0) / 57.0;          // the rev scale at this height (57 px a thousand there)',
-    '        float xo = 1603.0 + (p.y - 120.0) * 0.536, ax = p.x - xo;            // the band\'s outer edge here',
-    '        float dsh = max(step(abs(rvy - (R8 - 0.55)), 0.13), step(abs(rvy - (R8 - 0.14)), 0.13));',
-    '        float mk = dsh * smoothstep(9.0, 11.0, ax) * smoothstep(27.0, 25.0, ax) * step(0.5, R8);',
-    // BMW's red redline strip in the same channel, solid, from the redline up to 8 (a hook back at its top), the yellow
-    // marks just under it; the picture's own outline there (from the reference's 7.2) cleared first
-    '        float chan = smoothstep(3.0, 5.0, ax) * smoothstep(30.0, 28.0, ax);',
-    '        col = mix(col, vec3(0.0), chan * step(R8 - 0.9, rvy) * step(rvy, 8.25) * step(0.5, R8));',
-    '        float strip = smoothstep(11.0, 13.0, ax) * smoothstep(26.0, 24.0, ax) * step(R8, rvy) * step(rvy, 7.97);',
-    '        float hook = smoothstep(4.0, 6.0, ax) * smoothstep(26.0, 24.0, ax) * step(7.9, rvy) * step(rvy, 8.02);',
-    '        col = mix(col, vec3(1.0, 0.12, 0.24), max(strip, hook) * step(0.5, R8));',
+    // BMW's two yellow shift marks and its red strip above them, in the channel inside the rev rail, at the car's own redline
+    // (placed as in BMW's picture for its 7,200 rpm redline, by the ticks: 137 px down at 8, 56.7 px a thousand); the ticks
+    // stay clear of them; the yellow flashes past the red mark with the engine running
+    '    if (p.x > 1590.0 && p.x < 1740.0 && p.y > 138.0 && p.y < 320.0) {',
+    '        float R8 = u_cm.z * 8.0, rvy = 8.0 - (p.y - 137.0) / 56.7, ax = p.x - ' + RAIL_X('p.y') + ';',
+    '        float chan = smoothstep(-11.9, -10.9, ax) * smoothstep(-1.6, -2.6, ax) * step(0.5, R8);',
+    '        float e = 0.5 / 56.7, m1 = smoothstep(R8 - 0.13 - e, R8 - 0.13 + e, rvy) * smoothstep(R8 + 0.15 + e, R8 + 0.15 - e, rvy);',
+    '        float m2 = smoothstep(R8 - 0.41 - e, R8 - 0.41 + e, rvy) * smoothstep(R8 - 0.21 + e, R8 - 0.21 - e, rvy);',
+    '        float strip = smoothstep(R8 + 0.15 - e, R8 + 0.15 + e, rvy) * smoothstep(7.93 + e, 7.93 - e, rvy);',
+    '        float free = smoothstep(3.2, 4.2, abs(fract(rvy + 0.5) - 0.5) * 56.7);',
     '        float past = step(red, rv) * step(0.5, fract(t * 7.0)) * (1.0 - ev);',
-    '        col = mix(col, mix(vec3(1.0, 0.86, 0.18), vec3(1.0, 1.0, 0.75), past), mk);',
+    '        col = mix(col, vec3(1.0, 0.13, 0.30), strip * chan * free);',
+    '        col = mix(col, mix(vec3(1.0, 0.95, 0.25), vec3(1.0, 1.0, 0.75), past), (m1 + m2) * chan * free);',
     '    }',
-    // the fuel bar (left) and the oil bar (right; a plug-in hybrid: the battery), lit from the bottom; the centre plate (255)
-    '    float gv = tx(vec2(960.0 + h.x, 990.0 + h.y)), wz = 0.0;',
-    '    if (gv > 0.002) {',
-    '        if (p.x > 560.0 && p.x < 1360.0) wz = smoothstep(0.80, 0.98, gv);',
-    '        else {',
-    '            float u = (gv * 255.0 - 1.0) / 254.0, right = step(960.0, p.x);',
+    // the fuel bar (left) and the oil bar (right; a plug-in hybrid: the battery), lit from the foot (y 596) to the top (418)
+    '    if (p.y > 416.0 && p.y < 598.0) {',
+    '        float right = step(960.0, p.x), gx = mix(1920.0 - p.x, p.x, right) + 0.616 * (p.y - 420.0);',   // the left one mirrored
+    '        if (gx > 1539.0 && gx < 1561.0) {',
+    '            float u = (596.0 - p.y) / 178.0;',
     '            float oil = clamp((110.0 * u_nv.z - 10.0) / 100.0, 0.0, 1.0);',
     '            float lv = mix(u_nv.w, mix(oil, u_hy.w, u_hz.x), right);',
-    '            float on = smoothstep(lv + 0.006, lv - 0.006, u);',
+    '            float on = smoothstep(lv + 0.004, lv - 0.004, u);',
     '            col *= mix(0.60, 1.0, on);',   // BMW's: the empty segments mid grey (his close-ups, Dec 27 2026)
     '            col = mix(col, col * vec3(1.0, 0.55, 0.30) * 1.3, on * (1.0 - right) * step(u_nv.w, 0.15) * step(0.4, Y));',   // low fuel: amber
     '            col = mix(col, col * vec3(0.55, 0.85, 1.25), on * right * u_hz.x * step(0.4, Y));',                              // the battery: blue-white
@@ -100,7 +102,7 @@ const SKY_FS = [
     '    }',
     '    if (' + inBox(SETS.rev) + ') {',
     '        float nr = ' + nTx(SETS.rev) + ', np = ' + nTx(SETS.pow) + ';',
-    '        vec3 rc = mix(vec3(0.94, 0.59, 0.63), vec3(1.0, 0.30, 0.30), step(p.y, 592.0 - 455.0 * red) * step(130.0, p.y));',
+    '        vec3 rc = mix(vec3(0.99, 0.77, 0.78), vec3(0.78, 0.59, 0.60), clamp((p.y - 127.0) / 455.0, 0.0, 1.0));',   // BMW's: every number pink, dimmer towards the foot
     '        col = mix(col, rc, nr * (1.0 - ev));',
     '        col = mix(col, mix(vec3(0.62, 0.84, 1.0), vec3(0.92, 0.94, 0.96), step(p.y, 470.0) * step(400.0, p.y)), np * ev);',
     '    }',
@@ -109,19 +111,18 @@ const SKY_FS = [
     '        col = mix(col, vec3(0.93, 0.93, 0.94), n);',
     '    }',
 ].concat(
-    // BMW's M stripes behind a menu page in the centre plate, and its shift lights above the top lines (mlights.js)
-    ML.stripes({ blueX: 939, w: 61, slope: 0.507, yRef: 270, top: 146, bottom: 420, gate: 'u_cm.x' }),
-    ML.shift({ y0: 47, y1: 69, left: [290, 690], right: [1232, 1632] }), [
-].concat(ML.tint(), [
+    // BMW's shift lights above the top lines; the colours picked; its M stripes behind a menu page in the centre plate (mlights.js)
+    ML.shift({ y0: 47, y1: 69, left: [288, 688], right: [1232, 1632] }), ML.PLATE, ML.tint(),
+    ML.stripes({ blueX: 939, w: 61, slope: 0.507, yRef: 270, top: 146, bottom: 420, gate: 'u_cm.x' }), [
     '    vec4 outc = vec4(min(col, vec3(1.0)), 1.0);',
     // Waze: see-through in the centre plate, inside the window as it opens from the middle (hud.js mapWin)
-    '    if (u_wzw.z > 0.5 && wz > 0.0) {',
+    '    if (u_wzw.z > 0.5 && p.x > 560.0 && p.x < 1360.0 && p.y > 140.0 && p.y < 568.0) {',
+].concat(ML.polygon('pd', PLATE), [
     '        vec2 wd = abs(p - (u_wzw.xy + 0.5 * u_wzw.zw)) - 0.5 * u_wzw.zw;',
-    '        float inside = smoothstep(2.0, -6.0, max(wd.x, wd.y));',
-    '        outc *= 1.0 - wz * inside;',
+    '        outc *= 1.0 - smoothstep(0.6, -0.6, pd) * smoothstep(8.0, 0.0, max(wd.x, wd.y));',
     '    }',
     '    gl_FragColor = outc;',
     '}',
 ])).join('\n');
 
-module.exports = { mssky: SKY_FS, SPEEDS, layout: { LW, LH, AT_H, MAP_RECT, READY, SETS } };
+module.exports = { mssky: SKY_FS, SPEEDS, layout: { LW, LH, AT_H, MAP_RECT, MAP_ARROW, READY, SETS } };
