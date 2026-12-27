@@ -3549,6 +3549,11 @@ class HudApp {
     }
     /** A short press counted: three in a row Waze's map on the HUD, else (once no more come) one the Waze window. */
     _bcClick() {
+        // M Sport and ID8 Track: each press steps their menu at once, as BMW's (the owner, Dec 27 2026: the menus lagged
+        // the BC button; waiting BC_CLICK_MS for a triple press delayed every step, and quick presses merged into one)
+        if ((this.activeName === 'ms' || this.activeName === 'trk') && this.menu && this.menu.active()) {
+            this.bcCount = 0; clearTimeout(this.bcClickTimer); this._guard('BC menu', () => this.menu.next()); return;
+        }
         this.bcCount = (this.bcCount || 0) + 1;
         clearTimeout(this.bcClickTimer);
         if (this.bcCount >= 3) { this.bcCount = 0; this._guard('BC x3', () => this._bcHud()); return; }
@@ -3556,8 +3561,6 @@ class HudApp {
             const n = this.bcCount; this.bcCount = 0;
             // M Hybrid: one press steps its right-hand menu (as BMW's own), two open or shut the Waze window
             if (this.activeName === 'mh' && this.menu && this.menu.active()) { if (n === 1) this._guard('BC menu', () => this.menu.next()); else if (n === 2) this._guard('BC press', () => this._bcWaze()); return; }
-            // M Sport: each press the next item in its centre plate (Waze, then the menu's pages, round again)
-            if ((this.activeName === 'ms' || this.activeName === 'trk') && this.menu && this.menu.active()) { this._guard('BC menu', () => this.menu.next()); return; }
             if (n === 1) this._guard('BC press', () => this._bcWaze());
             else this.log.info('BC button: pressed ' + n + ' times (one: the Waze window, three: Waze\'s map on the HUD)');
         }, BC_CLICK_MS);

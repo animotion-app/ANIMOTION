@@ -2,6 +2,12 @@
 
 Newest first.
 
+## Dec 27 2026
+
+### ANIMOTION 1.9.145: M Sport and ID8 Track menus step the moment BC is pressed
+- Each BC press now steps the menu as soon as the button is let go (it waited 0.45 s for a possible triple press, and quick presses merged into one step). On these two themes three quick presses step three pages; Waze's map on the HUD stays in Settings. Holding BC still changes theme; M Hybrid unchanged.
+- Benched: 7 presses (4 of them 0.36 s apart) each step a page on ID8 Track (strong, older, weak) and M Sport (weakest, oldsoft), 0 errors; ID7 petrol on weakest clean.
+
 ## Dec 26 2026
 
 ### ANIMOTION 1.9.144: picture-clear OEM themes; ID8 Track oil bar, speed rail and live mpg
