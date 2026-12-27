@@ -341,11 +341,11 @@ function fuelBar(buf, t, accent) {
     const c = t.cons || 'l', marks = c === 'l' ? [0, 10, 20, 30] : c === 'kml' ? [30, 20, 10, 0] : [90, 60, 30, 0];
     const X = [131, 201, 270, 339], at = (v) => X[0] + (X[3] - X[0]) * clamp((v - marks[0]) / (marks[3] - marks[0]), 0, 1);
     liveCons(buf, t.now, 86, 124, 'right');
-    text(buf, CONS_UNIT[c], 'om_trip', 93, 124, WHITE, 'left');
+    text(buf, t.nowUnit || CONS_UNIT[c], 'om_trip', 93, 124, WHITE, 'left');
     average(buf, t.avg, 240, 174);
     slab(buf, 57, 119, 205, 211, 5, t.regen ? ICE : STEEL);
     slab(buf, 122, 126, 205, 218, 8, STEEL);
-    const now = isNum(t.now) ? at(t.now) : null;
+    const now = isNum(t.now) && !t.nowUnit ? at(t.now) : null;
     for (let i = 0; i < 3; i++) {
         const a = X[i], b = X[i + 1] - 4;
         slab(buf, a, b, 204, 218, 9, [150, 148, 141, 205]);
@@ -377,7 +377,7 @@ const xAt = (P, y) => { for (let i = 1; i < P.length; i++) if (y <= P[i][1]) ret
 function fuelCurve(buf, t, accent) {
     const c = t.cons || 'l', marks = c === 'l' ? [0, 10, 20] : c === 'kml' ? [30, 15, 0] : [60, 30, 0];
     const Y0 = 303, Y1 = 81, at = (v) => Y0 + (Y1 - Y0) * clamp((v - marks[0]) / (marks[2] - marks[0]), 0, 1);
-    const now = isNum(t.now) ? at(t.now) : null;
+    const now = isNum(t.now) && !t.nowUnit ? at(t.now) : null;
     for (let y = Y1; y < Y0; y++) {
         const a = xAt(INNER, y), b = xAt(CURVE, y), lit = now !== null && y >= now;
         for (let x = Math.floor(a); x < Math.ceil(b); x++) {
@@ -392,7 +392,7 @@ function fuelCurve(buf, t, accent) {
     [[247, 256, 138], [273, 283, 193], [253, 264, 246]].forEach(([a, b, y]) => line(buf, a, y, b, y, 2.5, WHITE));
     text(buf, String(marks[2]), 'om_small', 147, 76, WHITE, 'right'); text(buf, String(marks[1]), 'om_small', 231, 184, WHITE, 'right'); text(buf, String(marks[0]), 'om_small', 184, 289, WHITE, 'right');
     liveCons(buf, t.now, 86, 182, 'left');
-    text(buf, CONS_UNIT[c], 'om_small', 87, 217, WHITE, 'left');
+    text(buf, t.nowUnit || CONS_UNIT[c], 'om_small', 87, 217, WHITE, 'left');
     let y = 195;
     if (isNum(t.avg)) { y = at(t.avg); const e = xAt(CURVE, y); slab(buf, e - 40, e, Math.round(y) - 4, Math.round(y) + 5, -4, WHITE); }
     average(buf, t.avg, Math.round(xAt(CURVE, y)) + 13, Math.round(clamp(y - 6, 70, 310)));

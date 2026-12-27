@@ -359,6 +359,7 @@ const { OemMenu } = optional('./oem_menu');
 const OemMenuPages = optional('./oem_menu_paint');
 const { OemAside } = optional('./oem_aside');
 const { OemModes, slotOf: oemSlotOf } = optional('./oem_modes');
+const { FuelRate } = optional('./fuelrate');     // the live consumption from the engine unit, where the car sends none
 const { Trip } = optional('./trip');               // BMW's trip computer and fuel consumption, for the right-hand menu's Trip and Fuel pages
 const { HudMRev } = optional('./hud_mrev');        // BMW's own HUD in Sport Plus: an M style rev counter of ours over it          // BMW's own cluster in a colour: our right-hand menu in place of BMW's, BC steps it         // BMW's own dash in a colour (theme off, the BMW colour wheel)
 const { ClusterFx } = optional('./cluster_fx');
@@ -2266,13 +2267,17 @@ class HudApp {
             Promise.resolve().then(() => link.init()).catch((e) => this.log.info('engine unit link not available: ' + (e && e.message || e)));
             rd = new DidReader(link, { ecu: (dme && dme.ecu) || 18 });
         } catch (e) { this.log.info('engine unit boost off: ' + (e && e.message || e)); return; }
+        const rate = FuelRate && this.trip ? new FuelRate(this.log) : null;
         this.dmeTimer = setInterval(() => this._guard('engine unit boost', () => {
             const now = Date.now();
             const wantBoost = hasBoost && this.needsBoost && now - this.boostFesAt >= FRESH_MS;
             const wantIntake = hasIntake && this.needsIntake && now - intakeAsk >= 2000;   // a temperature: every 2 s is plenty
             const wantHv = this.needsHv && (this.hybrid.seen || !this.wlOn) && now - hvAsk >= (hvMiss >= 3 ? HV_RETRY_MS : HV_EVERY_MS);
             const wantFuel = this.needsFuel && now - fuelAsk >= (fuelMiss >= 3 ? FUEL_RETRY_MS : FUEL_EVERY_MS);
-            if (busy || this.car.data().demo || (!wantBoost && !wantIntake && !wantHv && !wantFuel)) return;
+            // the live consumption, while our menu's Fuel page shows, the engine runs and the car itself says nothing
+            const d = this.car.data(), onFuel = !!this.tripV && this.tripV.page === 'fuel' && now - this.tripV.at < 1500;
+            const wantRate = !!rate && onFuel && isNum(d.rpm) && d.rpm > 300 && !this.trip.ownLive() && rate.due(now);
+            if (busy || d.demo || (!wantBoost && !wantIntake && !wantHv && !wantFuel && !wantRate)) return;
             busy = true;
             (async () => {
                 if (wantFuel) {
@@ -2284,6 +2289,10 @@ class HudApp {
                     } else if (++fuelMiss === 3) {
                         this.log.info('fuel level: the engine unit gives no OBD 2F (' + ((rd.raws[rd.key(FUEL_OBD)] || {}).why || '?') + '); litres / tank size, asked again every 5 min');
                     }
+                }
+                if (wantRate) {
+                    const v = await rate.read(rd, { rpm: d.rpm, speed: d.speed, mCar: this.mCar }, now);
+                    if (isNum(v)) this.trip.feedEngine(v, isNum(d.speed) ? d.speed : null, Date.now());
                 }
                 if (wantHv) {
                     hvAsk = now;
@@ -3520,7 +3529,7 @@ class HudApp {
             const nowT = Date.now();
             if (!this.tripV || this.tripV.page !== page || nowT - this.tripV.at >= 500) {
                 const v = this.trip.values();
-                if (page === 'trip') { delete v.now; delete v.regen; delete v.avg; }
+                if (page === 'trip') { delete v.now; delete v.nowUnit; delete v.regen; delete v.avg; }
                 this.tripV = { page, at: nowT, v };
             }
             st.trip = this.tripV.v;

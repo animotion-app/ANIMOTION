@@ -40,7 +40,7 @@ class Trip {
         this.raw = {}; this.noted = {};
         this.bc = null; this.active = null; this.unitCons = null; this.unitDist = null;
         this.avg = null; this.now = null; this.total = null; this.totalKm = null; this.since = null; this.sinceUnit = null;
-        this.old = {}; this.recuperating = false; this.live = false;
+        this.old = {}; this.recuperating = false; this.live = false; this.eng = null;
     }
     /** Keeps a field's raw value and logs it the first time. */
     _raw(name, v) {
@@ -75,6 +75,25 @@ class Trip {
         this.old = { speed: tenth(v.speedAverage1BC1), cons: tenth(v.consumptionAverage1BC1), dist: enumOf(SPEED_BC, v.statusUnitOfMeasurementSpeedBC), unit: enumOf(CONS_BC, v.statusUnitOfMeasurementConsumptionBC) };
     }
 
+    /** Whether the car itself says its live consumption (his X3 M doesn't: every field empty all drive, Dec 27 2026). */
+    ownLive() { return this.now !== null && this.live; }
+    /** The engine's fuel rate (l/h, fuelrate.js) at a speed (km/h), once a second, evened out over about 2 s as BMW's. */
+    feedEngine(lph, kmh, now) {
+        const e = this.eng, dt = e ? (now - e.at) / 1000 : 99, k = dt > 5 ? 1 : 1 - Math.exp(-dt / 1.5);
+        const v = isNum(kmh) ? kmh : 0;
+        this.eng = { at: now, lph: e && k < 1 ? e.lph + (lph - e.lph) * k : lph, kmh: e && k < 1 ? e.kmh + (v - e.kmh) * k : v, moving: v >= 4 };
+    }
+    /** That as the page shows it: { now, unit } in the car's unit; standing still l/h (BMW's), nothing in miles a gallon. */
+    _engine(cons, now) {
+        const e = this.eng;
+        if (!e || now - e.at > 4000) return { now: null };
+        if (!e.moving) return cons === 'l' ? { now: e.lph, unit: 'l/h' } : { now: null };
+        const l100 = e.lph / Math.max(e.kmh, 1) * 100;
+        if (cons === 'l') return { now: Math.min(l100, 99.9) };
+        const kml = l100 > 0.01 ? 100 / l100 : 999;
+        return { now: Math.min(kml * (cons === 'uk' ? 2.82481 : cons === 'us' ? 2.35215 : 1), 99.9) };
+    }
+
     /** The distance unit the car shows: 'mi' or 'km'. */
     dist() { return this.unitDist || this.old.dist || (this.total && this.total.unit) || 'km'; }
     /** The total distance in the unit shown, whole. */
@@ -107,11 +126,13 @@ class Trip {
     /** What the pages show; null where the car says nothing. */
     values() {
         const b = this.bc || {}, speed = tenth(b.speedAverage) || this.old.speed || null, total = this._total();
+        const cons = this.unitCons || this.old.unit || (this.dist() === 'mi' ? 'uk' : 'l');
+        const own = this.live ? this.now : tenth(b.currentConsumption), eng = own === null ? this._engine(cons, Date.now()) : { now: own };
         return {
-            dist: this.dist(), cons: this.unitCons || this.old.unit || (this.dist() === 'mi' ? 'uk' : 'l'),
+            dist: this.dist(), cons,
             total, since: this._since(speed, total), speed, what: SINCE[this.active] || '',
             avg: tenth(b.consumptionAverage) || this.avg || this.old.cons || null,
-            now: this.live ? this.now : tenth(b.currentConsumption), regen: this.recuperating,
+            now: isNum(eng.now) ? Math.round(eng.now * 10) / 10 : null, nowUnit: eng.unit || '', regen: this.recuperating,
         };
     }
 }

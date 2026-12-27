@@ -58,6 +58,28 @@ Module._load = function (req) {
         };
         return Object.assign({}, m, { Licence: L });
     }
+    if (req === './kit/readonly-diag' && process.env.BENCH_DME && m && m.ReadOnlyDiag) {
+        // BENCH_DME=5E,2F (or 10,34 ...): a stand-in engine unit with those OBD readings, burning what a 3 litre petrol engine
+        // would at the bench's revs and speed: 1.2 l/h idling, about 9 l/100 km driving
+        const has = process.env.BENCH_DME.split(',').map((x) => parseInt(x, 16));
+        const lph = () => { const d = hud && hud.car ? hud.car.data() : {}; return d.speed > 4 ? d.speed * 0.09 : 1.2; };
+        const cut = process.env.BENCH_DME_CUT === '1', w = (v) => { const n = Math.round(v) & 0xFFFF; return [n >> 8, n & 0xFF]; };
+        class Fake {
+            async init() { return this; }
+            async physical(ecu, sid, data) {
+                await new Promise((r) => setTimeout(r, 30));
+                const p = data[0], gps = (cut ? 0 : lph()) * 745 / 3600, air = cut ? 8 : gps * 14.7;
+                if (sid !== 1) return [0x7F, sid, 0x31];
+                if (p % 32 === 0) { const b = [0, 0, 0, 0]; has.concat([0x20, 0x40, 0x60, 0x80].filter((x) => has.some((h) => h > x))).forEach((h) => { if (h > p && h <= p + 32) b[(h - p - 1) >> 3] |= 0x80 >> ((h - p - 1) & 7); }); return [0x41, p].concat(b); }
+                if (has.indexOf(p) < 0) return [0x7F, 1, 0x12];
+                const rpm = (hud && hud.car && hud.car.data().rpm) || 800;
+                const out = { 0x2F: [120], 0x5E: w(gps * 3600 / 745 * 20), 0x9D: w(gps * 50).concat(w(gps * 50)), 0x10: w(air * 100), 0x66: [1].concat(w(air * 32), [0, 0]), 0x34: w(cut ? 65535 : 32768).concat([128, 0]),
+                    0x24: w(cut ? 65535 : 32768).concat([0, 0]), 0x44: w(32768), 0x51: [1], 0x63: w(600), 0x43: w(air / (1.184 * 2.993 * rpm / 120) * 255) }[p];
+                return [0x41, p].concat(out || [0, 0]);
+            }
+        }
+        return Object.assign({}, m, { ReadOnlyDiag: Fake });
+    }
     if (req === './licence' && process.env.BENCH_LICENCE && m && m.Licence) {
         // BENCH_LICENCE=127.0.0.1:<port> (bench/licence-server.mjs): the real licence code against the real activation Worker
         // on this machine, with a made-up VIN and a check every few seconds
@@ -169,6 +191,8 @@ setInterval(() => {
         hu.feed(MS, 'trackProgress', { sink: 'FRONT', menuEntry: 1, trackId: 7, elapsed: Math.round(num('mediaElapsed', 0) * 1000),
             total: Math.round(num('mediaTotal', 0) * 1000), hasProgress: true, isSeekable: true });
     }
+    // the trip computer's averages in miles a gallon, as the owner's X3 M sends them (only when the POST carries `mpg`)
+    if (manual.mpg) hu.feed('de.bmw.infotainment.KombiIF', 'statusBordcomputerAverage', { speedAverage1BC1: 295, consumptionAverage1BC1: Math.round(num('mpg', 22.5) * 10), statusUnitOfMeasurementSpeedBC: 'MPH__MLS', statusUnitOfMeasurementConsumptionBC: 'VERBRAUCH_IN_MPG_UK' });
     // tyres (TPMS, the fields the car answers a read with): pressure in 0.1 bar, temperature raw - 40 C; the rear pair a notch higher
     const tp = Math.round(num('tyreP', 2.3) * 10), tt = Math.round(num('tyreT', 24) + 40);
     hu.feed('de.bmw.infotainment.vehicle.TPMS', 'statusTyrePressure', { actualValuePressureTyreFLH: tp, actualValuePressureTyreFRH: tp, actualValuePressureTyreRLH: tp + 2, actualValuePressureTyreRRH: tp + 2 });

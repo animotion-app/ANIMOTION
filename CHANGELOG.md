@@ -4,6 +4,12 @@ Newest first.
 
 ## Dec 27 2026
 
+### ANIMOTION 1.9.150: live mpg worked out from the engine unit
+- The Fuel page's live figure stayed at -- on the owner's X3 M: the car sends every field of BMW's live consumption signal empty, all drive. Where the car sends none, it is now worked out from the engine unit's standard OBD readings (shared/fuelrate.js): its fuel rate (5E or 9D), else its air flow and measured mixture (10 or 66, with 34, 24 or 44), else on an M car its cylinder fill (43). A car that sends its own figure keeps it.
+- Read only, through the kit's read-only link; asked once a second, only while the Fuel page shows and the engine runs. The engine unit's list of readings goes in the log once, and a line with the raw values every 20 s.
+- Coasting with the fuel cut shows 99.9 mpg (0.0 l/100 km); standing still shows -- in mpg and l/h in litres, as BMW's.
+- Benched: ID8 and ID8 Track on strong, older, weak, weakest, oldsoft with a stand-in engine unit (bench BENCH_DME) giving each kind of reading, coasting, standing still, and none at all; the sums checked apart for petrol, diesel, the six and the V8.
+
 ### ANIMOTION 1.9.149: the media page plays every song; ID8 and ID8 Track redrawn with straight lines; Waze centred
 - The menu's media page said "No media" during a song with an Arabic title (the owner's log: every letter outside the Latin alphabet was dropped, so the title was empty). Arabic titles and artists are now shown, joined and right to left (shared/arabic.js, Cairo, SIL OFL); a title in another script gives its place to the artist's name, and a playing song never reads "No media". Themes whose own fonts have Latin letters only show the artist.
 - ID8: the picture is drawn from fitted geometry instead of traced outlines: every line straight, one width, no missing bits; the right side drawn and the left its exact mirror about the panel's middle. The live bands, the shift marks and the gauges are placed by BMW's ticks (the bands read about 10 px off before) and follow the rounded tips.
