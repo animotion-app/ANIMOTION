@@ -14,7 +14,7 @@
  *     z the lightning flash, w the pixel size (the Game Boi window). Made again only when the kind changes.
  *
  * Styles (look().style): 'searchlight' (Batman), 'ghosts' (Mario), 'warp' (Beerus Space), 'boot' (the Game Boi
- * consoles: a CRT powering on and off), 'spots' (Joker: the helicopters' searchlights), and 'iris' for any other theme (a ring of the theme's colour). A layout may
+ * consoles: a CRT powering on and off), 'stripes' (BMW's own clusters: the M stripes), 'spots' (Joker: the helicopters' searchlights), and 'iris' for any other theme (a ring of the theme's colour). A layout may
  * carry its own: "intro": { "style", "color" } and "weather": { "rect": [x, y, w, h], "z", "pixel", "color" }.
  *
  * The clock is ours (16 ms while something moves): the renderer's u_time didn't move effects on the car (mario.js).
@@ -27,6 +27,8 @@ const W = 1920, CH = 660;                 // the curtain: the panel above BMW's 
 const OPEN_MS = 2600, CLOSE_MS = 2200;    // welcome, goodbye
 const SHUT_MS = 12000;                    // a goodbye that isn't followed by the car switching off opens again
 const TICK_MS = 16;
+const STYLE_MS = { stripes: [1150, 1150] };                 // a style's own welcome and goodbye
+const STRIPES_IN_MS = 480, STRIPES_HOLD_MS = 700;           // the stripes run up as the curtain covers; how long they stay after a goodbye
 
 // per theme (the layout's key); anything else: the iris in the theme's accent
 const LOOKS = {
@@ -42,6 +44,9 @@ const LOOKS = {
     gbs: { style: 'boot', color: [0.84, 0.59, 1.0], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.5, 0.3, 0.7], mapSide: 1 } },
     gbk: { style: 'boot', color: [1.0, 0.83, 0.2], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.55, 0.45, 0.12], mapSide: 1 } },
 };
+// BMW's own clusters (the OEM section, and M Hybrid): the owner, Dec 27 2026: "can we change the start up animation to the m
+// stripes and then they move away and the cluster appears right now its a small hole which then opens the screen"
+['ms', 'trk', 'm7', 'mh'].forEach((k) => { LOOKS[k] = { style: 'stripes', color: [0.06, 0.53, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1 } }; });
 const DEFAULT_LOOK = { style: 'iris', color: [0.55, 0.75, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1 } };
 
 const HEAD = `precision highp float;
@@ -52,6 +57,22 @@ float h1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 `;
 // each style: covered (0..1) and the colour of what shows, at p (px) for phase ph and time t
 const CURTAIN = {
+    // BMW's clusters: the three M stripes (light blue, dark blue, red, slanting as BMW's) run up one after another on black
+    // (u_ph.w, 0..1), then slide apart, the light blue to the left and the red to the right, the cluster between them
+    stripes: `
+float band(float q, float a, float b) { return smoothstep(a - 1.0, a + 1.0, q) * smoothstep(b + 1.0, b - 1.0, q); }
+float up(float i) { float r = clamp(u_ph.w * 1.5 - i * 0.25, 0.0, 1.0); return smoothstep(r * 1.12 - 0.12, r * 1.12 - 0.0001, 1.0 - v_uv.y); }
+void main() {
+    vec2 p = v_uv * vec2(${W}.0, ${CH}.0);
+    float q = p.x - 960.0 + 0.507 * (p.y - 330.0), o = u_ph.x * 1290.0, m = abs(q) - o;
+    float a = u_ph.x < 0.0005 ? 1.0 : smoothstep(-1.0, 1.0, m);
+    if (a < 0.003) { gl_FragColor = vec4(0.0); return; }
+    float x = q < 0.0 ? -m : m;                         // where it is with the two halves pushed together again
+    float lb = band(x, -150.0, -50.0) * (1.0 - up(0.0)), db = band(x, -50.0, 50.0) * (1.0 - up(1.0)), rd = band(x, 50.0, 150.0) * (1.0 - up(2.0));
+    float sh = 1.08 - 0.30 * abs(v_uv.y - 0.4);         // a little brighter in the upper middle
+    vec3 col = (vec3(0.06, 0.53, 1.0) * lb + vec3(0.10, 0.15, 0.46) * db + vec3(0.86, 0.12, 0.24) * rd) * sh;
+    gl_FragColor = vec4(min(col, vec3(1.0)), a);
+}`,
     iris: `
 void main() {
     vec2 p = v_uv * vec2(${W}.0, ${CH}.0);
@@ -321,18 +342,26 @@ class ClusterFx {
 
     /* ---- the curtain ---- */
     /** Cover the theme now (its layers are about to be made): the welcome opens it. */
-    cover() { this._guard(() => { this.mode = 'covered'; this.ph = 0; this.t0 = Date.now(); this.sync(); }); }
+    cover(next) {
+        this._guard(() => {
+            // the theme about to be made: its own curtain from the start (the old theme's, for a moment, before Dec 27 2026)
+            this.nextKey = next || this.nextKey || '';
+            if (this.mode !== 'covered') this.coverAt = Date.now();
+            this.mode = 'covered'; this.ph = 0; this.t0 = Date.now(); this.sync();
+        });
+    }
     /** The welcome: open (from covered, or straight away from where it is). */
     welcome() {
         this._guard(() => {
             // the curtain was made while the old theme still showed (cover() comes before the switch): opened in the
             // new theme's style, not the old one's (the owner, Dec 9 2026: Mario's ghosts opened Pikachu)
+            this.nextKey = '';
             this.sync();
-            this._run(this.mode === 'idle' ? 0 : this.ph, 1, OPEN_MS, 'opening');
+            this._run(this.mode === 'idle' ? 0 : this.ph, 1, (STYLE_MS[this._look().style] || [OPEN_MS])[0], 'opening');
         });
     }
     /** The goodbye: close over the theme, and hold it shut (SHUT_MS at most, then the welcome again). */
-    goodbye() { this._guard(() => this._run(this.mode === 'idle' ? 1 : this.ph, 0, CLOSE_MS, 'closing')); }
+    goodbye() { this._guard(() => this._run(this.mode === 'idle' ? 1 : this.ph, 0, (STYLE_MS[this._look().style] || [0, CLOSE_MS])[1], 'closing')); }
     shut() { return this.mode === 'shut' || this.mode === 'closing'; }
     busy() { return this.mode !== 'idle'; }
     _run(from, to, ms, mode) {
@@ -373,6 +402,7 @@ class ClusterFx {
             this._sendCurtain(now);
         } else if (this.mode === 'shut' && now - this.shutAt > SHUT_MS) this.welcome();
         else if (this.mode === 'covered' && now - this.t0 > 8000) this.welcome();     // the theme never said it was up
+        else if ((this.mode === 'covered' || this.mode === 'shut') && this.stripesIn(now) !== this.stripesSent) this._sendCurtain(now);     // the stripes run up, or go
         // the weather on this timer only while the theme's clock isn't driving it (o.driven: a theme at still, or none)
         if (this.wxRef && this.c && this.c.ready && !(this.o.driven && this.o.driven())) {
             this._wxStep(now);
@@ -389,7 +419,17 @@ class ClusterFx {
     }
 
     /* ---- the connection and its layers ---- */
-    _look() { const l = this.o.look() || {}; return lookOf(l.key, l.layout); }
+    _look() {
+        const l = this.o.look() || {};
+        if (this.nextKey && this.nextKey !== l.key) return lookOf(this.nextKey, null);
+        return lookOf(l.key, l.layout);
+    }
+    /** How far the M stripes have run up (0..1): as the curtain covers; there while it opens or closes; gone a little after a goodbye. */
+    stripesIn(now) {
+        if (this.mode === 'covered') return Math.min(1, Math.max(0, now - (this.coverAt || now)) / STRIPES_IN_MS);
+        if (this.mode === 'shut') return 1 - Math.min(1, Math.max(0, now - this.shutAt - STRIPES_HOLD_MS) / STRIPES_IN_MS);
+        return 1;
+    }
     sync() {
         const want = this.o.wanted();
         if (!want) { if (this.c) this._off(); if (this.mode !== 'idle') { this.mode = 'idle'; this.ph = 1; } return; }
@@ -449,7 +489,7 @@ class ClusterFx {
     }
     _sendCurtain(now) {
         if (!this.curRef || !this.c || !this.c.ready) return;
-        this.c.uniform(this.curRef, 'u_ph', [this.ph, (now - this.t0) / 1000, this.to > this.from ? 1 : -1, 0], { type: 'vec4' });
+        this.c.uniform(this.curRef, 'u_ph', [this.ph, (now - this.t0) / 1000, this.to > this.from ? 1 : -1, this.stripesSent = this.stripesIn(now)], { type: 'vec4' });
     }
     _dropCurtain() { if (this.curRef && this.c) { try { this.c.drop(this.curRef); } catch (e) { /* gone */ } } this.curRef = 0; }
     _off() {

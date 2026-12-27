@@ -974,7 +974,7 @@ class HudApp {
         // BMW's own cluster in a colour: BMW takes its right-hand menu away, so ours goes in its place (oem_menu.js, the owner, Dec 18 2026)
         this.menu = this.tint && OemMenu ? new OemMenu({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log, dataDir: ctx.dataDir,
-            wanted: () => this._menuWanted(),
+            wanted: () => { const on = this._menuWanted(); this._msSync(); return on; },
             aside: () => !!this.oemAside && this.oemAside.active(),
             state: () => this._menuState(),
             hold: () => !!this.ghost,                // the change between BMW's clusters: its page stays where it was until it is over
@@ -2070,6 +2070,17 @@ class HudApp {
     }
     /** M Sport's centre plate is its rotating list (Waze and the menu's pages; BC steps it): its menu is on. */
     _msCentre() { return (this.activeName === 'ms' || this.activeName === 'trk') && !!this.menu && this.menu.active(); }
+    /**
+     * ID8 or ID8 Track up with Waze as its page, from a theme without that list: Waze's window opens (1.9.157: only a step onto
+     * the page opened it, so a pick showed an empty box, "Window shut").
+     */
+    _msSync() {
+        if (this.ghost) return;
+        const k = this._msCentre() ? this.activeName + '|' + this.menu.page : '';
+        if (k === this.msKey) return;
+        this.msKey = k;
+        if (k && this.menu.page === 'waze') { this.wazeView = true; this.wazeShut = false; this._wazeWant(); this._mapStep(); }
+    }
     /** M Sport: the centre plate's item changed: Waze's window open on 'waze', shut on a page. */
     _msItem() {
         const w = this.menu.page === 'waze';
@@ -4651,7 +4662,7 @@ class HudApp {
         const reveal = this._revealBegin(next);
         if (!reveal && this.fx && this.target === 'panel' && this.activeName && next !== this.activeName && next !== 'off' && next !== 'screentest' && this.setting('intro') !== false) {
             this.fxWelcome = true;
-            this._guard('cover', () => this.fx.cover());
+            this._guard('cover', () => this.fx.cover(next));
         }
         this._layerRefs().forEach((r) => {
             r.c.drop(r.ref);
@@ -5931,7 +5942,7 @@ class HudApp {
         if (this._fxWxCheck % 40 === 0) this.fx.sync();                  // the weather, every 10 s
     }
     /** "intro" switched on: the welcome plays, so it can be seen. */
-    fxPreview() { if (this.fx && this._fxWanted()) { this.fx.cover(); clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => this._guard('welcome', () => this.fx.welcome()), 400); } }
+    fxPreview() { if (this.fx && this._fxWanted()) { this.fx.cover(); clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => this._guard('welcome', () => this.fx.welcome()), 800); } }
     /** The phone page sent where it is (its Weather button). */
     fxPlace(lat, lon) {
         if (this.weatherSrc) return this.weatherSrc.setPlace(lat, lon);

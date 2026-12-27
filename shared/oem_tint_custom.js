@@ -79,10 +79,12 @@ function use(bytes, m, id, slot) {
     const OT = require('./oem_tint'), mask = m.edge ? padded : OT.ringEdge(padded), line = slot !== 'sport' && bytes.length === 2 * MW * MH;
     // a dash laid out as a customer's 118i (1.9.155): its needles' places are known, and the lines along its bottom
     const likeSpeed = OT.dialLike('speed', m.speed), likeRev = !power && OT.dialLike('rev', m.rev);
-    ['speed', 'rev'].forEach((k) => { if (!line && !(k === 'rev' && power) && OT.dialOwn(k, m[k])) OT.midLines(mask, k); });       // the lines under the speed and the gear
+    const ownSpeed = !line && OT.dialOwn('speed', m.speed), ownRev = !line && !power && OT.dialOwn('rev', m.rev);       // the owner's X3 M
+    if (ownSpeed) OT.midLines(mask, 'speed');
+    if (ownRev) OT.midLines(mask, 'rev');
     if (likeSpeed && !line) OT.lowLines(mask, 'speed');
     if (likeRev && !line) OT.lowLines(mask, 'rev');
-    return { id, name: modeName(slot), mask, likeSpeed, likeRev, line: line ? Buffer.from(bytes.slice(MW * MH)) : null,
+    return { id, name: modeName(slot), mask, likeSpeed, likeRev, ownSpeed, ownRev, line: line ? Buffer.from(bytes.slice(MW * MH)) : null,
         pad: PAD, speed: m.speed, rev: power ? null : m.rev, right: power ? 'power' : 'rev', speedTop: m.speedTop, revTop: m.revTop || 8, at: m.at || 0 };
 }
 const about = (m) => m.speed.length + ' speed numbers to ' + m.speedTop + (m.right === 'power' ? ', a power meter on the right)' : ', ' + m.rev.length + ' rev numbers to ' + m.revTop + 'k)');

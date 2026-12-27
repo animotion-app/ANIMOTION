@@ -64,6 +64,7 @@ void main() {
     float clear = smoothstep(13.0, 24.0, seg(p, mix(u_nd1, u_nd2, k)));
     clear = max(clear, max(inBox(p, mix(u_n1a, u_n2a, k)), inBox(p, mix(u_n1b, u_n2b, k))));
     vec2 id = abs(p - u_ico.xy) - u_ico.zw;
+    clear = max(clear, smoothstep(636.0, 640.0, p.y));      // BMW's line along the bottom: the needles end above it
     m *= clear * smoothstep(2.0, 8.0, max(id.x, id.y));
     gl_FragColor = vec4(mix(vec3(1.0), u_tcol.rgb, m * u_tcol.a), 1.0);
 }
@@ -195,6 +196,15 @@ const LIKE = {
     rev: { nums: [[1528, 597], [1646, 560], [1719, 451], [1768, 335], [1677, 217], [1545, 137], [1377, 102], [1199, 88]],
         ticks: [[1558, 647, 16, 11], [1695, 598, 23, 4], [1778, 478, 23, 1], [1832, 344, 26, 0], [1740, 203, 26, 1], [1598, 101, 26, -8], [1411, 62, 15, -10], [1222, 40, 19, -17]] },
 };
+/**
+ * The owner's X3 M (1.9.157, his photo in the dark, Dec 27 2026, put on the panel to 3 px): the same for the standard mask's
+ * dash, its needles longer (from under the number). `len` how far back from the tick the strip starts.
+ */
+const OWN = {
+    len: 105,
+    speed: { ticks: [[355, 641, -70, 33], [268, 630, -64, 30], [185, 549, -75, 22], [127, 450, -70, 10], [92, 343, -70, -1], [145, 242, -72, -10], [232, 157, -57, -19], [338, 96, -41, -21], [458, 69, -75, -66], [584, 58, -51, -86], [708, 47, -10, -99]] },
+    rev: { ticks: [[1572, 638, 69, 34], [1688, 601, 66, 29], [1776, 478, 79, 14], [1828, 343, 80, 0], [1756, 221, 64, -12], [1644, 130, 88, -47], [1508, 76, 63, -78], [1364, 57, 34, -94], [1218, 47, 10, -99]] },
+};
 /** Is a dial (its numbers' path, [f, x, y]) laid out as that dash's? Every number within 24 px of its place. */
 function dialLike(which, pts) {
     const L = LIKE[which];
@@ -220,8 +230,8 @@ function pointAt(R, at) {
     return R[0];
 }
 /** The strip kept clear on such a dash for the needle at `f`: from past the numbers to just inside the outline. */
-function needleLike(which, pts, f) {
-    const i = between(pts, f), a = LIKE[which].ticks[i[0]], b = LIKE[which].ticks[i[1]], R = MASK_RINGS[which === 'speed' ? 0 : 1];
+function needleLike(which, pts, f, set) {
+    const S = set || LIKE, i = between(pts, f), a = S[which].ticks[i[0]], b = S[which].ticks[i[1]], len = S.len || 74, R = MASK_RINGS[which === 'speed' ? 0 : 1];
     const t = Math.max(0, Math.min(1, (Math.max(0, Math.min(1, f)) - pts[i[0]][0]) / ((pts[i[1]][0] - pts[i[0]][0]) || 1)));
     // along the outline from tick to tick, each tick's own few px off the ring's line eased between them
     const sa = alongOf(R, a), sb = alongOf(R, b), pa = pointAt(R, sa), pb = pointAt(R, sb), p = pointAt(R, sa + (sb - sa) * t);
@@ -229,7 +239,7 @@ function needleLike(which, pts, f) {
     const la = Math.hypot(a[2], a[3]), lb = Math.hypot(b[2], b[3]);
     let dx = a[2] / la * (1 - t) + b[2] / lb * t, dy = a[3] / la * (1 - t) + b[3] / lb * t;
     const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-    return [x - dx * 74, y - dy * 74, x - dx * 31, y - dy * 31];      // (the shader's strip reaches 13 to 24 px past its end)
+    return [x - dx * len, y - dy * len, x - dx * 31, y - dy * 31];      // (the shader's strip reaches 13 to 24 px past its end)
 }
 /**
  * The lines along the bottom of that dash, from the rings to the middle: BMW's own, always in the same place, so filled in on
@@ -243,21 +253,46 @@ function lowLines(mask, which) { return fillLines(mask, LOW_LINES[which]); }
  * and one from his photo coloured the one under the speed only part of the way, the rest white. Read off that photo and the
  * ID7 theme's picture. For the standard mask, and a mask of a dash laid out as his (its numbers where the standard one's are).
  */
-const MID_LINES = { speed: [[284, 706, 410, 410, 7]], rev: [[1284, 1640, 411, 411, 7]] };          // (not further left: BMW's map can reach there)
-function midLines(mask, which) { return fillLines(mask, MID_LINES[which]); }
+const MID_LINES = {
+    // and (1.9.157, "small bit missing on the bottom left") the lines along the bottom, whole to their ends by the middle
+    speed: [[284, 706, 410, 410, 7], [262, 706, 648, 648, 8], [703, 760, 647, 622, 9], [757, 858, 622, 622, 6]],
+    rev: [[1330, 1640, 411, 411, 7], [1070, 1182, 621, 621, 6], [1180, 1224, 622, 645, 10], [1222, 1640, 645, 645, 8]],          // (411: not further left, BMW's map can reach there)
+};
+// the speed limit sign and the check-control triangle on that dash ([x, y, r]): its line runs clear below the triangle
+const OWN_SIGNS = [[544, 616, 46], [1265, 608, 22]], SIGNS = [[537, 607, 58], [1268, 622, 32]];
+// the small gauges' thin outer lines [x, y] (white: a mask has only the inner ones), and the oil's symbol with its °C, whole
+// (1.9.157, his close-up: "the oil logo on the right is messy": a photo's mask had half of its strokes): [x, y, w, h]
+const OWN_RIMS = {
+    speed: [[31, 447], [15, 470], [7.5, 492], [9.5, 512], [30, 560], [50, 595], [75, 627], [100, 646], [117, 652.5], [164, 653.5]],
+    rev: [[1889, 442], [1910, 475], [1912.5, 490], [1909.5, 510], [1875, 580], [1860, 605], [1835, 630], [1820, 641], [1800, 646.5], [1757, 647]],
+};
+const OWN_BOX = { rev: [1864, 572, 55, 52] };
+function midLines(mask, which) {
+    const w = MK.W, h = MK.H, R = OWN_RIMS[which], b = OWN_BOX[which];
+    fillLines(mask, MID_LINES[which], OWN_SIGNS);
+    for (let i = 1; i < R.length; i++) {
+        const a = R[i - 1], dx = R[i][0] - a[0], dy = R[i][1] - a[1], l2 = dx * dx + dy * dy;
+        for (let y = Math.max(0, (Math.min(a[1], R[i][1]) - 6) >> 1); y <= Math.min(h - 1, (Math.max(a[1], R[i][1]) + 6) >> 1); y++) for (let x = Math.max(0, (Math.min(a[0], R[i][0]) - 6) >> 1); x <= Math.min(w - 1, (Math.max(a[0], R[i][0]) + 6) >> 1); x++) {
+            const X = x * 2 + 1 - a[0], Y = y * 2 + 1 - a[1], t = Math.max(0, Math.min(1, (X * dx + Y * dy) / l2));
+            if (Math.hypot(X - dx * t, Y - dy * t) <= 4.5) mask[y * w + x] = 255;
+        }
+    }
+    if (b) for (let y = b[1] >> 1; y < (b[1] + b[3]) >> 1; y++) mask.fill(255, y * w + (b[0] >> 1), y * w + Math.min(w, (b[0] + b[2]) >> 1));
+    return mask;
+}
 /** Is a dial (its numbers' path) laid out as the standard mask's, the owner's X3 M? */
 function dialOwn(which, pts) {
     const L = which === 'speed' ? MK.SPEED : MK.REV;
     return !!pts && pts.length === L.length && pts.every((q, i) => Math.hypot(q[1] - L[i][1], q[2] - L[i][2]) < 24);
 }
-function fillLines(mask, lines) {
+function fillLines(mask, lines, signs) {
     const w = MK.W;
     lines.forEach((q) => {
         for (let X = q[0]; X <= q[1]; X += 2) {
             const c = q[2] + (q[3] - q[2]) * (X - q[0]) / (q[1] - q[0]);
             for (let y = Math.round((c - q[4]) / 2); y * 2 + 1 <= c + q[4]; y++) {
                 const Y = y * 2 + 1;
-                if (Math.hypot(X - 537, Y - 607) < 58 || Math.hypot(X - 1268, Y - 622) < 32) continue;
+                if ((signs || SIGNS).some((g) => Math.hypot(X - g[0], Y - g[1]) < g[2])) continue;
                 mask[y * w + (X >> 1)] = 255;
             }
         }
@@ -517,8 +552,8 @@ class OemTint {
         // don't drive it (a strip kept clear at the revs' place would wander over its lines)
         // no needle kept clear in Hybrid and Electric (a mask with the blue rings): BMW's needle there is a white line that takes
         // the colour, and a strip would leave a gap of blue in the ring
-        const none = [-9999, -9999, -9999, -9998], n1 = cu && cu.line ? none : (cu && cu.likeSpeed ? needleLike('speed', cu.speed, v[0] || 0) : needleAt(cu ? cu.speed : MK.SPEED, v[0] || 0, SPEED_MID)).map(Math.round);
-        const n2 = cu && !cu.rev ? none : (cu && cu.likeRev ? needleLike('rev', cu.rev, v[1] || 0) : needleAt(cu ? cu.rev : MK.REV, v[1] || 0, REV_MID)).map(Math.round);
+        const none = [-9999, -9999, -9999, -9998], n1 = cu && cu.line ? none : (cu && cu.likeSpeed ? needleLike('speed', cu.speed, v[0] || 0) : !cu || cu.ownSpeed ? needleLike('speed', cu ? cu.speed : MK.SPEED, v[0] || 0, OWN) : needleAt(cu ? cu.speed : MK.SPEED, v[0] || 0, SPEED_MID)).map(Math.round);
+        const n2 = cu && !cu.rev ? none : (cu && cu.likeRev ? needleLike('rev', cu.rev, v[1] || 0) : !cu || cu.ownRev ? needleLike('rev', cu ? cu.rev : MK.REV, v[1] || 0, OWN) : needleAt(cu ? cu.rev : MK.REV, v[1] || 0, REV_MID)).map(Math.round);
         const b = this._boxes(cu), i1 = between(cu ? cu.speed : MK.SPEED, v[0] || 0), i2 = cu && !cu.rev ? null : between(cu ? cu.rev : MK.REV, v[1] || 0);
         const key = n1.join(',') + '|' + n2.join(',');
         if (!force && key === this.last) return;
@@ -558,4 +593,4 @@ class OemTint {
     }
 }
 
-module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, TINT_LINE_FS, TINT_STYLE_LINE_FS, LINE_FS, BAND_FS, fadeColours, needleAt, needleLike, dialLike, dialOwn, lowLines, midLines, POWER_ICON, numberBoxes, between, maskPixels, ringEdge, styleMapPixels };
+module.exports = { OemTint, PRESETS, PRESET_ORDER, hueRgb, TINT_FS, TINT_STYLE_FS, TINT_LINE_FS, TINT_STYLE_LINE_FS, LINE_FS, BAND_FS, fadeColours, needleAt, needleLike, dialLike, dialOwn, lowLines, midLines, OWN, POWER_ICON, numberBoxes, between, maskPixels, ringEdge, styleMapPixels };
