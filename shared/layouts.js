@@ -52,6 +52,7 @@ const TYPES = {
     fosky: [],                               // Fallout, the owner's design for plug-in hybrids (shared/fodash.js)                               // Wasteland, the plug-in hybrids' theme (shared/wldash.js)
     mssky: [],                               // M Sport, BMW's M Sport cluster (shared/msdash.js)
     m7sky: [],                               // BMW M (ID7), the owner's X3 M photo made live (shared/m7dash.js)
+    stripbar: ['skin'],                      // the bottom bar of Fallout and Wasteland (shared/stripbar.js)
     trksky: [],                              // ID8 Track, BMW's Track view (shared/trkdash.js)
     aothud: [],                              // Attack on Titan's HUD: the wall and its signal fires under the speed (shared/aotdash.js)
     nthud: ['part'],

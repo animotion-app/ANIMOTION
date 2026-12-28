@@ -27,8 +27,11 @@ const MOON = [1012, 468, 41];
 const MILLS = [[292, 446], [762, 478], [1702, 452]];
 const READY = 0.25;                                        // READY on the power scale: charging below, driving above
 const TABS = [840, 632, 120, 112, 30];                     // the drive modes: first centre x, y, apart, the mark's size
-const BAR = [846, 252, 232, 9];                            // the battery's bar: x, y, w, h
-const MAP_RECT = [710, 178, 500, 412];                     // the Waze window: the middle, between the dials
+const BAR = [846, 274, 232, 9];                            // the battery's bar: x, y, w, h
+const MAP_RECT = [710, 198, 500, 392];                     // the Waze window: the middle, between the dials
+// The middle's lines (Dec 28 2026): all of it clear of the driver camera, whose lower edge is at about y 135 on a customer's 530e
+// (it cut the temperature and the time at y 140): the texts' centres (tools/gen_wl_cluster.js) and the lines under and between.
+const MID = { top: 168, line: 188, head: 210, rows: [248, 318, 379], seps: [287, 349] };
 const STRIP = [260, 990, 1000, 76, 156, 0.06];             // the dials' numbers unrolled in the atlas (bake_wl_art.py strips): x, y, w, h, radius of row 0, past the ends
 
 const f = (n) => (+n).toFixed(4);
@@ -147,12 +150,12 @@ const SKY_FS = [
     // --- the middle ---
     '        float mid = 1.0 - u_cb.x;',
     '        vec2 c = vec2(abs(p.x - 960.0), p.y);',
-    '        float pan = smoothstep(248.0, 190.0, c.x) * smoothstep(110.0, 150.0, p.y) * smoothstep(425.0, 372.0, p.y) * mid;',
+    '        float pan = smoothstep(248.0, 190.0, c.x) * smoothstep(130.0, 166.0, p.y) * smoothstep(436.0, 388.0, p.y) * mid;',
     '        col *= 1.0 - 0.62 * pan;',
     // the line under the temperature and the time, and those between the rows
-    '        float ly = 160.0 - clamp((c.x - 176.0) * 0.62, 0.0, 22.0);',
+    '        float ly = ' + f(MID.line) + ' - clamp((c.x - 176.0) * 0.62, 0.0, 22.0);',
     '        col += acc * mid * step(c.x, 216.0) * (smoothstep(1.7, 0.6, abs(p.y - ly)) * 0.9 + exp(-abs(p.y - ly) / 7.0) * 0.18);',
-    '        col += acc * mid * smoothstep(172.0, 120.0, c.x) * (smoothstep(1.2, 0.4, abs(p.y - 266.0)) + smoothstep(1.2, 0.4, abs(p.y - 330.0))) * 0.30;',
+    '        col += acc * mid * smoothstep(172.0, 120.0, c.x) * (smoothstep(1.2, 0.4, abs(p.y - ' + f(MID.seps[0]) + ')) + smoothstep(1.2, 0.4, abs(p.y - ' + f(MID.seps[1]) + '))) * 0.30;',
     // the battery's bar
     '        vec2 b = p - ' + v2(BAR) + ';',
     '        if (b.x > -3.0 && b.x < ' + f(BAR[2] + 3) + ' && b.y > -3.0 && b.y < ' + f(BAR[3] + 3) + ') {',
@@ -182,4 +185,4 @@ const SKY_FS = [
 /** The speed's scale: nine numbers, evenly apart (BMW's own shape: finer at town speeds). */
 const SPEEDS = { us: [0, 20, 40, 60, 80, 100, 120, 140, 160], metric: [0, 20, 40, 60, 100, 140, 180, 220, 260] };
 
-module.exports = { wlsky: SKY_FS, SPEEDS, layout: { LW, LH, AT_H, DL, DR, RAD, SWEEP, MOON, MILLS, READY, TABS, BAR, MAP_RECT, STRIP } };
+module.exports = { wlsky: SKY_FS, SPEEDS, layout: { LW, LH, AT_H, DL, DR, RAD, SWEEP, MOON, MILLS, READY, TABS, BAR, MAP_RECT, STRIP, MID } };
