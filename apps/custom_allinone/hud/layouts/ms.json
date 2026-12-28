@@ -92,6 +92,19 @@
       "glow": false,
       "conn": 1,
       "align": "center"
+    },
+    {
+      "id": "cruise",
+      "type": "cruise",
+      "class": "content",
+      "z": 12,
+      "x": 1249,
+      "y": 282,
+      "w": 184,
+      "h": 108,
+      "font": "badge",
+      "labelFont": "head",
+      "conn": 1
     }
   ]
 }

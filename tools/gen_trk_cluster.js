@@ -30,6 +30,8 @@ text('unit', 984, 472, 70, 'trk_unit', '{{u:speedLc}}', INK, { align: 'left' });
 // the speed in the other unit under it, smaller (BMW's ID8 Track: 121 km/h, 75 mph; the owner's photo, Dec 27 2026)
 text('speed2', 978, 503, 90, 'trk_unit', '{{speed2}}', INK, { align: 'right' });
 text('unit2', 984, 503, 70, 'trk_unit', '{{u:speed2Lc}}', INK, { align: 'left' });
+// the cruise control as BMW's own HUD shows it, in the black band beside the gear (the owner, Dec 28 2026); empty while it is off
+W.push({ id: 'cruise', type: 'cruise', class: 'content', z: 12, x: 683, y: 282, w: 184, h: 108, font: 'badge', labelFont: 'head', conn: 1 });
 W.forEach((w) => { if (w.type === 'gtext') { w.chars = '0123456789-'; w.conn = 0; } });
 const mapWin = { rect: MAP_RECT, arrow: MAP_ARROW, conn: 0, shift: 0, extMs: 300, winMs: 400, radius: 18, ring: 'trkRing', ringSport: 'trkRing', centre: true };
 const out = {

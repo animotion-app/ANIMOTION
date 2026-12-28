@@ -26,6 +26,8 @@ const text = (id, x, y, w, f, txt, look, extra) => {
 text('speed', 519, 312, adv('ms_speed') * 3 + 30, 'ms_speed', '{{speed}}', INK, { type: 'gtext', rate: 100 });
 text('unit', 519, 368, 110, 'ms_unit', '{{u:speedLc}}', BLUE);
 text('gear', 1482, 328, 170, 'ms_gear', '{{gearSport}}', INK);
+// the cruise control as BMW's own HUD shows it, in the black band beside the gear (the owner, Dec 28 2026); empty while it is off
+W.push({ id: 'cruise', type: 'cruise', class: 'content', z: 12, x: 1249, y: 282, w: 184, h: 108, font: 'badge', labelFont: 'head', conn: 1 });
 W.forEach((w) => { if (w.type === 'gtext') { w.chars = '0123456789-'; w.conn = 0; } });
 const mapWin = { rect: MAP_RECT, arrow: MAP_ARROW, conn: 0, shift: 0, extMs: 300, winMs: 400, radius: 18, ring: 'msRing', ringSport: 'msRing', centre: true };
 const out = {

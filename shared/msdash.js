@@ -39,7 +39,7 @@ const box = (x, y, w, h, ax, ay) => '(p.x > ' + f(x) + ' && p.x < ' + f(x + w) +
 const SKY_FS = [
     'precision highp float;',
     'uniform sampler2D u_ctex;', 'uniform float u_clock;', 'uniform vec4 u_cm;', 'uniform vec4 u_tc;', 'uniform vec4 u_nv;', 'uniform vec4 u_hy;', 'uniform vec4 u_hz;', 'uniform vec4 u_ha;',
-    'uniform vec4 u_wzw;', 'uniform vec4 u_wzc;',
+    'uniform vec4 u_wzw;', 'uniform vec4 u_wzc;', 'uniform vec4 u_bw;',
     'varying vec2 v_uv;',
     'float tx(vec2 q) { return texture2D(u_ctex, q / vec2(' + f(LW) + ', ' + f(AT_H) + ')).r; }',
     'float strip(vec2 p, float x0, float w, float ax) { float u = p.x - x0, lo = step(365.0, p.y); if (u < 0.0 || u > w || p.y < 100.0 || p.y > 630.0) return 0.0; return tx(vec2(ax + u + lo * w, 740.0 + p.y - lo * 265.0)); }',
@@ -48,8 +48,11 @@ const SKY_FS = [
     '    vec2 p = v_uv * vec2(' + f(LW) + ', ' + f(LH) + ');',
     '    float t = u_clock;',
     // the picture (Y full size, Cb Cr at half)
-    '    vec2 h = clamp(p * 0.5, vec2(0.5, 50.5), vec2(959.5, 329.5));',
-    '    float Y = p.y < 100.0 ? 0.0 : tx(vec2(p.x, clamp(p.y - 100.0, 0.5, 559.5))), cb = tx(vec2(h.x, 510.0 + h.y)) - 0.502, cr = tx(vec2(960.0 + h.x, 510.0 + h.y)) - 0.502;',
+    // the fuel's 0 a little up and left while BMW's speed limit sign shows (hud.js bmwShader, u_bw.y): it stands where the 0's corner is
+    '    vec2 q0 = p; bool gone = false;',
+    '    if (u_bw.y > 0.5 && p.x > 488.0 && p.x < 527.0 && p.y > 567.0 && p.y < 599.0) { if (p.x < 512.5 && p.y < 590.0) q0 += vec2(14.0, 8.0); else gone = p.x > 501.5 && p.y > 574.0; }',
+    '    vec2 h = clamp(q0 * 0.5, vec2(0.5, 50.5), vec2(959.5, 329.5));',
+    '    float Y = p.y < 100.0 || gone ? 0.0 : tx(vec2(q0.x, clamp(q0.y - 100.0, 0.5, 559.5))), cb = tx(vec2(h.x, 510.0 + h.y)) - 0.502, cr = tx(vec2(960.0 + h.x, 510.0 + h.y)) - 0.502;',
     '    float ck = smoothstep(0.015, 0.09, Y); cb *= ck; cr *= ck;',  // (near-black kept neutral: the half-size colour doesn't tint the black beside a coloured edge)
     '    vec3 col = clamp(vec3(Y + 1.402 * cr, Y - 0.344 * cb - 0.714 * cr, Y + 1.772 * cb), 0.0, 1.0);',
     // the state: the revs on BMW's 0..8 scale, its red mark; a plug-in hybrid with the engine off shows the power meter

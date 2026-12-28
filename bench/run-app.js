@@ -171,6 +171,7 @@ setInterval(() => {
         hu.feed(CH, 'counterDistance', ten(t.since)); hu.feed(CH, 'unitDistance', mi ? 'MLS' : 'KM');
     }
     // a plug-in hybrid, only when the POST carries them: `eRange` (the car's unit), `ePower` / `eCharge` (0..100), `eSoc` (%, 255 none)
+    if (typeof v.cc === 'number') hu.feed('de.bmw.infotainment.KombiIF', 'statusActiveCCMessage', { numberDisplayControlCheckControlMessage: v.cc, displayControlCheckControlMessage: 0, numberFrameDisplayControlCheckControlMessage: 0, frameDisplayControlCheckControlMessage: 0, utilityDataDisplayControlCheckControlMessage: 0 });
     if (typeof v.eRange === 'number') hu.feed('de.bmw.infotainment.KombiIF', 'displayRangeElectricVehicle', { displayRangeElectricVehicle: v.eRange, displayRangeMaximum: 60 });
     const E2 = 'de.bmw.infotainment.drivingexcitement.Efficiencytainment2';
     if (typeof v.ePower === 'number' || typeof v.eCharge === 'number') hu.feed(E2, 'statusPowerRelativHybrid', { displayActualValuePowerRelativeDrivingElectric: num('ePower', 0), displayActualValuePowerRelativeRecuperation: num('eCharge', 0) });

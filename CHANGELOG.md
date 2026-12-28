@@ -4,6 +4,14 @@ Newest first.
 
 ## Dec 28 2026
 
+- **ANIMOTION 1.9.166: M stripes between BMW's clusters, cruise control on ID8 and Track, BMW's speed sign and its own message whole (testing).** The owner, with the log and a video of 1.9.165: "Looks good but we need to add the m stripe animation when switching between oem clusters".
+  - The stripes (shared/m_stripes.js, a layer of its own above the cluster) run up over the last cluster while the next is made, then slide apart along their slant with the new one between them. M Hybrid still goes under the full stripes: both pictures do not fit the renderer.
+  - Cruise control on ID8 and ID8 Track, left of the gear: the set speed, the distance bars, the wheel, the next limit.
+  - BMW's own speed sign shows through ID8, Track and BMW M (ID7) (setting "roadSign": Auto once the car has reported a limit, On, Off). Not on M Hybrid.
+  - BMW's own message in the middle shows whole, through an opening cut to its box instead of a faded hole. Auto opens it for low range and for any message the car reports (KombiIF statusActiveCCMessage: NOT confirmed in a car yet, logged as "check control:"). "Clear" keeps it open, and no longer cuts ID8's lines or Track's red bar.
+  - A picture refused for a pick already left again no longer counts as the renderer being full, and a real refusal now counts for its own pair only: either could put every change under the curtain until the next start.
+  - The centre screen's page is held while a change opens, and says in the log when it takes long to draw.
+  - Bench: strong, older, weak, weakest, oldsoft and x3m, slow and very quick picks, by drive mode: 0 errors, 0 refusals, ends pixel for pixel as a fresh start; the same with the renderer's animations off; every other theme on two profiles; the renderer restarted. With Waze's map not on its own slot, the first change from Track to ID7 is still refused once and goes under the curtain, as in 1.9.165.
 - **ANIMOTION 1.9.165: the change between BMW's clusters quicker and smooth (testing).** The owner, with a video and the log of 1.9.164: "the lag and smoothness switching between id8 and id8 track is awful".
   - Seen in the video, frame by frame: the next cluster's speed stood on the last one for about 2 s before the change, and the last one's on the next until its end (the car ignores an effect layer's opacity; the bench had not). The speed is now cut by the opening itself, in its shader (hud.js revealShader).
   - The opening moved about 15 times a second, whenever the app's own loop came round. The renderer runs it now, on its own clock (animate on u_rv); the centre screen's page and the readouts wait for its 0.3 s.

@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "The next generation of custom clusters, HUDs and screens, all at your fingertips. ANIMOTION brings your BMW to life with animated themes that move with the car: speed, revs, gear, drive mode and your music, all live. Pick a world for your cluster: Mario's haunted night sky, Beerus in deep space, Batman's city with a billowing cape, SpiderMan swinging over a sunset skyline, the Joker's neon city under helicopter searchlights, or the Game Boi consoles. Your head-up display matches it in one tap, and the centre screen gets a full-screen design to go with it. Switch to Sport and the themes change with you, with night falling, lights blazing and rev bars appearing. Send your own picture or video from your phone, follow the lyrics of the song playing on your HUD, and open Waze right inside your theme with the BC button. One app. Every screen. Your style.",
-  "version": "1.9.165",
+  "version": "1.9.166",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -97,6 +97,7 @@
     "hybrid.js",
     "showcase_screen.js",
     "cluster_fx.js",
+    "m_stripes.js",
     "weather.js",
     "mem_probe.js",
     "cruise.js",
@@ -136,7 +137,9 @@
     "de.bmw.infotainment.KombiIF": {
       "statusRangeTankStatus": "rs",
       "displayRangeElectricVehicle": "rs",
-      "statusBordcomputerAverage": "rs"
+      "statusBordcomputerAverage": "rs",
+      "statusActiveCCMessage": "rs",
+      "statusMenuCCMessage": "rs"
     },
     "de.bmw.infotainment.resetlogic.ResetLogic": {
       "bcDataAll": "rs",
@@ -921,7 +924,28 @@
           "Off (theme draws over them)"
         ]
       ]
+    },    {
+      "key": "roadSign",
+      "label": "BMW's speed limit sign (ID8, ID8 Track, BMW M)",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Auto (once the car has shown a limit)"
+        ],
+        [
+          "on",
+          "Always"
+        ],
+        [
+          "off",
+          "Off"
+        ]
+      ],
+      "pageOnly": true
     },
+
     {
       "key": "smoothGauges",
       "label": "Smooth gauges (needles glide between readings)",

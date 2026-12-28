@@ -231,7 +231,13 @@ class Page {
         // all: a gallery tap while it changes with the drive mode sets Comfort, Sport and Eco together (flick between themes in one tap)
         // the all-in-one HUD: a layout picked here wins over "HUD matches the cluster" (turned off)
         if (this.item('follow') && this.get('follow') === true) this.set('follow', false);
-        const put = () => { this.set(key, v); if (all && key !== 'hudLayout') ['inComfort', 'inSport', 'inEco'].forEach((k) => { if (k !== key) this.set(k, v); }); };
+        // the other modes' a moment later: each is kept on its own, 0.1 to 0.25 s of the change's wait on the car (Dec 28 2026)
+        const rest = () => { const q = this.restPick; this.restPick = null; clearTimeout(this.restT); if (q) ['inComfort', 'inSport', 'inEco'].forEach((k) => { if (k !== q.key) this.set(k, q.v); }); };
+        const put = () => {
+            if (this.restPick && !(all && key !== 'hudLayout')) rest();         // the last pick's, before this one of a single mode
+            this.set(key, v);
+            if (all && key !== 'hudLayout') { this.restPick = { key, v }; clearTimeout(this.restT); this.restT = setTimeout(rest, 2500); }
+        };
         if (v === 'off' || !scr || !scr.otherOn()) {
             if (scr) scr.release();
             put();
@@ -264,9 +270,12 @@ class Page {
 
     /* ---------- drawing ---------- */
     render() {
-        // BMW's clusters changing over: this page waits, so nothing of ours holds the opening up (hud.js _opening; 0.3 s)
-        const held = (global.ANIMOTION_OPENING || 0) - Date.now();
-        if (held > 0 && held < 1000) return new Promise((r) => setTimeout(r, held));
+        // BMW's clusters changing over: this page waits, so nothing of ours holds the change up (hud.js _reveal...)
+        if ((global.ANIMOTION_OPENING || 0) > Date.now()) return new Promise((r) => { const w = () => ((global.ANIMOTION_OPENING || 0) > Date.now() ? setTimeout(w, 40) : r()); setTimeout(w, 40); });
+        const t0 = Date.now();
+        try { return this._render(); } finally { const ms = Date.now() - t0; if (ms > 150 && (this.slowN = (this.slowN || 0) + 1) <= 20) this.ctx.log.info('page: drawn in ' + ms + ' ms (' + this.tab + ')'); }
+    }
+    _render() {
         if (this.locked) return this.locked.render();                      // the code was switched off: the activation screen (main.js)
         if (this.cfg.screens && this.cfg.screens.open) return this.cfg.screens.render();   // a centre-screen design fills the screen
         if (this.guest && this.guestOn) return this.guest.render();         // the all-in-one app's other page is open
