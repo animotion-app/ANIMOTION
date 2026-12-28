@@ -1269,7 +1269,9 @@ class Page {
         label(cv, CX, 70, 'Settings');
         // the groups (cfg.settingGroups: [{ id, name, keys, strip }]) as chips after the heading, one shown at a time (the
         // owner, Dec 9 2026: one tidy Settings tab with filters, the HUD's settings in it too); without groups, cfg.settings
-        const groups = (this.cfg.settingGroups || []).map((g) => Object.assign({}, g, { keys: g.keys.filter((k) => this.item(k)) })).filter((g) => g.keys.length);
+        // cfg.settingWhen: { key: (page) => shown } leaves a setting out while it would do nothing
+        const when = this.cfg.settingWhen || {};
+        const groups = (this.cfg.settingGroups || []).map((g) => Object.assign({}, g, { keys: g.keys.filter((k) => this.item(k) && (!when[k] || when[k](this))) })).filter((g) => g.keys.length);
         let grp = null;
         if (groups.length) {
             grp = groups.find((g) => g.id === this.setGroup) || groups[0];

@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "The next generation of custom clusters, HUDs and screens, all at your fingertips. ANIMOTION brings your BMW to life with animated themes that move with the car: speed, revs, gear, drive mode and your music, all live. Pick a world for your cluster: Mario's haunted night sky, Beerus in deep space, Batman's city with a billowing cape, SpiderMan swinging over a sunset skyline, the Joker's neon city under helicopter searchlights, or the Game Boi consoles. Your head-up display matches it in one tap, and the centre screen gets a full-screen design to go with it. Switch to Sport and the themes change with you, with night falling, lights blazing and rev bars appearing. Send your own picture or video from your phone, follow the lyrics of the song playing on your HUD, and open Waze right inside your theme with the BC button. One app. Every screen. Your style.",
-  "version": "1.9.168",
+  "version": "1.9.169",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -351,7 +351,7 @@
     },
     {
       "key": "bcThemes",
-      "label": "BC: Waze map, 3 presses HUD map, hold theme",
+      "label": "BC button: Waze map, hold for the next theme",
       "type": "bool",
       "default": true
     },
@@ -874,37 +874,32 @@
       ]
     },
     {
-      "key": "keepStrip",
-      "label": "Leave BMW's bottom strip clear",
-      "type": "bool",
-      "default": false
-    },
-    {
       "key": "msgRoom",
-      "label": "Room for the car's messages (bottom centre)",
+      "label": "Room for BMW's messages",
       "type": "choice",
       "default": "auto",
       "options": [
         [
           "auto",
-          "Auto (faint, opens fully while a pop-up shows)"
+          "Auto (opens for a message)"
         ],
         [
           "soft",
-          "See-through (faint, always)"
+          "See-through"
         ],
         [
           "clear",
-          "Clear (fully cut out, always)"
+          "Clear"
         ],
         [
           "off",
-          "Off (theme draws over them)"
+          "Off (theme covers them)"
         ]
       ]
-    },    {
+    },
+    {
       "key": "roadSign",
-      "label": "BMW's speed limit sign (ID8, ID8 Track, BMW M)",
+      "label": "BMW's speed limit sign",
       "type": "choice",
       "default": "auto",
       "options": [
@@ -923,7 +918,6 @@
       ],
       "pageOnly": true
     },
-
     {
       "key": "smoothGauges",
       "label": "Smooth gauges (needles glide between readings)",
@@ -992,7 +986,7 @@
     },
     {
       "key": "timeZone",
-      "label": "Time zone (clock)",
+      "label": "Time zone",
       "type": "number",
       "default": -9999,
       "steps": [
@@ -1223,25 +1217,6 @@
       ]
     },
     {
-      "key": "marioBpm",
-      "label": "Mario ghosts' pulse (beats per minute)",
-      "type": "number",
-      "unit": "bpm",
-      "default": 110,
-      "steps": [
-        70,
-        80,
-        90,
-        100,
-        110,
-        120,
-        130,
-        140,
-        150,
-        170
-      ]
-    },
-    {
       "key": "redline",
       "label": "Redline (shift light)",
       "type": "number",
@@ -1313,7 +1288,7 @@
     },
     {
       "key": "intro",
-      "label": "Opening animation (at start and on a theme change)",
+      "label": "Opening animation",
       "type": "bool",
       "default": true
     },
@@ -1325,41 +1300,29 @@
       "options": [
         [
           "smooth",
-          "Smooth (60 a second)"
+          "Smooth"
         ],
         [
           "light",
-          "Lighter (30 a second: the speedo keeps up better)"
+          "Lighter (speedo keeps up better)"
         ],
         [
           "low",
-          "Low power (20 a second: lightest on any car)"
+          "Low power (any car)"
         ]
       ]
     },
     {
       "key": "screenTest",
-      "label": "Screen test grid on the cluster and HUD (5 minutes)",
+      "label": "Screen test grid (5 minutes)",
       "type": "bool",
       "default": false
     },
     {
       "key": "memCheck",
-      "label": "Measure cluster memory (parked; writes to the log)",
+      "label": "Measure cluster memory (parked)",
       "type": "bool",
       "default": false
-    },
-    {
-      "key": "wazePark",
-      "label": "Keep Waze's hidden map small while its window is shut (faster theme loads)",
-      "type": "bool",
-      "default": true
-    },
-    {
-      "key": "slowBg",
-      "label": "Slower background motion (Lighter and Low power)",
-      "type": "bool",
-      "default": true
     },
     {
       "key": "weather",
@@ -1439,13 +1402,13 @@
     },
     {
       "key": "oemPicture",
-      "label": "Picture on BMW's own dash (theme off)",
+      "label": "Your picture on BMW's own dash",
       "type": "bool",
       "default": true
     },
     {
       "key": "oemOverMap",
-      "label": "Picture replaces BMW's map",
+      "label": "Your picture in place of BMW's map",
       "type": "bool",
       "default": false
     },
@@ -1511,7 +1474,7 @@
     },
     {
       "key": "oemFuel",
-      "label": "Fuel page in the right-hand menu (BMW colour on)",
+      "label": "Fuel page style in the right-hand menu",
       "type": "choice",
       "default": "auto",
       "pageOnly": true,
@@ -1532,7 +1495,7 @@
     },
     {
       "key": "oemList",
-      "label": "Cluster makes room for BMW's lists (no HUD)",
+      "label": "Make room for BMW's lists (cars without a HUD)",
       "type": "bool",
       "default": true
     },
