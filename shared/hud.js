@@ -524,8 +524,8 @@ const DECOR_TYPES = { marioghost: true, bsaura: true, gbcheat: true, gbstorm: tr
 const LEVEL_NAME = ['full', 'light', 'still'];
 const PROVE_MS = Number(process.env.ANIMOTION_PROVE_MS) || 10 * 60000;   // cautious start: how long a theme runs without trouble before it goes full
 const MEM_STOP_MB = Number(process.env.ANIMOTION_MEM_STOP_MB) || 180;   // an orderly exit at or past this: the car's memory threshold (192 MB), not a crash (theme guard)
-// slow-moving backgrounds (1.9.21, the owner Dec 10 2026: lighter on weaker cars). With "Slower background motion" on,
-// these follow a second clock sent on every other tick of the theme clock (evenly, so no judder): in Lighter (30 a second)
+// slow-moving backgrounds (1.9.21, the owner Dec 10 2026: lighter on weaker cars; a setting until 1.9.169, always on
+// now). These follow a second clock sent on every other tick of the theme clock (evenly, so no judder): in Lighter (30 a second)
 // they move at 15. In Low power, or a theme stepped down to light (20 a second), only the gentlest (SLOW_LOW) slow, to 10:
 // Charizard's melting console and Beerus Space's planets, whose motions are slow sines and turns; Beerus Space's sky keeps
 // 20 there for its shooting stars. Never Batman's or SpiderMan's sky (the owner, Dec 8: the cape and the light looked
@@ -1113,7 +1113,6 @@ class HudApp {
             else if (LIVE_KEYS.indexOf(key) >= 0) this.widgets.forEach((x) => { x.last = null; });
             else if (key === 'autoStart') { /* read by main.js at the next start only */ }
             else if (key === 'memCheck') { if (this.target === 'panel' && this.setting('memCheck') === true) this._memCheck(); }
-            else if (key === 'wazePark') this._wazeWant();
             else if (key === 'wazeShow') { if (this.wzHud && !this.wzShowSync) this.wzHud.setOn(this.setting('wazeShow') !== false); }
             else if (key === 'intro') { if (this.setting('intro') !== false) this._guard('welcome', () => this.fxPreview()); }
             else if (key === 'weather') { if (this.fx) this._guard('weather', () => this.fx.sync()); }
@@ -1421,9 +1420,8 @@ class HudApp {
         const r = this.setting('animRate'), lvl = this._level(this._layoutName());
         return Math.max(base, r === 'low' || lvl === 1 ? 50 : r === 'smooth' ? 0 : 33);
     }
-    /** Background layers on the slower clock now: "Slower background motion" on, and Lighter or Low power (or the light level). */
+    /** Background layers on the slower clock now: Lighter or Low power (or the light level). */
     _slowBg() {
-        if (this.setting('slowBg') === false) return false;
         return this.setting('animRate') !== 'smooth' || this._level(this._layoutName()) === 1;
     }
     /** This layer type is on the slower clock now: Lighter, any SLOW_TYPES; Low power or the light level, SLOW_LOW only. */
@@ -2122,8 +2120,8 @@ class HudApp {
         // 1088x480 slot under our theme, unseen) Waze's frames are "packed" and held for budget, and our pictures waited
         // 7-10 s after a switch; hosted in the panel they went through in about 2 s (the owner's car, Dec 11 2026, 16:35-
         // 16:39: Batman's digits and sky, waiting at 0 writes, all written 1.4 s after the window opened). 64x32 is also
-        // a sliver of the bytes. Off: Developer, "wazePark".
-        const park = !on && this.started && this.waze.hostMode === true && this.setting('wazePark') !== false ? this.parkRect : null;
+        // a sliver of the bytes. (A Developer setting, "wazePark", until 1.9.169: always on.)
+        const park = !on && this.started && this.waze.hostMode === true ? this.parkRect : null;
         // the host first, then want: a parked map is hosted too, so want(true) before the move would count it as in
         // the window already (waze.js waits for the new host to go live and Waze to say so after that)
         this._mapHost(on ? this.mapRect : park);
@@ -2530,8 +2528,8 @@ class HudApp {
         return !!this.marioPanicOn;
     }
 
-    /** Seconds per beat of the rainbow's pulse: the "marioBpm" setting (the app cannot hear the music, so this is steady, not the song's own tempo). */
-    _marioBeat() { const b = Number(this.setting('marioBpm')); return 60 / (b >= 40 && b <= 220 ? b : 110); }
+    /** Seconds per beat of the rainbow's pulse: a steady 110 a minute (the app cannot hear the music; it was a setting until 1.9.169). */
+    _marioBeat() { return 60 / 110; }
 
     /** 0..1: how far the ghosts have puffed away. The Waze map opening takes them away over POOF_MS, closing it brings them back. */
     _marioPoofInit() {
@@ -4451,13 +4449,11 @@ class HudApp {
         // full screen (Nov 14 2026): the layout's strip widgets (design/genlib.py full_screen) cover BMW's strip except a
         // window over its gear letter, and the theme's own strip row ("stripRow" l / r) shows the clock, range and outside
         // temperature. With the gear letter uncovered BMW draws no black box on our X3 (car test of 0.17.6), but M cars and
-        // the G22 still get two (issues #11, #1): "Leave BMW's bottom strip clear" (keepStrip, off by default) leaves the
-        // strip widgets out, so the theme ends with its backdrop at y 660 and BMW's own strip shows under it, nothing
-        // squeezed (the 0.17.x switch scaled the theme and uncovered BMW's dials; its key stripClear is not reused).
+        // the G22 still get two (issues #11, #1), so every theme now ends at y 660 with BMW's own strip under it; the setting
+        // that left the strip widgets out (keepStrip) did nothing by then and went in 1.9.169.
         // Copies, since the strip row's connection is set below.
-        const keepStrip = this.setting('keepStrip') === true;
         const shown = layout.widgets.filter((w) => !(w.toggle && !this._toggleOn(w.toggle)) && !(w.themes && w.themes.indexOf(this.themeName) < 0)
-            && !(keepStrip && w.stripRow) && !(DECOR_TYPES[w.type] && this._level(name) >= 1))
+            && !(DECOR_TYPES[w.type] && this._level(name) >= 1))
             .map((w) => (w.stripRow ? Object.assign({}, w) : w));
         // Waze's map in its window and a Sport layout's rev bar at the top: the bar and what goes with it (its RPM label
         // and number, its scale numbers) go above the window on their own sheets (the owner, Dec 13 2026: "in sport mode

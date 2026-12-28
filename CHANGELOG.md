@@ -2,6 +2,14 @@
 
 Newest first.
 
+## Dec 28 2026
+
+- **ANIMOTION 1.9.169 (release to own-pack): a tidier Settings tab.** The owner, Dec 28: "settings change looks good can you push only this into own pack". Only the settings change of testing's 1.9.169, on top of 1.9.163; nothing else from testing.
+  - **Gone:** Leave BMW's bottom strip clear (keepStrip: no theme covers the strip any more, so it did nothing), Slower background motion (slowBg: always on), Keep Waze's hidden map small (wazePark: always on), Mario ghosts' pulse (marioBpm: always 110). A value a car saved for them is not read any more.
+  - **On their own page only:** BMW dash colour, style, preset and the two hues (BMW colour), the Game Boi Batman HUD's bats (HUD, Position).
+  - **Only when it does something:** the two picture settings show once a picture or clip has been sent from the phone (page.js cfg.settingWhen).
+  - Shorter names and choices; the ones used most first. Every setting left keeps its key, choices, default and saved value.
+
 ## Dec 27 2026
 
 - **ANIMOTION 1.9.163 (release to own-pack): the power page shows the engine's torque and power, not 0 (fix for 1.9.160); Arabic song titles on the media page.** The owner, Dec 27: "move arabic song titles and the bug you found into own pack for now". Found in the owner's log of 1.9.159: 28 seconds on the power page while driving and not one reading asked of the engine unit.

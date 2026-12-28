@@ -116,6 +116,8 @@ function dropGone(settings) {
     try { fs.writeFileSync(settings.file, JSON.stringify(v, null, 1)); } catch (e) { /* read-only: they stay in the file, unused */ }
 }
 
+/** A picture or clip of the owner's own is on the cluster (sent from the phone): the settings for it show then. */
+const hasOwnPicture = (page) => { const s = page.hud && page.hud.shows; return !!s && (s.hasPicture() || s.hasClip()); };
 let engines = null;
 /** Both engines, started once (background() at the car's start, or start() when opened first); either may be null. */
 function startEngines(ctx) {
@@ -193,16 +195,20 @@ function openPage(ctx, e, host) {
         title: ctx.spec.title, what: 'cluster', host: host || undefined,
         look: { name: 'Themes', style: 'hero', cats: CATS, tags: { aot: 'Levi at sunset · titans in Sport Plus', wl: 'plug-in hybrids · battery · eDrive', fo: 'plug-in hybrids · Vault-Tec · Pip screen', mario: 'night sky · ghosts', gb: 'handheld · sleepy / charged', gbc: 'handheld · fire · melting', gbb: 'handheld · silver · blue in Sport', gbk: 'handheld · black · bats', gbs: 'handheld · magic · portal in Sport', bs: 'space · purple fire in Sport', city: 'night city · skyscraper gauges', spider: 'sunset city · night in Sport', dark: 'neon city · searchlights', nt: 'moonlit shore · lantern gauges · leaves on mode change', g5: 'sunset at Enies Lobby · Gear 5 in Sport Plus' } },
         tabs: ['look', 'hud', 'screens', 'bmw', 'map', 'phone', 'settings'],
-        settings: ['screenTest', 'mBadge', 'units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'marioBpm', 'oemPicture', 'oemOverMap', 'oemTint', 'oemStyle', 'oemPreset', 'oemFadeA', 'oemFadeB', 'oemFuel', 'oemList', 'shiftBefore', 'coldGuard', 'nightDim', 'intro', 'weather', 'animRate', 'slowBg', 'keepStrip', 'msgRoom', 'bcThemes', 'autoStart', 'demo', 'memCheck', 'wazePark'],
+        settings: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'shiftBefore', 'coldGuard', 'mBadge', 'animRate', 'intro', 'weather', 'nightDim', 'bcThemes', 'msgRoom', 'oemFuel', 'oemList', 'oemPicture', 'oemOverMap', 'screenTest', 'memCheck', 'demo', 'autoStart'],
         // the Settings tab's filters (page.js settingsTab); the HUD's settings are here too (its page has no Settings tab)
         settingGroups: [
             { id: 'general', name: 'General', keys: ['units', 'tempUnit', 'clock', 'timeZone', 'tankLitres', 'redline', 'shiftBefore', 'coldGuard'] },
-            { id: 'cluster', name: 'Cluster', keys: ['mBadge', 'animRate', 'slowBg', 'intro', 'weather', 'nightDim', 'bcThemes', 'keepStrip', 'msgRoom', 'oemPicture', 'oemOverMap', 'oemTint', 'oemStyle', 'oemPreset', 'oemFadeA', 'oemFadeB', 'oemFuel', 'oemList', 'marioBpm'] },
-            { id: 'hud', name: 'HUD', strip: /^HUD: /, keys: ['hud_on', 'hud_follow', 'hud_gbkBats', 'hud_wazeShow', 'hud_wazeOnHud', 'hud_navDirections', 'hud_lyricShift'] },
+            // BMW colour's own (colour, style, preset, the two hues) are on its page only, and the bats on the HUD's page
+            // (the owner, Dec 28 2026: "tidy up settings section remove anything which isnt nessaary")
+            { id: 'cluster', name: 'Cluster', keys: ['animRate', 'intro', 'weather', 'nightDim', 'bcThemes', 'msgRoom', 'mBadge', 'oemFuel', 'oemList', 'oemPicture', 'oemOverMap'] },
+            { id: 'hud', name: 'HUD', strip: /^HUD: /, keys: ['hud_on', 'hud_follow', 'hud_wazeShow', 'hud_wazeOnHud', 'hud_navDirections', 'hud_lyricShift'] },
             // tools for testing and checking a car (the owner, Dec 11 2026: kept apart from the everyday settings): the
             // memory check, demo data (made-up readings without a car) and Start with the car (off only for testing)
-            { id: 'dev', name: 'Developer', keys: ['screenTest', 'memCheck', 'wazePark', 'demo', 'autoStart'] },
+            { id: 'dev', name: 'Developer', keys: ['screenTest', 'memCheck', 'demo', 'autoStart'] },
         ],
+        // settings that only do something with a picture sent from the phone show once there is one
+        settingWhen: { oemPicture: hasOwnPicture, oemOverMap: hasOwnPicture },
         screens: new Screens(ctx, e.cluster),
         pair: { go: () => { page.guestOn = true; }, value: () => (hudPage ? hudPage.layoutName(hudPage.shownName()) : 'not running') + (e.hud && e.hctx.settings.get('follow') ? ' · follows' : '') },
     });
