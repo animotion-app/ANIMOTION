@@ -56,6 +56,23 @@ await reviews();
 assert.deepEqual((await shown()).map((x) => [x.stars, x.free]).sort(), [[1, undefined], [4, true], [5, undefined], [5, undefined]]);
 await set('501', 'deleted');
 
+// where they found us: only from the list, for the owner, never on the website
+const four = await send({ found: ['TikTok', 'A friend', '<b>x</b>', 7] });
+assert.deepEqual((await reviews()).find((x) => x.id === four).found, ['TikTok', 'A friend']);
+const five = await send({ found: 'TikTok' });
+assert.deepEqual((await reviews()).find((x) => x.id === five).found, []);
+await set(four, 'shown');
+assert.ok(!JSON.stringify(await shown()).includes('TikTok'));
+// the owner marks one as a free copy, and back, without changing whether it shows
+const free = (id, v) => call('POST', '/admin/review', { id, free: v }, ADM);
+const isFree = async () => (await shown()).filter((x) => x.free).length;
+assert.equal(await isFree(), 1);
+assert.equal((await free(four, true)).status, 200); assert.equal(await isFree(), 2);
+assert.equal((await free(four, false)).status, 200); assert.equal(await isFree(), 1);
+assert.equal((await free(four, 'yes')).status, 400);
+assert.equal((await call('POST', '/admin/review', { id: four, free: true })).status, 401);
+await set(four, 'deleted'); await set(five, 'deleted');
+
 // bad states and ids, hide
 assert.equal((await set(one, 'x')).status, 400);
 assert.equal((await set('../x', 'shown')).status, 404);
@@ -84,8 +101,8 @@ assert.equal(last.status, 429);
 // the owner hears of a new one
 const sent = []; globalThis.fetch = async (u, o) => { sent.push(JSON.parse(o.body)); return new Response('{}'); };
 Object.assign(env, { ALERT_EMAIL: 'o@example.com', RESEND_API_KEY: 'k', MAIL_FROM: 'A <a@example.com>' });
-await call('POST', '/v1/review', Object.assign({}, good, { text: 'Test <b>words</b> here', free: true }));
-assert.equal(sent.length, 1); assert.match(sent[0].html, /&lt;b&gt;/); assert.match(sent[0].html, /free copy/);
+await call('POST', '/v1/review', Object.assign({}, good, { text: 'Test <b>words</b> here', free: true, found: ['Reddit'] }));
+assert.equal(sent.length, 1); assert.match(sent[0].html, /Found us on: Reddit/); assert.match(sent[0].html, /&lt;b&gt;/); assert.match(sent[0].html, /free copy/);
 // a flood stops
 for (let i = 0; i < 300; i++) kv.set('review:9' + i, '{}');
 assert.equal((await call('POST', '/v1/review', good)).status, 503);

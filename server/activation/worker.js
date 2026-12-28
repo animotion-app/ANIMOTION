@@ -26,8 +26,8 @@
  *                               match (read only). The cron keeps one a day in report:latest and emails ALERT_EMAIL
  *                               (with RESEND_API_KEY + MAIL_FROM) when something doesn't match. VAT_RATE (e.g. "20")
  *                               adds a net-of-VAT figure; REPORT_HOUR (UTC, default 7) sets when the daily one runs.
- *   POST /v1/review             { stars, text, name, car, free, agree: true } from the website's /review page: open to anyone, kept
- *                               as "waiting" until the owner shows it. free: true = they were given ANIMOTION.
+ *   POST /v1/review             { stars, text, name, car, found, agree: true } from the website's /review page: open to anyone, kept
+ *                               as "waiting" until the owner shows it. found: where they found us (FOUND), for the owner only.
  *   GET  /v1/reviews            the reviews the owner has let through: { reviews: [{ stars, text, name, car, at, free? }] }
  *   GET  /admin/reviews         Bearer ADMIN_KEY; every review with its order number and state
  *   POST /admin/review          Bearer ADMIN_KEY; { id, state: 'shown' | 'hidden' | 'waiting' | 'deleted' }
@@ -560,11 +560,12 @@ async function sendMail(env, to, code, orderName) {
 }
 
 /* ---------- buyers' reviews (the website, Dec 27 2026) ----------
- * review:<id> = { id, stars, text, name, car, free, at, state } (the first ones, from Dec 27, have the order id and orderName).
+ * review:<id> = { id, stars, text, name, car, found, free, at, state } (the first ones, from Dec 27, have the order id and orderName).
  * reviews:shown = what the website shows, one key, so a visit costs one read. Open to anyone since Dec 28 2026 (the owner: no
  * order number or email), so the owner reading each one is the only check. UK law (Digital Markets, Competition and Consumers
- * Act 2024): only people who have really used it, a free copy is always labelled, and a poor review is not left out for being
+ * Act 2024): only people who have really used it, a free copy is always labelled (the owner's "Free copy" button on the admin page), and a poor review is not left out for being
  * poor: hide one only for being fake, abuse, personal details, or not being about ANIMOTION. */
+const FOUND = ['TikTok', 'Instagram', 'Facebook', 'YouTube', 'Reddit', 'BMW forum', 'Google', 'A friend', 'Other'];   // the website's src/lib/reviews.ts has the same list
 const MAX_REVIEWS = 300;                                            // an open form: a flood stops here
 const REVIEW_STATES = ['waiting', 'shown', 'hidden', 'deleted'];
 const cors = (r) => { r.headers.set('access-control-allow-origin', '*'); r.headers.set('access-control-allow-headers', 'content-type'); r.headers.set('access-control-allow-methods', 'GET, POST, OPTIONS'); r.headers.set('access-control-max-age', '86400'); return r; };
@@ -604,13 +605,14 @@ async function review(req, env, ctx) {
     if ((await env.LICENCES.list({ prefix: 'review:' })).keys.length >= MAX_REVIEWS) return json({ error: 'We can\'t take more reviews right now. Please try again another day.' }, 503);
     const at = new Date();
     const id = String(at.getTime()) + String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000).padStart(3, '0');
-    const r = { id, stars, text, name, car, free: b.free === true, at: at.toISOString(), state: 'waiting' };
+    const found = Array.isArray(b.found) ? FOUND.filter((x) => b.found.includes(x)) : [];
+    const r = { id, stars, text, name, car, found, free: b.free === true, at: at.toISOString(), state: 'waiting' };
     await env.LICENCES.put('review:' + id, JSON.stringify(r));
     if (env.ALERT_EMAIL && env.RESEND_API_KEY && env.MAIL_FROM) {
         const job = fetch('https://api.resend.com/emails', {
             method: 'POST', headers: { authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json' },
             body: JSON.stringify({ from: env.MAIL_FROM, to: [env.ALERT_EMAIL], subject: (env.SHOP_NAME || 'ANIMOTION') + ': a new ' + stars + '-star review to look at',
-                html: '<p>' + esc(name) + ', ' + esc(car) + (r.free ? ' (free copy)' : '') + ', ' + stars + ' of 5:</p><blockquote>' + esc(text) + '</blockquote><p>Show or hide it: open <a href="' + esc(new URL(req.url).origin) + '/admin">the admin page</a> and press Reviews.</p>' }),
+                html: '<p>' + esc(name) + ', ' + esc(car) + (r.free ? ' (free copy)' : '') + ', ' + stars + ' of 5:</p><blockquote>' + esc(text) + '</blockquote>' + (found.length ? '<p>Found us on: ' + esc(found.join(', ')) + '</p>' : '') + '<p>Show or hide it: open <a href="' + esc(new URL(req.url).origin) + '/admin">the admin page</a> and press Reviews.</p>' }),
         }).catch(() => {});
         if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
     }
@@ -699,11 +701,13 @@ function adminPage(env) {
         // the reviews: each with its order, words and Show / Hide / Delete. Text goes in as text, never as HTML.
         + 'function el(t,s,p){var e=document.createElement(t);e.textContent=s;p.appendChild(e);return e}'
         + 'function rq(path,body){return fetch("/admin/"+path,{method:body?"POST":"GET",headers:{authorization:"Bearer "+$("k").value,"content-type":"application/json"},body:body?JSON.stringify(body):undefined}).then(function(r){return r.json()}).then(function(j){if(j.error)throw new Error(j.error);return j})}'
-        + 'function revs(){rq("reviews").then(function(j){var d=$("rev");d.textContent="";out.style.display="none";el("p",j.reviews.length?"Anyone can send a review, so only show ones from people you know have used ANIMOTION. Hide one for being fake, for abuse or personal details, or if it isn\'t about ANIMOTION. A poor review has to be shown too. The website follows within about a minute.":"No reviews yet.",d);'
+        + 'function revs(){rq("reviews").then(function(j){var d=$("rev");d.textContent="";out.style.display="none";el("p",j.reviews.length?"Anyone can send a review, so only show ones from people you know have used ANIMOTION. If you gave someone theirs, press Free copy: it is labelled on the website and left out of the score. Hide one for being fake, for abuse or personal details, or if it isn\'t about ANIMOTION. A poor review has to be shown too. The website follows within about a minute.":"No reviews yet.",d);'
+        + 'var n={};j.reviews.forEach(function(r){(r.found||[]).forEach(function(x){n[x]=(n[x]||0)+1})});var w=Object.keys(n).sort(function(a,b){return n[b]-n[a]});if(w.length)el("p","Where they found us: "+w.map(function(x){return x+" "+n[x]}).join(", "),d);'
         + 'j.reviews.forEach(function(r){var b=el("div","",d);b.style.cssText="border:1px solid #3b2f66;border-radius:12px;padding:12px;margin:12px 0";'
-        + 'el("b",({waiting:"WAITING",shown:"SHOWING",hidden:"HIDDEN"}[r.state])+" - "+r.stars+" of 5"+(r.orderName?" - order #"+r.orderName:"")+(r.free?" - FREE COPY":""),b);el("p",r.text,b).style.color="#f4eeff";el("p",r.name+", "+r.car+", "+r.at.slice(0,10),b);'
+        + 'el("b",({waiting:"WAITING",shown:"SHOWING",hidden:"HIDDEN"}[r.state])+" - "+r.stars+" of 5"+(r.orderName?" - order #"+r.orderName:"")+(r.free?" - FREE COPY":""),b);el("p",r.text,b).style.color="#f4eeff";el("p",r.name+", "+r.car+", "+r.at.slice(0,10)+(r.found&&r.found.length?". Found us: "+r.found.join(", "):""),b);'
         + '[["Show","shown"],["Hide","hidden"],["Delete","deleted"]].forEach(function(a){if(a[1]===r.state)return;var t=el("button",a[0],b);t.style.cssText="width:auto;margin:0 8px 0 0;padding:9px 16px"+(a[1]==="shown"?"":";background:#2a1f4d");'
-        + 't.onclick=function(){if(a[1]==="deleted"&&!confirm("Delete this review for good?"))return;rq("review",{id:r.id,state:a[1]}).then(revs).catch(function(e){show("Error: "+e.message)})}})})}).catch(function(e){show("Error: "+e.message)})}'
+        + 't.onclick=function(){if(a[1]==="deleted"&&!confirm("Delete this review for good?"))return;rq("review",{id:r.id,state:a[1]}).then(revs).catch(function(e){show("Error: "+e.message)})}});'
+        + 'var f=el("button",r.free?"Not a free copy":"Free copy",b);f.style.cssText="width:auto;margin:8px 0 0;padding:9px 16px;background:#2a1f4d";f.onclick=function(){rq("review",{id:r.id,free:!r.free}).then(revs).catch(function(e){show("Error: "+e.message)})}})}).catch(function(e){show("Error: "+e.message)})}'
         + '$("rw").onclick=revs;})();</script>');
 }
 function isAdmin(req, env) {
@@ -737,8 +741,9 @@ async function admin(req, env, what) {
     if (what === 'review') {
         const id = String(body.id || ''), r = /^\d+$/.test(id) && await env.LICENCES.get('review:' + id, 'json');
         if (!r) return json({ error: 'review not found' }, 404);
-        if (!REVIEW_STATES.includes(body.state)) return json({ error: 'Bad request' }, 400);
-        r.state = body.state;
+        if (typeof body.free === 'boolean' && body.state === undefined) r.free = body.free;
+        else if (REVIEW_STATES.includes(body.state)) r.state = body.state;
+        else return json({ error: 'Bad request' }, 400);
         if (r.state === 'deleted') await env.LICENCES.delete('review:' + id); else await env.LICENCES.put('review:' + id, JSON.stringify(r));
         await showReviews(env, await allReviews(env), r);
         return json({ ok: true });
