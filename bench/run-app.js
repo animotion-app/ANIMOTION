@@ -154,6 +154,8 @@ setInterval(() => {
     hu.feed('de.bmw.infotainment.vehicle.CDS2', 'statusLongitudinalAccelerationMassCenter', { longitudinalAccelerationCentreOfGravity: raw('accel', num('gLong', 0) * 9.80665) });
     hu.feed('de.bmw.infotainment.vehicle.CDS2', 'statusLateralAccelerationMassCenter', { lateralAccelerationCentreOfGravity: raw('accel', num('gLat', 0) * 9.80665) });
     hu.feed('de.bmw.infotainment.vehicle.CDS', 'statusEngineTemperature', { temperatureEngineDrive: raw('temp', num('coolant', 90)), temperatureEngineOilDrive: raw('temp', num('oil', 100)) });
+    // the engine's own steps while cold: `rpmStep` ('GROSSE_REDUZIERUNG_DER_ABREGELDREHZAHL', 'KLEINE_...'), as the X3 M sends them
+    if (typeof v.rpmStep === 'string') hu.feed('de.bmw.infrastructure.VehicleInformation', 'DataPowerTrain2CRC', { rPMEngineMaximumAllowed: 163, reductionDownControlRPMDrive2: v.rpmStep, statusEngineRunDrive: 'MOTOR_LAEUFT' });
     if (typeof v.rpmMax === 'number') hu.feed('de.bmw.infrastructure.VehicleInformation', 'DataPowerTrain2CRC', { rPMEngineMaximumAllowed: Math.round(v.rpmMax / 50) });
     hu.feed('de.bmw.infrastructure.VehicleInformation', 'statusGearboxDrive', { statusActualGearDrive: g > 0 ? 'G' + g : 'N_OR_P', statusActualStageDrive: g > 0 ? 'D' : 'P' });
     hu.feed('de.bmw.infotainment.drivingexcitement.FES', 'statusActualValueTorque2', { actualValueTorqueCrankshaft: raw('torque', num('torque', 0)) });

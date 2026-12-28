@@ -454,7 +454,7 @@ function revealShader(fs, w, plain) {
  * strip shows uncut below y 660 (his photo of 18:17, Dec 28 2026: a step at its foot): half a pixel right and down, 0.3 px more.
  * u_bw: x the message's window 0 shut .. 1 open, y the sign's, z the picture's opacity over a shut message window.
  */
-const CC_FULL_POWER_SOON = 2131, RED_SOON = 3500, RED_COLD = [50, 5000], RED_WARM = [95];      // an M car's redline while cold (_bmwRed)
+const CC_FULL_POWER_SOON = 2131, CC_LOW_FUEL_POWER = 2039, RED_LOW_FUEL = 4500, RED_CLIMB = 78, RED_CLIMB_AFTER = 23500, RED_SOON_MOST = 4200, RED_SOON = 3500, RED_COLD = [50, 5000], RED_WARM = [95];      // an M car's redline while cold (_bmwRed)
 const BMW_BOX = { x0: 700, x1: 1220, top: 602.5, foot: 618, bend: 40 }, BMW_SIGN = [538.5, 621.5, 40.7];
 function bmwShader(fs) {
     const re = /void\s+main\s*\(\s*(?:void)?\s*\)/, B = BMW_BOX, n = (v) => v.toFixed(1);
@@ -993,10 +993,11 @@ class HudApp {
             log: this.log,
             // (our redrawings of its clusters too: the owner, Dec 28 2026: "scroll media with the steering wheel button just like we did in
             // the past for bmw colour"; the whole cluster makes room then, _asideCluster)
-            on: () => this.setting('oemList') !== false && ((!!REVEAL_SET[this.activeName] && !this.ghost && !this.cover && !this.vehHeld && !this.fxWelcome) || (!!this.tint && (this.tint.state === 'showing' || this.tint.state === 'waiting'))),
+            // (and every other theme: the owner, Dec 28 2026: "the menu without huds ... can we make that work for all clusters")
+            on: () => this.setting('oemList') !== false && ((this._asideCan() && !this.ghost && !this.cover && !this.vehHeld && !this.fxWelcome) || (!!this.tint && (this.tint.state === 'showing' || this.tint.state === 'waiting'))),
             // with a HUD BMW opens its lists there (the owner, Dec 25 2026, his X3), so the colour can stay
             hud: () => this.popupWatch && this.popupWatch.hudLists(),
-            changed: () => { if (REVEAL_SET[this.activeName] || this.asideHid) this._guard('aside', () => this._asideCluster(this.oemAside.active())); if (this.tint) this.tint.sync(); if (this.menu) this.menu.tick(); },
+            changed: () => { if (this._asideCan() || this.asideHid) this._guard('aside', () => this._asideCluster(this.oemAside.active())); if (this.tint) this.tint.sync(); if (this.menu) this.menu.tick(); },
         }) : null;
         this.tint = this.target === 'panel' && OemTint && ctx.settings.item('oemTint') ? new OemTint({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
@@ -4378,19 +4379,36 @@ class HudApp {
      * BMW's own dash had its red from 3,500.)
      */
     _bmwRed(kind, top) {
-        const red = this._carSet('redline') || 7000, oil = this._raw('oil');
+        const red = this._carSet('redline') || 7000, oil = this._raw('oil'), t = Date.now();
+        const cold = kind === 'm' && !this.car.data().demo && (this._raw('rpm') || 0) > 300, soon = cold && this._ccUp(CC_FULL_POWER_SOON), low = cold && this._lowFuel();
         let now = red;
-        if (kind === 'm' && !this.car.data().demo && (this._raw('rpm') || 0) > 300) {
-            if (this._ccUp(CC_FULL_POWER_SOON)) now = Math.min(red, RED_SOON);
-            else if (isNum(oil) && oil < RED_WARM[0]) now = Math.min(red, Math.round((RED_COLD[1] + (red - RED_COLD[1]) * Math.max(0, (oil - RED_COLD[0]) / (RED_WARM[0] - RED_COLD[0]))) / 100) * 100);
+        if (cold) {
+            if (isNum(oil) && oil < RED_WARM[0]) now = Math.min(red, Math.round((RED_COLD[1] + (red - RED_COLD[1]) * Math.max(0, (oil - RED_COLD[0]) / (RED_WARM[0] - RED_COLD[0]))) / 100) * 100);
+            // "Low fuel level. Drive power adjusted": BMW holds an M car's red at 4,500 (his film of Dec 28 2026, 19:32)
+            if (low) now = Math.min(now, RED_LOW_FUEL);
+            // "Full drive power available shortly": from 3,500, on its way up already in the message's last seconds
+            if (soon) now = Math.min(now, this.redSmallAt && t - this.redSmallAt >= RED_CLIMB_AFTER ? RED_SOON_MOST : RED_SOON);
         }
-        if (now !== this.redWas) { if ((this.redSaid = (this.redSaid || 0) + 1) <= 60) this.log.info('redline: from ' + now + ' now (oil ' + oil + ', ' + (this._raw('rpm') || 0) + ' rpm' + (this._ccUp(CC_FULL_POWER_SOON) ? ', full power soon' : '') + ')'); this.redWas = now; }
-        return Math.min(Math.max(now, 3000), top * 1000 - (kind === 'm' ? 0 : 200));
+        // up as slowly as BMW's (78 rpm a second in that film), down at once
+        const was = this.redLive, dt = t - (this.redLiveAt || t);          // (however long another cluster showed: BMW's went on meanwhile)
+        this.redLiveAt = t;
+        this.redLive = cold && this.redCold && isNum(was) && now > was ? Math.min(now, was + RED_CLIMB * dt / 1000) : now;
+        this.redCold = cold;
+        if (now !== this.redWas) { if ((this.redSaid = (this.redSaid || 0) + 1) <= 60) this.log.info('redline: to ' + now + ' from ' + (isNum(was) ? Math.round(was) : '?') + ' (oil ' + oil + ', ' + Math.round(this._raw('rpm') || 0) + ' rpm' + (soon ? ', full power soon' : '') + (low ? ', low fuel' : '') + ')'); this.redWas = now; }
+        return Math.min(Math.max(this.redLive, 3000), top * 1000 - (kind === 'm' ? 0 : 200));
+    }
+    /** BMW's "Low fuel level. Drive power adjusted" (2039). Its list holds three: a full one without it doesn't say it has gone. */
+    _lowFuel() {
+        const l = this.ccList;
+        if (l) this.fuelLow = l.indexOf(CC_LOW_FUEL_POWER) >= 0 || (this.fuelLow === true && l.every((n) => n > 0 && n < 65534));
+        return this.fuelLow === true;
     }
     /** What the engine says of its revs, in the log (each change): to find BMW's own steps. */
     _rpmAllowed(v) {
         if (!v) return;
         const t = [v.rPMEngineMaximumAllowed, v.reductionDownControlRPMDrive2, v.statusEngineRunDrive].join(' ');
+        // the engine's own step from its big reduction to the small one: BMW's red sets off some 23 s later
+        if (/^KLEINE/.test(v.reductionDownControlRPMDrive2) || v.reductionDownControlRPMDrive2 === 1) this.redSmallAt = this.redSmallAt || Date.now(); else this.redSmallAt = 0;
         if (t !== this.rpmSaidT && (this.rpmSaid = (this.rpmSaid || 0) + 1) <= 40) this.log.info('redline: the engine allows ' + (isNum(v.rPMEngineMaximumAllowed) ? v.rPMEngineMaximumAllowed * 50 : '?') + ' rpm, lowered ' + v.reductionDownControlRPMDrive2 + ', running ' + v.statusEngineRunDrive + ', oil ' + this._raw('oil'));
         this.rpmSaidT = t;
     }
@@ -4972,27 +4990,62 @@ class HudApp {
             clearInterval(this.asideT);
             this.asideTo = undefined;
             if (on) {
-                this.asideRefs = this._layerRefs().filter((r) => { const l = r.c && r.c.layers.get(r.ref); return l && l.opts.visible !== false && l.opts.visible !== 0; });
                 this.asideHid = true;
-                this.asideRefs.forEach((r) => r.c.set(r.ref, { visible: false }));
+                this._asideVeil(true);
+                if (this.fx) this.fx.sync();          // (its weather and its curtain go too)
                 if (this.mst) this.mst.off();
                 return;
             }
-            (this.asideRefs || []).forEach((r) => { if (r.c && r.c.layers.has(r.ref)) r.c.set(r.ref, { visible: true }); });
-            this.asideRefs = null; this.asideHid = false;
+            this.asideHid = false;
+            this._asideVeil(false);
+            if (this.fx) this.fx.sync();
             const now = Date.now();
             this.widgets.forEach((x) => this._guard('widget ' + x.w.id, () => this._update(x, now, true)));
             if (doors) this.asideT = setTimeout(() => { this.mst.open(); }, 200);
         };
-        const doors = this.setting('intro') !== false && !!this.mst && this.mst.shut();
+        // (BMW's looks behind the M stripes; any other theme at once: its own curtain takes seconds, the list is wanted now)
+        const doors = !!REVEAL_SET[this.activeName] && this.setting('intro') !== false && !!this.mst && this.mst.shut();
         if (!doors) { swap(); return; }
         const since = Date.now();
         this.asideT = setInterval(() => this._guard('aside', () => { if (this.mst.covered(Date.now()) || Date.now() - since > 1200) swap(); }), 16);
     }
+    /** A cluster of ours that can step aside for BMW's lists: any but BMW's own dash and the screen test. */
+    _asideCan() { return this.target === 'panel' && !!this.activeName && this.activeName !== 'off' && this.activeName !== 'screentest' && this.widgets.size > 0; }
+    /**
+     * Every layer of ours on the cluster off (kept made, nothing sent again) and back as each one should be by then: a theme shows and
+     * hides layers of its own meanwhile (a pop-up, a song's cover, Mario's coins), so what it asks for is kept, not sent.
+     */
+    _asideVeil(on) {
+        const drawn = (l) => l && l.kind !== 'asset' && l.kind !== 'canvas' && l.kind !== 'value' && l.kind !== 'font' && l.kind !== 'scene' && (l.opts.target || 'panel') === 'panel';
+        const shown = (l) => l.opts.visible !== false && l.opts.visible !== 0;
+        this.clients.forEach((c) => {
+            if (on === !!c.veiled) return;
+            if (!on) {
+                c.veiled = false; delete c.set; delete c._layerMsg;
+                c.layers.forEach((l, ref) => { if (drawn(l) && shown(l)) c.set(ref, { visible: true }); });
+                return;
+            }
+            c.layers.forEach((l, ref) => { if (drawn(l) && shown(l)) { c.set(ref, { visible: false }); l.opts.visible = true; } });
+            c.veiled = true;
+            const P = Object.getPrototypeOf(c);
+            c.set = function (ref, opts) {
+                const l = this.layers.get(ref);
+                if (opts.visible === undefined || !drawn(l)) return P.set.call(this, ref, opts);
+                P.set.call(this, ref, Object.assign({}, opts, { visible: false }));
+                l.opts.visible = opts.visible;
+            };
+            // (one made meanwhile, or all of them again after a reconnect)
+            c._layerMsg = function (ref, l) {
+                if (!drawn(l)) return P._layerMsg.call(this, ref, l);
+                const was = l.opts.visible; l.opts.visible = false;
+                try { return P._layerMsg.call(this, ref, l); } finally { if (was === undefined) delete l.opts.visible; else l.opts.visible = was; }
+            };
+        });
+    }
     /** Another cluster while BMW's list is up: this one is built anew, nothing to put back. */
     _asideOver() {
         if (!this.asideHid && this.asideTo === undefined) return;
-        clearInterval(this.asideT); this.asideTo = undefined; this.asideHid = false; this.asideRefs = null;
+        clearInterval(this.asideT); this.asideTo = undefined; this.asideHid = false; this._asideVeil(false);
         if (this.oemAside) this.oemAside.stop();
         if (this.mst) this.mst.off();
     }
@@ -6294,7 +6347,7 @@ class HudApp {
     /** One of our themes shows on the cluster and the car is on: the fx connection may have layers. */
     _fxWanted() {
         return this.target === 'panel' && !!this.activeName && this.activeName !== 'off' && !this.vehHeld && !this.vstate.hold() && !this.guardHit
-            && !(this.screen && this.screen.yielded) && this.client.ready;
+            && !(this.screen && this.screen.yielded) && this.client.ready && !this.asideHid;
     }
     /** The weather to show now: the "weather" setting's preview, else the weather where the car is (and the sun). */
     _fxWeather() {
