@@ -107,8 +107,17 @@ def main(photo):
     off = cv2.dilate((red & (pm == 0)).astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool) & ~white & ~zones
     out[off] = lut[off].astype(np.uint8)
     # the speed limit sign and the info "i": BMW's bottom line carried on through them (copied along it)
-    out[585:660, 495:585] = f[585:660, 590:680]
-    out[585:645, 1245:1295] = f[585:645, 1185:1235]
+    # (moved up or down by the line's own slope there: a plain copy stood half a pixel off, a step at each end; Dec 28 2026)
+    def carry(x0, x1, sx, y0, y1):
+        g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY).astype(np.float64); yy_ = np.arange(636, 652)
+        c = lambda x: float((g[636:652, x] ** 2 * yy_).sum() / max(1.0, (g[636:652, x] ** 2).sum()))
+        xs = [x for x in list(range(x0 - 14, x0 - 3)) + list(range(x1 + 4, x1 + 60))]; k = np.polyfit(xs, [c(x) for x in xs], 1)
+        for x in range(x0, x1):
+            d = float(np.polyval(k, x)) - c(sx + x - x0)
+            col = f[:, sx + x - x0:sx + x - x0 + 1].astype(np.float32); q = np.arange(y0, y1, dtype=np.float32) - np.float32(d)
+            out[y0:y1, x] = cv2.remap(col, np.zeros((y1 - y0, 1), np.float32), q[:, None], cv2.INTER_LINEAR)[:, 0]
+    carry(495, 585, 590, 585, 660)
+    carry(1240, 1297, 1299, 585, 660)
     out[205:275, 1820:1900] = 0                                          # the parking lamp
     # black outside and in the middle; inside the dash the camera's blue made neutral grey
     out[bg] = 0; out[mid] = 0

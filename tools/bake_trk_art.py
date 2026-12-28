@@ -38,7 +38,7 @@ _s = importlib.util.spec_from_file_location('ms', os.path.join(HERE, 'bake_ms_ar
 MPH = ['0', '20', '40', '60', '80', '100', '120', '160', '200']
 KMH = ['0', '30', '60', '90', '120', '150', '210', '270', '330']
 LBL = 'BarlowSemiCondensed-Medium.ttf'
-WHITE, PINK = (236, 238, 240), (240, 150, 160)
+WHITE = (236, 238, 240)
 MAPS = {'rev': (1060, 1570), 'rail': (380, 720), 'oil': (1380, 1560), 'fuelA': (340, 500), 'fuelB': (1520, 1700), 'plate': (0, 820)}
 
 
@@ -129,8 +129,9 @@ def rev_side(c):
     path(c, [(_rL(BAND_TOP) + 5.0, BAND_TOP), (_rR(BAND_TOP), BAND_TOP), (_rR(BAND_BOT), BAND_BOT), (_rL(BAND_BOT) + 5.0, BAND_BOT)]); c.set_source(MS.down([(121, 180, 30, 48), (555, 172, 32, 50)], 121, 555)); c.fill()
     # (above the 8 the rail is narrower: no pink line there)
     path(c, [(_rL(BAND_TOP) + 4.0, BAND_TOP), (_rL(BAND_TOP) + 12.0, BAND_TOP), (_rL(152.2) + 12.0, 152.2), (_rL(152.2) + 4.0, 152.2)]); rgb(0, 0, 0); c.fill()
-    for a, b in zip(TICK_Y, TICK_Y[1:]):
-        a, b = a + 6.2, b - 6.0; path(c, [(_rL(a), a), (_rL(a) + 5.6, a), (_rL(b) + 5.6, b), (_rL(b), b)]); rgb(208, 98, 104); c.fill()
+    # (the thin line beside the rail is BMW's redline: the layer's, shared/trkdash.js. All the way down the scale it is a car's with
+    # its engine off, the photos this was drawn from; the owner, Dec 28 2026: "look at the original bmw redline see how that works")
+    path(c, [(_rL(152.2), 152.2), (_rL(152.2) + 6.6, 152.2), (_rL(BAND_BOT) + 6.6, BAND_BOT), (_rL(BAND_BOT), BAND_BOT)]); rgb(0, 0, 0); c.fill()
     for t in TICKS: path(c, t); rgb(196, 62, 84); c.fill()
     # the top line, and the band's rim curving out of it
     path(c, [(1249.6, 127.8), (1253.6, 121.2), (_rR(121.2), 121.2), (_rR(127.8), 127.8)]); rgb(172, 40, 56); c.fill()
@@ -190,8 +191,8 @@ def draw(st):
 
 
 def numbers(img, st):
-    for v, x, y in V['rev']: MS.text(img, str(v), 27, x, y, PINK, 'bmw')
-    MS.text(img, '1/min x 1000', 19, V['units']['rev'][0], V['units']['rev'][1], (240, 150, 160), 'label')
+    for v, x, y in V['rev']: k = 1.0 - 0.0014 * max(y - 370.0, 0.0); MS.text(img, str(v), 27, x, y, (int(255 * k), int(203 * k), int(203 * k)), 'scale')   # BMW's: dimmer towards the foot
+    MS.text(img, '1/min x 1000', 20, V['units']['rev'][0], V['units']['rev'][1], (243, 127, 127), 'fit:156:Barlow-Medium.ttf')
     for t, x, y in V['oil']: MS.text(img, t, 20 if t != '°C' else 17, x, y, WHITE, 'bmwl' if t != '°C' else 'label')   # BMW's wide label digits
     for t, x, y in (V['fuelA'] if st == 'A' else V['fuelB']): MS.text(img, t, 20, x, y, WHITE, 'bmwl')
     # (A's speed unit is the layer's, with its numbers: km/h or mph)
@@ -266,7 +267,7 @@ def main():
     A, B = draw('A'), draw('B')
     numbers(A, 'A'); numbers(B, 'B')
     pv = A.copy()
-    for t, x, (v, _, y) in zip(KMH[::-1], SPEED_R, V['speed']): MS.text(pv, t, 23, x, y, WHITE, 'orb', 'r')
+    for t, x, (v, _, y) in zip(KMH[::-1], SPEED_R, V['speed']): MS.text(pv, t, 23, x, y, WHITE, 'scale', 'r')
     MS.text(pv, 'km/h', 18, V['units']['speed'][0], V['units']['speed'][1], WHITE, 'label')
     pv.save('/tmp/trk_A.png'); B.save('/tmp/trk_B.png')
     yb, ya = np.asarray(B.convert('YCbCr')), np.asarray(A.convert('YCbCr'))
@@ -284,7 +285,7 @@ def main():
     # the speed numbers and unit, km/h and mph (panel x 400..699, y 90..639)
     for ox, labels, unit in ((0, KMH, 'km/h'), (300, MPH, 'mph')):
         p = np.zeros((550, 300), np.uint8)
-        for t, xx, (v, _, yy) in zip(labels[::-1], SPEED_R, V['speed']): MS.stamp(p, t, 23, xx - 400, yy - 90, 'orb', 'r')
+        for t, xx, (v, _, yy) in zip(labels[::-1], SPEED_R, V['speed']): MS.stamp(p, t, 23, xx - 400, yy - 90, 'scale', 'r')
         MS.stamp(p, unit, 18, V['units']['speed'][0] - 400, V['units']['speed'][1] - 90, LBL, 'c')
         at[1650:1925, ox * 2:ox * 2 + 300] = p[:275]; at[1650:1925, ox * 2 + 300:ox * 2 + 600] = p[275:]   # top half | bottom half
     at = pack(at); hybrid(at)

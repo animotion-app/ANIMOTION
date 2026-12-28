@@ -229,8 +229,35 @@ def font(name, size, var=None):
     return f
 
 
+# BMW's scale numbers: each digit's width against its height, and the room between two (measured on BMW's own picture flattened to
+# the panel, Dec 28 2026: ours were 23 % too narrow on the revs and too far apart on the speed)
+DIGIT_W = {'0': 1.12, '1': 0.52, '2': 1.06, '3': 1.04, '4': 1.23, '5': 1.06, '6': 1.17, '7': 1.14, '8': 1.16, '9': 1.17}
+DIGIT_GAP = 0.23
+
+
+def scale_digits(t, cap):
+    """a scale number at BMW's proportions: Orbitron Bold, each digit set to its width; the 7 and the 4 from Michroma (their
+    plain slanting leg), as heavy as the rest"""
+    k, H8 = 8, int(round(cap * 8)); parts = []
+    for ch in t:
+        f = font('Michroma-Regular.ttf', H8 * 2) if ch in '74' else font('Orbitron[wght].ttf', H8 * 2, 'Bold')
+        s = 'O' if ch == '0' else ch; m = Image.new('L', (H8 * 4, H8 * 4), 0); ImageDraw.Draw(m).text((H8 // 2, H8 // 2), s, font=f, fill=255)
+        w = int(round(DIGIT_W[ch] * cap * k)); g = 0 if ch not in '74' else int(round(cap * 0.40))
+        m = m.crop(m.getbbox()).resize((w - 2 * g, H8 - 2 * g), Image.LANCZOS)
+        if g:
+            b = Image.new('L', (w, H8), 0); b.paste(m, (g, g)); m = Image.fromarray(cv2.dilate(np.asarray(b), np.ones((2 * g + 1, 2 * g + 1), np.uint8)))
+        parts.append(m)
+    gap = int(round(DIGIT_GAP * cap * k)); W8 = sum(p.width for p in parts) + gap * (len(parts) - 1)
+    out = Image.new('L', (int(np.ceil(W8 / k)) * k, H8 + (-H8) % k), 0); x = 0
+    for p in parts: out.paste(p, (x, 0)); x += p.width + gap
+    return out.resize((out.width // k, out.height // k), Image.BOX)
+
+
 def glyphs(t, cap, face='orb', sx=1.12):
     """an L image of text t, its capitals `cap` px tall, in BMW's squared face (Orbitron; Tektur's 7)"""
+    if face == 'scale': return scale_digits(t, cap)
+    if face.startswith('fit:'):                                     # 'fit:<width>:<font>': a label set to BMW's own width
+        _, w, fn = face.split(':'); m = glyphs(t, cap * 4, fn); return m.resize((int(w), int(round(m.height / 4))), Image.LANCZOS)
     wide = face == 'bmwl'; face = 'bmw' if wide else face
     if face not in ('orb', 'bmw'):                                  # words: set whole, one baseline
         f = font(face, int(round(cap / 0.70))); bb = f.getbbox(t)
@@ -291,7 +318,7 @@ def band_map():
 # reads it with the same numbers
 PK = dict(y0=100, rows=1110, chroma=560, text=840, half=365,
           left=(314.0, 128.0, 0.58, -84, 144), right=(306.0, 1773.0, -0.58, -40, 106), sets=(('kmh', 0, 'left'), ('mph', 288, 'left'), ('rev', 576, 'right'), ('pow', 788, 'right')),
-          unit=(('rpm', 1000, 840, 1444, 150), ('pwr', 1000, 880, 1444, 150), ('kmh', 1000, 920, 308, 80), ('mph', 1080, 920, 308, 80)), lab=((1160, 1440), (1312, 1660)), band=(1470, 1500, 110))
+          unit=(('rpm', 1000, 840, 1440, 160), ('pwr', 1000, 880, 1444, 150), ('kmh', 1000, 920, 308, 80), ('mph', 1080, 920, 308, 80)), lab=((1160, 1440), (1312, 1660)), band=(1470, 1500, 110))
 
 
 def pack(a):
@@ -333,9 +360,9 @@ def main():
         for t, cap, x, y, face, anc in items: stamp(p, t, cap, x - x0, y - y0, face, anc)
         T[:, ox:ox + w] = np.maximum(T[:, ox:ox + w], p)
     LBL = 'BarlowSemiCondensed-Medium.ttf'
-    setbox(0, 340, 60, 60, [(t, 24, x, y, 'orb', 'c') for t, x, y in zip(KMH, SPEED_X, SPEED_Y)] + [('km/h', 20, 348, 82, LBL, 'c')])
-    setbox(340, 340, 60, 60, [(t, 24, x, y, 'orb', 'c') for t, x, y in zip(MPH, SPEED_X, SPEED_Y)] + [('mph', 20, 348, 82, LBL, 'c')])
-    setbox(680, 380, 1440, 60, [(str(i), 30, x, y, 'bmw', 'c') for i, (x, y) in enumerate(zip(REV_X, REV_Y)) if i] + [('1/min x 1000', 20, 1519, 82, LBL, 'c')])
+    setbox(0, 340, 60, 60, [(t, 23, x, y, 'scale', 'c') for t, x, y in zip(KMH, SPEED_X, SPEED_Y)] + [('km/h', 20, 348, 82, LBL, 'c')])
+    setbox(340, 340, 60, 60, [(t, 23, x, y, 'scale', 'c') for t, x, y in zip(MPH, SPEED_X, SPEED_Y)] + [('mph', 20, 348, 82, LBL, 'c')])
+    setbox(680, 380, 1440, 60, [(str(i), 28, x, y, 'scale', 'c') for i, (x, y) in enumerate(zip(REV_X, REV_Y)) if i] + [('1/min x 1000', 20, 1520, 82, 'fit:156:Barlow-Medium.ttf', 'c')])
     WORD = 'BarlowCondensed-Bold.ttf'
     setbox(1060, 380, 1440, 60, [('ePOWER', 20, 1519, 82, LBL, 'c'), ('eDRIVE', 20, REV_X[7] + 11, REV_Y[7], WORD, 'c'),
                                  ('READY', 22, REV_X[2] + 10, REV_Y[2], WORD, 'c'), ('CHARGE', 22, REV_X[0] + 10, REV_Y[0], WORD, 'c')])

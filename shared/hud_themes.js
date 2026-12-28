@@ -345,11 +345,6 @@ THEMES.fo = Object.assign({}, THEMES.rs, { name: 'Fallout', fg: [255, 236, 200, 
     foAmb: [255, 198, 72, 255], foAmbS: [255, 128, 64, 255], foRim: [12, 7, 2, 255], foSoft: [232, 206, 150, 255], foDim: [128, 116, 96, 255],
     foCyan: [96, 226, 255, 255], foGreen: [128, 255, 132, 255], foGreenRim: [3, 22, 6, 255], foRing: [255, 190, 70, 255], foRingS: [255, 100, 50, 255],
     hot: [255, 70, 50, 255], glow: 0 });
-// M Hybrid (layout mh): the owner's X3 M dash for plug-in hybrids; BMW's white for the big speed and the gear letter (the scale's
-// numbers and lines are the layer's own, in BMW colour when one is picked)
-THEMES.mh = Object.assign({}, THEMES.rs, { name: 'M Hybrid', fg: [238, 238, 230, 255], dim: [176, 178, 180, 230], label: [238, 238, 230, 255],
-    mhInk: [240, 240, 232, 255], mhRim: [0, 0, 0, 0], mhSoft: [190, 192, 194, 255], mhRing: [0, 0, 0, 0],
-    hot: [240, 30, 30, 255], glow: 0 });
 // M Sport (layout ms): BMW's M Sport cluster; BMW's white for the big speed and the gear, its blue for the unit (the scales and
 // bands are the layer's own)
 THEMES.ms = Object.assign({}, THEMES.rs, { name: 'ID8', fg: [238, 240, 244, 255], dim: [170, 176, 184, 230], label: [238, 240, 244, 255],

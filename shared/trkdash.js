@@ -9,8 +9,8 @@ const ML = require('./mlights');
  *   The left side turns with BC (hud.js: the menu's pages 'speedo', 'waze', then ours): the speedo (BMW's speed rail, lit
  *   from 0 to the speed, its numbers, the fuel bar beside it), or BMW's big left plate with a page or Waze in it (the fuel bar
  *   beside the oil's). Between the two the plate sweeps open or shut along its own slant, a cyan edge running with it.
- *   The rev band lights red from 0 to the revs with a white leading edge; its ticks before the redline turn yellow (Settings:
- *   redline), flashing past it. The oil and fuel bars light from their foot.
+ *   The rev band lights red from 0 to the revs with a white leading edge; BMW's redline beside the rail: two yellow marks, then red
+ *   to the 8 (hud.js _bmwRed), the yellow flashing past it. The oil and fuel bars light from their foot.
  *
  * trksky: the panel above BMW's strip (1920 x 660), one R8 atlas (hud/art/trk-sky). u_cm: .y the left side (0 speedo .. 1
  * the plate, eased by hud.js), .z the redline /8000 (its 0..8 scale), .w the red mark; u_nv, u_hy, u_hz, u_ha as Wasteland's;
@@ -120,7 +120,7 @@ const SKY_FS = [
     '        col *= mix(0.60, 1.0, on);',
     '        col = mix(col, col * vec3(0.55, 0.85, 1.25), on * u_hz.x);',
     '    }',
-    // the rev band: lit red to the revs, a white leading edge; its ticks yellow before the redline. As the power meter: from READY
+    // the rev band: lit red to the revs, a white leading edge. As the power meter: from READY
     // up blue as the motor drives, down cyan as it charges (as ID8's, shared/msdash.js)
     '    float top = max(u_ha.x, 1.0), rv = u_nv.y * top / 8.0, R8 = u_cm.z * 8.0;',
     '    float pw = ' + f(READY) + ' + ' + f(1 - READY) + ' * u_hy.y - ' + f(READY - FOOT) + ' * u_hy.z;',
@@ -135,12 +135,13 @@ const SKY_FS = [
     '            col = mix(col, lc * (0.72 + 0.4 * u), lit * 0.9 * cov);',
     '            col += mix(vec3(1.0, 0.75, 0.75), vec3(0.80, 0.93, 1.0), ev) * exp(-abs(u - val) * 170.0) * step(0.003, val) * 0.8 * cov;',
     '        }',
-    '        float tk = ' + mp('ticks') + ';',
-    '        if (tk > 0.5) {',
-    '            float ry = 8.0 - (p.y - 155.0) / 56.6;',               // the rev scale at this height (BMW's: 56.6 px a thousand)
-    '            float yel = step(R8 - 0.75, ry) * step(ry, R8 - 0.01) * step(0.5, R8) * (1.0 - ev);',
-    '            float past = step(R8 / 8.0, rv) * step(0.5, fract(t * 7.0));',
-    '            col = mix(col, mix(vec3(1.0, 0.82, 0.12), vec3(1.0, 1.0, 0.7), past), yel * smoothstep(0.03, 0.16, max(max(col.r, col.g), col.b)) * smoothstep(1.0, -1.0, p.x - (1434.7 - 0.6125 * (p.y - 200.0))));',
+    // BMW's redline, beside the rail: yellow for 630 rpm up to the red mark, cut in two by the tick, then red to the 8 (as ID8's,
+    // shared/msdash.js, mirrored; 155.5 px down at 8, 55 px a thousand)
+    '        if (p.y > 156.0 && p.y < 345.0) {',
+    '            float ry = 8.0 - (p.y - 155.5) / 55.0, d = 1433.2 - 0.6125 * (p.y - 200.0) - p.x, e = 0.5 / 55.0;',
+    '            float mk = smoothstep(1.6, 2.6, d) * smoothstep(9.9, 8.9, d) * step(0.5, R8) * (1.0 - ev) * smoothstep(3.2, 4.2, abs(fract(ry + 0.5) - 0.5) * 55.0) * smoothstep(7.93 + e, 7.93 - e, ry) * smoothstep(R8 - 0.48 - e, R8 - 0.48 + e, ry);',
+    '            vec3 yel = mix(vec3(1.0, 1.0, 0.314), vec3(1.0, 1.0, 0.75), step(R8 / 8.0, rv) * step(0.5, fract(t * 7.0)));',
+    '            col = mix(col, mix(yel, vec3(0.92, 0.24, 0.32), smoothstep(R8 + 0.15 - e, R8 + 0.15 + e, ry)), mk);',
     '        }',
     '    }',
 ].concat(

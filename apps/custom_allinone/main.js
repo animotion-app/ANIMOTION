@@ -32,7 +32,7 @@ const ActivatePage = require('./activate_page');
 const { Screens } = require('./screens_tab');
 
 // the theme categories: chips on the Themes and HUD layouts tabs (page.js catChips); BMW's own shows in every one
-const CATS = [{ id: 'all', name: 'All' }, { id: 'oem', name: 'OEM', themes: ['m7', 'ms', 'trk'] }, { id: 'hybrid', name: 'Hybrid', themes: ['wl', 'fo', 'mh'] }, { id: 'anime', name: 'Anime', themes: ['bs', 'nt', 'g5'] }, { id: 'gameboi', name: 'Game Boi', themes: ['gb', 'gbc', 'gbb', 'gbk', 'gbs'] }, { id: 'games', name: 'Games', themes: ['mario'] }, { id: 'heroes', name: 'Heroes', themes: ['city', 'spider', 'gbk', 'gbs'] }, { id: 'villains', name: 'Villains', themes: ['dark'] }];
+const CATS = [{ id: 'all', name: 'All' }, { id: 'oem', name: 'OEM', themes: ['m7', 'ms', 'trk'] }, { id: 'hybrid', name: 'Hybrid', themes: ['wl', 'fo'] }, { id: 'anime', name: 'Anime', themes: ['bs', 'nt', 'g5'] }, { id: 'gameboi', name: 'Game Boi', themes: ['gb', 'gbc', 'gbb', 'gbk', 'gbs'] }, { id: 'games', name: 'Games', themes: ['mario'] }, { id: 'heroes', name: 'Heroes', themes: ['city', 'spider', 'gbk', 'gbs'] }, { id: 'villains', name: 'Villains', themes: ['dark'] }];
 
 /** The HUD's copy of the engine and page modules, reading hudw.pack. */
 function hudModules() {
@@ -111,10 +111,16 @@ function dropGone(settings) {
     const v = settings && settings.values;
     if (!v || !settings.file) return;
     const had = GONE.filter((k) => Object.prototype.hasOwnProperty.call(v, k));
-    if (!had.length) return;
+    // M Hybrid is gone (the owner, Dec 28 2026): BMW M (ID7), the same dash redrawn, where it was picked
+    const mh = ['hudLayout', 'inComfort', 'inSport', 'inEco', 'inHybrid', 'inElectric'].filter((k) => v[k] === 'mh');
+    if (!had.length && !mh.length) return;
     had.forEach((k) => { delete v[k]; });
+    mh.forEach((k) => { v[k] = 'm7'; });
     try { fs.writeFileSync(settings.file, JSON.stringify(v, null, 1)); } catch (e) { /* read-only: they stay in the file, unused */ }
 }
+
+// the car's VIN once the licence has read it: which redline BMW draws (hud.js _bmwRed)
+Object.defineProperty(global, 'ANIMOTION_VIN', { configurable: true, get: () => (licence && licence.vin) || '' });
 
 let engines = null;
 /** Both engines, started once (background() at the car's start, or start() when opened first); either may be null. */

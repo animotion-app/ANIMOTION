@@ -406,16 +406,17 @@ function msgFactor(px, py) {
 /**
  * BMW's change between its clusters (the owner's video of an M car, Dec 27 2026: "swiching between id8 and id8 track and id7 i
  * want this animation"): the new cluster opens from the middle out to both sides, soft upright edges, the last one staying
- * put outside them. Since Dec 28 2026 the M stripes go with it (m_stripes.js): they run up over the last cluster while the next is
- * made, then slide apart, and both pictures are cut along the stripes' slanting line, under them. Between these themes only (_reveal...). u_rv is in each one's picture and its GPU speed
+ * put outside them. Since Dec 28 2026 the M stripes cover it (m_stripes.js): they shut over the last cluster like doors, the next is
+ * made and put up under them, and they open on it (_revealStep, _coverStep); the cut below is for a renderer without that layer.
+ * Between these themes only (_reveal...). u_rv is in each one's picture and its GPU speed
  * readout: x 1 all hidden .. 0 all shown (the next cluster, opening), y 0 all shown .. 1 all hidden (the last one, going from
  * the middle out). The car ignores an effect layer's opacity (the owner's video, Dec 28 2026: the next cluster's speed stood
  * on the last one for 2 s, then the last one's on the next), so the readout is cut by the opening itself.
  */
-const REVEAL_SET = { ms: 'ms-sky', trk: 'trk-sky', m7: 'm7-sky', mh: 'mh-sky' }, REVEAL_TYPES = { mssky: 1, trksky: 1, m7sky: 1, mhsky: 1 };
+const REVEAL_SET = { ms: 'ms-sky', trk: 'trk-sky', m7: 'm7-sky' }, REVEAL_TYPES = { mssky: 1, trksky: 1, m7sky: 1 };
 const WAZE_HINT_MS = 1500;
 // both clusters' pictures at most this much: his car refused at 14.2 of the renderer's 16 MiB (Waze's map and BMW's share it),
-// Dec 27 2026, and takes 13.0 (BMW M with ID8 Track, the most without M Hybrid)
+// Dec 27 2026, and takes 13.0 (BMW M with ID8 Track, the most)
 const REVEAL_BYTES = 14 * 1048576;
 const REVEAL_MS = 620, REVEAL_WAIT_MS = 5000;
 const REVEAL_UNDER = 60;            // the cut runs this far behind the stripes' inner edge (they are 150 px a side)
@@ -425,7 +426,8 @@ const REVEAL_HOLD_FPS = 4;          // other apps' cluster video (Waze's) meanwh
 // counted twice as the service does, leaves this much of its 16 MiB: Waze's map on its own slot and on the HUD (3.24 + 0.85, measured
 // on the owner's car) and a little over
 const SPARE_ROOM = 4.2 * 1048576;
-const { MStripes, TRAVEL: ST_TRAVEL, SLOPE: ST_SLOPE } = require('./m_stripes');
+const COVER_LEAST_MS = 160, COVER_MOST_MS = 1100;          // under the doors with the next cluster up: for its page and Waze's map to be there
+const { MStripes, FS: ST_FS, OPEN_MS: ST_OPEN_MS, TRAVEL: ST_TRAVEL, SLOPE: ST_SLOPE } = require('./m_stripes');
 /** How far open (0..1) at f of the time: away gently, then quicker, and out. */
 const revealAt = (f) => (f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2);
 /** How far from the slanting middle line the next cluster is open, px along x. */
@@ -445,10 +447,12 @@ function revealShader(fs, w, plain) {
  * BMW's own message (Check Control: "Range 27 mi. Please refuel.") and speed limit sign, in our redrawings of its clusters: both
  * are on BMW's dash under ours, the message's upper line and most of the sign above y 660 (the owner's photos, Dec 28 2026).
  * Windows of BMW's own shapes, measured on his photo of the ID7 dash laid on the panel (tools: homography from the scales'
- * numbers, 1.6 px on average): the message's box under its white arch, the sign's disc.
+ * numbers). Measured again on a straight close-up of ours in his car (Dec 28 2026, 0.2 px; the first photo had been stretched by up to
+ * 7 px there, and the sign showed cut on its left with bits of BMW's dial on its right): the message's box under its white arch, in
+ * the middle of the panel to a pixel, the sign's disc.
  * u_bw: x the message's window 0 shut .. 1 open, y the sign's, z the picture's opacity over a shut message window.
  */
-const BMW_BOX = { x0: 706, x1: 1223, top: 601, foot: 616, bend: 40 }, BMW_SIGN = [544, 620, 42.5];
+const BMW_BOX = { x0: 700, x1: 1220, top: 602.5, foot: 618, bend: 40 }, BMW_SIGN = [538, 621, 40.1];
 function bmwShader(fs) {
     const re = /void\s+main\s*\(\s*(?:void)?\s*\)/, B = BMW_BOX, n = (v) => v.toFixed(1);
     if (!re.test(fs)) return null;
@@ -459,7 +463,7 @@ function bmwShader(fs) {
         '    float bws = smoothstep(0.7, -0.7, distance(bwp, vec2(' + n(BMW_SIGN[0]) + ', ' + n(BMW_SIGN[1]) + ')) - ' + n(BMW_SIGN[2]) + ');\n' +
         '    gl_FragColor *= (1.0 - bwm * mix(1.0 - u_bw.z, 1.0, u_bw.x)) * (1.0 - bws * u_bw.y);\n}\n';
 }
-const SIGN_THEMES = { ms: 1, trk: 1, m7: 1 };       // (M Hybrid has its own, with its cruise control)
+const SIGN_THEMES = { ms: 1, trk: 1, m7: 1 };
 const LOW_RANGE_KM = [80, 88];      // BMW asks for fuel from about 50 miles on; its message stays up: the window open under the first, shut over the second
 /** A layer at (lx, ly) of w x h reaches the message area (with its fade). */
 function msgTouches(lx, ly, w, h) {
@@ -580,7 +584,7 @@ const BS_TYPES = { bssky: true, bsaura: true, bsplanet: true };
 // the Game Boi consoles that widen for the Waze window (u_e.x / u_gbm.z: px each way, hud.js mapShift)
 const GB_CONSOLES = { gbdash: true, gbcdash: true, gbcheat: true };
 // the picture themes' effect layers and the atlas each one samples (Batman, SpiderMan): u_cm, u_cb and the clock as citysky
-const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky', mhsky: 'mh-sky', mssky: 'ms-sky', m7sky: 'm7-sky', trksky: 'trk-sky' };
+const SKY_TYPES = { citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky', mssky: 'ms-sky', m7sky: 'm7-sky', trksky: 'trk-sky' };
 /** The two-picture skies that sweep from one picture to the other into and out of Sport Plus (_g5Wipe; u_g5): One Piece
  *  Gear 5's and Attack on Titan's (shared/aotdash.js), and the "showWhen" values of each picture's numbers. */
 const SWEEP_SKY = { g5sky: 'One Piece Gear 5', aotsky: 'Attack on Titan' };
@@ -606,7 +610,7 @@ const SLOW_TYPES = { gbcdash: true, bssky: true, bsplanet: true };
 const SLOW_LOW = { gbcdash: true, bsplanet: true };
 // the themes' clock (u_clock) starts again after this long on one drive (see _clockRestart)
 const CLOCK_WRAP_S = 3600;
-const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true, nthud: true, g5sky: true, g5hud: true, wlsky: true, fosky: true, mhsky: true, mssky: true, m7sky: true, trksky: true, aotsky: true, aothud: true };   // effects on the ghosts' clock (u_clock, hud.js)
+const CLOCK_TYPES = { marioghost: true, gbpic: true, gbbats: true, gbswarm: true, gbroam: true, gbstorm: true, gbsfx: true, gbcdash: true, gbcheat: true, gbcpic: true, gbchud: true, bssky: true, bsaura: true, bsplanet: true, citysky: true, spidersky: true, darksky: true, ntsky: true, nthud: true, g5sky: true, g5hud: true, wlsky: true, fosky: true, mssky: true, m7sky: true, trksky: true, aotsky: true, aothud: true };   // effects on the ghosts' clock (u_clock, hud.js)
 const LYRIC_ROW = 38;           // the Lyric HUD's rows: about this many characters of the big font fit
 const MH_READY = 0.25;          // M Hybrid's power meter: READY a quarter up the right dial, CHARGE below, eDRIVE above
 const LITTLE_POWER = 0.03;      // under 3 % of the electric motor's power: nothing to speak of
@@ -981,10 +985,12 @@ class HudApp {
         // the steering wheel's scroll wheel used: the colour and our menu hide for BMW's own station and media lists (oem_aside.js)
         this.oemAside = this.target === 'panel' && OemTint && OemAside && ctx.settings.item('oemList') ? new OemAside({
             log: this.log,
-            on: () => this.setting('oemList') !== false && !!this.tint && (this.tint.state === 'showing' || this.tint.state === 'waiting'),
+            // (our redrawings of its clusters too: the owner, Dec 28 2026: "scroll media with the steering wheel button just like we did in
+            // the past for bmw colour"; the whole cluster makes room then, _asideCluster)
+            on: () => this.setting('oemList') !== false && ((!!REVEAL_SET[this.activeName] && !this.ghost && !this.cover && !this.vehHeld && !this.fxWelcome) || (!!this.tint && (this.tint.state === 'showing' || this.tint.state === 'waiting'))),
             // with a HUD BMW opens its lists there (the owner, Dec 25 2026, his X3), so the colour can stay
             hud: () => this.popupWatch && this.popupWatch.hudLists(),
-            changed: () => { if (this.tint) this.tint.sync(); if (this.menu) this.menu.tick(); },
+            changed: () => { if (REVEAL_SET[this.activeName] || this.asideHid) this._guard('aside', () => this._asideCluster(this.oemAside.active())); if (this.tint) this.tint.sync(); if (this.menu) this.menu.tick(); },
         }) : null;
         this.tint = this.target === 'panel' && OemTint && ctx.settings.item('oemTint') ? new OemTint({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
@@ -1022,9 +1028,8 @@ class HudApp {
             state: () => this._menuState(),
             hold: () => !!this.ghost,                // the change between BMW's clusters: its page stays where it was until it is over
             opened: (page) => { if (this.trip && (page === 'trip' || page === 'fuel')) this.trip.note(page); if (this.activeName === 'ms' || this.activeName === 'trk') this._msItem(); },
-            // M Hybrid on a plug-in hybrid: its own pages (battery, ranges, power, energy flow, tyres, media)
-            pages: () => (this.activeName === 'ms' ? (this._wl().car ? MS_PAGES_HYBRID : MS_PAGES) : this.activeName === 'trk' ? (this._wl().car ? TRK_PAGES_HYBRID : TRK_PAGES)
-                : this.activeName === 'mh' && this._wl().car && OemMenuPages ? OemMenuPages.HYBRID_PAGES : null),
+            // on a plug-in hybrid: its own pages too (battery, ranges, power, energy flow)
+            pages: () => (this.activeName === 'ms' ? (this._wl().car ? MS_PAGES_HYBRID : MS_PAGES) : this.activeName === 'trk' ? (this._wl().car ? TRK_PAGES_HYBRID : TRK_PAGES) : null),
             // M Sport: in its centre plate (shared/msdash.js); ID8 Track: in its big left plate (shared/trkdash.js)
             at: () => (this.activeName === 'ms' ? MS_MENU_AT : this.activeName === 'trk' ? TRK_MENU_AT : null),
             g: () => { const S = this._gSigns(null), lat = this._raw('gLat'), lon = this._raw('gLong'); return isNum(lat) && isNum(lon) ? [S[0] * lat, S[1] * lon] : null; },
@@ -1052,7 +1057,7 @@ class HudApp {
             driven: () => !!this.marioClockTimer && this._level(this.activeName) < 2 && Date.now() - (this.clkSent || 0) < 500,
             period: () => ({ smooth: 16, low: 50 }[this.setting('animRate')] || 33),
         }) : null;
-        this.mst = this.target === 'panel' && ctx.settings.item('intro') ? new MStripes({ id: ctx.spec.id, socketPath: this.socketPath, log: this.log }) : null;
+        this.mst = this.target === 'panel' && ctx.settings.item('intro') ? new MStripes({ id: ctx.spec.id, socketPath: this.socketPath, log: this.log, fs: bmwShader(ST_FS) }) : null;
         this.fxWelcome = true;           // the next theme built opens with the welcome (the app's start, the car back on, out of Park)
         this.fxDrove = false;            // over 10 km/h since the last goodbye: putting it in Park says goodbye
         this.fxParkSince = 0; this.fxParked = false; this.fxLayout = null;
@@ -1264,8 +1269,8 @@ class HudApp {
         const j = JSON.stringify(shown) + ' ' + ids.join(' ');
         this.needsBoost = /boost/.test(j);
         this.needsIntake = /intake/.test(j);
-        this.needsHv = /hvSoc|wlsky|fosky|mhsky|mssky|m7sky|trksky/.test(j); this.wlOn = /wlsky|fosky|mhsky|mssky|m7sky|trksky/.test(j);
-        this.needsFuel = /fuel|wlsky|fosky|mhsky|mssky|m7sky|trksky/i.test(j);
+        this.needsHv = /hvSoc|wlsky|fosky|mssky|m7sky|trksky/.test(j); this.wlOn = /wlsky|fosky|mssky|m7sky|trksky/.test(j);
+        this.needsFuel = /fuel|wlsky|fosky|mssky|m7sky|trksky/i.test(j);
     }
     /** A sensor's value now, as its slot shows it ('--' without one). */
     sensorValue(sn) { return sn ? this._token(sn.tok) : '--'; }
@@ -1695,6 +1700,7 @@ class HudApp {
         this.widgets.forEach((x) => { if (REVEAL_TYPES[x.w.type] && x.c && x.ref) { x.c.uniform(x.ref, 'u_bw', v, { type: 'vec4' }); sent = true; } });
         if (!sent) return;
         this.bwSent = k;
+        if (this.mst) this.mst.windows(v);
         if (was[0] !== String(v[0]) || was[1] !== String(v[1])) this.log.info('bmw windows: message ' + (msg ? 'open (' + (mode === 'clear' ? 'always' : this.ccUp ? 'the car says one is up' : this.msgPop ? 'a pop-up' : 'range ' + km + ' km') + ')' : 'shut') + ', sign ' + (sign ? 'open' : 'shut'));
     }
     _signSeen() {
@@ -1823,6 +1829,7 @@ class HudApp {
         const extra = {
             // BMW's vehicle state, for the switch-off guard (vehicle_state.js)
             'de.bmw.infrastructure.VehicleCondition': { VehicleCondition: (v) => this.vstate.feed(v) },
+            'de.bmw.infrastructure.VehicleInformation': { DataPowerTrain2CRC: (v) => this._rpmAllowed(v) },         // BMW's own redline now (_bmwRed)
             // fuel and range (cauliflowermossgrape's live_data, MIT): litres (255 = none) and km (4095 = none)
             'de.bmw.infotainment.KombiIF': {
                 statusRangeTankStatus: (v) => {
@@ -2715,7 +2722,7 @@ class HudApp {
         let layout = null;
         try { layout = name && name !== 'off' ? this.layouts.load(name) : null; } catch (e) { layout = null; }
         if (!layout) return use;
-        const SKY = { bssky: 'bs-sky', bsaura: 'bs-sky', bsplanet: 'bs-pl', citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky', mhsky: 'mh-sky', mssky: 'ms-sky', m7sky: 'm7-sky', trksky: 'trk-sky' };
+        const SKY = { bssky: 'bs-sky', bsaura: 'bs-sky', bsplanet: 'bs-pl', citysky: 'city-sky', spidersky: 'spider-sky', darksky: 'dark-sky', ntsky: 'nt-sky', g5sky: 'g5-sky', aotsky: 'aot-sky', wlsky: 'wl-sky', fosky: 'fo-sky', mssky: 'ms-sky', m7sky: 'm7-sky', trksky: 'trk-sky' };
         layout.widgets.forEach((w) => {
             const ci = (w.conn || 0) + ':';
             if (w.font) { use.add(ci + w.font); use.add(ci + 'g:' + w.font + ':' + w.h); }
@@ -2866,7 +2873,7 @@ class HudApp {
             if (x.w.type === 'ntsky' || x.w.type === 'nthud') this._ntTick(x);
             if (SWEEP_SKY[x.w.type]) this._g5Tick(x);
             if (WL_TYPES[x.w.type]) this._wlTick(x);
-            if (x.w.type === 'mhsky' || x.w.type === 'm7sky') this._mhTick(x);
+            if (x.w.type === 'm7sky') this._mhTick(x);
             if (HUD_SWEEP[x.w.type]) this._g5Hud(x, false);
         });
         if (this.fx && lvl < 2) this.fx.frame();          // the weather in the same frame as the theme (cluster_fx.js frame)
@@ -3431,7 +3438,8 @@ class HudApp {
             if (o.engine && a < 0.12) o.drive = 0;
             o.state = hybridState(o.engine, o.drive, o.charge, v, true);
         }
-        o.look = look; o.top = (this.setting('redline') || 7000) > 7000 ? 8 : 7; o.red = Math.round(this._redMarks(o.top * 1000)[0] * 1000) / 1000;
+        o.look = look; o.top = REVEAL_SET[this.activeName] || (this.setting('redline') || 7000) > 7000 ? 8 : 7;       // (BMW's clusters: their scale's 8, whatever the redline)
+        o.red = Math.round(this._redMarks(o.top * 1000)[0] * 1000) / 1000;
         o.level = o.car ? (isNum(o.soc) ? o.soc / 100 : 0) : isNum(fuel) ? fuel : 0;
         const oil = this._raw('oil');
         o.fuel = isNum(fuel) ? Math.min(1, Math.max(0, fuel)) : 0; o.oil = isNum(oil) ? Math.min(1, Math.max(0, (oil - 40) / 110)) : 0;
@@ -3462,7 +3470,7 @@ class HudApp {
         });
     }
     /**
-     * M Hybrid (shared/mhdash.js): which of its texts show ("showWhen": "mh:..."): power (a plug-in hybrid with the engine off:
+     * BMW M (ID7) (shared/m7dash.js): which of its texts show ("showWhen": "mh:..."): power (a plug-in hybrid with the engine off:
      * the right dial is BMW's power meter), revs (otherwise), car (a plug-in hybrid: the battery gauge), oil (not one: the oil
      * temperature in the battery's place), map / nomap (the Waze window open or shut).
      */
@@ -3670,9 +3678,8 @@ class HudApp {
      * really drawing: on a cluster-render with no render state (the colour can't be drawn) BMW keeps its own menu.
      */
     _menuWanted() {
-        // M Hybrid: BMW's right-hand menu, ours, on its right dial as on the owner's M dash (the owner, Dec 25 2026); M Sport:
-        // in its centre plate, in turn with Waze (the owner, Dec 26 2026)
-        if (this.activeName === 'mh' || this.activeName === 'ms' || this.activeName === 'trk') return !this.vehHeld && !this.guardHit && !this.waitPick;
+        // ID8: in its centre plate, in turn with Waze (the owner, Dec 26 2026); ID8 Track: in its left one
+        if (this.activeName === 'ms' || this.activeName === 'trk') return !this.vehHeld && !this.guardHit && !this.waitPick;
         const h = this._oemVal('oemTint'), ts = this.tint && this.tint.state;
         return this.activeName === 'off' && ((isNum(h) && h >= 0) || this._oemStyle() !== 'plain') && (ts === 'showing' || ts === 'waiting')
             && !this.vehHeld && !this.guardHit && !this.waitPick && !this.layouts.has('oemcolor');
@@ -3802,8 +3809,6 @@ class HudApp {
         if (this.bcCount >= 3) { this.bcCount = 0; this._guard('BC x3', () => this._bcHud()); return; }
         this.bcClickTimer = setTimeout(() => {
             const n = this.bcCount; this.bcCount = 0;
-            // M Hybrid: one press steps its right-hand menu (as BMW's own), two open or shut the Waze window
-            if (this.activeName === 'mh' && this.menu && this.menu.active()) { if (n === 1) this._guard('BC menu', () => this.menu.next()); else if (n === 2) this._guard('BC press', () => this._bcWaze()); return; }
             if (n === 1) this._guard('BC press', () => this._bcWaze());
             else this.log.info('BC button: pressed ' + n + ' times (one: the Waze window, three: Waze\'s map on the HUD)');
         }, BC_CLICK_MS);
@@ -3967,7 +3972,7 @@ class HudApp {
         if (!this.ctx.settings.item('nightDim') || this.setting('nightDim') !== 'auto' || !this.layoutTheme) return false;
         // M Hybrid and the OEM themes (BMW M (ID7), M Sport, ID8 Track): BMW's own whites, dimmed by the panel's backlight as BMW's
         // are (their layers aren't dimmed; the owner, Dec 26 2026: the speed and gear dark where BMW's are bright white)
-        if (this.activeName === 'mh' || this.activeName === 'm7' || this.activeName === 'ms' || this.activeName === 'trk') return false;
+        if (this.activeName === 'm7' || this.activeName === 'ms' || this.activeName === 'trk') return false;
         return sun.isNight(Date.now(), ...this._sunPlace());
     }
 
@@ -4329,6 +4334,26 @@ class HudApp {
         return [redFrom, redFrom - 700 / max];
     }
 
+    /**
+     * Where BMW's own redline is, for our redrawings of its clusters (u_cm.z, u_cm.w). The setting ("redline"); an M car (its VIN: WBS)
+     * left on the 7,000 every car starts with has BMW's 7,200 (the owner's X3 M, his photos: yellow from 6,700, red from 7,200).
+     * BMW's handbook for its M cars has both fields move up as the oil warms: lower when the car itself says it allows less now (DataPowerTrain2CRC
+     * rPMEngineMaximumAllowed, 50 rpm a step; not seen from a car yet, so only ever down, and never under 4,500).
+     */
+    _bmwRed() {
+        let red = this.setting('redline') || 7000;
+        if (red === 7000 && /^WBS/.test(String(global.ANIMOTION_VIN || ''))) red = 7200;
+        const a = this.rpmAllowed;
+        if (isNum(a) && a >= 4500 && a < red && (this._raw('rpm') || 0) > 300) red = a;
+        return Math.min(Math.max(red, 3000), 8000);
+    }
+    _rpmAllowed(v) {
+        const n = v && v.rPMEngineMaximumAllowed;
+        if (!isNum(n) || n >= 255 || n <= 0) return;
+        if (n * 50 !== this.rpmAllowed && (this.rpmSaid = (this.rpmSaid || 0) + 1) <= 40) this.log.info('redline: the car allows ' + n * 50 + ' rpm now (' + n + '), oil ' + this._raw('oil'));
+        this.rpmAllowed = n * 50;
+    }
+
     /** The scale label nearest the value now: 'speed' (SPEED_SCALE index) or 'rpm' (thousands); null without data. */
     _nearMark(kind) {
         if (kind === 'rpm') { const r = this._raw('rpm'); return isNum(r) ? Math.round(r / 1000) : null; }
@@ -4654,13 +4679,14 @@ class HudApp {
         const g = this.ghost;
         const can = this.target === 'panel' && !!REVEAL_SET[next] && this.setting('intro') !== false && !this.fxWelcome;
         if (this.spare && this.activeName && next !== this.activeName && this.spare.name !== next) this._spareDrop('');
-        // (too big beside the one still up, as M Hybrid is: the curtain, before the renderer refuses it: a refusal counted
+        // (too big beside the one still up, as M Hybrid was: the curtain, before the renderer refuses it: a refusal counted
         // against the change being waited for, and put ID8 and Track under the curtain until the next start)
         const nart = g && !g.t0 && can && next !== g.name ? BS.artSize(hudData, REVEAL_SET[next]) : null;
         const need2 = g ? g.held + (nart ? nart.w * nart.h * 2 : 0) + 1.5 * 1048576 : 0;
         if (g && !g.t0 && can && need2 < (this.revealCap || REVEAL_BYTES) && !(this.revealNo && this.revealNo.has(this._pair(g.name, next)))) {
             g.need = need2;
             this.log.info('change: ' + next + ' instead'); g.since = Date.now(); g.done = 0; g.waited = false; g.quick = next === g.name;
+            g.cover = !!this.mst && this.mst.shut();
             if (g.quick) this._assetsBack(g.assets);          // back to the one still up: its own pictures
             else g.assets.forEach((a) => { if (a.m.get(a.k) === a.v) a.m.delete(a.k); });          // and away from it again: they stay its own
             return 'kept';
@@ -4691,7 +4717,8 @@ class HudApp {
         this.ghost = { name: this.activeName, theme: this.theme, widgets: this.widgets, refs, counts, assets: old, since: Date.now(), t0: 0, asked: 0, askAt: 0, done: 0, waited: false, quick: !!spare, need, held: own, box: this._revealBoxes() };
         this._holdOthers();
         global.ANIMOTION_OPENING = Date.now() + REVEAL_WAIT_MS + REVEAL_MS + 200;       // (the centre screen's page waits: page.js)
-        if (this.mst) this.mst.up();
+        clearInterval(this.coverT); this.cover = null;             // (picked again while the doors opened: they shut from there)
+        this.ghost.cover = !!this.mst && this.mst.shut();
         this.widgets = new Map();
         this.mapWinF = 0;
         clearInterval(this.revealT);
@@ -4767,7 +4794,7 @@ class HudApp {
             else if (sky && sky.state === 'shown' && (g.waited || g.quick)) g.done = now;
             if (!g.done && now - g.askAt > 150 && g.asked < 3) { g.askAt = now; g.asked++; (this.clients[1] && this.clients[1].ready ? this.clients[1] : this.client).status(); }
         }
-        if (this.mst && this.mst.rising(now)) return false;       // the stripes run up first
+        if (g.cover && !this.mst.covered(now)) return false;      // the doors shut first
         if (g.done) return up || now - g.done > 300;
         // a renderer whose status doesn't list the pictures: by the upload limit seen on the car (3.5 MB/s at the least)
         return !g.told && !g.waited && wait > 1700 && this.client.backlog() === 0;
@@ -4780,10 +4807,27 @@ class HudApp {
         const run = (x, last) => { if (x.rv && x.c && x.ref) x.rvA = this.rvStep ? 0 : x.c.animate(x.ref, { property: 'uniform', name: 'u_rv', keys: keys(last), interp: 'linear' }); };
         g.widgets.forEach((x) => run(x, true));
         this.widgets.forEach((x) => run(x, false));
-        if (this.mst) this.mst.open(keys(true).map((k) => [k[0], k[2]]));
     }
     /** The change is opening now: nothing else of ours is drawn meanwhile (0.6 s; the centre screen's page not since the pick, page.js). */
-    _opening() { return !!this.ghost && this.ghost.t0 > 0; }
+    _opening() { return (!!this.ghost && this.ghost.t0 > 0) || (!!this.cover && this.cover.t0 > 0) || this.asideHid === true; }
+    /** Under the doors the next cluster is up: they open once its page is painted and Waze's map is in it (or it has been long enough). */
+    _coverOpen(g) {
+        clearInterval(this.coverT);
+        const c = this.cover = { at: Date.now(), t0: 0, since: g.since, from: g.name, gap: g.gap || 0 };
+        global.ANIMOTION_OPENING = c.at + COVER_MOST_MS + ST_OPEN_MS + 200;
+        this.coverT = setInterval(() => this._guard('change', () => this._coverStep()), 16);
+    }
+    _coverStep() {
+        const c = this.cover, now = Date.now(), up = now - c.at;
+        if (c.t0 || up < COVER_LEAST_MS) return;
+        const map = this.mapQuick > 0 && this._mapGoal(), page = !!this.menu && this.menu.veiled === true && this.menu.active();
+        if ((map || page) && up < COVER_MOST_MS) { this._mapStep(); return; }
+        c.t0 = now;
+        clearInterval(this.coverT);
+        global.ANIMOTION_OPENING = now + ST_OPEN_MS + 100;
+        this.log.info('change: ' + c.from + ' to ' + this.activeName + ' opens after ' + (now - c.since) + ' ms, covered' + (map ? ', the map not there yet' : '') + (c.gap > 60 ? ' (held up ' + c.gap + ' ms at a time)' : ''));
+        this.mst.open(() => { if (this.cover === c) this.cover = null; });
+    }
     _revealStep() {
         const g = this.ghost, now = Date.now();
         if (!g) { clearInterval(this.revealT); this.revealT = null; return; }
@@ -4791,15 +4835,19 @@ class HudApp {
         g.at = now;
         if (!this.client.ready) return;
         if (!g.t0) {
-            if (this.mst) this.mst.step(now, 0);
             if (!this._revealReady(now)) return;
             this.widgets.forEach((x) => this._guard('widget ' + x.w.id, () => this._update(x, now, false)));       // its values as they are now
+            if (g.cover) {          // under the doors: the next one up, the last one gone, its map and page to their places, then open
+                this._revealBoxes().forEach((l) => l.c.set(l.ref, { opacity: 1 }));
+                this._revealEnd();
+                this._coverOpen(g);
+                return;
+            }
             g.t0 = now; g.fresh = this._revealBoxes();
             this._revealRun();
             this.log.info('change: ' + g.name + ' to ' + this.activeName + ' opens after ' + (now - g.since) + ' ms' + (g.gap > 60 ? ' (held up ' + g.gap + ' ms at a time)' : ''));
         }
         const f = Math.min(1, (now - g.t0) / REVEAL_MS), h = revealAt(f), half = revealHalf(h);
-        if (this.mst) this.mst.step(now, h);
         if (this.rvStep) {
             const v = Math.round((1 - h) * 1000) / 1000;
             this.widgets.forEach((x) => { if (x.rv && x.ref) x.c.uniform(x.ref, 'u_rv', [v, 0, 0, 0], { type: 'vec4' }); });
@@ -4820,7 +4868,7 @@ class HudApp {
         this.ghost = null;
         clearInterval(this.revealT); this.revealT = null;
         global.ANIMOTION_OPENING = 0;
-        if (this.mst) this.mst.off();
+        if (this.mst && (why || !g.cover)) this.mst.off();
         // all shown, said plainly, then the opening ended (the client would run it again after a reconnect)
         this.widgets.forEach((x) => {
             if (!x.rv || !x.ref) return;
@@ -4840,6 +4888,43 @@ class HudApp {
         if (this.mapLayout && !why) this._guard('map after the change', () => this._wazeWant());
         if (this.menu && !why) this._guard('menu after the change', () => this.menu.tick());
     }
+    /**
+     * One of BMW's clusters of ours makes room for BMW's own station and media lists (oem_aside.js: the steering wheel's scroll wheel,
+     * on a car that shows them on the cluster): the doors shut, every layer hides (kept made: nothing is sent again), BMW's own dash
+     * shows with its list; the same the other way once the list has closed. Nothing of ours is drawn meanwhile (_opening).
+     */
+    _asideCluster(on) {
+        if (on === (this.asideTo === undefined ? this.asideHid === true : this.asideTo)) return;
+        clearInterval(this.asideT);
+        this.asideTo = on;
+        const swap = () => {
+            clearInterval(this.asideT);
+            this.asideTo = undefined;
+            if (on) {
+                this.asideRefs = this._layerRefs().filter((r) => { const l = r.c && r.c.layers.get(r.ref); return l && l.opts.visible !== false && l.opts.visible !== 0; });
+                this.asideHid = true;
+                this.asideRefs.forEach((r) => r.c.set(r.ref, { visible: false }));
+                if (this.mst) this.mst.off();
+                return;
+            }
+            (this.asideRefs || []).forEach((r) => { if (r.c && r.c.layers.has(r.ref)) r.c.set(r.ref, { visible: true }); });
+            this.asideRefs = null; this.asideHid = false;
+            const now = Date.now();
+            this.widgets.forEach((x) => this._guard('widget ' + x.w.id, () => this._update(x, now, true)));
+            if (doors) this.asideT = setTimeout(() => { this.mst.open(); }, 200);
+        };
+        const doors = this.setting('intro') !== false && !!this.mst && this.mst.shut();
+        if (!doors) { swap(); return; }
+        const since = Date.now();
+        this.asideT = setInterval(() => this._guard('aside', () => { if (this.mst.covered(Date.now()) || Date.now() - since > 1200) swap(); }), 16);
+    }
+    /** Another cluster while BMW's list is up: this one is built anew, nothing to put back. */
+    _asideOver() {
+        if (!this.asideHid && this.asideTo === undefined) return;
+        clearInterval(this.asideT); this.asideTo = undefined; this.asideHid = false; this.asideRefs = null;
+        if (this.oemAside) this.oemAside.stop();
+        if (this.mst) this.mst.off();
+    }
     _pair(a, b) { return [String(a), String(b)].sort().join('/'); }
     /** The renderer has no room for both pictures: a change that needs as much goes under the curtain from here on, smaller
      *  ones still open from the middle (1.9.162: one refusal, ID8 to M Hybrid, had put them all under it until the next start). */
@@ -4858,7 +4943,7 @@ class HudApp {
         try {
             g.widgets.forEach((x) => {
                 if (x.w.type === 'mssky' || x.w.type === 'trksky') this._wlTick(x);
-                else if (x.w.type === 'm7sky' || x.w.type === 'mhsky') this._mhTick(x);
+                else if (x.w.type === 'm7sky') this._mhTick(x);
                 else if (x.w.type === 'gtext') this._update(x, now, false);
             });
         } finally { this.theme = t; }
@@ -4870,6 +4955,7 @@ class HudApp {
         // and the new one's are made under the curtain, then it opens in the new theme's style (the owner, Dec 9 2026:
         // smoother than watching the cluster load). Covered before the old layers are dropped.
         const next = this._layoutName();
+        this._asideOver();
         const reveal = this._revealBegin(next);
         if (!reveal && this.fx && this.target === 'panel' && this.activeName && next !== this.activeName && next !== 'off' && next !== 'screentest' && this.setting('intro') !== false) {
             this.fxWelcome = true;
@@ -4968,7 +5054,6 @@ class HudApp {
             if (layout.widgets.some((w) => w.type === 'fosky')) keep['fo-sky'] = true;
             if (layout.widgets.some((w) => w.type === 'mssky')) keep['ms-sky'] = true;
             if (layout.widgets.some((w) => w.type === 'trksky')) keep['trk-sky'] = true;
-            if (layout.widgets.some((w) => w.type === 'mhsky')) keep['mh-sky'] = true;
             if (layout.widgets.some((w) => w.type === 'm7sky')) keep['m7-sky'] = true;
             Array.from(this.bsTex.keys()).forEach((k) => {
                 const ref = this.bsTex.get(k), name = k.slice(k.indexOf(':') + 1);
@@ -5588,7 +5673,7 @@ class HudApp {
             if (SWEEP_SKY[w.type]) { c.uniform(ref, 'u_nv', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_g5', [this._g5Plus() ? 1 : 0, -10000, 0, 0], { type: 'vec4' }); x.nv = null; x.g5 = null; }
             if (WL_TYPES[w.type]) { ['u_nv', 'u_hy', 'u_hz', 'u_ha'].forEach((k) => c.uniform(ref, k, [0, 0, 0, 0], { type: 'vec4' })); x.wl = null; }
             if (w.type === 'mssky' || w.type === 'trksky') { c.uniform(ref, 'u_tc', [0, 0, 0, 0], { type: 'vec4' }); x.tc = null; }
-            if (w.type === 'mhsky' || w.type === 'm7sky') { ['u_ns', 'u_nr', 'u_nf', 'u_nb', 'u_mh', 'u_mg'].forEach((k) => c.uniform(ref, k, [0, 0, 0, 0], { type: 'vec4' })); ['u_ta', 'u_tb', 'u_tc'].forEach((k) => c.uniform(ref, k, [1, 1, 1, 0], { type: 'vec4' })); x.mh = null; }
+            if (w.type === 'm7sky') { ['u_ns', 'u_nr', 'u_nf', 'u_nb', 'u_mh', 'u_mg'].forEach((k) => c.uniform(ref, k, [0, 0, 0, 0], { type: 'vec4' })); ['u_ta', 'u_tb', 'u_tc'].forEach((k) => c.uniform(ref, k, [1, 1, 1, 0], { type: 'vec4' })); x.mh = null; }
             if (w.type === 'ntsky') { c.uniform(ref, 'u_nv', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_ns', [0, this.gtextOff ? 0 : 1, this.ntTS || 0, this.ntTG || 0], { type: 'vec4' }); c.uniform(ref, 'u_nw', [-1, 0, 0, 0], { type: 'vec4' }); x.nv = null; x.ns = null; x.nw = -1; }
             x.last = null; x.cb = null;
             // the clock: the Mario ghosts' (a value shared per connection, else a uniform), 60 times a second as Beerus Space's
@@ -6819,7 +6904,7 @@ class HudApp {
                 const tc = this._oemClColours(), tk = tc.join('|');
                 if (force || tk !== x.tc) { x.tc = tk; x.c.uniform(x.ref, 'u_tc', tc, { type: 'vec4' }); }
             }
-            if (w.type === 'mssky' || w.type === 'trksky') m[2] = Math.round(Math.min(Math.max(this.setting('redline') || 7000, 3000), 8000) / 8) / 1000;
+            if (w.type === 'mssky' || w.type === 'trksky') { m[2] = Math.round(this._bmwRed() / 8) / 1000; m[3] = m[2]; }
             // ID8 Track: its left side, 0 the speedo .. 1 the plate (a page or Waze in it), swept over 0.45 s either way
             if (w.type === 'trksky') {
                 // (kept on the app, not the layer: Waze's window opening builds the layer again, and that mustn't skip the sweep)
@@ -6830,7 +6915,7 @@ class HudApp {
                 m[1] = Math.round(this.trkSt * 1000) / 1000;
                 if (this.menu && (was < 0.98) !== (this.trkSt < 0.98)) this.menu.tick();      // the page shows once the plate is open
             }
-            if (w.type === 'mhsky' || w.type === 'm7sky') this._mhTick(x, force);
+            if (w.type === 'm7sky') this._mhTick(x, force);
             // Night Tree: its four gauge lanterns' values (speed, revs, fuel, oil; 0..1), eased as the sky's (bands light smoothly)
             if (w.type === 'ntsky' || SWEEP_SKY[w.type]) {
                 const fuel = this._raw('fuel'), oil = this._raw('oil');

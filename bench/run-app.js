@@ -141,6 +141,8 @@ function press(key, value) {
 const SCALE = { rpm: [0.25, 0], speed: [0.015625, 0], accel: [0.002, -65], temp: [1, -48], torque: [0.5, -1023.5], boost: [0.01, 0] };
 const raw = (k, v) => Math.round((v - SCALE[k][1]) / SCALE[k][0]);
 let mode = 'demo', manual = {}, drive = null;
+// BENCH_VIN: a car's VIN as the licence reads it (an M car's redline, hud.js _bmwRed)
+if (process.env.BENCH_VIN) setTimeout(() => Object.defineProperty(global, 'ANIMOTION_VIN', { configurable: true, value: process.env.BENCH_VIN }), 0);
 // the drive mode buttons, sent once a second as the car does on change (wire numbers: 1 Sport, 4 Comfort, 7 Eco Pro)
 setInterval(() => { if (drive !== null) hu.feed('de.bmw.infotainment.drivingexcitement.FES', 'statusFESVehicleDynamicSwitchHMI', { actualValueModeDrivingExperience: drive }); }, 1000);
 setInterval(() => {
@@ -152,6 +154,7 @@ setInterval(() => {
     hu.feed('de.bmw.infotainment.vehicle.CDS2', 'statusLongitudinalAccelerationMassCenter', { longitudinalAccelerationCentreOfGravity: raw('accel', num('gLong', 0) * 9.80665) });
     hu.feed('de.bmw.infotainment.vehicle.CDS2', 'statusLateralAccelerationMassCenter', { lateralAccelerationCentreOfGravity: raw('accel', num('gLat', 0) * 9.80665) });
     hu.feed('de.bmw.infotainment.vehicle.CDS', 'statusEngineTemperature', { temperatureEngineDrive: raw('temp', num('coolant', 90)), temperatureEngineOilDrive: raw('temp', num('oil', 100)) });
+    if (typeof v.rpmMax === 'number') hu.feed('de.bmw.infrastructure.VehicleInformation', 'DataPowerTrain2CRC', { rPMEngineMaximumAllowed: Math.round(v.rpmMax / 50) });
     hu.feed('de.bmw.infrastructure.VehicleInformation', 'statusGearboxDrive', { statusActualGearDrive: g > 0 ? 'G' + g : 'N_OR_P', statusActualStageDrive: g > 0 ? 'D' : 'P' });
     hu.feed('de.bmw.infotainment.drivingexcitement.FES', 'statusActualValueTorque2', { actualValueTorqueCrankshaft: raw('torque', num('torque', 0)) });
     // the sport display's power and torque in %, only when the POST carries `sportPct` (255: the car sends the event, empty)

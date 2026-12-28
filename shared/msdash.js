@@ -50,7 +50,7 @@ const SKY_FS = [
     // the picture (Y full size, Cb Cr at half)
     // the fuel's 0 a little up and left while BMW's speed limit sign shows (hud.js bmwShader, u_bw.y): it stands where the 0's corner is
     '    vec2 q0 = p; bool gone = false;',
-    '    if (u_bw.y > 0.5 && p.x > 488.0 && p.x < 527.0 && p.y > 567.0 && p.y < 599.0) { if (p.x < 512.5 && p.y < 590.0) q0 += vec2(14.0, 8.0); else gone = p.x > 501.5 && p.y > 574.0; }',
+    '    if (u_bw.y > 0.5 && p.x > 488.0 && p.x < 527.0 && p.y > 563.0 && p.y < 599.0) { if (p.x < 512.5 && p.y < 587.0) q0 += vec2(14.0, 11.5); else gone = p.x > 501.5 && p.y > 574.0; }',
     '    vec2 h = clamp(q0 * 0.5, vec2(0.5, 50.5), vec2(959.5, 329.5));',
     '    float Y = p.y < 100.0 || gone ? 0.0 : tx(vec2(q0.x, clamp(q0.y - 100.0, 0.5, 559.5))), cb = tx(vec2(h.x, 510.0 + h.y)) - 0.502, cr = tx(vec2(960.0 + h.x, 510.0 + h.y)) - 0.502;',
     '    float ck = smoothstep(0.015, 0.09, Y); cb *= ck; cr *= ck;',  // (near-black kept neutral: the half-size colour doesn't tint the black beside a coloured edge)
@@ -66,7 +66,7 @@ const SKY_FS = [
     '        float u = (' + TICK_Y.slice(1).map((y, i) => 'clamp((' + f(TICK_Y[i]) + ' - p.y) / ' + f(TICK_Y[i] - y) + ', 0.0, 1.0)').join(' + ') + ') / 8.0, right = step(960.0, p.x);',
     '        float val = mix(u_nv.x, mix(rv, pw, ev), right), org = right * ev * ' + f(READY) + ';',
     '        float lo = min(org, val), hi = max(org, val);',
-    '        float lit = smoothstep(lo - 0.004, lo + 0.002, u) * smoothstep(hi + 0.004, hi - 0.002, u) * step(0.003, hi - lo + 0.003 * (1.0 - ev));',
+    '        float lit = smoothstep(lo - 0.004, lo + 0.002, u) * smoothstep(hi + 0.004, hi - 0.002, u) * step(0.002, hi - lo);',
     '        vec3 lc = mix(BLUE, mix(RED, mix(vec3(0.20, 0.62, 1.0), vec3(0.25, 0.95, 1.0), step(u, ' + f(READY) + ')), ev), right);',   // the power meter: driving blue, charging cyan
     '        lc = mix(lc, vec3(1.0, 0.16, 0.12), right * (1.0 - ev) * step(red, u));',
     // the picture's own smooth edge, against the unlit band's brightness at this height (it darkens towards the foot, where one
@@ -76,19 +76,18 @@ const SKY_FS = [
     '        float edge = exp(-abs(u - val) * 160.0) * step(0.004, abs(val - org) + (1.0 - ev));',
     '        col += mix(lc, vec3(1.0), 0.6) * edge * 0.75 * step(0.003, val + ev) * cov;',
     '    }',
-    // BMW's two yellow shift marks and its red strip above them, in the channel inside the rev rail, at the car's own redline
-    // (placed as in BMW's picture for its 7,200 rpm redline, by the ticks: 137 px down at 8, 56.7 px a thousand); the ticks
-    // stay clear of them; the yellow flashes past the red mark with the engine running
-    '    if (p.x > 1590.0 && p.x < 1740.0 && p.y > 138.0 && p.y < 320.0) {',
+    // BMW's redline, in the channel inside the rev rail: yellow for 630 rpm up to the red mark (the tick between cuts it in two),
+    // then the rail's own red to the 8; the ticks stay clear of both (measured on BMW's own picture: yellow 6.72 to 7.35, red from
+    // there, for its 7,200 rpm; 137 px down at 8, 56.7 px a thousand). u_cm.z the mark (hud.js _bmwRed: lower on cold oil, as
+    // BMW's); the yellow flashes past it with the engine running
+    '    if (p.x > 1590.0 && p.x < 1790.0 && p.y > 138.0 && p.y < 320.0) {',
     '        float R8 = u_cm.z * 8.0, rvy = 8.0 - (p.y - 137.0) / 56.7, ax = p.x - ' + RAIL_X('p.y') + ';',
     '        float chan = smoothstep(-11.9, -10.9, ax) * smoothstep(-1.6, -2.6, ax) * step(0.5, R8);',
-    '        float e = 0.5 / 56.7, m1 = smoothstep(R8 - 0.13 - e, R8 - 0.13 + e, rvy) * smoothstep(R8 + 0.15 + e, R8 + 0.15 - e, rvy);',
-    '        float m2 = smoothstep(R8 - 0.41 - e, R8 - 0.41 + e, rvy) * smoothstep(R8 - 0.21 + e, R8 - 0.21 - e, rvy);',
-    '        float strip = smoothstep(R8 + 0.15 - e, R8 + 0.15 + e, rvy) * smoothstep(7.93 + e, 7.93 - e, rvy);',
-    '        float free = smoothstep(3.2, 4.2, abs(fract(rvy + 0.5) - 0.5) * 56.7);',
+    '        float e = 0.5 / 56.7, top = smoothstep(R8 + 0.15 - e, R8 + 0.15 + e, rvy);',
+    '        float free = smoothstep(3.2, 4.2, abs(fract(rvy + 0.5) - 0.5) * 56.7) * smoothstep(7.93 + e, 7.93 - e, rvy) * smoothstep(R8 - 0.48 - e, R8 - 0.48 + e, rvy);',
     '        float past = step(red, rv) * step(0.5, fract(t * 7.0)) * (1.0 - ev);',
-    '        col = mix(col, vec3(1.0, 0.13, 0.30), strip * chan * free * (1.0 - ev));',
-    '        col = mix(col, mix(vec3(1.0, 0.95, 0.25), vec3(1.0, 1.0, 0.75), past), (m1 + m2) * chan * free * (1.0 - ev));',
+    '        vec3 rs = vec3(1.0, 0.185 - 0.0009 * (p.y - 103.0), 0.36 - 0.0003 * (p.y - 103.0));',
+    '        col = mix(col, mix(mix(vec3(1.0, 1.0, 0.314), vec3(1.0, 1.0, 0.75), past), rs, top), chan * free * (1.0 - ev));',
     '    }',
     // the fuel bar (left) and the oil bar (right; a plug-in hybrid: the battery), lit from the foot (y 596) to the top (418)
     '    if (p.y > 416.0 && p.y < 598.0) {',
@@ -109,11 +108,11 @@ const SKY_FS = [
     '    float met = u_ha.y;',
     '    if (p.x < 420.0 && p.y > 60.0) {',
     '        float n = mix(' + strip('left', 288) + ' + ' + box(308, 60, 80, 40, 1080, 920) + ', ' + strip('left', 0) + ' + ' + box(308, 60, 80, 40, 1000, 920) + ', met);',
-    '        col = mix(col, mix(vec3(0.46, 0.80, 0.96), vec3(0.62, 0.64, 0.66), step(p.y, 100.0)), n);',
+    '        col = mix(col, mix(vec3(0.435, 0.796, 0.957) * (1.0 - 0.0013 * max(p.y - 365.0, 0.0)), vec3(0.62, 0.64, 0.66), step(p.y, 100.0)), n);',
     '    }',
-    '    if (p.x > 1440.0 && p.y > 60.0) {',
-    '        float nr = ' + strip('right', 576) + ' + ' + box(1444, 60, 150, 40, 1000, 840) + ', np = ' + strip('right', 788) + ' + ' + box(1444, 60, 150, 40, 1000, 880) + ';',
-    '        vec3 rc = mix(vec3(0.99, 0.77, 0.78), vec3(0.78, 0.59, 0.60), clamp((p.y - 127.0) / 455.0, 0.0, 1.0));',   // BMW's: every number pink, dimmer towards the foot
+    '    if (p.x > 1439.0 && p.y > 60.0) {',
+    '        float nr = ' + strip('right', 576) + ' + ' + box(1440, 60, 160, 40, 1000, 840) + ', np = ' + strip('right', 788) + ' + ' + box(1444, 60, 150, 40, 1000, 880) + ';',
+    '        vec3 rc = p.y < 100.0 ? vec3(0.953, 0.498, 0.498) : vec3(1.0, 0.796, 0.796) * (1.0 - 0.0014 * max(p.y - 370.0, 0.0));',   // BMW's: the unit salmon, every number pink, dimmer towards the foot
     '        col = mix(col, rc, nr * (1.0 - ev));',
     '        col = mix(col, mix(vec3(0.62, 0.84, 1.0), vec3(0.92, 0.94, 0.96), step(p.y, 520.0) * step(460.0, p.y)), np * ev);',
     '    }',

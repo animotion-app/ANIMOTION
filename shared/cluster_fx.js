@@ -44,9 +44,9 @@ const LOOKS = {
     gbs: { style: 'boot', color: [0.84, 0.59, 1.0], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.5, 0.3, 0.7], mapSide: 1 } },
     gbk: { style: 'boot', color: [1.0, 0.83, 0.2], weather: { rect: [1212, 180, 250, 350], z: 7, pixel: 5, color: [0.55, 0.45, 0.12], mapSide: 1 } },
 };
-// BMW's own clusters (the OEM section, and M Hybrid): the owner, Dec 27 2026: "can we change the start up animation to the m
+// BMW's own clusters (the OEM section): the owner, Dec 27 2026: "can we change the start up animation to the m
 // stripes and then they move away and the cluster appears right now its a small hole which then opens the screen"
-['ms', 'trk', 'm7', 'mh'].forEach((k) => { LOOKS[k] = { style: 'stripes', color: [0.06, 0.53, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1 } }; });
+['ms', 'trk', 'm7'].forEach((k) => { LOOKS[k] = { style: 'stripes', color: [0.06, 0.53, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1 } }; });
 const DEFAULT_LOOK = { style: 'iris', color: [0.55, 0.75, 1.0], weather: { rect: [0, 0, 1920, 660], z: 1 } };
 
 const HEAD = `precision highp float;
