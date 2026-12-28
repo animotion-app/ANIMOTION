@@ -74,7 +74,7 @@ Module._load = function (req) {
                 if (has.indexOf(p) < 0) return [0x7F, 1, 0x12];
                 const rpm = (hud && hud.car && hud.car.data().rpm) || 800;
                 const out = { 0x2F: [120], 0x5E: w(gps * 3600 / 745 * 20), 0x9D: w(gps * 50).concat(w(gps * 50)), 0x10: w(air * 100), 0x66: [1].concat(w(air * 32), [0, 0]), 0x34: w(cut ? 65535 : 32768).concat([128, 0]),
-                    0x24: w(cut ? 65535 : 32768).concat([0, 0]), 0x44: w(32768), 0x51: [1], 0x63: w(980), 0x8E: [125 + 6], 0x62: [Math.round(125 + 6 + Math.min(61.3, cut ? 0 : (rpm > 5000 ? 61.3 : lph() * 1.5)))], 0x43: w(air / (1.184 * 2.993 * rpm / 120) * 255) }[p];
+                    0x24: w(cut ? 65535 : 32768).concat([0, 0]), 0x44: w(32768), 0x51: [+(process.env.BENCH_FUEL || 1)], 0x63: w(980), 0x8E: [125 + 6], 0x62: [Math.round(125 + 6 + Math.min(61.3, cut ? 0 : (rpm > 5000 ? 61.3 : lph() * 1.5)))], 0x43: w(air / (1.184 * 2.993 * rpm / 120) * 255) }[p];
                 return [0x41, p].concat(out || [0, 0]);
             }
         }
@@ -174,6 +174,7 @@ setInterval(() => {
         hu.feed(CH, 'counterDistance', ten(t.since)); hu.feed(CH, 'unitDistance', mi ? 'MLS' : 'KM');
     }
     // a plug-in hybrid, only when the POST carries them: `eRange` (the car's unit), `ePower` / `eCharge` (0..100), `eSoc` (%, 255 none)
+    if (Array.isArray(v.ccList)) hu.feed('de.bmw.infotainment.KombiIF', 'statusMenuCCMessage', { numberCheckControlMessage1: v.ccList[0] || 65534, numberCheckControlMessage2: v.ccList[1] || 65534, numberCheckControlMessage3: v.ccList[2] || 65534 });
     if (typeof v.cc === 'number') hu.feed('de.bmw.infotainment.KombiIF', 'statusActiveCCMessage', { numberDisplayControlCheckControlMessage: v.cc, displayControlCheckControlMessage: 0, numberFrameDisplayControlCheckControlMessage: 0, frameDisplayControlCheckControlMessage: 0, utilityDataDisplayControlCheckControlMessage: 0 });
     if (typeof v.eRange === 'number') hu.feed('de.bmw.infotainment.KombiIF', 'displayRangeElectricVehicle', { displayRangeElectricVehicle: v.eRange, displayRangeMaximum: 60 });
     const E2 = 'de.bmw.infotainment.drivingexcitement.Efficiencytainment2';
@@ -184,7 +185,9 @@ setInterval(() => {
     if (manual.condition !== undefined && manual.condition !== null) hu.feed('de.bmw.infrastructure.VehicleCondition', 'VehicleCondition', { statusConditionVehicle: manual.condition });
     hu.feed('de.bmw.infrastructure.EnvironmentalInformation', 'ExteriorTemperature', { temperatureExterior: Math.round((num('ambient', 22) + 40) / 0.5) });
     // the car's display units (bar, C), so the tyre values below read as 0.1 bar and C + 40; the shifter programme from `program` (S / M)
-    hu.feed('de.bmw.infotainment.vehicle.Vehicle', 'statusNewCurrentUnitsStatusExt', { unitOfMeasurementAirPressure: 1, unitOfMeasurementTemperature: 1, unitOfMeasurementSpeedometerDigital: manual.miles ? 2 : 1 });
+    hu.feed('de.bmw.infotainment.vehicle.Vehicle', 'statusNewCurrentUnitsStatusExt', { unitOfMeasurementAirPressure: 1, unitOfMeasurementTemperature: manual.fahrenheit ? 2 : 1, unitOfMeasurementSpeedometerDigital: manual.miles ? 2 : 1 });
+    // the car's own word on its engine (carkind.js), only when the POST carries `typeEngine` (4 petrol, 6 diesel, 9 hybrid)
+    if (manual.typeEngine !== undefined) hu.feed('de.bmw.infotainment.vehicle.Vehicle2', 'statusVehiclePartType', { typeBody: 33, quantityCylinder: 6, quantityGear: 8, typeEngine: manual.typeEngine });
     // an M car's M Setup engine mode (issue #8), only when the POST carries `mEngine` (1 / 'KOMFORT', 2 / 'SPORT', 3 / 'SPORT_PLUS')
     if (manual.mEngine !== undefined && manual.mEngine !== null) hu.feed('de.bmw.infotainment.misc.MDrive', 'controlDisplayMSystems', { controlDisplayEngineMode: manual.mEngine });
     hu.feed('de.bmw.infotainment.misc.MDrive', 'dataDisplayGearbox', { displayProgramGearbox: manual.program === 'S' ? 'S_MINUS_PROGRAMM' : manual.program === 'M' ? 'M_MINUS_PROGRAMM' : 'D_PROGRAMM' });

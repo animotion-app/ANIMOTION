@@ -60,6 +60,9 @@ const visible = require('../shared/visible');
 // what each effect shader asks of the KOMBI's GPU against shaders that ran or failed on cars (tools/shader_budget.js)
 const shaderBudget = require('../tools/shader_budget');
 // BENCH_CAR: a weaker or older iDrive 7 (see the header): k ms of drawing per 1000 loop load a frame
+// BMW's cluster plays an animation on its own clock against the head unit's start: on the owner's car the two are about half a second
+// apart, so a short one is over before it is drawn (his video, Dec 28 2026). BENCH_SKEW_MS=0: clocks alike
+const SKEW_MS = process.env.BENCH_SKEW_MS === undefined ? 450 : Number(process.env.BENCH_SKEW_MS) || 0;
 const CARS = {
     strong: { k: 0 },
     older: { k: 2.5 },
@@ -608,7 +611,7 @@ const renderServer = net.createServer((sock) => {
                 if (m.property !== 'uniform' || l.kind !== 'effect') return;
                 const keys = String(m.keys).trim().split(/\s+/).map((k) => { const [t, v] = k.split(':'); return [Number(t)].concat(String(v).split(',').map(Number)); });
                 if (!keys.length || keys.some((k) => k.some((x) => !isFinite(x)))) return refuse('animate', m.ref, 'bad keys');
-                (l.anims = l.anims || {})[m.anim] = { name: m.name, keys, loop: !!m.loop, at: Date.now() };
+                (l.anims = l.anims || {})[m.anim] = { name: m.name, keys, loop: !!m.loop, at: Date.now() - (m.loop ? 0 : SKEW_MS) };
                 sceneChanged();
                 return;
             }

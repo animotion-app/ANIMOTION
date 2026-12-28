@@ -25,6 +25,18 @@ const MAP_RECT = [568, 146, 786, 416];                    // the plate's bounds
 const MAP_ARROW = [889, 448];
 const RAIL_X = (y) => '(1639.1 + 0.533 * (' + y + ' - 140.0))';      // the rev rail's inside edge (bake_ms_art.py RAIL_I)
 const SPEEDS = { us: [0, 20, 40, 60, 80, 100, 120, 160, 200], metric: [0, 30, 60, 90, 120, 150, 210, 270, 330] };
+// Every car its own scales (hud.js kind, shared/carkind.js; tools/bake_ms_art.py KINDS says where BMW's are read from): the picture,
+// the speeds, the top of the revs, the heights of the speed's and the revs' numbers from 0, the redline's scale (the number `at` y,
+// px a thousand, where its red ends) and whether BMW has its yellow marks (its M cars only)
+const SPEEDS2 = { us: [0, 20, 40, 60, 80, 100, 120, 160], metric: [0, 30, 60, 90, 120, 150, 200, 260] };
+const SY2 = [592, 528.5, 454.7, 380.8, 307, 239, 171, 103];
+const KINDS = {
+    m: { art: 'ms-sky', SPEEDS, top: 8, red: { at: [8, 137], px: 56.7, end: 7.93, yellow: true } },
+    p: { art: 'ms-skyp', SPEEDS: SPEEDS2, top: 7.5, sy: SY2, ry: [592, 528.5, 454.7, 380.8, 307, 250.3, 193.6, 137, 108.65], red: { at: [7, 137], px: 56.7, end: 7.46 } },
+    d: { art: 'ms-skyd', SPEEDS: SPEEDS2, top: 6, sy: SY2, ry: [592, 506.3, 406.7, 307, 239, 171, 103], red: { at: [6, 103], px: 68, end: 5.92 } },
+};
+// what only some cars show (bake_ms_art.py EXTRA): panel x, y, w, h; in the file x, y
+const EXTRA = { kmhTop: [176, 76, 108, 40, 1000, 960], mphTop: [176, 76, 108, 40, 1000, 1000], revTop: [1640, 72, 60, 46, 1000, 1040], degF: [1345, 410, 175, 200, 1590, 840] };
 // the file's own layout (tools/bake_ms_art.py PK): the picture from y 100 (rows 0..559), its colours at half size (560..839), the
 // texts: numbers in strips that lean along with the rails, cut in two at y 365; the unit words; the small gauges' labels; the
 // band's map (the right one; the left its mirror)
@@ -36,7 +48,18 @@ const strip = (side, ax) => { const L = LEAN[side]; return 'strip(p, floor(' + f
 /** GLSL: a plain box's alpha at p: panel x, y, w, h; atlas x, y */
 const box = (x, y, w, h, ax, ay) => '(p.x > ' + f(x) + ' && p.x < ' + f(x + w) + ' && p.y > ' + f(y) + ' && p.y < ' + f(y + h) + ' ? tx(p - vec2(' + f(x - ax) + ', ' + f(y - ay) + ')) : 0.0)';
 
-const SKY_FS = [
+/** GLSL: 0..1 along a scale at p.y; Y each number's height from 0, the last step's own share of a number's (0.5 past the 7) */
+const along = (Y, top) => '((' + Y.slice(1).map((y, i) => 'clamp((' + f(Y[i]) + ' - p.y) / ' + f(Y[i] - y) + ', 0.0, 1.0)' + (i + 1 > top ? ' * ' + f(top - i) : '')).join(' + ') + ') / ' + f(top) + ')';
+/** where height y is along a scale, 0..1 */
+const fracAt = (Y, top, y) => Y.slice(1).reduce((n, q, i) => n + Math.min(1, Math.max(0, (Y[i] - y) / (Y[i] - q))) * Math.min(1, top - i), 0) / top;
+const PW_TICKS = [485.5, 396, 307, 205];                  // a plug-in hybrid's power meter: READY, 25, 50, 75 % (BMW's, a 330e); 100 % the top line
+/** GLSL: how far up the scale the electric motor's share of its power (u_hy.y) stands: each quarter at its own tick; F: the ticks' and 100 %'s places, 0..1 */
+const share = (F) => f(F[0]) + F.slice(1).map((q, i) => ' + ' + f(q - F[i]) + ' * clamp(u_hy.y * 4.0 - ' + f(i) + ', 0.0, 1.0)').join('');
+
+/** The shader for one kind of car ('m', 'p', 'd'). */
+function sky(kind) {
+const K = KINDS[kind], M = kind === 'm', RDY = M ? READY : fracAt(K.ry, K.top, PW_TICKS[0]), R = K.red;
+return [
     'precision highp float;',
     'uniform sampler2D u_ctex;', 'uniform float u_clock;', 'uniform vec4 u_cm;', 'uniform vec4 u_tc;', 'uniform vec4 u_nv;', 'uniform vec4 u_hy;', 'uniform vec4 u_hz;', 'uniform vec4 u_ha;',
     'uniform vec4 u_wzw;', 'uniform vec4 u_wzc;', 'uniform vec4 u_bw;',
@@ -56,18 +79,19 @@ const SKY_FS = [
     '    float ck = smoothstep(0.015, 0.09, Y); cb *= ck; cr *= ck;',  // (near-black kept neutral: the half-size colour doesn't tint the black beside a coloured edge)
     '    vec3 col = clamp(vec3(Y + 1.402 * cr, Y - 0.344 * cb - 0.714 * cr, Y + 1.772 * cb), 0.0, 1.0);',
     // the state: the revs on BMW's 0..8 scale, its red mark; a plug-in hybrid with the engine off shows the power meter
-    '    float top = max(u_ha.x, 1.0), rv = u_nv.y * top / 8.0, red = u_cm.w * top / 8.0;',
+    '    float rv = u_nv.y, red = u_cm.z * ' + f(8 / K.top) + ';',
     '    float ev = u_hz.x * (1.0 - u_hy.x);',
-    '    float pw = ' + f(READY) + ' + ' + f(1 - READY) + ' * u_hy.y - ' + f(READY) + ' * u_hy.z;',
+    '    float pw = ' + (M ? f(RDY) + ' + ' + f(1 - RDY) + ' * u_hy.y' : share(PW_TICKS.concat(103).map((y) => fracAt(K.ry, K.top, y)))) + ' - ' + f(RDY) + ' * u_hy.z;',
     '    vec3 BLUE = vec3(0.12, 0.58, 1.0), RED = vec3(1.0, 0.10, 0.26), HOT = vec3(1.0, 0.86, 0.30);',
     // the bands: lit to the value, a white leading edge (the right one from READY as the power meter)
     '    float bx = (abs(p.x - 960.0) + 960.0 - 1500.0) * 0.5, bv = bx > 0.0 && bx < 110.0 && p.y > 100.0 && p.y < 600.0 ? tx(vec2(1470.0 + clamp(bx, 0.5, 109.5), 840.0 + clamp((p.y - 100.0) * 0.5, 0.5, 249.5))) : 0.0;',
     '    if (bv > 0.5) {',
-    '        float u = (' + TICK_Y.slice(1).map((y, i) => 'clamp((' + f(TICK_Y[i]) + ' - p.y) / ' + f(TICK_Y[i] - y) + ', 0.0, 1.0)').join(' + ') + ') / 8.0, right = step(960.0, p.x);',
-    '        float val = mix(u_nv.x, mix(rv, pw, ev), right), org = right * ev * ' + f(READY) + ';',
+    M ? '        float right = step(960.0, p.x), u = ' + along(TICK_Y, 8) + ';'
+        : '        float right = step(960.0, p.x), u = right > 0.5 ? ' + along(K.ry, K.top) + ' : ' + along(K.sy, 7) + ';',
+    '        float val = mix(u_nv.x, mix(rv, pw, ev), right), org = right * ev * ' + f(RDY) + ';',
     '        float lo = min(org, val), hi = max(org, val);',
     '        float lit = smoothstep(lo - 0.004, lo + 0.002, u) * smoothstep(hi + 0.004, hi - 0.002, u) * step(0.002, hi - lo);',
-    '        vec3 lc = mix(BLUE, mix(RED, mix(vec3(0.20, 0.62, 1.0), vec3(0.25, 0.95, 1.0), step(u, ' + f(READY) + ')), ev), right);',   // the power meter: driving blue, charging cyan
+    '        vec3 lc = mix(BLUE, mix(RED, mix(vec3(0.20, 0.62, 1.0), vec3(0.25, 0.95, 1.0), step(u, ' + f(RDY) + ')), ev), right);',   // the power meter: driving blue, charging cyan
     '        lc = mix(lc, vec3(1.0, 0.16, 0.12), right * (1.0 - ev) * step(red, u));',
     // the picture's own smooth edge, against the unlit band's brightness at this height (it darkens towards the foot, where one
     // threshold for all of it left the lit band a third as strong: his car, Dec 27 2026, "the colour is faint")
@@ -80,15 +104,25 @@ const SKY_FS = [
     // then the rail's own red to the 8; the ticks stay clear of both (measured on BMW's own picture: yellow 6.72 to 7.35, red from
     // there, for its 7,200 rpm; 137 px down at 8, 56.7 px a thousand). u_cm.z the mark (hud.js _bmwRed: lower on cold oil, as
     // BMW's); the yellow flashes past it with the engine running
-    '    if (p.x > 1590.0 && p.x < 1790.0 && p.y > 138.0 && p.y < 320.0) {',
-    '        float R8 = u_cm.z * 8.0, rvy = 8.0 - (p.y - 137.0) / 56.7, ax = p.x - ' + RAIL_X('p.y') + ';',
+    // (the other cars': no yellow, only red, from 6,500 on a petrol engine and 5,000 on a diesel to the end of the scale)
+    '    if (p.x > 1590.0 && p.x < 1790.0 && p.y > ' + (M ? '138.0' : '108.0') + ' && p.y < ' + (M ? '500.0' : '320.0') + ') {',
+    '        float R8 = u_cm.z * 8.0, rvy = ' + (M ? 'p.y < 307.0 ? 8.0 - (p.y - 137.0) / 56.7 : 5.0 - (p.y - 307.0) / 59.5' : f(R.at[0]) + ' - (p.y - ' + f(R.at[1]) + ') / ' + f(R.px)) + ';',
+    // (the rail's inside edge: its upper and lower halves, rounded into each other as the rail is)
+    '        float ra = ' + RAIL_X('p.y') + ', rb = 1701.2 - 0.621 * (p.y - 360.0), rk = max(16.0 - abs(ra - rb), 0.0) / 16.0, ax = p.x - (min(ra, rb) - rk * rk * 4.0);',
     '        float chan = smoothstep(-11.9, -10.9, ax) * smoothstep(-1.6, -2.6, ax) * step(0.5, R8);',
-    '        float e = 0.5 / 56.7, top = smoothstep(R8 + 0.15 - e, R8 + 0.15 + e, rvy);',
-    '        float free = smoothstep(3.2, 4.2, abs(fract(rvy + 0.5) - 0.5) * 56.7) * smoothstep(7.93 + e, 7.93 - e, rvy) * smoothstep(R8 - 0.48 - e, R8 - 0.48 + e, rvy);',
+    '        float e = 0.5 / ' + f(R.px) + ', top = ' + (R.yellow ? 'smoothstep(R8 + 0.15 - e, R8 + 0.15 + e, rvy)' : '1.0') + ', lo = R8' + (R.yellow ? ' - 0.48' : '') + ';',
+    '        float free = smoothstep(3.2, 4.2, abs(fract(rvy + 0.5) - 0.5) * ' + f(R.px) + ') * smoothstep(' + f(R.end) + ' + e, ' + f(R.end) + ' - e, rvy) * smoothstep(lo - e, lo + e, rvy);',
     '        float past = step(red, rv) * step(0.5, fract(t * 7.0)) * (1.0 - ev);',
-    '        vec3 rs = vec3(1.0, 0.185 - 0.0009 * (p.y - 103.0), 0.36 - 0.0003 * (p.y - 103.0));',
+    '        vec3 rs = vec3(1.0, max(0.185 - 0.0009 * (p.y - 103.0), 0.055), 0.36 - 0.0003 * (p.y - 103.0) - 0.0009 * max(p.y - 270.0, 0.0));',
     '        col = mix(col, mix(mix(vec3(1.0, 1.0, 0.314), vec3(1.0, 1.0, 0.75), past), rs, top), chan * free * (1.0 - ev));',
     '    }',
+    // a plug-in hybrid as the power meter: the revs' ticks make way for the meter's own (an M car's stand where READY does)
+    M ? '' : [
+    '    if (ev > 0.001 && p.x > 1500.0 && p.x < 1760.0 && p.y > 108.0 && p.y < 590.0) {',
+    '        float ri = p.y < 308.7 ? ' + RAIL_X('p.y') + ' : 1701.2 - 0.621 * (p.y - 360.0), rx = p.x - ri, inn = smoothstep(-17.5, -16.5, rx) * smoothstep(0.4, -0.6, rx);',
+    '        float tk = ' + PW_TICKS.map((y) => 'smoothstep(2.5, 1.5, abs(p.y - ' + f(y) + '))').join(' + ') + ';',
+    '        col = mix(col, vec3(1.0, 0.18, 0.33) * mix(0.9, 0.4, smoothstep(-9.0, -1.0, rx)) * min(tk, 1.0), inn * ev);',
+    '    }'].join('\n'),
     // the fuel bar (left) and the oil bar (right; a plug-in hybrid: the battery), lit from the foot (y 596) to the top (418)
     '    if (p.y > 416.0 && p.y < 598.0) {',
     '        float right = step(960.0, p.x), gx = mix(1920.0 - p.x, p.x, right) + 0.616 * (p.y - 420.0);',   // the left one mirrored
@@ -108,16 +142,18 @@ const SKY_FS = [
     '    float met = u_ha.y;',
     '    if (p.x < 420.0 && p.y > 60.0) {',
     '        float n = mix(' + strip('left', 288) + ' + ' + box(308, 60, 80, 40, 1080, 920) + ', ' + strip('left', 0) + ' + ' + box(308, 60, 80, 40, 1000, 920) + ', met);',
-    '        col = mix(col, mix(vec3(0.435, 0.796, 0.957) * (1.0 - 0.0013 * max(p.y - 365.0, 0.0)), vec3(0.62, 0.64, 0.66), step(p.y, 100.0)), n);',
+    M ? '' : '        n += mix(' + box(...EXTRA.mphTop) + ', ' + box(...EXTRA.kmhTop) + ', met);',      // (level with the top line)
+    '        col = mix(col, mix(vec3(0.435, 0.796, 0.957) * (1.0 - 0.0013 * max(p.y - 365.0, 0.0)), vec3(0.62, 0.64, 0.66), step(p.y, 100.0)' + (M ? '' : ' * step(300.0, p.x)') + '), n);',
     '    }',
     '    if (p.x > 1439.0 && p.y > 60.0) {',
-    '        float nr = ' + strip('right', 576) + ' + ' + box(1440, 60, 160, 40, 1000, 840) + ', np = ' + strip('right', 788) + ' + ' + box(1444, 60, 150, 40, 1000, 880) + ';',
-    '        vec3 rc = p.y < 100.0 ? vec3(0.953, 0.498, 0.498) : vec3(1.0, 0.796, 0.796) * (1.0 - 0.0014 * max(p.y - 370.0, 0.0));',   // BMW's: the unit salmon, every number pink, dimmer towards the foot
+    '        float nr = ' + strip('right', 576) + ' + ' + box(1440, 60, 160, 40, 1000, 840) + (kind === 'd' ? ' + ' + box(...EXTRA.revTop) : '') + ', np = ' + strip('right', 788) + ' + ' + box(1444, 60, 150, 40, 1000, 880) + ';',
+    '        vec3 rc = p.y < 100.0' + (M ? '' : ' && p.x < 1610.0') + ' ? vec3(0.953, 0.498, 0.498) : vec3(1.0, 0.796, 0.796) * (1.0 - 0.0014 * max(p.y - 370.0, 0.0));',   // BMW's: the unit salmon, every number pink, dimmer towards the foot
     '        col = mix(col, rc, nr * (1.0 - ev));',
     '        col = mix(col, mix(vec3(0.62, 0.84, 1.0), vec3(0.92, 0.94, 0.96), step(p.y, 520.0) * step(460.0, p.y)), np * ev);',
     '    }',
-    '    if (p.x > 1370.0 && p.x < 1520.0 && p.y > 410.0 && p.y < 610.0) {',
-    '        float n = mix(' + box(1370, 410, 150, 200, 1160, 840) + ', ' + box(1370, 410, 150, 200, 1312, 840) + ', u_hz.x);',
+    // (u_ha.z: a car that shows °F has 300 / 210 / 120 there)
+    '    if (p.x > 1344.0 && p.x < 1521.0 && p.y > 410.0 && p.y < 610.0) {',
+    '        float n = mix(mix(' + box(1370, 410, 150, 200, 1160, 840) + ', ' + box(...EXTRA.degF) + ', u_ha.z), ' + box(1370, 410, 150, 200, 1312, 840) + ', u_hz.x);',
     '        col = mix(col, vec3(0.93, 0.93, 0.94), n);',
     '    }',
 ].concat(
@@ -133,6 +169,10 @@ const SKY_FS = [
     '    }',
     '    gl_FragColor = outc;',
     '}',
-])).join('\n');
+])).filter((l) => l !== '').join('\n');
+}
+const FS = {};
+/** The shader for a kind of car, made once. */
+const skyFor = (kind) => FS[kind] || (FS[kind] = sky(KINDS[kind] ? kind : 'm'));
 
-module.exports = { mssky: SKY_FS, SPEEDS, layout: { LW, LH, AT_H, MAP_RECT, MAP_ARROW, READY } };
+module.exports = { mssky: skyFor('m'), skyFor, share, KINDS, SPEEDS, layout: { LW, LH, AT_H, MAP_RECT, MAP_ARROW, READY } };

@@ -10,16 +10,19 @@
  *
  * One effect layer on a connection of its own (<app id>_mst), over everything of ours but the curtain, made while a BMW cluster
  * shows and kept hidden, so a pick has nothing to wait for. u_st: x how far the doors are open (1 gone .. 0 shut), z the light's
- * place (0..1). The service moves both on its own clock (animate); from here for one that won't. Plain Node 8. Never throws.
+ * place (0..1). Both are moved from here, step by step, as the start-up one is (cluster_fx.js), never by the service's own animations:
+ * those are played by BMW's cluster on its own clock against a start stamped with the head unit's, and on the owner's car (his
+ * video, Dec 28 2026, 60 pictures a second) the doors stood shut and were gone in one picture, both ways: the clocks are about half a
+ * second apart, so so short a move was over before it was drawn. Plain Node 8. Never throws.
  */
 const { ClusterRender } = require('./cluster_render_client');
 
 const W = 1920, H = 660;                 // clear of BMW's bottom strip
-const SHUT_MS = 420, OPEN_MS = 620;      // the doors shutting, opening
+const SHUT_MS = 340, OPEN_MS = 820;      // the doors shutting, opening
+const STEP_MS = 40;                      // the most they move on in one step
 const GLINT_MS = 1100;                   // the light's run up the stripes
 const TRAVEL = 1290;                     // px each door goes, measured along x: out of the panel at both sides
 const SLOPE = 0.507;                     // px across for each px up, as BMW's
-const KEYS = 10;                         // a move's steps as the service is told them (it runs between them)
 const ease = (f) => (f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2);
 const FS = `precision highp float;
 varying vec2 v_uv;
@@ -42,8 +45,8 @@ void main() {
 
 class MStripes {
     /** o: id, socketPath, log, fs (the shader with BMW's own windows in it: hud.js bmwShader) */
-    constructor(o) { this.o = o; this.log = o.log; this.c = null; this.ref = 0; this.anim = 0; this.t = null; this.byHand = false; this.bad = false; this.win = [0, 0, 1, 0]; this._idle(); }
-    _idle() { this.phase = ''; this.at = 0; this.from = 1; this.to = 1; this.ms = 1; }
+    constructor(o) { this.o = o; this.log = o.log; this.c = null; this.ref = 0; this.t = null; this.bad = false; this.win = [0, 0, 1, 0]; this._idle(); }
+    _idle() { this.phase = ''; this.at = 0; this.last = 0; this.f = 1; this.from = 1; this.to = 1; this.ms = 1; }
     _guard(f) { try { return f.call(this); } catch (e) { this.log.warn('m stripes: ' + (e && e.message || e)); return undefined; } }
 
     /** A BMW cluster shows (and the car is on): the layer is there, hidden; else the connection goes. */
@@ -61,7 +64,6 @@ class MStripes {
             }));
             this.c.on('disconnected', () => this._guard(() => this.off()));
             this.c.on('refused', (op, ref, reason) => this._guard(() => {
-                if (op === 'animate') { if (!this.byHand) this.log.info('m stripes: the service won\'t run them (' + reason + '); moved from here'); this.byHand = true; return; }
                 if (op !== 'layer') return;
                 this.log.warn('m stripes: refused (' + reason + '): the clusters change without them');
                 this.bad = true; this.off(); setImmediate(() => this.close());
@@ -69,32 +71,32 @@ class MStripes {
             this.c.connect();
         });
     }
-    close() { const c = this.c; clearInterval(this.t); this.t = null; this.c = null; this.ref = 0; this.anim = 0; this._idle(); if (c) this._guard(() => c.close()); }
+    close() { const c = this.c; clearInterval(this.t); this.t = null; this.c = null; this.ref = 0; this._idle(); if (c) this._guard(() => c.close()); }
     get on() { return !!(this.ref && this.c && this.c.ready); }
     /** BMW's own message and speed sign keep showing through the doors (hud.js _bmwWin). */
     windows(v) { this.win = [v[0], v[1], 1, 0]; this._guard(() => { if (this.on && this.o.fs) this.c.uniform(this.ref, 'u_bw', this.win, { type: 'vec4' }); }); }
 
     /** How far open they are now. */
-    gap(now) { return this.from + (this.to - this.from) * ease(Math.min(1, Math.max(0, (now - this.at) / this.ms))); }
+    gap() { return this.from + (this.to - this.from) * ease(this.f); }
     /** Shut from where they are now; false: not to be had. */
     shut() {
         return this._guard(() => {
             if (!this.on) return false;
             if (this.phase === 'shut') return true;
-            const now = Date.now(), g = this.phase ? this.gap(now) : 1;
+            const g = this.phase ? this.gap() : 1;
             this._move('shut', g, 0, Math.max(120, Math.round(SHUT_MS * Math.sqrt(g))));
             this.c.set(this.ref, { visible: true });
             return true;
         }) === true;
     }
     /** Nothing of the cluster shows (and the renderer has drawn it so). */
-    covered(now) { return this.phase === 'shut' && now - this.at >= this.ms + 50; }
+    covered(now) { return this.phase === 'shut' && this.f >= 1 && now - this.at >= 50; }
     /** Apart again; done() once they are gone. */
     open(done) {
         this._guard(() => {
             if (!this.on || this.phase !== 'shut') { this.off(); if (done) done(); return; }
             this.done = done || null;
-            this._move('open', this.gap(Date.now()), 1, OPEN_MS);
+            this._move('open', this.gap(), 1, OPEN_MS);
         });
     }
     /** Gone at once, ready for the next. */
@@ -104,29 +106,30 @@ class MStripes {
             clearInterval(this.t); this.t = null; this.done = null; this._idle();
             if (!was || !this.on) return;
             this.c.set(this.ref, { visible: false });
-            if (this.anim) { this.c.stop(this.ref, this.anim); this.anim = 0; }
-            this.c.uniform(this.ref, 'u_st', [1, 0, 0, 0], { type: 'vec4' });
+            this._send(1, 0);
         });
     }
     _move(phase, from, to, ms) {
-        const r3 = (v) => Math.round(v * 1000) / 1000, keys = [];
-        this.phase = phase; this.at = Date.now(); this.from = from; this.to = to; this.ms = ms; this.glint = 0;
-        for (let i = 0; i <= KEYS; i++) keys.push([Math.round(i * ms / KEYS), r3(from + (to - from) * ease(i / KEYS)), 0, 0, 0]);
-        this._run(keys);
-        if (!this.t) this.t = setInterval(() => this._guard(() => this._tick()), 33);
+        this.phase = phase; this.from = from; this.to = to; this.ms = ms; this.f = 0; this.last = this.at = Date.now();
+        this._send(from, 0);
+        if (!this.t) this.t = setInterval(() => this._guard(() => this._tick()), 16);
     }
     _tick() {
-        const now = Date.now(), over = now - this.at - this.ms;
-        if (this.phase === 'open' && over >= 60) { const d = this.done; this.off(); if (d) d(); return; }       // (a little over: the service began a moment later)
+        const now = Date.now();
+        if (this.f < 1) {
+            // never more than STEP_MS on at a time: with this loop held up the doors wait, they don't jump
+            this.f = Math.min(1, this.f + Math.min(STEP_MS, Math.max(0, now - this.last)) / this.ms);
+            this.last = now;
+            this._send(this.gap(), 0);
+            if (this.f >= 1) this.at = now;
+            return;
+        }
+        if (this.phase === 'open') { if (now - this.at >= 40) { const d = this.done; this.off(); if (d) d(); } return; }
         // shut, waiting: the light runs up the stripes, again and again
-        const n = this.phase === 'shut' && over > 60 ? 1 + Math.floor((over - 60) / GLINT_MS) : 0;
-        if (this.byHand) { if (this.on) this.c.uniform(this.ref, 'u_st', [this.gap(now), 0, n ? ((over - 60) % GLINT_MS) / GLINT_MS : 0, 0], { type: 'vec4' }); return; }
-        if (n && n !== this.glint && this.on) { this.glint = n; this._run([[0, 0, 0, 0, 0], [GLINT_MS - 40, 0, 0, 1, 0]]); }
+        const n = now - this.at - 60;
+        if (n > 0) this._send(0, (n % GLINT_MS) / GLINT_MS);
     }
-    _run(keys) {
-        if (this.byHand || !this.on) return;
-        this.anim = this.c.animate(this.ref, { property: 'uniform', name: 'u_st', keys, interp: 'linear', anim: this.anim }) || 0;
-    }
+    _send(gap, light) { if (this.on) this.c.uniform(this.ref, 'u_st', [Math.round(gap * 1000) / 1000, 0, Math.round(light * 1000) / 1000, 0], { type: 'vec4' }); }
 }
 
 module.exports = { MStripes, FS, SHUT_MS, OPEN_MS, TRAVEL, SLOPE };

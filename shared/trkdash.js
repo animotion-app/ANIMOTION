@@ -1,5 +1,5 @@
 'use strict';
-const ML = require('./mlights');
+const ML = require('./mlights'), { share } = require('./msdash');
 /**
  * ID8 Track (Dec 26 2026): BMW's ID8 M Sport cluster in its Track view (the owner, with BMCM's photos: "this will be id8
  * track cluster the left hand side will be the rotating menu so all bmw menus waze but then the speedo need to also come
@@ -24,13 +24,26 @@ const MAP_RECT = [60, 160, 726, 421];                    // the plate's bounds
 const MAP_ARROW = [351, 467];
 const f = (n) => (+n).toFixed(4);
 const SPEEDS = { us: [0, 20, 40, 60, 80, 100, 120, 160, 200], metric: [0, 30, 60, 90, 120, 150, 210, 270, 330] };
+const SPEEDS2 = { us: [0, 20, 40, 60, 80, 100, 120, 160], metric: [0, 30, 60, 90, 120, 150, 200, 260] };
 // the maps (bake_trk_art.py MAPS, pack()): panel x from, atlas x at (half size, rows 855..1139 from y 90)
 const MAP = { rev: [1060, 940, 255], rail: [380, 1195, 170], oil: [1380, 1365, 90], fuelA: [340, 1455, 80], fuelB: [1520, 1535, 90], ticks: [1060, 1625, 255] };
+// a car that shows °F: 300, °F, 210, 120 over the oil's own labels (bake_trk_art.py DEG): panel x, y, w, h; in the file x, y
+const DEG = [[1427, 426, 82, 28, 1826, 1270], [1436, 466, 40, 28, 1826, 1300], [1386, 504, 70, 28, 1826, 1330], [1335, 582, 82, 28, 1826, 1360]];
 // each scale's heights on the panel: its 0 first, then every number (bake_trk_art.py: V rev, V speed), and the gauges' foot, top
 const REV_Y = [608, 551, 493, 436, 378, 320, 265, 210, 155], SPEED_Y = [603, 545, 487, 429, 371, 313, 259, 205, 150];
 const GAUGE_Y = { oil: [607.6, 431.0], fuelA: [598.3, 421.3], fuelB: [609.4, 432.6] };
-/** GLSL: 0..1 along a scale at p.y (a map of positions blended towards 0 at its edge and lit specks there, Dec 27 2026) */
-const along = (Y) => '((' + Y.slice(1).map((y, i) => 'clamp((' + f(Y[i]) + ' - p.y) / ' + f(Y[i] - y) + ', 0.0, 1.0)').join(' + ') + ') / ' + f(Y.length - 1) + ')';
+// Every car its own scales, as ID8's (shared/msdash.js KINDS; tools/bake_trk_art.py has the same heights)
+const even = (n) => Array.from({ length: n + 1 }, (q, k) => 608 - 453 / n * k), SY2 = [603, 530.5, 458, 385.5, 313, 258.7, 204.3, 150];
+const KINDS = {
+    m: { art: 'trk-sky', SPEEDS, top: 8, sy: SPEED_Y, ry: REV_Y, red: { at: [8, 155.5], px: 55, end: 7.93, yellow: true } },
+    p: { art: 'trk-skyp', SPEEDS: SPEEDS2, top: 7.5, sy: SY2, ry: even(7).concat(122.6), red: { at: [7, 155.5], px: 453 / 7, end: 6.94 } },
+    d: { art: 'trk-skyd', SPEEDS: SPEEDS2, top: 6, sy: SY2, ry: even(6), red: { at: [6, 155.5], px: 75.5, end: 5.95 } },
+};
+/** GLSL: 0..1 along a scale at p.y (a map of positions blended towards 0 at its edge and lit specks there, Dec 27 2026); top: the
+ *  last number's worth (7.5: half a thousand past the 7) */
+const along = (Y, top) => { top = top || Y.length - 1; return '((' + Y.slice(1).map((y, i) => 'clamp((' + f(Y[i]) + ' - p.y) / ' + f(Y[i] - y) + ', 0.0, 1.0)' + (i + 1 > top ? ' * ' + f(top - i) : '')).join(' + ') + ') / ' + f(top) + ')'; };
+/** where height y is along a scale, 0..1 */
+const fracAt = (Y, top, y) => Y.slice(1).reduce((n, q, i) => n + Math.min(1, Math.max(0, (Y[i] - y) / (Y[i] - q))) * Math.min(1, top - i), 0) / top;
 const SLANT = 0.58;                                        // the plate's right edge: x + 0.58 y is about constant along it
 const SWEEP = [250.0, 1210.0];                             // x + 0.58 y from the plate's left tip to the far corner of the left side
 
@@ -41,9 +54,14 @@ const mp = (k) => 'tx(vec2(' + f(MAP[k][1]) + ' + clamp((p.x - ' + f(MAP[k][0]) 
 const HY = { bat: [1360, 428, 150, 184, 1672, 1142], eDRIVE: [1472, 196, 92, 28, 1826, 1142], READY: [1296, 479, 92, 28, 1826, 1174], CHARGE: [1259, 537, 92, 28, 1826, 1206], ePOWER: [1357, 92, 92, 28, 1826, 1238] };
 const READY = 0.25, FOOT = 0.125;                          // (FOOT: the band's own foot, at the scale's 1: full charge)
 /** GLSL: a word's alpha at p */
-const word = (k) => { const [x, y, w, h, ax, ay] = HY[k]; return '(p.x > ' + f(x) + ' && p.x < ' + f(x + w) + ' && p.y > ' + f(y) + ' && p.y < ' + f(y + h) + ' ? tx(p - vec2(' + f(x - ax) + ', ' + f(y - ay) + ')) : 0.0)'; };
+const word = (k) => { const [x, y, w, h, ax, ay] = Array.isArray(k) ? k : HY[k]; return '(p.x > ' + f(x) + ' && p.x < ' + f(x + w) + ' && p.y > ' + f(y) + ' && p.y < ' + f(y + h) + ' ? tx(p - vec2(' + f(x - ax) + ', ' + f(y - ay) + ')) : 0.0)'; };
 
-const SKY_FS = [
+const PW_TICKS = [493, 408.5, 324, 239.5, 155.5];             // a plug-in hybrid's power meter: READY, 25, 50, 75, 100 %
+
+/** The shader for one kind of car ('m', 'p', 'd'). */
+function sky(kind) {
+const K = KINDS[kind], M = kind === 'm', RDY = M ? READY : fracAt(K.ry, K.top, 493), FT = M ? FOOT : fracAt(K.ry, K.top, 551), R = K.red;
+return [
     'precision highp float;',
     'uniform sampler2D u_ctex;', 'uniform float u_clock;', 'uniform vec4 u_cm;', 'uniform vec4 u_tc;', 'uniform vec4 u_nv;', 'uniform vec4 u_hy;', 'uniform vec4 u_hz;', 'uniform vec4 u_ha;',
     'uniform vec4 u_wzw;', 'uniform vec4 u_wzc;',
@@ -67,7 +85,7 @@ const SKY_FS = [
     // the speed rail lit from 0 to the speed, a white mark at it (A)
     '        float rl = ' + mp('rail') + ';',
     '        if (rl > 0.5 && p.x > 380.0 && p.x < 720.0) {',
-    '            float u = ' + along(SPEED_Y) + ', v = u_nv.x, lum = max(max(ca.r, ca.g), ca.b);',
+    '            float u = ' + along(K.sy) + ', v = u_nv.x, lum = max(max(ca.r, ca.g), ca.b);',
     '            float on = smoothstep(v + 0.004, v - 0.002, u) * step(0.001, v + u * 0.0);',
     // (his car, Dec 26: the lit rail didn't show; now the rail bright cyan-white to the speed with a soft glow round it)
     '            float ln = smoothstep(0.15, 0.5, lum) * smoothstep(604.0, 588.0, p.y);',
@@ -106,9 +124,22 @@ const SKY_FS = [
     '        col = mix(col, vec3(0.90, 0.91, 0.92) * smoothstep(0.05, 0.75, max(max(col.r, col.g), col.b)), step(1538.9, gx) * step(gx, 1549.0) * u_hz.x);',
     '        col = mix(col, vec3(0.93, 0.94, 0.95), ' + word('bat') + ' * u_hz.x);',
     '    }',
-    '    if (ev > 0.001 && p.x > 1200.0 && p.x < 1580.0 && p.y > 88.0 && p.y < 624.0) {',
+    // °F (u_ha.z): BMW's 300, 210 and 120 in the °C labels' place
+    '    float dF = u_ha.z * (1.0 - u_hz.x);',
+    '    if (dF > 0.001 && p.x > 1334.0 && p.x < 1520.0 && p.y > 425.0 && p.y < 612.0) {',
+    '        float gx = p.x + 0.618 * (p.y - 431.0);',
+    // (the oil can between the 100 and the 50 stays)
+    '        col *= 1.0 - dF * step(1420.0, gx) * step(gx, 1518.0) * step(8.0, abs(p.y - 551.0) - 14.0);',
+    '        col = mix(col, vec3(0.93, 0.94, 0.95), (' + DEG.map(word).join(' + ') + ') * dF);',
+    '    }',
+    '    if (ev > 0.001 && p.x > 1170.0 && p.x < 1580.0 && p.y > 88.0 && p.y < 624.0) {',
     '        float rx = p.x - (1494.3 - 0.6125 * (p.y - 140.0));',                         // from the rail's outer edge
     '        col *= 1.0 - ev * max(step(3.0, rx) * step(rx, 64.0) * step(130.0, p.y), step(1325.0, p.x) * step(p.x, 1482.0) * step(p.y, 117.0));',
+    // (the revs' ticks make way for the meter's own; an M car's stand where READY does)
+    M ? '' : [
+    '        float sx = p.x + 0.6125 * (p.y - 140.0), inn = smoothstep(1440.6, 1441.6, sx) * smoothstep(1472.6, 1471.6, sx) * step(153.0, p.y) * step(p.y, 556.0);',
+    '        float tk = ' + PW_TICKS.map((y) => 'smoothstep(3.8, 2.8, abs(p.y - ' + f(y) + '))').join(' + ') + ';',
+    '        col = mix(col, vec3(0.77, 0.24, 0.33) * min(tk, 1.0) * smoothstep(1443.5, 1444.5, sx), inn * ev);'].join('\n'),
     '        float n = ' + ['eDRIVE', 'READY', 'CHARGE', 'ePOWER'].map(word).join(' + ') + ';',
     '        col = mix(col, mix(vec3(0.62, 0.84, 1.0), vec3(0.92, 0.94, 0.96), step(p.y, 520.0) * step(460.0, p.y)), n * ev);',
     '    }',
@@ -122,26 +153,27 @@ const SKY_FS = [
     '    }',
     // the rev band: lit red to the revs, a white leading edge. As the power meter: from READY
     // up blue as the motor drives, down cyan as it charges (as ID8's, shared/msdash.js)
-    '    float top = max(u_ha.x, 1.0), rv = u_nv.y * top / 8.0, R8 = u_cm.z * 8.0;',
-    '    float pw = ' + f(READY) + ' + ' + f(1 - READY) + ' * u_hy.y - ' + f(READY - FOOT) + ' * u_hy.z;',
+    '    float rv = u_nv.y, R8 = u_cm.z * 8.0;',
+    '    float pw = ' + (M ? f(RDY) + ' + ' + f(1 - RDY) + ' * u_hy.y' : share(PW_TICKS.map((y) => fracAt(K.ry, K.top, y)))) + ' - ' + f(RDY - FT) + ' * u_hy.z;',
     '    if (p.x > 1060.0 && p.x < 1570.0) {',
     '        float bv = ' + mp('rev') + ';',
     '        if (bv > 0.5) {',
-    '            float u = ' + along(REV_Y) + ';',
-    '            float val = mix(rv, pw, ev), org = ' + f(READY) + ' * ev, lo = min(org, val), hi = max(org, val);',
+    '            float u = ' + along(K.ry, K.top) + ';',
+    '            float val = mix(rv, pw, ev), org = ' + f(RDY) + ' * ev, lo = min(org, val), hi = max(org, val);',
     '            float lit = mix(1.0, smoothstep(lo - 0.004, lo + 0.002, u), step(0.001, ev)) * smoothstep(hi + 0.004, hi - 0.002, u) * step(0.003, hi - lo);',
-    '            vec3 lc = mix(mix(vec3(1.0, 0.10, 0.18), vec3(1.0, 0.22, 0.16), step(R8 / 8.0, u)), mix(vec3(0.20, 0.62, 1.0), vec3(0.25, 0.95, 1.0), step(u, ' + f(READY) + ')), ev);',
+    '            vec3 lc = mix(mix(vec3(1.0, 0.10, 0.18), vec3(1.0, 0.22, 0.16), step(R8 / ' + f(K.top) + ', u)), mix(vec3(0.20, 0.62, 1.0), vec3(0.25, 0.95, 1.0), step(u, ' + f(RDY) + ')), ev);',
     '            float cov = smoothstep(0.03, 0.16, max(max(col.r, col.g), col.b));',   // the picture's own smooth edge (the map is half size)
     '            col = mix(col, lc * (0.72 + 0.4 * u), lit * 0.9 * cov);',
     '            col += mix(vec3(1.0, 0.75, 0.75), vec3(0.80, 0.93, 1.0), ev) * exp(-abs(u - val) * 170.0) * step(0.003, val) * 0.8 * cov;',
     '        }',
     // BMW's redline, beside the rail: yellow for 630 rpm up to the red mark, cut in two by the tick, then red to the 8 (as ID8's,
     // shared/msdash.js, mirrored; 155.5 px down at 8, 55 px a thousand)
-    '        if (p.y > 156.0 && p.y < 345.0) {',
-    '            float ry = 8.0 - (p.y - 155.5) / 55.0, d = 1433.2 - 0.6125 * (p.y - 200.0) - p.x, e = 0.5 / 55.0;',
-    '            float mk = smoothstep(1.6, 2.6, d) * smoothstep(9.9, 8.9, d) * step(0.5, R8) * (1.0 - ev) * smoothstep(3.2, 4.2, abs(fract(ry + 0.5) - 0.5) * 55.0) * smoothstep(7.93 + e, 7.93 - e, ry) * smoothstep(R8 - 0.48 - e, R8 - 0.48 + e, ry);',
-    '            vec3 yel = mix(vec3(1.0, 1.0, 0.314), vec3(1.0, 1.0, 0.75), step(R8 / 8.0, rv) * step(0.5, fract(t * 7.0)));',
-    '            col = mix(col, mix(yel, vec3(0.92, 0.24, 0.32), smoothstep(R8 + 0.15 - e, R8 + 0.15 + e, ry)), mk);',
+    '        if (p.y > 156.0 && p.y < ' + (M ? '500.0' : '345.0') + ') {',
+    // (the other cars': only red, from its mark)
+    '            float ry = ' + (M ? 'p.y < 319.5 ? 8.0 - (p.y - 155.5) / 55.0 : 5.0 - (p.y - 319.5) / 57.9' : f(R.at[0]) + ' - (p.y - ' + f(R.at[1]) + ') / ' + f(R.px)) + ', lo = R8' + (R.yellow ? ' - 0.48' : '') + ', d = 1433.2 - 0.6125 * (p.y - 200.0) - p.x, e = 0.5 / ' + f(R.px) + ';',
+    '            float mk = smoothstep(1.6, 2.6, d) * smoothstep(9.9, 8.9, d) * step(0.5, R8) * (1.0 - ev) * smoothstep(3.2, 4.2, abs(fract(ry + 0.5) - 0.5) * ' + f(R.px) + ') * smoothstep(' + f(R.end) + ' + e, ' + f(R.end) + ' - e, ry) * smoothstep(lo - e, lo + e, ry);',
+    '            vec3 yel = mix(vec3(1.0, 1.0, 0.314), vec3(1.0, 1.0, 0.75), step(R8 / ' + f(K.top) + ', rv) * step(0.5, fract(t * 7.0)));',
+    '            col = mix(col, mix(yel, vec3(0.92, 0.24, 0.32), ' + (R.yellow ? 'smoothstep(R8 + 0.15 - e, R8 + 0.15 + e, ry)' : '1.0') + '), mk);',
     '        }',
     '    }',
 ].concat(
@@ -157,6 +189,10 @@ const SKY_FS = [
     '    }',
     '    gl_FragColor = outc;',
     '}',
-])).join('\n');
+])).filter((l) => l !== '').join('\n');
+}
+const FS = {};
+/** The shader for a kind of car, made once. */
+const skyFor = (kind) => FS[kind] || (FS[kind] = sky(KINDS[kind] ? kind : 'm'));
 
-module.exports = { trksky: SKY_FS, SPEEDS, layout: { LW, LH, AT_H, MAP_RECT, MAP_ARROW, MAP } };
+module.exports = { trksky: skyFor('m'), skyFor, KINDS, SPEEDS, layout: { LW, LH, AT_H, MAP_RECT, MAP_ARROW, MAP } };

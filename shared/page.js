@@ -113,7 +113,7 @@ class Page {
 
     /* ---------- settings ---------- */
     get(k) { return this.hud.setting(k); }
-    set(k, v) { if (this.ctx.settings.get(k) !== v) this.ctx.settings.set(k, v); this.kick(); }
+    set(k, v) { if (this.ctx.settings.get(k) !== v) this.ctx.settings.set(k, v); else if (this.hud.ownPick) this.hud.ownPick(k); this.kick(); }
     item(k) { return this.ctx.settings.item(k); }
     optLabel(k, v) {
         const s = this.item(k), o = s && (s.options || []).find((x) => x[0] === v);

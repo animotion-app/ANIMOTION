@@ -12,6 +12,7 @@
  *   66   air mass flow, sensor A, g/s: (256B + C) / 32 } commanded (44), else 1. Lambda at its top (2): no fuel, coasting
  * A diesel runs lean, so there air counts only with a measured lambda. Formulas: SAE J1979 (OBD-II PIDs).
  */
+const { DIESEL_OBD } = require('./carkind');
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 const P = (obd, bytes, at, factor, max) => ({ obd, bytes, at, factor, offset: 0, min: 0, max, timeoutMs: 700 });
 const PID = {
@@ -41,7 +42,7 @@ class FuelRate {
         }
         this.has = all || false;
         const t = this._can('type') ? await rd.read(PID.type) : null;
-        this.fuel = t === 4 ? DIESEL : PETROL;
+        this.fuel = DIESEL_OBD.indexOf(t) >= 0 ? DIESEL : PETROL;
         this.refNm = this._can('torque') ? await rd.read(PID.torque) : null;
         this.log.info('live mpg: the engine unit has ' + (all ? all.map((n) => ('0' + n.toString(16)).slice(-2).toUpperCase()).join(' ') : 'no list of its readings') +
             (isNum(t) ? '; fuel type ' + t : '') + (isNum(this.refNm) ? '; reference torque ' + this.refNm + ' Nm' : ''));

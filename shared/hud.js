@@ -359,7 +359,8 @@ const { OemMenu } = optional('./oem_menu');
 const OemMenuPages = optional('./oem_menu_paint');
 const { OemAside } = optional('./oem_aside');
 const { OemModes, slotOf: oemSlotOf } = optional('./oem_modes');
-const { FuelRate } = optional('./fuelrate');     // the live consumption from the engine unit, where the car sends none
+const { carKind, AUTO: CAR_AUTO } = require('./carkind');      // what kind of car this is: petrol, diesel, M; its own units (ID8, ID8 Track)
+const { FuelRate, PID: ENGINE_PID } = optional('./fuelrate');     // the live consumption from the engine unit, where the car sends none
 const { Trip } = optional('./trip');               // BMW's trip computer and fuel consumption, for the right-hand menu's Trip and Fuel pages
 const { HudMRev } = optional('./hud_mrev');        // BMW's own HUD in Sport Plus: an M style rev counter of ours over it          // BMW's own cluster in a colour: our right-hand menu in place of BMW's, BC steps it         // BMW's own dash in a colour (theme off, the BMW colour wheel)
 const { ClusterFx } = optional('./cluster_fx');
@@ -426,7 +427,7 @@ const REVEAL_HOLD_FPS = 4;          // other apps' cluster video (Waze's) meanwh
 // counted twice as the service does, leaves this much of its 16 MiB: Waze's map on its own slot and on the HUD (3.24 + 0.85, measured
 // on the owner's car) and a little over
 const SPARE_ROOM = 4.2 * 1048576;
-const COVER_LEAST_MS = 160, COVER_MOST_MS = 1100;          // under the doors with the next cluster up: for its page and Waze's map to be there
+const COVER_LEAST_MS = 160, COVER_NEW_MS = 320, COVER_MOST_MS = 1100;          // under the doors with the next cluster up: for its page and Waze's map to be there
 const { MStripes, FS: ST_FS, OPEN_MS: ST_OPEN_MS, TRAVEL: ST_TRAVEL, SLOPE: ST_SLOPE } = require('./m_stripes');
 /** How far open (0..1) at f of the time: away gently, then quicker, and out. */
 const revealAt = (f) => (f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2);
@@ -449,10 +450,12 @@ function revealShader(fs, w, plain) {
  * Windows of BMW's own shapes, measured on his photo of the ID7 dash laid on the panel (tools: homography from the scales'
  * numbers). Measured again on a straight close-up of ours in his car (Dec 28 2026, 0.2 px; the first photo had been stretched by up to
  * 7 px there, and the sign showed cut on its left with bits of BMW's dial on its right): the message's box under its white arch, in
- * the middle of the panel to a pixel, the sign's disc.
+ * the middle of the panel to a pixel, the sign's disc. The sign once more against its own white middle and its foot, which BMW's
+ * strip shows uncut below y 660 (his photo of 18:17, Dec 28 2026: a step at its foot): half a pixel right and down, 0.3 px more.
  * u_bw: x the message's window 0 shut .. 1 open, y the sign's, z the picture's opacity over a shut message window.
  */
-const BMW_BOX = { x0: 700, x1: 1220, top: 602.5, foot: 618, bend: 40 }, BMW_SIGN = [538, 621, 40.1];
+const CC_FULL_POWER_SOON = 2131, RED_SOON = 3500, RED_COLD = [50, 5000], RED_WARM = [95];      // an M car's redline while cold (_bmwRed)
+const BMW_BOX = { x0: 700, x1: 1220, top: 602.5, foot: 618, bend: 40 }, BMW_SIGN = [538.5, 621.5, 40.7];
 function bmwShader(fs) {
     const re = /void\s+main\s*\(\s*(?:void)?\s*\)/, B = BMW_BOX, n = (v) => v.toFixed(1);
     if (!re.test(fs)) return null;
@@ -942,6 +945,9 @@ class HudApp {
         } catch (e) { /* none yet */ }
         // a plug-in hybrid's battery, electric range and power (hybrid.js), and whether the car is one (kept for the next start)
         this.hybrid = new Hybrid(this.log, path.join(ctx.dataDir || '.', 'hybrid.json'));
+        // petrol, diesel or an M car, and the units its own speedometer has, for BMW's iDrive 8 clusters (carkind.js)
+        this.carKind = carKind(this.log, path.join(ctx.dataDir || '.', 'car.json'));
+        this.carKind.onChange(() => this._kindCheck());
         this.phevSeen = this.hybrid.seen || !!this.drivePhev;   // the page shows In Hybrid / In Electric
         if (this.drivePhev) this.hybrid.is('its last drive mode');
         this.carUnits = { press: null, temp: null, psiSeen: false };   // the car's display units, for the TPMS values
@@ -1058,6 +1064,7 @@ class HudApp {
             period: () => ({ smooth: 16, low: 50 }[this.setting('animRate')] || 33),
         }) : null;
         this.mst = this.target === 'panel' && ctx.settings.item('intro') ? new MStripes({ id: ctx.spec.id, socketPath: this.socketPath, log: this.log, fs: bmwShader(ST_FS) }) : null;
+        this.rvStep = true;                // short moves are made from here, not by the service's animations: BMW's cluster runs about half a second off the head unit's clock, they were over before they were drawn (m_stripes.js, Dec 28 2026)
         this.fxWelcome = true;           // the next theme built opens with the welcome (the app's start, the car back on, out of Park)
         this.fxDrove = false;            // over 10 km/h since the last goodbye: putting it in Park says goodbye
         this.fxParkSince = 0; this.fxParked = false; this.fxLayout = null;
@@ -1188,6 +1195,7 @@ class HudApp {
         this.layouts.onChange(() => this._rebuild());
         this._posViews();
         ctx.settings.onChange((key) => {
+            this.carKind.own(key);
             if (key === 'screenTest') { this._screenTest(); return; }
             // a theme picked while the screen test shows: the test is over (its own change builds the picked theme)
             if (this.target === 'panel' && ['hudLayout', 'inComfort', 'inSport', 'inEco'].indexOf(key) >= 0 && this._testing()) this._guard('screen test off', () => ctx.settings.set('screenTest', false));
@@ -1715,6 +1723,7 @@ class HudApp {
     }
     /** The Check Control message the car's own cluster says it shows: its number (65535, 0: none). Every change in the log, as his car's values are not known yet (Dec 28 2026). */
     _ccFeed(what, v) {
+        if (what === 'list' && v) this.ccList = [v.numberCheckControlMessage1, v.numberCheckControlMessage2, v.numberCheckControlMessage3];
         const t = JSON.stringify(v);
         if (!this.ccSaid) this.ccSaid = {};
         if (this.ccSaid[what] !== t) { this.ccSaid[what] = t; if ((this.ccLines = (this.ccLines || 0) + 1) <= 80) this.log.info('check control: ' + what + ' ' + String(t).slice(0, 240)); }
@@ -1810,8 +1819,24 @@ class HudApp {
     /** Whether `kind` ('temp', 'pressure', 'power', else speed and the rest) shows in US units (sensors.imperial). */
     _us(kind) { return sensors.imperial((k) => this.setting(k), kind); }
 
+    /** ID8 or ID8 Track is up: every car has its own scales and units there (carkind.js). */
+    _id8(name) { return this.target === 'panel' && (name === 'ms' || name === 'trk'); }
+    /** A setting as ID8 and ID8 Track take it: what was picked, else as this car has it. */
+    _carSet(key) { return this.carKind.auto(key, this._saved(key)); }
+    /** What decides how ID8 and ID8 Track are built for this car; another one than they were built with: built again. */
+    _kindSig() { return this.carKind.kind() + '|' + this._carSet('units') + '|' + this._carSet('tempUnit'); }
+    _kindCheck() {
+        if (!this._id8(this.activeName) || this.sigUp === undefined || this.sigUp === this._kindSig()) return;
+        clearTimeout(this.kindT);
+        this.kindT = setTimeout(() => { if (this._id8(this.activeName) && this.sigUp !== this._kindSig()) { this.log.info('car: ' + this.activeName + ' built again for it (' + this._kindSig() + ')'); this._rebuild(); } }, 50);
+    }
+    /** The setting shown now picked again by hand (page.js): it stays as picked, whatever the car says. */
+    ownPick(key) { if (key in CAR_AUTO) { this.carKind.own(key); this._kindCheck(); } }
+
+    /** A setting's value now: on ID8 and ID8 Track, units, temperature and redline nobody picked are the car's own. */
+    setting(key) { return key in CAR_AUTO && this._id8(this.activeName) ? this._carSet(key) : this._saved(key); }
     /** A setting's value, or its default when the saved value isn't one the schema allows. */
-    setting(key) {
+    _saved(key) {
         // "mapUp": not saved, the Waze map is showing inside the theme now (the setting on, waze.js says so)
         if (key === 'mapUp') return !!(this.waze && this.waze.up && this._mapWanted());
         // "ribScale": not saved, the Ribbon's scale numbers to show: thousands on the bar, "c" while the camera dip is on
@@ -1860,12 +1885,15 @@ class HudApp {
             'de.bmw.infotainment.vehicle.Vehicle': {
                 statusNewCurrentUnitsStatusExt: (v) => {
                     this.hybrid.feedDistance(v && v.unitOfMeasurementSpeedometerDigital);
+                    this.carKind.feedUnits(this.hybrid.dist, unitName(TEMP_UNITS, v && v.unitOfMeasurementTemperature));
                     const press = unitName(PRESS_UNITS, v && v.unitOfMeasurementAirPressure), temp = unitName(TEMP_UNITS, v && v.unitOfMeasurementTemperature);
                     if (press === this.carUnits.press && temp === this.carUnits.temp) return;
                     this.carUnits.press = press; this.carUnits.temp = temp;
                     this.log.info('car units: pressure ' + (press || '?') + ', temperature ' + (temp || '?'));
                 },
             },
+            // the car's own word on its engine (petrol, diesel), for its rev scale (carkind.js)
+            'de.bmw.infotainment.vehicle.Vehicle2': { statusVehiclePartType: (v) => this.carKind.feedPart(v) },
             // S / M next to the gear: the gearbox status carries no programme on some cars, the M drive display does
             'de.bmw.infotainment.misc.MDrive': {
                 // issue #8: an M car's drive mode (M Setup's engine mode). Used unless FES has ever shown a mode other
@@ -2437,7 +2465,7 @@ class HudApp {
         const dme = this.config.dme;
         const hasBoost = !!(dme && Array.isArray(dme.boost) && dme.boost.length);
         const hasIntake = !!(dme && Array.isArray(dme.intake) && dme.intake.length);
-        let rd = null, busy = false, baro = 101.3, baroAt = 0, intakeAsk = 0, hvAsk = 0, hvMiss = 0, fuelAsk = 0, fuelMiss = 0;
+        let rd = null, busy = false, baro = 101.3, baroAt = 0, intakeAsk = 0, hvAsk = 0, hvMiss = 0, fuelAsk = 0, fuelMiss = 0, kindAsk = 0, kindMiss = 0;
         try {
             // the kit's read-only link: anything but a read (22 / OBD 01) is refused before it leaves the head unit.
             // silentAfter Infinity: never skip a unit that stopped answering; the retry timers below pace that.
@@ -2460,9 +2488,12 @@ class HudApp {
             // the torque, while the power page shows and the car itself sends none (his X3 M: neither the crank torque nor the sport display)
             const onSport = () => !!this.powerPageAt && Date.now() - this.powerPageAt < 700;
             const wantTorque = !!rate && onSport() && isNum(d.rpm) && d.rpm > 300 && !this._ownTorque(d) && rate.torqueDue(now);
-            if (busy || d.demo || (!wantBoost && !wantIntake && !wantHv && !wantFuel && !wantRate && !wantTorque)) return;
+            // petrol or diesel: asked until it says so once, then never again (car.json); an M car's VIN says enough
+            const wantKind = this.target === 'panel' && !!ENGINE_PID && !this.carKind.obd && kindMiss < 20 && this.carKind.kind() !== 'm' && now - kindAsk >= (kindMiss < 5 ? 3000 : 60000);
+            if (busy || d.demo || (!wantBoost && !wantIntake && !wantHv && !wantFuel && !wantRate && !wantTorque && !wantKind)) return;
             busy = true;
             (async () => {
+                if (wantKind) { kindAsk = now; const n = await rd.read(ENGINE_PID.type); if (isNum(n)) this.carKind.feedObd(n); if (!this.carKind.obd) kindMiss++; }
                 if (wantFuel) {
                     fuelAsk = now;
                     const v = await rd.read(FUEL_OBD);
@@ -2520,9 +2551,9 @@ class HudApp {
         clearInterval(this.themeTimer);
         clearInterval(this.statusTimer);
         clearInterval(this.dmeTimer); clearInterval(this.revealT); this.revealT = null;
-        clearInterval(this.claimTimer); clearInterval(this.mergedTimer);
+        clearInterval(this.claimTimer); clearInterval(this.mergedTimer); clearInterval(this.doorsT); this.doorsT = null;
         clearTimeout(this.statusAskT);
-        clearTimeout(this.modeT);
+        clearTimeout(this.modeT); clearTimeout(this.kindT);
         clearInterval(this.scTimer); this.scTimer = null;
         clearTimeout(this.diagTimer); this.diagTimer = null;
         this.vstate.stop();
@@ -2978,7 +3009,8 @@ class HudApp {
         if (!this.bsTex) this.bsTex = new Map();
         const key = x.ci + ':' + name;
         if (this.bsTex.has(key)) return this.bsTex.get(key);
-        const a = BS.art(hudData, name);
+        // (ID8's and Track's picture: this kind of car's)
+        const own = WL_TYPES[x.w.type] && WL_TYPES[x.w.type].KINDS, a = BS.art(hudData, own ? own[x.kind].art : name);
         if (!a) { this.log.warn('widget "' + x.w.id + '": art "' + name + '" missing'); return null; }
         const ref = x.c.asset({ target: this.target, format: a.fmt, w: a.w, h: a.h, sampling: 'bilinear' });
         if (!ref) { this.log.warn('widget "' + x.w.id + '": asset "' + name + '" refused'); return null; }
@@ -3454,15 +3486,17 @@ class HudApp {
         const now = Date.now(), o = this._wl(), first = !x.wl || force;
         if (!first && now - x.wl.at < 8) return;
         const dt = first ? 0 : Math.min(0.25, Math.max(0, (now - x.wl.at) / 1000)), cl = (v) => Math.min(1, Math.max(0, v));
-        const us = this.setting('units') === 'us', kmh = this._raw('speed'), rpm = this._raw('rpm'), v = isNum(kmh) ? kmh : 0;
-        const goal = { sp: scaleFrac(us ? v * 0.621371 : v, (WL_TYPES[x.w.type] || WL).SPEEDS[us ? 'us' : 'metric']), rv: cl((isNum(rpm) ? rpm : 0) / (o.top * 1000)),
+        // ID8 and ID8 Track: this kind of car's scales, in its units (also while the next cluster opens over them)
+        const K = x.kind && WL_TYPES[x.w.type].KINDS[x.kind], top = K ? K.top : o.top;
+        const us = (K ? this._carSet('units') : this.setting('units')) === 'us', kmh = this._raw('speed'), rpm = this._raw('rpm'), v = isNum(kmh) ? kmh : 0;
+        const goal = { sp: scaleFrac(us ? v * 0.621371 : v, (K || WL_TYPES[x.w.type] || WL).SPEEDS[us ? 'us' : 'metric']), rv: cl((isNum(rpm) ? rpm : 0) / (top * 1000)),
             en: o.engine ? 1 : 0, dr: o.drive, ch: o.charge, lv: o.level, car: o.car ? 1 : 0, look: o.look, oil: o.oil, fu: o.fuel };
         const T = { sp: 0.10, rv: 0.08, en: 0.16, dr: 0.18, ch: 0.18, lv: 0.6, car: 0.3, look: 0.35, oil: 1.0, fu: 1.0 }, e = first ? {} : x.wl;
         Object.keys(goal).forEach((k) => { const c = e[k]; e[k] = first || Math.abs(goal[k] - c) < 0.0015 ? goal[k] : c + (goal[k] - c) * (1 - Math.exp(-dt / T[k])); });
         e.road = first ? 0 : (e.road + v / 3.6 * dt * 0.11) % 1;
         e.at = now; x.wl = e;
         const n = (q) => Math.round(q * 1000) / 1000;
-        [['u_nv', [n(e.sp), n(e.rv), n(e.oil), n(e.fu)]], ['u_hy', [n(e.en), n(e.dr), n(e.ch), n(e.lv)]], ['u_hz', [n(e.car), n(e.look), n(e.road), n(e.look)]], ['u_ha', [o.top, us ? 0 : 1, o.top - 5, o.look]]].forEach((u) => {
+        [['u_nv', [n(e.sp), n(e.rv), n(e.oil), n(e.fu)]], ['u_hy', [n(e.en), n(e.dr), n(e.ch), n(e.lv)]], ['u_hz', [n(e.car), n(e.look), n(e.road), n(e.look)]], ['u_ha', [top, us ? 0 : 1, K ? (this._carSet('tempUnit') === 'f' ? 1 : 0) : top - 5, o.look]]].forEach((u) => {
             const k = u[1].join('|');
             if (!first && x['wl' + u[0]] === k) return;
             x['wl' + u[0]] = k;
@@ -4335,24 +4369,35 @@ class HudApp {
     }
 
     /**
-     * Where BMW's own redline is, for our redrawings of its clusters (u_cm.z, u_cm.w). The setting ("redline"); an M car (its VIN: WBS)
-     * left on the 7,000 every car starts with has BMW's 7,200 (the owner's X3 M, his photos: yellow from 6,700, red from 7,200).
-     * BMW's handbook for its M cars has both fields move up as the oil warms: lower when the car itself says it allows less now (DataPowerTrain2CRC
-     * rPMEngineMaximumAllowed, 50 rpm a step; not seen from a car yet, so only ever down, and never under 4,500).
+     * Where BMW's own redline is, for our redrawings of its clusters (u_cm.z, u_cm.w). The setting ("redline"); left on the 7,000 every
+     * car starts with, as BMW has it for this kind of car (carkind.js): 7,200 on an M car (the owner's X3 M, his photos: yellow from
+     * 6,700, red from 7,200), 6,500 on another petrol one, 5,000 on a diesel, the last two the same warm or cold.
+     * An M car with its engine running has it lower while it is cold, and it climbs as the oil warms (BMW's handbook; read off the owner's
+     * photos and video of his X3 M's own dash, Dec 2026): red from 3,500 while BMW says "Full drive power available shortly" (its message
+     * 2131, both times seen), from 5,000 with the oil about 50 degrees, from 7,200 at 95 and up; with the engine off 7,200 whatever the oil. BMW's
+     * cluster is told by the engine unit over a wire this app cannot hear, so between those points it is a straight line, a hundred at a
+     * time. A higher redline picked by hand is its warm end. (rPMEngineMaximumAllowed is not it: 2,500 with the engine off, 8,150 while
+     * BMW's own dash had its red from 3,500.)
      */
-    _bmwRed() {
-        let red = this.setting('redline') || 7000;
-        if (red === 7000 && /^WBS/.test(String(global.ANIMOTION_VIN || ''))) red = 7200;
-        const a = this.rpmAllowed;
-        if (isNum(a) && a >= 4500 && a < red && (this._raw('rpm') || 0) > 300) red = a;
-        return Math.min(Math.max(red, 3000), 8000);
+    _bmwRed(kind, top) {
+        const red = this._carSet('redline') || 7000, oil = this._raw('oil');
+        let now = red;
+        if (kind === 'm' && !this.car.data().demo && (this._raw('rpm') || 0) > 300) {
+            if (this._ccUp(CC_FULL_POWER_SOON)) now = Math.min(red, RED_SOON);
+            else if (isNum(oil) && oil < RED_WARM[0]) now = Math.min(red, Math.round((RED_COLD[1] + (red - RED_COLD[1]) * Math.max(0, (oil - RED_COLD[0]) / (RED_WARM[0] - RED_COLD[0]))) / 100) * 100);
+        }
+        if (now !== this.redWas) { if ((this.redSaid = (this.redSaid || 0) + 1) <= 60) this.log.info('redline: from ' + now + ' now (oil ' + oil + ', ' + (this._raw('rpm') || 0) + ' rpm' + (this._ccUp(CC_FULL_POWER_SOON) ? ', full power soon' : '') + ')'); this.redWas = now; }
+        return Math.min(Math.max(now, 3000), top * 1000 - (kind === 'm' ? 0 : 200));
     }
+    /** What the engine says of its revs, in the log (each change): to find BMW's own steps. */
     _rpmAllowed(v) {
-        const n = v && v.rPMEngineMaximumAllowed;
-        if (!isNum(n) || n >= 255 || n <= 0) return;
-        if (n * 50 !== this.rpmAllowed && (this.rpmSaid = (this.rpmSaid || 0) + 1) <= 40) this.log.info('redline: the car allows ' + n * 50 + ' rpm now (' + n + '), oil ' + this._raw('oil'));
-        this.rpmAllowed = n * 50;
+        if (!v) return;
+        const t = [v.rPMEngineMaximumAllowed, v.reductionDownControlRPMDrive2, v.statusEngineRunDrive].join(' ');
+        if (t !== this.rpmSaidT && (this.rpmSaid = (this.rpmSaid || 0) + 1) <= 40) this.log.info('redline: the engine allows ' + (isNum(v.rPMEngineMaximumAllowed) ? v.rPMEngineMaximumAllowed * 50 : '?') + ' rpm, lowered ' + v.reductionDownControlRPMDrive2 + ', running ' + v.statusEngineRunDrive + ', oil ' + this._raw('oil'));
+        this.rpmSaidT = t;
     }
+    /** BMW's message number n is up (its list of them). */
+    _ccUp(n) { return !!this.ccList && this.ccList.indexOf(n) >= 0; }
 
     /** The scale label nearest the value now: 'speed' (SPEED_SCALE index) or 'rpm' (thousands); null without data. */
     _nearMark(kind) {
@@ -4665,9 +4710,37 @@ class HudApp {
     /* ---------------- layers ---------------- */
 
     _rebuild() {
+        if (this._guardYes('doors', () => this._doorsFirst())) return;
         this._guard('rebuild', () => this._rebuildInner());
         this._status();
         if (memTidy) memTidy.soon((this.target === 'panel' ? 'the cluster' : 'the HUD') + ' built (' + (this.activeName || this._layoutName()) + ')');
+    }
+
+    _guardYes(name, fn) { let r = false; this._guard(name, () => { r = fn() === true; }); return r; }
+    /**
+     * One of BMW's clusters picked over another: the M stripes shut first, over the live one, and only then is the next one built
+     * (that holds this loop up for a few tenths of a second: the doors would stop half way). true: they are on their way, the build
+     * follows by itself, of whatever is picked by then.
+     */
+    _doorsFirst() {
+        const next = this._layoutName();
+        if (this.doorsT) {
+            if (this.doorsGo || !this.client.ready || this.vstate.drop() || this.vstate.hold()) { clearInterval(this.doorsT); this.doorsT = null; return false; }
+            return true;
+        }
+        if (this.target !== 'panel' || !this.mst || !this.client.ready || next === this.activeName || !REVEAL_SET[next] || !REVEAL_SET[this.activeName] || this.ghost || this.cover || this.asideHid || this.asideTo !== undefined
+            || !this.widgets.size || !(this.targetState && this.targetState.state === 'shown') || this.setting('intro') === false || this.fxWelcome || this.vstate.drop() || this.vstate.hold() || !this.mst.shut()) return false;
+        const at = Date.now();
+        global.ANIMOTION_OPENING = at + 1500;                      // (the centre screen's page waits: page.js)
+        this.doorsT = setInterval(() => this._guard('doors', () => {
+            const now = Date.now();
+            if (!this.mst.covered(now) && now - at < 1500) return;
+            this.doorsGo = true;
+            try { this.pickedAt = at; this._rebuild(); } finally { this.doorsGo = false; this.pickedAt = 0; }
+            // picked back, or another theme, meanwhile: nothing to wait for behind the doors
+            if (!this.ghost && this.mst.phase === 'shut') { if (REVEAL_SET[this.activeName]) this._coverOpen({ since: at, name: this.activeName, gap: 0, quick: true }); else this.mst.off(); }
+        }), 16);
+        return true;
     }
 
     /* ---- BMW's change between its clusters (REVEAL_SET): the last theme stays up, live, while the next one's layers and
@@ -4685,7 +4758,7 @@ class HudApp {
         const need2 = g ? g.held + (nart ? nart.w * nart.h * 2 : 0) + 1.5 * 1048576 : 0;
         if (g && !g.t0 && can && need2 < (this.revealCap || REVEAL_BYTES) && !(this.revealNo && this.revealNo.has(this._pair(g.name, next)))) {
             g.need = need2;
-            this.log.info('change: ' + next + ' instead'); g.since = Date.now(); g.done = 0; g.waited = false; g.quick = next === g.name;
+            this.log.info('change: ' + next + ' instead'); g.since = g.picked = Date.now(); g.done = 0; g.waited = false; g.quick = next === g.name;
             g.cover = !!this.mst && this.mst.shut();
             if (g.quick) this._assetsBack(g.assets);          // back to the one still up: its own pictures
             else g.assets.forEach((a) => { if (a.m.get(a.k) === a.v) a.m.delete(a.k); });          // and away from it again: they stay its own
@@ -4714,7 +4787,7 @@ class HudApp {
         if (spare) { this._assetsBack(spare.assets); this.spare = null; }
         const refs = this._layerRefs(), counts = {};
         refs.forEach((r) => { counts[r.ci] = (counts[r.ci] || 0) + 1; });
-        this.ghost = { name: this.activeName, theme: this.theme, widgets: this.widgets, refs, counts, assets: old, since: Date.now(), t0: 0, asked: 0, askAt: 0, done: 0, waited: false, quick: !!spare, need, held: own, box: this._revealBoxes() };
+        this.ghost = { name: this.activeName, theme: this.theme, widgets: this.widgets, refs, counts, assets: old, since: Date.now(), picked: this.pickedAt || Date.now(), t0: 0, asked: 0, askAt: 0, done: 0, waited: false, quick: !!spare, need, held: own, box: this._revealBoxes() };
         this._holdOthers();
         global.ANIMOTION_OPENING = Date.now() + REVEAL_WAIT_MS + REVEAL_MS + 200;       // (the centre screen's page waits: page.js)
         clearInterval(this.coverT); this.cover = null;             // (picked again while the doors opened: they shut from there)
@@ -4813,18 +4886,18 @@ class HudApp {
     /** Under the doors the next cluster is up: they open once its page is painted and Waze's map is in it (or it has been long enough). */
     _coverOpen(g) {
         clearInterval(this.coverT);
-        const c = this.cover = { at: Date.now(), t0: 0, since: g.since, from: g.name, gap: g.gap || 0 };
+        const c = this.cover = { at: Date.now(), t0: 0, since: g.picked || g.since, from: g.name, gap: g.gap || 0, least: g.quick ? COVER_LEAST_MS : COVER_NEW_MS };      // (a picture just sent: a little longer, it must stand there when they part)
         global.ANIMOTION_OPENING = c.at + COVER_MOST_MS + ST_OPEN_MS + 200;
         this.coverT = setInterval(() => this._guard('change', () => this._coverStep()), 16);
     }
     _coverStep() {
         const c = this.cover, now = Date.now(), up = now - c.at;
-        if (c.t0 || up < COVER_LEAST_MS) return;
+        if (c.t0 || up < c.least) return;
         const map = this.mapQuick > 0 && this._mapGoal(), page = !!this.menu && this.menu.veiled === true && this.menu.active();
         if ((map || page) && up < COVER_MOST_MS) { this._mapStep(); return; }
         c.t0 = now;
         clearInterval(this.coverT);
-        global.ANIMOTION_OPENING = now + ST_OPEN_MS + 100;
+        global.ANIMOTION_OPENING = now + ST_OPEN_MS * 1.5 + 100;
         this.log.info('change: ' + c.from + ' to ' + this.activeName + ' opens after ' + (now - c.since) + ' ms, covered' + (map ? ', the map not there yet' : '') + (c.gap > 60 ? ' (held up ' + c.gap + ' ms at a time)' : ''));
         this.mst.open(() => { if (this.cover === c) this.cover = null; });
     }
@@ -4956,6 +5029,10 @@ class HudApp {
         // smoother than watching the cluster load). Covered before the old layers are dropped.
         const next = this._layoutName();
         this._asideOver();
+        // another kind of car than the last build's (its engine unit said so just now): BMW's iDrive 8 pictures are other ones
+        const kind = this.carKind.kind(), turned = this.kindUp !== undefined && this.kindUp !== kind;
+        if (turned) { if (this.ghost) this._revealEnd('another kind of car'); this._spareDrop('another kind of car'); }
+        this.kindUp = kind; this.sigUp = this._kindSig();
         const reveal = this._revealBegin(next);
         if (!reveal && this.fx && this.target === 'panel' && this.activeName && next !== this.activeName && next !== 'off' && next !== 'screentest' && this.setting('intro') !== false) {
             this.fxWelcome = true;
@@ -4968,6 +5045,11 @@ class HudApp {
             clearTimeout(this.stallTimers.get(r.key)); this.stallTimers.delete(r.key); this.layerStates.delete(r.key);
         });
         if (this.activeName && next !== this.activeName && reveal !== 'new') this._dropAssets(next);
+        if (turned && this.bsTex) Array.from(this.bsTex.keys()).filter((k) => /:(ms|trk)-sky$/.test(k)).forEach((k) => {
+            const ref = this.bsTex.get(k);
+            if (ref) this._guard('drop art', () => this._clientAt(Number(k.split(':')[0])).drop(ref));
+            this.bsTex.delete(k);
+        });
         this.placed = [];
         this.widgets.clear();
         this.bsFs.clear();
@@ -4990,6 +5072,7 @@ class HudApp {
             if (shown && name !== 'off') setImmediate(() => this._proveStart(name));      // once this build has its seq
         }
         this.activeName = name;
+        this.car.setRedline(this.setting('redline'));     // (ID8's and Track's own, _carSet)
         if (this.onShown) this._guard('shown', () => this.onShown(name));        // Custom Clusters: its HUD follows
         this.holidayAt = this._holidayNow();     // the light string's holiday (garland.js); the minute timer rebuilds when it changes
         this.mapLayout = false;
@@ -5318,6 +5401,7 @@ class HudApp {
                 let fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : w.type === 'gbpic' && w.fx === 'saiyan' ? GB.gbgoku : w.type === 'gbpic' && w.fx === 'bat' ? GBK.gbkpic : w.type === 'gbpic' && w.fx === 'strange' ? GBS.gbspic
                     : w.type === 'gbdash' && w.skin === 'bat' ? GB.gbdashBat : w.type === 'gbdash' && w.skin === 'mystic' ? GB.gbdashMystic : w.type === 'gbsfx' ? (w.hud ? GBS.gbsfxHud : GBS.gbsfx) : (w.type === 'gbbats' || w.type === 'gbstorm' || w.type === 'gbswarm' || w.type === 'gbroam') ? GBK[w.type] : shaders[w.type];
                 if (!fs) { this.log.info('widget "' + w.id + '": left out at Beerus level ' + this._bsLevel(w.type)); return; }
+                if (WL_TYPES[w.type] && WL_TYPES[w.type].skyFor) fs = WL_TYPES[w.type].skyFor(this.kindUp);
                 let wz = false;
                 if (w.mapWin && this.mapWinCfg) {
                     const cut = winShader(fs, w.x, w.y, w.w, w.h, this.mapWinCfg.glow === true, this.mapWinCfg.style);
@@ -5339,6 +5423,7 @@ class HudApp {
         const cut = !sheet && this._revealed(w);
         if (cut) c.uniform(ref, 'u_rv', [this.ghost ? 1 : 0, 0, 0, 0], { type: 'vec4' });
         const x = { w, ref, c, rv: cut, ci: sheet ? sheet.ci : this._connOf(w), sheet: sheet || null, last: null, lastPaint: 0, px: null, wz: !sheet && w.wzOn === true };
+        if (WL_TYPES[w.type] && WL_TYPES[w.type].KINDS) x.kind = this.kindUp;
         if (x.wz) { c.uniform(ref, 'u_wzw', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_wzc', [0, 0, 0, 18], { type: 'vec4' }); }
         this.widgets.set(w.id, x);
         const t = this.theme;
@@ -6904,7 +6989,12 @@ class HudApp {
                 const tc = this._oemClColours(), tk = tc.join('|');
                 if (force || tk !== x.tc) { x.tc = tk; x.c.uniform(x.ref, 'u_tc', tc, { type: 'vec4' }); }
             }
-            if (w.type === 'mssky' || w.type === 'trksky') { m[2] = Math.round(this._bmwRed() / 8) / 1000; m[3] = m[2]; }
+            if (w.type === 'mssky' || w.type === 'trksky') {
+                // (sliding to its new place over about half a second, as BMW's does)
+                const rg = this._bmwRed(x.kind, WL_TYPES[w.type].KINDS[x.kind].top) / 8000;
+                x.redNow = !isNum(x.redNow) || force || Math.abs(rg - x.redNow) < 0.001 ? rg : x.redNow + (rg - x.redNow) * k;
+                m[2] = Math.round(x.redNow * 10000) / 10000; m[3] = m[2];
+            }
             // ID8 Track: its left side, 0 the speedo .. 1 the plate (a page or Waze in it), swept over 0.45 s either way
             if (w.type === 'trksky') {
                 // (kept on the app, not the layer: Waze's window opening builds the layer again, and that mustn't skip the sweep)

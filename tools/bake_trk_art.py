@@ -37,6 +37,28 @@ V = json.load(open(os.path.join(HERE, 'trk_vec.json')))
 _s = importlib.util.spec_from_file_location('ms', os.path.join(HERE, 'bake_ms_art.py')); MS = importlib.util.module_from_spec(_s); _s.loader.exec_module(MS)
 MPH = ['0', '20', '40', '60', '80', '100', '120', '160', '200']
 KMH = ['0', '30', '60', '90', '120', '150', '210', '270', '330']
+# Every car its own scales, as ID8's (tools/bake_ms_art.py KINDS): m an M car; p any other petrol car or a plug-in hybrid (revs to
+# 7; 160 mph / 260 km/h, 80 / 120 in the rail's corner); d a diesel (revs to 6). Heights from 0; shared/trkdash.js has the same
+KIND = 'm'
+_even = lambda n: [608.0 - (608.0 - 155.0) / n * k for k in range(n + 1)]
+SPEED2 = [603.0, 530.5, 458.0, 385.5, 313.0, 258.7, 204.3, 150.0]
+KINDS = {'m': dict(file='trk-sky'), 'p': dict(file='trk-skyp', rev=_even(7), speed=SPEED2), 'd': dict(file='trk-skyd', rev=_even(6), speed=SPEED2)}
+
+
+def rev_places():
+    """[(number, x, y)], the top first: BMW's own on an M car, else along the same slant"""
+    if KIND == 'm': return V['rev']
+    ys, xs = [r[2] for r in V['rev']], [r[1] for r in V['rev']]; Y = KINDS[KIND]['rev']
+    return [[k, int(round(np.interp(Y[k], ys, xs))), int(round(Y[k]))] for k in range(len(Y) - 1, -1, -1)]
+
+
+def speed_places(labels):
+    """[(text, where it ends, y)], the top first"""
+    if KIND == 'm': return [(t, x, y) for t, x, (v, _, y) in zip(labels[::-1], SPEED_R, V['speed'])]
+    Y = KINDS[KIND]['speed']; ys = [r[2] for r in V['speed']]
+    return [(labels[k], int(round(np.interp(Y[k], ys, SPEED_R))), int(round(Y[k]))) for k in range(len(Y) - 1, -1, -1)]
+
+
 LBL = 'BarlowSemiCondensed-Medium.ttf'
 WHITE = (236, 238, 240)
 MAPS = {'rev': (1060, 1570), 'rail': (380, 720), 'oil': (1380, 1560), 'fuelA': (340, 500), 'fuelB': (1520, 1700), 'plate': (0, 820)}
@@ -67,7 +89,7 @@ def _rR(y): return 1494.3 + K * (y - 140.0)                      # the rail's ou
 BAND_TOP, BAND_BOT = 121.2, 555.5
 BAND = [(_xL(BAND_TOP), BAND_TOP), (_xR(BAND_TOP), BAND_TOP), (_xR(BAND_BOT), BAND_BOT), (_xL(BAND_BOT), BAND_BOT)]
 TICK_Y = [155.5, 210.5, 265.5, 319.5, 378.0, 436.0, 493.0, 550.5]   # 8 .. 1
-TICKS = [[(_xR(y - 3.3) + 5.5, y - 3.3), (_rL(y - 3.3) + 6.5, y - 3.3), (_rL(y + 3.3) + 6.5, y + 3.3), (_xR(y + 3.3) + 5.5, y + 3.3)] for y in TICK_Y]
+def ticks(): return [[(_xR(y - 3.3) + 5.5, y - 3.3), (_rL(y - 3.3) + 6.5, y - 3.3), (_rL(y + 3.3) + 6.5, y + 3.3), (_xR(y + 3.3) + 5.5, y + 3.3)] for y in (TICK_Y if KIND == 'm' else [q + 0.5 for q in KINDS[KIND]['rev'][1:]])]
 # the speed rail (A): its middle line [x, y, radius] and width; the foot it runs into, thicker; a dash at each number
 RAIL = [(690.0, 120.8, 0), (635.2, 120.8, 0), (523.9, 311.0, 16), (692.3, 598.0, 0)]
 RAIL_W = 4.6
@@ -132,7 +154,7 @@ def rev_side(c):
     # (the thin line beside the rail is BMW's redline: the layer's, shared/trkdash.js. All the way down the scale it is a car's with
     # its engine off, the photos this was drawn from; the owner, Dec 28 2026: "look at the original bmw redline see how that works")
     path(c, [(_rL(152.2), 152.2), (_rL(152.2) + 6.6, 152.2), (_rL(BAND_BOT) + 6.6, BAND_BOT), (_rL(BAND_BOT), BAND_BOT)]); rgb(0, 0, 0); c.fill()
-    for t in TICKS: path(c, t); rgb(196, 62, 84); c.fill()
+    for t in ticks(): path(c, t); rgb(196, 62, 84); c.fill()
     # the top line, and the band's rim curving out of it
     path(c, [(1249.6, 127.8), (1253.6, 121.2), (_rR(121.2), 121.2), (_rR(127.8), 127.8)]); rgb(172, 40, 56); c.fill()
     path(c, [(1252.6, 122.9), (1253.6, 121.2), (_rR(121.2), 121.2), (_rR(122.9), 122.9)]); rgb(214, 128, 138); c.fill()
@@ -176,7 +198,7 @@ def draw(st):
     cy = MS.down(CYAN, 118, 624)
     if st == 'A':
         c.set_source(cy); speed_rail(c)
-        for y in SPEED_Y:                                           # a dash inside it at each number
+        for y in (SPEED_Y if KIND == 'm' else [q + 0.5 for q in SPEED2[:0:-1]]):       # a dash inside it at each number
             x = (635.2 - 0.5852 * (y - 120.8) if y < 311 else 523.9 + 0.5868 * (y - 311.0)) + (5.4 if y != 313.5 else 8.0)
             MS.rounded(c, [(x + 0.8, y - 2.1), (x + 9.0, y - 2.1, 1.5), (x + 9.0, y + 2.1, 1.5), (x - 0.4, y + 2.1)]); c.set_source_rgb(0.80, 0.92, 0.96); c.fill()
     else:                                                           # with the plate open only the rail's top corner stays
@@ -191,7 +213,7 @@ def draw(st):
 
 
 def numbers(img, st):
-    for v, x, y in V['rev']: k = 1.0 - 0.0014 * max(y - 370.0, 0.0); MS.text(img, str(v), 27, x, y, (int(255 * k), int(203 * k), int(203 * k)), 'scale')   # BMW's: dimmer towards the foot
+    for v, x, y in rev_places(): k = 1.0 - 0.0014 * max(y - 370.0, 0.0); MS.text(img, str(v), 27, x, y, (int(255 * k), int(203 * k), int(203 * k)), 'scale')   # BMW's: dimmer towards the foot
     MS.text(img, '1/min x 1000', 20, V['units']['rev'][0], V['units']['rev'][1], (243, 127, 127), 'fit:156:Barlow-Medium.ttf')
     for t, x, y in V['oil']: MS.text(img, t, 20 if t != '°C' else 17, x, y, WHITE, 'bmwl' if t != '°C' else 'label')   # BMW's wide label digits
     for t, x, y in (V['fuelA'] if st == 'A' else V['fuelB']): MS.text(img, t, 20, x, y, WHITE, 'bmwl')
@@ -220,7 +242,7 @@ def maps():
         out[k] = np.where(mask(fill([(tl - 0.8, y0 - 0.8), (tr + 0.8, y0 - 0.8), (br + 0.8, y1 + 0.8), (bl - 0.8, y1 + 0.8)]), None), np.clip(1 - (yy[:, None] + 0.5 - y0) / (y1 - y0), 0, 1), -1)
     out['plate'] = np.where(mask(lambda c: (MS.rounded(c, L_PLATE), c.fill()), None), 1.0, -1)
     tk = np.zeros((H, W), np.uint8)
-    for t in TICKS: cv2.fillPoly(tk, [np.int32(np.round(t))], 1)
+    for t in ticks(): cv2.fillPoly(tk, [np.int32(np.round(t))], 1)
     out['ticks'] = np.where(tk > 0, 1.0, -1)
     return out
 
@@ -245,6 +267,8 @@ def pack(a):
 
 
 # a plug-in hybrid's own words (the shader puts them over the revs' numbers and the oil's labels): panel x, y, w, h; in the file x, y
+# (deg0..3: a car that shows °F: 300, °F, 210, 120 where BMW has 150, °C, 100 and 50, as on its US cars)
+DEG = {'deg0': (1427, 426, 82, 28, 1826, 1270), 'deg1': (1436, 466, 40, 28, 1826, 1300), 'deg2': (1386, 504, 70, 28, 1826, 1330), 'deg3': (1335, 582, 82, 28, 1826, 1360)}
 HY = {'bat': (1360, 428, 150, 184, 1672, 1142), 'eDRIVE': (1472, 196, 92, 28, 1826, 1142), 'READY': (1296, 479, 92, 28, 1826, 1174),
       'CHARGE': (1259, 537, 92, 28, 1826, 1206), 'ePOWER': (1357, 92, 92, 28, 1826, 1238)}
 
@@ -252,7 +276,7 @@ HY = {'bat': (1360, 428, 150, 184, 1672, 1142), 'eDRIVE': (1472, 196, 92, 28, 18
 def hybrid(o):
     WORD = 'BarlowCondensed-Bold.ttf'
     def put(k, items, icon=None):
-        x, y, w, h, ax, ay = HY[k]; p = np.zeros((h, w), np.uint8)
+        x, y, w, h, ax, ay = HY[k] if k in HY else DEG[k]; p = np.zeros((h, w), np.uint8)
         for t, cap, tx, ty, face, anc in items: MS.stamp(p, t, cap, tx - x, ty - y, face, anc)
         if icon: MS.stamp_icon(p, MS.icon_battery, icon[0] - x, icon[1] - y, 0.8)
         assert not o[ay:ay + h, ax:ax + w].any() and not p[0].any() and not p[-1].any() and not p[:, 0].any() and not p[:, -1].any(), k
@@ -260,16 +284,19 @@ def hybrid(o):
     put('bat', [(t, 20 if t != '%' else 17, x, y, 'bmwl' if t != '%' else LBL, 'c') for t, (_, x, y) in zip(('100', '%', '50', '0'), V['oil'])], V['oil_icon'])
     rev = {v: (x, y) for v, x, y in V['rev']}
     for t, v in (('eDRIVE', 7), ('READY', 2), ('CHARGE', 1)): put(t, [(t, 22, rev[v][0] - 14, rev[v][1], WORD, 'l')])
+    for k, (t, cap, tx, ty, f) in enumerate((('300', 20, 1466, 440, 'bmwl'), ('°F', 17, 1456, 480, LBL), ('210', 20, 1421, 518, 'bmwl'), ('120', 20, 1376, 596, 'bmwl'))): put('deg%d' % k, [(t, cap, tx, ty, f, 'c')])
     put('ePOWER', [('ePOWER', 19, V['units']['rev'][0], V['units']['rev'][1], LBL, 'c')])
 
 
-def main():
+def bake(kind):
+    global KIND
+    KIND = kind; K, M9 = (KMH, MPH) if kind == 'm' else (MS.KMH2, MS.MPH2)
     A, B = draw('A'), draw('B')
     numbers(A, 'A'); numbers(B, 'B')
     pv = A.copy()
-    for t, x, (v, _, y) in zip(KMH[::-1], SPEED_R, V['speed']): MS.text(pv, t, 23, x, y, WHITE, 'scale', 'r')
+    for t, x, y in speed_places(K): MS.text(pv, t, 23, x, y, WHITE, 'scale', 'r')
     MS.text(pv, 'km/h', 18, V['units']['speed'][0], V['units']['speed'][1], WHITE, 'label')
-    pv.save('/tmp/trk_A.png'); B.save('/tmp/trk_B.png')
+    pv.save('/tmp/trk_A%s.png' % kind); B.save('/tmp/trk_B%s.png' % kind)
     yb, ya = np.asarray(B.convert('YCbCr')), np.asarray(A.convert('YCbCr'))
     at = np.zeros((AT_H, W), np.uint8)
     half = lambda c, w, h: np.asarray(Image.fromarray(np.ascontiguousarray(c)).resize((w, h), Image.BOX))
@@ -283,16 +310,20 @@ def main():
     # (these maps only say which pixels are lit: where each is along its scale the shader works out from its height, below)
     a, b = MAPS['rev']; at[990:1320, 1640:1640 + (b - a) // 2] = CH.map_half(np.ascontiguousarray(enc(M['ticks'][:, a:b])), (b - a) // 2, 330)
     # the speed numbers and unit, km/h and mph (panel x 400..699, y 90..639)
-    for ox, labels, unit in ((0, KMH, 'km/h'), (300, MPH, 'mph')):
+    for ox, labels, unit in ((0, K, 'km/h'), (300, M9, 'mph')):
         p = np.zeros((550, 300), np.uint8)
-        for t, xx, (v, _, yy) in zip(labels[::-1], SPEED_R, V['speed']): MS.stamp(p, t, 23, xx - 400, yy - 90, 'scale', 'r')
+        for t, xx, yy in speed_places(labels): MS.stamp(p, t, 23, xx - 400, yy - 90, 'scale', 'r')
         MS.stamp(p, unit, 18, V['units']['speed'][0] - 400, V['units']['speed'][1] - 90, LBL, 'c')
         at[1650:1925, ox * 2:ox * 2 + 300] = p[:275]; at[1650:1925, ox * 2 + 300:ox * 2 + 600] = p[275:]   # top half | bottom half
     at = pack(at); hybrid(at)
     d = {'w': W, 'h': at.shape[0], 'z': base64.b64encode(zlib.compress(at.tobytes(), 9)).decode('ascii'), 'fmt': 'r8'}
-    with open(os.path.join(HUD, 'art', 'trk-sky.json'), 'w') as f: json.dump(d, f, separators=(',', ':'))
-    print('art trk-sky %dx%d, %d KB' % (W, at.shape[0], len(d['z']) // 1024))
-    cv2.imwrite('/tmp/trk_atlas.png', at)
+    with open(os.path.join(HUD, 'art', KINDS[kind]['file'] + '.json'), 'w') as f: json.dump(d, f, separators=(',', ':'))
+    print('art %s %dx%d, %d KB' % (KINDS[kind]['file'], W, at.shape[0], len(d['z']) // 1024))
+    cv2.imwrite('/tmp/trk_atlas%s.png' % kind, at)
+
+
+def main():
+    for k in KINDS: bake(k)
     _m = importlib.util.spec_from_file_location('mh', os.path.join(HERE, 'bake_mh_art.py')); mh = importlib.util.module_from_spec(_m); _m.loader.exec_module(mh)
     D = '0123456789'
     mh.bake_font('trk_gear', 'Orbitron[wght].ttf', 110, 'PRNDSM-' + D, 1.10, 'Bold', {'0': 'O'}, 1)

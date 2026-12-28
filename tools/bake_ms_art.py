@@ -47,6 +47,23 @@ REV_Y = [582, 538, 479, 417, 361, 298, 241, 184, 127]
 REV_X = [1612, 1633, 1676, 1715, 1742, 1773, 1748, 1714, 1687]
 READY = 0.25                                                        # the power meter's READY: at the rev scale's 2
 
+# Every car its own scales (the owner, Dec 28 2026: "perfect for all people no matter the car petrol diesel hybrid m car non m car"),
+# as BMW's iDrive 8 has them (read off photos of an M340i, a 330i, two 320i, an M340d, three 330e and a US car):
+#   m  an M car: revs to 8, 200 mph / 330 km/h (above, as BMW's M cluster)
+#   p  any other petrol car, a plug-in hybrid too: revs to 7 and half a thousand on, the 4 in the rail's corner; 160 mph / 260 km/h,
+#      80 / 120 in the corner, the last number level with the top line
+#   d  a diesel: revs to 6, the 3 in the corner, the 6 level with the top line; the speed as p
+# Between two numbers one height all along each straight half of the rail, a little less from 0 to 1 (it starts at the band's foot).
+# Heights on the panel, from 0; shared/msdash.js has the same.
+KINDS = {
+    'm': dict(file='ms-sky', rev=[592.0, 543.5, 485.5, 426.5, 366.5, 307.0, 250.5, 193.5, 137.0], speed=[592.0, 543.5, 485.5, 426.5, 366.5, 307.0, 250.5, 193.5, 137.0]),
+    'p': dict(file='ms-skyp', rev=[592.0, 528.5, 454.7, 380.8, 307.0, 250.3, 193.6, 137.0], speed=[592.0, 528.5, 454.7, 380.8, 307.0, 239.0, 171.0, 103.0]),
+    'd': dict(file='ms-skyd', rev=[592.0, 506.3, 406.7, 307.0, 239.0, 171.0, 103.0], speed=[592.0, 528.5, 454.7, 380.8, 307.0, 239.0, 171.0, 103.0]),
+}
+KMH2 = ['0', '30', '60', '90', '120', '150', '200', '260']
+MPH2 = ['0', '20', '40', '60', '80', '100', '120', '160']
+KIND = 'm'
+
 # --- the picture -------------------------------------------------------------------------------------------------------
 # BMW's geometry, fitted to its own picture edge by edge (Dec 27 2026: the rails were traced pixel by pixel before, and on his
 # car they waved, changed width and had bits missing). Everything is on the right-hand side; the left is its exact mirror
@@ -58,7 +75,6 @@ RAIL_I = ((1639.1, 0.533), (1701.2, -0.621), 28)                    #           
 BAND_I = ((1564.7, 0.5355), (1653.6, -0.6200), 38)                  # the band: its edge towards the plates
 BAND_O = ((1614.7, 0.534), (1679.0, -0.6250), 23)                   #           its edge towards the rail
 WALL_C = ((1556.9, 0.534), (1645.3, -0.6205), 30.5, 4.5)            # the thin inner line: its middle, radius, width
-TICK_Y = [592.0, 543.5, 485.5, 426.5, 366.5, 307.0, 250.5, 193.5, 137.0]   # the scale's 0 (the band's foot), then its ticks 1..8
 GAUGE = dict(y0=418.0, y1=596.0, l=1540.4, r=1559.9, k=-0.6160, lin=(1562.4, 1567.9))   # the small bars, x at y 420
 # the plates: corners (x, y, radius)
 M_PLATE = [(713.0, 147.6, 0), (1353.1, 147.6, 0), (1146.0, 561.1, 0), (632.2, 561.1, 32), (569.0, 435.1, 0)]
@@ -123,6 +139,15 @@ def side(c, left):
     a, b = edge(BAND_I), edge(BAND_O); rounded(c, [a[0], a[1], a[2], b[2], b[1], b[0]])
     c.set_source(down([(107, 2, 40, 61), (190, 2, 38, 58), (270, 2, 33, 51), (350, 3, 30, 46), (430, 4, 25, 38), (510, 3, 19, 27), (594, 4, 14, 21)] if left else
                       [(107, 126, 18, 31), (190, 122, 18, 31), (270, 105, 18, 29), (350, 94, 17, 27), (430, 74, 16, 23), (510, 59, 15, 20), (594, 41, 13, 17)], TOP, BOT)); c.fill()
+    def ticks():
+        # a tick at each number, bright at its free end, fading into the rail
+        for y in KINDS[KIND]['speed' if left else 'rev'][1:]:
+            if y < 110: continue                                        # (level with the top line: the line is its tick)
+            k = RAIL_I[0][1] if y < 306 else RAIL_I[1][1]; xr = at(RAIL_I, y) - (4.0 if abs(y - 307) < 1 else 0.0); x0 = xr - 14.5
+            rounded(c, [(x0 - 2 * k, y - 2.0), (xr - 2 * k + 1, y - 2.0), (xr + 2 * k + 1, y + 2.0), (x0 + 2 * k, y + 2.0)])
+            g = cairo.LinearGradient(x0, 0, xr + 1, 0); col = (0.16, 0.66, 0.90) if left else (1.0, 0.18, 0.33); dim = 1.0 if y < 400 else 0.85
+            g.add_color_stop_rgb(0, *[v * dim for v in col]); g.add_color_stop_rgb(0.45, *[v * dim * 0.9 for v in col]); g.add_color_stop_rgb(1, *[v * 0.35 for v in col]); c.set_source(g); c.fill()
+    if KIND != 'm': ticks()                                          # (under the rail: a plug-in hybrid's power meter has others there, and nothing of these may stay on the rail's edge)
     # the outer rail, with the top line it starts from
     a, b = edge(RAIL_O), edge(RAIL_I)
     rounded(c, [(at(RAIL_O, TOP), TOP), a[1], a[2], b[2], b[1], (at(RAIL_I, 107.2), 107.2), (1250.8, 107.2), (1248.8, TOP)]); c.set_source(rail); c.fill()
@@ -130,12 +155,7 @@ def side(c, left):
     c.set_line_width(WALL_C[3]); c.set_line_cap(cairo.LINE_CAP_BUTT); c.save(); c.rectangle(1200, TOP, 600, BOT - TOP); c.clip()
     x, y = corner(WALL_C); top = 105.0
     rounded(c, [(1440.0, top), (at(WALL_C, top), top, 30.5), (x, y, WALL_C[2]), (at(WALL_C, 602.0), 602.0)], close=False); c.set_source(rail); c.stroke(); c.restore()
-    # a tick at each number, bright at its free end, fading into the rail
-    for y in TICK_Y[1:]:
-        k = RAIL_I[0][1] if y < 306 else RAIL_I[1][1]; xr = at(RAIL_I, y) - (4.0 if abs(y - 307) < 1 else 0.0); x0 = xr - 14.5
-        rounded(c, [(x0 - 2 * k, y - 2.0), (xr - 2 * k + 1, y - 2.0), (xr + 2 * k + 1, y + 2.0), (x0 + 2 * k, y + 2.0)])
-        g = cairo.LinearGradient(x0, 0, xr + 1, 0); col = (0.16, 0.66, 0.90) if left else (1.0, 0.18, 0.33); dim = 1.0 if y < 400 else 0.85
-        g.add_color_stop_rgb(0, *[v * dim for v in col]); g.add_color_stop_rgb(0.45, *[v * dim * 0.9 for v in col]); g.add_color_stop_rgb(1, *[v * 0.35 for v in col]); c.set_source(g); c.fill()
+    if KIND == 'm': ticks()
     # the small bar: four segments cut level, as BMW's, and its thin line: on the oil, red at the hot end and blue at the cold
     G = GAUGE; gx = lambda x, y: x + G['k'] * (y - 420.0); H4 = (G['y1'] - G['y0']) / 4
     for n in range(4):
@@ -321,6 +341,37 @@ PK = dict(y0=100, rows=1110, chroma=560, text=840, half=365,
           unit=(('rpm', 1000, 840, 1440, 160), ('pwr', 1000, 880, 1444, 150), ('kmh', 1000, 920, 308, 80), ('mph', 1080, 920, 308, 80)), lab=((1160, 1440), (1312, 1660)), band=(1470, 1500, 110))
 
 
+# what only some cars show, in the small file's empty room: panel x, y, w, h; in the file x, y (shared/msdash.js EXTRA)
+EXTRA = {'kmhTop': (176, 76, 108, 40, 1000, 960), 'mphTop': (176, 76, 108, 40, 1000, 1000), 'revTop': (1640, 72, 60, 46, 1000, 1040), 'degF': (1345, 410, 175, 200, 1590, 840)}
+
+
+def extra(o):
+    """the °F labels (every car); on the shorter scales the number level with the top line, on its own (above the leaning strips)"""
+    LBL = 'BarlowSemiCondensed-Medium.ttf'
+    def put(k, items, icon=None):
+        x, y, w, h, ax, ay = EXTRA[k]; p = np.zeros((h, w), np.uint8)
+        for t, cap, tx, ty, face, anc in items: stamp(p, t, cap, tx - x, ty - y, face, anc)
+        if icon: stamp_icon(p, icon[0], icon[1] - x, icon[2] - y, 0.95)
+        assert not o[ay:ay + h, ax:ax + w].any() and not p[0].any() and not p[-1].any() and not p[:, 0].any() and not p[:, -1].any(), k
+        o[ay:ay + h, ax:ax + w] = p
+    # BMW's own on a US car (his photos of two): 300, 210 and 120 where 150, 100 and 50 °C stand (302, 212, 122 °F), flush to the bar
+    put('degF', [('300', 20, 1483, 428, 'bmwl', 'c'), ('°F', 17, 1477, 468, LBL, 'c'), ('210', 20, 1439, 508, 'bmwl', 'c'), ('120', 20, 1390, 586, 'bmwl', 'c')], (icon_oil, 1421, 546))
+    if KIND == 'm': return
+    y = 103.0 - 8; x = 1920 - (RAIL_O[0][0] + RAIL_O[0][1] * (y - 140.0)) - 60
+    put('kmhTop', [(KMH2[-1], 23, x, y, 'scale', 'c')]); put('mphTop', [(MPH2[-1], 23, x, y, 'scale', 'c')])
+    if KIND == 'd': put('revTop', [('6', 28, 1920 - x - 60 + 38, y, 'scale', 'c')])
+
+
+def places(left):
+    """the shorter scales' numbers: as BMW's M ones stand to their ticks and the rail (8 px above the tick, this far outside)"""
+    Y = KINDS[KIND]['speed' if left else 'rev']; out = []
+    for i, y in enumerate(Y):
+        if y < 110: continue                                        # (extra())
+        yy = 608.0 if left and not i else y - 8; e = at(RAIL_O, yy) if yy > 330 or yy < 285 else 1742.0
+        out.append((i, e, yy))
+    return out
+
+
 def pack(a):
     """the parts above (rows 0..1889) moved into the small file"""
     out = np.zeros((PK['rows'], W), np.uint8); T = a[1320:1890]; lost = T.copy(); y0 = PK['y0']; tx = PK['text']
@@ -343,9 +394,11 @@ def pack(a):
     return out
 
 
-def main():
+def bake(kind):
+    global KIND
+    KIND = kind
     img = draw_base()
-    img.save('/tmp/ms_base.png')
+    img.save('/tmp/ms_base%s.png' % kind)
     ycc = np.asarray(img.convert('YCbCr'))
     atl = np.zeros((AT_H, W), np.uint8)
     atl[:660] = ycc[..., 0]
@@ -360,9 +413,15 @@ def main():
         for t, cap, x, y, face, anc in items: stamp(p, t, cap, x - x0, y - y0, face, anc)
         T[:, ox:ox + w] = np.maximum(T[:, ox:ox + w], p)
     LBL = 'BarlowSemiCondensed-Medium.ttf'
-    setbox(0, 340, 60, 60, [(t, 23, x, y, 'scale', 'c') for t, x, y in zip(KMH, SPEED_X, SPEED_Y)] + [('km/h', 20, 348, 82, LBL, 'c')])
-    setbox(340, 340, 60, 60, [(t, 23, x, y, 'scale', 'c') for t, x, y in zip(MPH, SPEED_X, SPEED_Y)] + [('mph', 20, 348, 82, LBL, 'c')])
-    setbox(680, 380, 1440, 60, [(str(i), 28, x, y, 'scale', 'c') for i, (x, y) in enumerate(zip(REV_X, REV_Y)) if i] + [('1/min x 1000', 20, 1520, 82, 'fit:156:Barlow-Medium.ttf', 'c')])
+    if kind == 'm':
+        num = lambda T9: [(t, 23, x, y, 'scale', 'c') for t, x, y in zip(T9, SPEED_X, SPEED_Y)]
+        rev = [(str(i), 28, x, y, 'scale', 'c') for i, (x, y) in enumerate(zip(REV_X, REV_Y)) if i]
+    else:
+        num = lambda T9: [(T9[i], 23, 1920 - e - {1: 36, 2: 51, 3: 60}[len(T9[i])], y, 'scale', 'c') for i, e, y in places(True)]
+        rev = [(str(i), 28, e + 38, y, 'scale', 'c') for i, e, y in places(False) if i]
+    setbox(0, 340, 60, 60, num(KMH if kind == 'm' else KMH2) + [('km/h', 20, 348, 82, LBL, 'c')])
+    setbox(340, 340, 60, 60, num(MPH if kind == 'm' else MPH2) + [('mph', 20, 348, 82, LBL, 'c')])
+    setbox(680, 380, 1440, 60, rev + [('1/min x 1000', 20, 1520, 82, 'fit:156:Barlow-Medium.ttf', 'c')])
     WORD = 'BarlowCondensed-Bold.ttf'
     setbox(1060, 380, 1440, 60, [('ePOWER', 20, 1519, 82, LBL, 'c'), ('eDRIVE', 20, REV_X[7] + 11, REV_Y[7], WORD, 'c'),
                                  ('READY', 22, REV_X[2] + 10, REV_Y[2], WORD, 'c'), ('CHARGE', 22, REV_X[0] + 10, REV_Y[0], WORD, 'c')])
@@ -371,11 +430,15 @@ def main():
     for ox, fn in ((1440, icon_oil), (1660, icon_battery)):             # the oil's symbol, the battery's (between the middle and foot numbers)
         q = T[:, ox:ox + 220].copy(); stamp_icon(q, fn, 1421 - 1370, 546 - 400, 0.95); T[:, ox:ox + 220] = q
     atl[1320:1890] = T
-    atl = pack(atl); AT = atl.shape[0]
+    atl = pack(atl); extra(atl); AT = atl.shape[0]
     d = {'w': W, 'h': AT, 'z': base64.b64encode(zlib.compress(atl.tobytes(), 9)).decode('ascii'), 'fmt': 'r8'}
-    with open(os.path.join(HUD, 'art', 'ms-sky.json'), 'w') as f: json.dump(d, f, separators=(',', ':'))
-    print('art ms-sky %dx%d, %d KB' % (W, AT, len(d['z']) // 1024))
-    cv2.imwrite('/tmp/ms_atlas.png', atl)
+    with open(os.path.join(HUD, 'art', KINDS[kind]['file'] + '.json'), 'w') as f: json.dump(d, f, separators=(',', ':'))
+    print('art %s %dx%d, %d KB' % (KINDS[kind]['file'], W, AT, len(d['z']) // 1024))
+    cv2.imwrite('/tmp/ms_atlas%s.png' % kind, atl)
+
+
+def main():
+    for k in KINDS: bake(k)
     # the big speed and the gear letter
     spec = importlib.util.spec_from_file_location('mh', os.path.join(HERE, 'bake_mh_art.py')); mh = importlib.util.module_from_spec(spec); spec.loader.exec_module(mh)
     D = '0123456789'
