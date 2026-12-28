@@ -121,15 +121,15 @@ emails or VINs.
 
 ## 7. Buyers' reviews
 
-The website's **/review** page sends a review here (`POST /v1/review`): stars, words, first name, car, and whether they bought
-ANIMOTION or were given it. Open to anyone since 28 December 2026, with no order number or email, so your reading each one is
+The website's **/review** page sends a review here (`POST /v1/review`): stars, words, first name, car, and where they
+found us (for you only: beside each review and counted at the top of the list). Open to anyone since 28 December 2026, with no order number or email, so your reading each one is
 the only check. Five tries per caller in 10 minutes, a hidden box that catches spam robots, and at most 300 reviews kept.
 
 - **Letting one through:** the admin page, **Reviews**: Show, Hide or Delete. Nothing shows on the website until you press Show;
   it is there within a minute or two, with no publishing.
 - **An email for each new one** goes to `ALERT_EMAIL` (needs `RESEND_API_KEY` and `MAIL_FROM`).
 - **Fairness (UK law):** show poor reviews too. Hide one only for being fake, abuse, personal details, or not being about ANIMOTION, and
-  never write one. A free copy is labelled on the website and left out of the score.
+  never write one. If you gave someone theirs, press **Free copy**: it is labelled on the website and left out of the score.
 - **Someone asks for theirs to go:** Delete removes it for good.
 - `GET /v1/reviews` is what the website reads: stars, words, name, car, date and `free` for a free copy.
 
