@@ -8,7 +8,7 @@
  * "SET" between two thin lines in the state's colour (green while the cruise control holds the speed, grey on standby,
  * white while the accelerator overrides it, red when critical); the set speed in a round sign, a road sign (cream, red
  * ring, dark figures) while it is the speed limit the car has read, else a dark disc ringed in the state's colour; the
- * distance setting as up to four bars, lit from the bottom (BMW's bars ahead of the car). "--" in the sign while no
+ * distance setting as up to four bars, lit from the bottom (BMW's bars ahead of the car; none on a car without ACC). "--" in the sign while no
  * speed is set. Nothing at all while the cruise control is off.
  *
  *        (40)          the next limit, when the car announces one ahead (cruise.js "next"), as BMW's HUD shows it (the
@@ -116,7 +116,9 @@ function paint(W, H, st, opts) {
     }
     const col = COLORS[st.look] || COLORS.off, fg = o.fg || WHITE;
     const font = o.font || 'badge', labelFont = o.labelFont || 'head';
-    const bars = o.bars !== false;
+    // room for the bars is kept on a car with the plain cruise control (it keeps no distance: none drawn), so SET and the speed sit
+    // where they do with ACC, clear of each theme's own numbers
+    const bars = o.bars !== false, drawn = bars && st.bars > 0;
     // the parts, left to right: "SET", the sign, the bars; the sign as big as the row allows; a tall widget: the row at its
     // foot, the next limit's small sign over the big one
     const rowH = H >= 96 ? Math.round(H * 0.64) : H;
@@ -163,7 +165,7 @@ function paint(W, H, st, opts) {
         x += gap;
         const bh = Math.max(3, Math.round(H * 0.09)), step = bh + Math.max(3, Math.round(H * 0.07));
         const bcol = COLORS[st.barsLook] || col, dim = [bcol[0], bcol[1], bcol[2], 60];
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; drawn && i < 4; i++) {
             const by = cy + 1.5 * step - i * step - bh / 2, inset = i * bw * 0.09;
             rect(buf, W, H, x + inset, by, bw - 2 * inset, bh, i < st.bars ? bcol : dim);
         }

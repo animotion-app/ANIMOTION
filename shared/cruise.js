@@ -74,7 +74,8 @@ function decode(r, now) {
     const look = LOOK[String(r.ldmSymColor)] || 'off';
     const sp = r.cruiseCtrlSpeedHUD;
     const set = num(sp) && sp !== NONE && sp > 0 && sp < 400 ? Math.round(sp) : null;
-    const bars = num(acc.accBarsHUD) ? Math.max(0, Math.min(4, Math.round(acc.accBarsHUD))) : 0;
+    // 1 to 4, else none: a car with the plain cruise control keeps no distance, and an "invalid" value there is not four bars
+    const bars = num(acc.accBarsHUD) && acc.accBarsHUD >= 1 && acc.accBarsHUD <= 4 ? Math.round(acc.accBarsHUD) : 0;
     const barsLook = BARS_LOOK[String(acc.barsColorACC)] || look;
     if (x.vSLISymbol === 'LDM_VZA_VSLI_SPEED_LIMIT' && num(x.vSLISpeedValue) && x.vSLISpeedValue > 0) {
         const v = x.vSLISpeedValue * 5, dist = distText(x.vSLIDistanceValues), cur = lastLimit !== null && now - lastLimitAt < LIMIT_MS ? lastLimit : null;
