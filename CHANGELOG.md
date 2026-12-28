@@ -2,6 +2,18 @@
 
 Newest first.
 
+## Dec 28 2026
+
+- **ANIMOTION 1.9.165: the change between BMW's clusters quicker and smooth (testing).** The owner, with a video and the log of 1.9.164: "the lag and smoothness switching between id8 and id8 track is awful".
+  - Seen in the video, frame by frame: the next cluster's speed stood on the last one for about 2 s before the change, and the last one's on the next until its end (the car ignores an effect layer's opacity; the bench had not). The speed is now cut by the opening itself, in its shader (hud.js revealShader).
+  - The opening moved about 15 times a second, whenever the app's own loop came round. The renderer runs it now, on its own clock (animate on u_rv); the centre screen's page and the readouts wait for its 0.3 s.
+  - It began 2.0 to 4.1 s after the pick. Waze's videos took most of the car's 5 MB/s of uploads: they are held to 4 pictures a second meanwhile (others_fps). The app unpacked the 2.7 MB picture again at every look whether it had arrived; now once. It asked on the picture's own connection, so the answer came after the picture, and at times it gave up and opened on one not there yet; now the layer itself says so.
+  - The last cluster's picture stays loaded while there is room (hud.js _spareKeep: 4.4 of the renderer's 16 MiB always left for Waze), so going back sends nothing.
+  - Waze's map comes straight into the new cluster once it is there; it grew in from the middle after the change.
+  - Picking M Hybrid while another change was being made could be refused memory and put ID8 and ID8 Track under the M stripes until the next start: M Hybrid goes straight to the stripes.
+  - ID8 on its Waze page, then BMW M (ID7) or M Hybrid, then ID8 again: back on Waze, not on the music page (oem_menu.js away).
+  - Bench: it now ignores an effect's opacity, runs uniform animations, makes a layer wait for its picture and has the upload room of the owner's log. A pick there: 2.1 s before, 0.6 to 0.8 s the first time, 0.05 to 0.2 s going back. Slow and quick picks, by drive mode, units changed, the renderer restarted, on the five ID7 profiles: 0 errors, nothing refused, each end the same as a fresh start to the pixel; the clusters at rest the same as 1.9.164's; every other theme 0 errors. Not on the car yet.
+
 ## Dec 27 2026
 
 - **ANIMOTION 1.9.164: the power page shows the engine's torque and power, not 0 (testing; on own-pack since Dec 27 as 1.9.163, with the media page's Arabic titles of 1.9.149).** Found in the owner's log of 1.9.159: 28 seconds on the power page while driving and not one reading asked of the engine unit.

@@ -154,6 +154,22 @@
     if (uniformNotes.has(k)) return;
     uniformNotes.add(k); addLog({ level: 'warn', text: 'bench: layer ' + l.ref + ' uniform ' + name + ': ' + why });
   }
+  /* a uniform the service animates (the 'animate' op): where it is now, null when none; its last value holds */
+  function animAt(l, name) {
+    if (!l.anims) return null;
+    for (const k of Object.keys(l.anims)) {
+      const a = l.anims[k];
+      if (a.name !== name) continue;
+      const K = a.keys, end = K[K.length - 1][0];
+      let q = Date.now() - a.at;
+      if (a.loop && end > 0) q %= end;
+      if (q < end) dirty = true;
+      if (q <= K[0][0]) return K[0].slice(1);
+      for (let i = 1; i < K.length; i++) if (q <= K[i][0]) { const f = (q - K[i - 1][0]) / Math.max(1, K[i][0] - K[i - 1][0]); return K[i].slice(1).map((v, j) => K[i - 1][j + 1] + (v - K[i - 1][j + 1]) * f); }
+      return K[K.length - 1].slice(1);
+    }
+    return null;
+  }
   function drawEffect(l, t) {
     const e = compile(l.fs);
     if (e.err) {
@@ -188,6 +204,7 @@
       let entry = l.uniforms[base] || l.uniforms[info.name];
       let v = entry ? entry.v : null;
       if (info.name === 'u_time' && l.time) v = [t / 1000];
+      const an = animAt(l, base); if (an) v = an;
       if (!v || !u) continue;
       const width = { [gl.FLOAT]: 1, [gl.FLOAT_VEC2]: 2, [gl.FLOAT_VEC3]: 3, [gl.FLOAT_VEC4]: 4, [gl.FLOAT_MAT4]: 16 }[info.type];
       if (!width) continue;
@@ -326,7 +343,8 @@
       let start = 0;
       hud.forEach((l, i) => { if (l.exclusive) start = i; });
       hud.slice(start).forEach((l) => {
-        ctx.globalAlpha = l.opacity === undefined ? 1 : l.opacity;
+        // (an effect layer's opacity does nothing on the car: the owner's video, Dec 28 2026, the next cluster's speed 2 s early)
+        ctx.globalAlpha = l.opacity === undefined || l.kind === 'effect' ? 1 : l.opacity;
         // cluster-render's scale and rotation about the layer's pivot (px, py from its top-left; default its centre)
         const sx = l.sx === undefined ? 1 : l.sx, sy = l.sy === undefined ? 1 : l.sy, rot = l.rotate || 0;
         if (sx !== 1 || sy !== 1 || rot) {

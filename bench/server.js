@@ -128,7 +128,12 @@ const UPLOAD_BPS = UPLOAD_CAR ? 1 : (Number(process.env.BENCH_UPLOAD_KBS) || 0) 
 function uploadBps() {
     if (!UPLOAD_CAR) return UPLOAD_BPS;
     if (!WAZE_ON) return 5500 * 1024;
-    return (mapHost && mapHost.state === 'live' ? 5000 : 250) * 1024;
+    // Dec 28 2026 (the owner's log of 1.9.164, ID8 to ID8 Track with the map in the window): a 2.7 MB picture took 1.3 to 2.9 s,
+    // so about 1300 KB/s were left beside Waze's two videos; with them held (a shown layer's others_fps) about 4000
+    if (!mapHost) return 250 * 1024;
+    let held = false;
+    layers.forEach((l) => { if (l.others_fps > 0 && l.visible) held = true; });
+    return (held ? 4000 : 1300) * 1024;
 }
 let uploadFree = 0, uploadedBytes = 0;
 // BENCH_TALLY=1: every 10 s, the bytes each kind of message took (app, op or frame target), biggest first
@@ -301,7 +306,7 @@ function sceneMeta() {
         key: l.key, conn: l.conn, ref: l.ref, app: l.app, kind: l.kind, target: l.target,
         class: l.class, z: l.z, x: l.x, y: l.y, w: l.w, h: l.h, visible: l.visible, opacity: l.opacity,
         sx: l.sx, sy: l.sy, px: l.px, py: l.py, rotate: l.rotate, blend: l.blend,
-        exclusive: l.exclusive, iw: l.iw, ih: l.ih, fs: l.fs, time: l.time, uniforms: l.uniforms, binds: l.binds, format: l.format,
+        exclusive: l.exclusive, iw: l.iw, ih: l.ih, fs: l.fs, time: l.time, uniforms: l.uniforms, anims: l.anims, binds: l.binds, format: l.format,
         state: l.state, reason: l.reason, warnings: l.kind === 'asset' ? [] : layerWarnings(l),
     }));
 }
@@ -444,7 +449,7 @@ const renderServer = net.createServer((sock) => {
             st.app = m.app || '?';
             if (m.proto !== 1) bad('hello proto ' + m.proto + ', service speaks 1');
             log('info', 'renderer: hello from ' + st.app + ' (proto ' + m.proto + ')');
-            writeEv(sock, Object.assign({ ev: 'hello', backend: 'bench', targets: Object.keys(TARGETS).join(',') }, CAR && CAR.noRenderState ? {} : { render_state: 1 }, HOST_LAYERS ? { host_layers: 1 } : {}));
+            writeEv(sock, Object.assign({ ev: 'hello', backend: 'bench', targets: Object.keys(TARGETS).join(',') }, CAR && CAR.noRenderState ? {} : { render_state: 1 }, HOST_LAYERS ? { host_layers: 1 } : {}, process.env.BENCH_NO_OTHERS_FPS === '1' ? {} : { others_fps: 1 }));
             // a car says its targets are shown (the theme guard and health watch count from it); the plain bench never did
             if (CAR) setTimeout(() => Object.keys(TARGETS).forEach((t) => writeEv(sock, { ev: 'target', target: t, state: 'shown' })), 500);
             return;
@@ -470,7 +475,7 @@ const renderServer = net.createServer((sock) => {
                     exclusive: m.exclusive || 0, uniforms: {}, state: 'shown', reason: '',
                 };
                 // scale / rotation about the pivot (PROTOCOL.md: sx, sy default 1; px, py default the rect's centre)
-                ['sx', 'sy', 'px', 'py', 'rotate', 'blend'].forEach((k) => { if (m[k] !== undefined) nl[k] = m[k]; });
+                ['sx', 'sy', 'px', 'py', 'rotate', 'blend', 'others_fps'].forEach((k) => { if (m[k] !== undefined) nl[k] = m[k]; });
                 // The layer cap: count this connection's live layers that got a slot; past the cap, the
                 // layer is registered (so set/uniform/frames on it stay valid) but waits and is not drawn.
                 if (layerCap > 0) {
@@ -554,12 +559,16 @@ const renderServer = net.createServer((sock) => {
                 if (!a || a.kind !== 'asset') return refuse('bind', m.ref, 'no such asset ' + m.asset);
                 if (a.target !== l.target) return refuse('bind', m.ref, 'the asset is on another target');
                 l.binds[m.sampler] = a.key;
+                if (CAR && !a.gotFrame && l.state !== 'waiting') {           // as the car: the layer waits for its picture, then says shown
+                    l.state = 'waiting'; l.reason = 'an asset it samples is not written yet';
+                    writeEv(sock, { ev: 'layer', ref: m.ref, state: 'waiting', reason: l.reason });
+                }
                 sceneChanged();
                 return;
             }
             case 'set': {
                 if (!l) return refuse('set', m.ref, 'no such layer');
-                ['class', 'z', 'x', 'y', 'w', 'h', 'visible', 'exclusive', 'opacity', 'sx', 'sy', 'px', 'py', 'rotate'].forEach((k) => { if (m[k] !== undefined) l[k] = m[k]; });
+                ['class', 'z', 'x', 'y', 'w', 'h', 'visible', 'exclusive', 'opacity', 'sx', 'sy', 'px', 'py', 'rotate', 'others_fps'].forEach((k) => { if (m[k] !== undefined) l[k] = m[k]; });
                 sceneChanged();
                 return;
             }
@@ -592,6 +601,20 @@ const renderServer = net.createServer((sock) => {
                 sceneChanged();
                 return;
             }
+            case 'animate': {
+                // PROTOCOL.md "Animations": a uniform's keys on the service's clock ("t:v,v t:v,v", linear); the page draws it
+                if (!l) return refuse('animate', m.ref, 'no such layer');
+                if (process.env.BENCH_NO_ANIMATE === '1') return refuse('animate', m.ref, 'bench: no animations');
+                if (m.property !== 'uniform' || l.kind !== 'effect') return;
+                const keys = String(m.keys).trim().split(/\s+/).map((k) => { const [t, v] = k.split(':'); return [Number(t)].concat(String(v).split(',').map(Number)); });
+                if (!keys.length || keys.some((k) => k.some((x) => !isFinite(x)))) return refuse('animate', m.ref, 'bad keys');
+                (l.anims = l.anims || {})[m.anim] = { name: m.name, keys, loop: !!m.loop, at: Date.now() };
+                sceneChanged();
+                return;
+            }
+            case 'stop':
+                if (l && l.anims) { delete l.anims[m.anim]; sceneChanged(); }
+                return;
             case 'status':
                 if (CAR && CAR.noStatus) return;           // older cluster-render: no answer
                 const conns = new Set(Array.from(layers.values()).map((l) => l.conn)).size;
@@ -669,6 +692,13 @@ const renderServer = net.createServer((sock) => {
         if (l.kind === 'asset') {
             if (!l.gotFrame && UPLOAD_BPS) log('info', 'asset ' + ref + ' (' + st.app + ' ' + l.iw + 'x' + l.ih + '): first pixels after ' + (Date.now() - l.madeAt) + ' ms (at ' + Date.now() + ')');
             l.gotFrame = true;
+            layers.forEach((o) => {
+                if (o.conn !== conn || o.state !== 'waiting' || !o.binds || !/asset it samples/.test(o.reason)) return;
+                if (Object.keys(o.binds).some((k) => { const a = layers.get(o.binds[k]); return !a || !a.gotFrame; })) return;
+                o.state = 'shown'; o.reason = '';
+                sceneChanged();
+                writeEv(sock, { ev: 'layer', ref: o.ref, state: 'shown' });
+            });
         }
         const head = 14 + n * 8, bpp = l.bpp || 4;
         const px = body.slice(head);

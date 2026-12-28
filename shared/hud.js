@@ -406,7 +406,10 @@ function msgFactor(px, py) {
 /**
  * BMW's change between its clusters (the owner's video of an M car, Dec 27 2026: "swiching between id8 and id8 track and id7 i
  * want this animation"): the new cluster opens from the middle out to both sides, soft upright edges, the last one staying
- * put outside them, 0.3 s in all. Between these themes only (_reveal...); u_rv.x: 1 all hidden .. 0 all shown.
+ * put outside them, 0.3 s in all. Between these themes only (_reveal...). u_rv is in each one's picture and its GPU speed
+ * readout: x 1 all hidden .. 0 all shown (the next cluster, opening), y 0 all shown .. 1 all hidden (the last one, going from
+ * the middle out). The car ignores an effect layer's opacity (the owner's video, Dec 28 2026: the next cluster's speed stood
+ * on the last one for 2 s, then the last one's on the next), so the readout is cut by the opening itself.
  */
 const REVEAL_SET = { ms: 'ms-sky', trk: 'trk-sky', m7: 'm7-sky', mh: 'mh-sky' }, REVEAL_TYPES = { mssky: 1, trksky: 1, m7sky: 1, mhsky: 1 };
 const WAZE_HINT_MS = 1500;
@@ -414,12 +417,23 @@ const WAZE_HINT_MS = 1500;
 // Dec 27 2026, and takes 13.0 (BMW M with ID8 Track, the most without M Hybrid)
 const REVEAL_BYTES = 14 * 1048576;
 const REVEAL_MS = 300, REVEAL_SOFT = 60, REVEAL_WAIT_MS = 5000;
+const REVEAL_KEYS = 10;             // the opening's steps as the service is told them (it runs between them on its own clock)
+const REVEAL_HOLD_FPS = 4;          // other apps' cluster video (Waze's) meanwhile: its 4 MB/s left the new picture 1.3 of the car's 5
+// The last cluster's picture stays loaded after a change, so going back sends nothing (2.1 to 2.7 MB): while everything of ours,
+// counted twice as the service does, leaves this much of its 16 MiB: Waze's map on its own slot and on the HUD (3.24 + 0.85, measured
+// on the owner's car) and a little over
+const SPARE_ROOM = 4.4 * 1048576;
 const revealHalf = (h) => h * (960 + REVEAL_SOFT);          // how far from the middle it is open
-function revealShader(fs, lx, w) {
+/** How far open (0..1) at f of the time: a soft start, then even, as in the owner's video. */
+const revealAt = (f) => f * (0.55 + 0.9 * f - 0.45 * f * f);
+/** plain: a layer blended by its alpha only (the speed readout); else premultiplied. What is cut isn't worked out at all, so both clusters' pictures together cost the GPU about one. */
+function revealShader(fs, lx, w, plain) {
     const re = /void\s+main\s*\(\s*(?:void)?\s*\)/;
     if (!re.test(fs) || !/varying\s+(?:highp\s+|mediump\s+)?vec2\s+v_uv\s*;/.test(fs)) return null;
-    return fs.replace(re, 'void rv_main()') + '\nuniform vec4 u_rv;\nvoid main() {\n    rv_main();\n    float rvh = (1.0 - u_rv.x) * ' + (960 + REVEAL_SOFT).toFixed(1) +
-        ';\n    gl_FragColor *= 1.0 - smoothstep(rvh - ' + REVEAL_SOFT.toFixed(1) + ', rvh, abs(v_uv.x * ' + w.toFixed(1) + ' + ' + lx.toFixed(1) + ' - 960.0));\n}\n';
+    const W = (960 + REVEAL_SOFT).toFixed(1), S = REVEAL_SOFT.toFixed(1);
+    return fs.replace(re, 'void rv_main()') + '\nuniform vec4 u_rv;\nvoid main() {\n    float rvd = abs(v_uv.x * ' + w.toFixed(1) + ' + ' + lx.toFixed(1) + ' - 960.0), rvh = (1.0 - u_rv.x) * ' + W +
+        ';\n    float rva = 1.0 - smoothstep(rvh - ' + S + ', rvh, rvd);\n    if (rva <= 0.0 || rvd < u_rv.y * ' + W + ' - ' + S + ') { gl_FragColor = vec4(0.0); return; }\n    rv_main();\n    gl_FragColor' +
+        (plain ? '.a' : '') + ' *= rva;\n}\n';
 }
 /** A layer at (lx, ly) of w x h reaches the message area (with its fade). */
 function msgTouches(lx, ly, w, h) {
@@ -1973,7 +1987,12 @@ class HudApp {
             this._statusSoon();
         });
         c.on('refused', (op, ref, reason, line) => {
-            if (/pixel memory is full/.test(String(reason))) this.memRefusals = (this.memRefusals || 0) + 1;
+            if (/pixel memory is full/.test(String(reason))) {
+                this.memRefusals = (this.memRefusals || 0) + 1;
+                if (global.ANIMOTION_SPARE) this._guard('spare picture', () => global.ANIMOTION_SPARE());      // (the HUD's refusal lets it go too)
+            }
+            if (this.ghost && op === 'set') { this.noHold = true; this.log.info('change: the service won\'t hold other videos (' + reason + ')'); return; }
+            if (this.ghost && op === 'animate') { this.rvStep = true; this.log.info('change: the service won\'t run the opening (' + reason + '); moved from here'); return; }
             const w = this._widgetOf(ci, ref);
             this.log.warn('refused ' + op + ' on ' + ref + tag + (w ? ' (' + w + ')' : '') + ': ' + reason + (line ? ' [' + line + ']' : ''));
             if (op === 'drop' && /no such layer/.test(String(reason))) return;      // a layer the service had refused anyway
@@ -2001,7 +2020,7 @@ class HudApp {
         });
         c.on('budget', (capKb, maxKb, reason) => this.log.info('budget' + tag + ' ' + capKb + '/' + maxKb + ' kb/s (' + reason + ')'));
         c.on('status', (text) => {
-            if (ci === 0 && this.ghost && this.ghost.asked > 0) { this.ghost.asked--; this._guard('reveal status', () => this._revealStatus(text)); return; }
+            if (this.ghost && this.ghost.asked > 0) { this.ghost.asked--; this._guard('reveal status', () => this._revealStatus(text)); return; }
             if (ci === 0 && this.popupWatch && this.popupWatch.expecting()) this._guard('pop-up watch', () => this.popupWatch.onStatus(text));
             else this.log.info('cluster-render status: ' + text);
             this._stallsFromStatus(text);
@@ -2041,6 +2060,7 @@ class HudApp {
         this.log.info('connecting to cluster-render at ' + this.socketPath);
         this.started = true;
         this.clients.forEach((c) => c.connect());
+        if (this.target === 'panel') global.ANIMOTION_SPARE = () => { if (this.spare) { this.noSpare = true; this._spareDrop('the renderer needs the room'); } };
         this.tickTimer = setInterval(() => this._guard('tick', () => this._tick()), TICK_MS);
         if (this.oem) this._guard('oem picture', () => this.oem.start());
         if (this.tint) this._guard('bmw colour', () => this.tint.start());
@@ -2053,7 +2073,7 @@ class HudApp {
             this._status();
             if (this.client.ready) this.client.status();      // the scene ids (scenesApart) can change: guard, update
         }), 60000);
-        this.statusTimer = setInterval(() => this._guard('status', () => this._status()), 5000);
+        this.statusTimer = setInterval(() => this._guard('status', () => { if (this.spare && this._heldBytes() + SPARE_ROOM > PIXEL_BYTES) this._spareDrop('its room is wanted'); this._status(); }), 5000);
         if (this.popupWatch) this.popupWatch.start();
         if (this.relay) this._guard('relay', () => this.relay.start());
         if (this.target === 'hud') this.claimTimer = setInterval(() => this._guard('hud claim', () => this._hudClaim()), CLAIM_MS);
@@ -2145,10 +2165,14 @@ class HudApp {
         const want = this._mapGoal(), up = this.setting('mapUp') === true, shift = cfg.shift || 0;
         if (this.mapExt === undefined) { this.mapExt = 0; this.mapWinF = 0; }
         const extGoal = !shift ? 1 : want || this.mapWinF > 0 ? 1 : 0;
-        const winGoal = want && up && this.mapExt >= 1 ? 1 : 0;
+        // after a change between BMW's clusters: the map straight in once it is there, not growing again (the owner, Dec 28 2026)
+        const quick = this.mapQuick > 0 && now - this.mapQuick < 2500;
+        const there = !quick || !this.waze || !this.waze.hostMode || !!(this.waze.host && this.waze.host.state === 'live');
+        const winGoal = want && up && this.mapExt >= 1 && there ? 1 : 0;
         const toward = (v, g, ms) => g > v ? Math.min(g, v + dt / ms) : Math.max(g, v - dt / ms);
         const wasWin = this.mapWinF;
-        this.mapWinF = toward(this.mapWinF, winGoal, cfg.winMs || 450);
+        this.mapWinF = toward(this.mapWinF, winGoal, quick && winGoal ? 60 : cfg.winMs || 450);
+        if (this.mapQuick && (this.mapWinF >= 1 || !quick)) this.mapQuick = 0;
         if (!shift) this.mapExt = 1;            // nothing to widen: the window opens straight away
         else if (!(extGoal === 0 && this.mapWinF > 0)) this.mapExt = toward(this.mapExt, extGoal, cfg.extMs || 700);
         if (wasWin > 0 && this.mapWinF === 0 && !this._mapWanted()) this._wazeWant();      // shut: the map can go home now
@@ -2491,8 +2515,11 @@ class HudApp {
         const ox = Math.min(0, Math.min.apply(null, chars.map((ch) => Math.round(textRaster.glyphOf(font, ch).ox))));
         const cellW = Math.ceil(adv - ox) + 2 * PAD + 2, cellH = w.h;
         const cols = Math.max(1, Math.min(chars.length, Math.floor(2048 / cellW))), rows = Math.ceil(chars.length / cols);
-        const W2 = cols * cellW, H2 = rows * cellH, buf = Buffer.alloc(W2 * H2 * 4, 0);
-        chars.forEach((ch, i) => {
+        const W2 = cols * cellW, H2 = rows * cellH;
+        // drawn once: BMW's clusters go back and forth (a third of a second on the car, Dec 28 2026)
+        const memo = this.gSheets || (this.gSheets = new Map()), mk = key + ':' + chars.join(''), kept = memo.get(mk), buf = kept || Buffer.alloc(W2 * H2 * 4, 0);
+        if (!kept && REVEAL_SET[this.activeName]) { if (memo.size >= 4) memo.delete(memo.keys().next().value); memo.set(mk, buf); }
+        if (!kept) chars.forEach((ch, i) => {
             const g = textRaster.glyphOf(font, ch);
             const o = { font: w.font, align: 'left', x: PAD - Math.round(g.ox), offsetY: 0 };
             const ink = textRaster.mask(cellW, cellH, ch, o);
@@ -4549,43 +4576,87 @@ class HudApp {
     _revealBegin(next) {
         const g = this.ghost;
         const can = this.target === 'panel' && !!REVEAL_SET[next] && this.setting('intro') !== false && !this.fxWelcome;
-        if (g && !g.t0 && can) { this.log.info('change: ' + next + ' instead'); g.since = Date.now(); g.done = false; return 'kept'; }
+        if (this.spare && this.activeName && next !== this.activeName && this.spare.name !== next) this._spareDrop('');
+        // (too big beside the one still up, as M Hybrid is: the curtain, before the renderer refuses it: a refusal counted
+        // against the change being waited for, and put ID8 and Track under the curtain until the next start)
+        const nart = g && !g.t0 && can && next !== g.name ? BS.artSize(hudData, REVEAL_SET[next]) : null;
+        const need2 = g ? g.held + (nart ? nart.w * nart.h * 2 : 0) + 1.5 * 1048576 : 0;
+        if (g && !g.t0 && can && need2 < (this.revealCap || REVEAL_BYTES)) {
+            g.need = need2;
+            this.log.info('change: ' + next + ' instead'); g.since = Date.now(); g.done = 0; g.waited = false; g.quick = next === g.name;
+            if (g.quick) this._assetsBack(g.assets);          // back to the one still up: its own pictures
+            else g.assets.forEach((a) => { if (a.m.get(a.k) === a.v) a.m.delete(a.k); });          // and away from it again: they stay its own
+            return 'kept';
+        }
         if (g) this._revealEnd('built again');
-        if (!can || !REVEAL_SET[this.activeName] || next === this.activeName || !this.widgets.size || !(this.targetState && this.targetState.state === 'shown')) return false;
+        // an ordinary build after all: a picture still loaded for it is used, not sent again
+        const plain = () => { if (this.spare && this.spare.name === next) { this._assetsBack(this.spare.assets); this.spare = null; } return false; };
+        if (!can || !REVEAL_SET[this.activeName] || next === this.activeName || !this.widgets.size || !(this.targetState && this.targetState.state === 'shown')) return next === this.activeName ? false : plain();
         // both pictures in the renderer's memory together (each counted twice, as its images are): sure not to fit, the curtain
-        const art = BS.art(hudData, REVEAL_SET[next]);
-        let held = 0;
-        ClusterRender.all().forEach((c) => { const q = c.memBytes(); held += (q.images + q.assets) * 2; });
-        const need = held + (art ? art.w * art.h * 2 : 0) + 1.5 * 1048576;
-        if (need >= (this.revealCap || REVEAL_BYTES)) { this.log.info('change: ' + mib(need) + ' for both, more than the renderer has: under the curtain'); return false; }
+        const art = BS.artSize(hudData, REVEAL_SET[next]), spare = this.spare;       // (the spare's is in there already)
+        const own = this._heldBytes() - (spare ? spare.assets.reduce((n, a) => n + (art ? art.w * art.h * 2 : 0), 0) : 0), need = own + (art ? art.w * art.h * 2 : 0) + 1.5 * 1048576;
+        if (need >= (this.revealCap || REVEAL_BYTES)) { this.log.info('change: ' + mib(need) + ' for both, more than the renderer has: under the curtain'); return plain(); }
         const use = this._assetsOf(next), old = [];
         const mine = (k) => use.has(String(k));
         this.atlases.forEach((a, k) => {
             const p = String(k).split(':'), keep = p[1] === 'g' ? use.has(p[0] + ':g:' + p[2] + ':' + p[3]) : mine(k);
-            if (!keep) { if (a.ref) old.push({ c: a.c, ref: a.ref }); this.atlases.delete(k); }
+            if (!keep) { if (a.ref) old.push({ c: a.c, ref: a.ref, m: this.atlases, k, v: a }); this.atlases.delete(k); }
         });
         [this.bsTex, this.gbTex, this.marioTex, this.gEnvTex].forEach((m) => { if (m) Array.from(m.keys()).forEach((k) => {
             if (mine(k)) return;
             const ref = m.get(k), c = this.clients[Number(String(k).split(':')[0]) || 0];
-            if (ref && c) old.push({ c, ref });
+            if (ref && c) old.push({ c, ref, m, k, v: ref });
             m.delete(k);
         }); });
+        if (spare) { this._assetsBack(spare.assets); this.spare = null; }
         const refs = this._layerRefs(), counts = {};
         refs.forEach((r) => { counts[r.ci] = (counts[r.ci] || 0) + 1; });
-        this.ghost = { name: this.activeName, theme: this.theme, widgets: this.widgets, refs, counts, assets: old, since: Date.now(), t0: 0, asked: 0, askAt: 0, done: false, need, box: this._revealBoxes() };
+        this.ghost = { name: this.activeName, theme: this.theme, widgets: this.widgets, refs, counts, assets: old, since: Date.now(), t0: 0, asked: 0, askAt: 0, done: 0, waited: false, quick: !!spare, need, held: own, box: this._revealBoxes() };
+        this._holdOthers();
         this.widgets = new Map();
         this.mapWinF = 0;
         clearInterval(this.revealT);
         this.revealT = setInterval(() => this._guard('change', () => this._revealStep()), 16);
-        this.log.info('change: ' + this.activeName + ' stays while ' + next + ' is made (' + mib(need) + ' of picture memory for both)');
+        this.log.info('change: ' + this.activeName + ' stays while ' + next + ' is made (' + mib(need) + ' of picture memory for both' + (spare ? ', its picture still loaded' : '') + ')');
         return 'new';
+    }
+    /** A widget cut by the opening itself, in its shader (u_rv): BMW's clusters' pictures and their GPU speed readouts. */
+    _revealed(w) { return !!REVEAL_TYPES[w.type] || (w.type === 'gtext' && this.target === 'panel' && !!REVEAL_SET[this.activeName]); }
+    /** What this process holds of the renderer's picture memory, counted twice as it does. */
+    _heldBytes() { let n = 0; ClusterRender.all().forEach((c) => { const q = c.memBytes(); n += (q.images + q.assets) * 2; }); return n; }
+    /** Pictures and number sheets set aside, back where the build looks for them. */
+    _assetsBack(list) { list.forEach((a) => { if (!a.m.has(a.k)) a.m.set(a.k, a.v); }); }
+    /**
+     * Waze's videos (its map in the cluster and on the HUD) held to a few pictures a second while the next cluster's is sent and
+     * the change opens: a shown layer's others_fps, on the last cluster's own picture, so it ends with that layer.
+     */
+    _holdOthers() {
+        if (this.noHold) return;
+        const x = Array.from(this.ghost.widgets.values()).find((v) => REVEAL_TYPES[v.w.type] && v.c && v.ref && v.c.othersFps);
+        if (x) x.c.set(x.ref, { others_fps: REVEAL_HOLD_FPS });
+    }
+    /** The last cluster's pictures, kept loaded for going back while there is room, and dropped again. */
+    _spareKeep(name, assets) {
+        const all = ClusterRender.all().length, held = this._heldBytes();
+        if (!all || !assets.length || this.noSpare) return false;
+        if (held + SPARE_ROOM > PIXEL_BYTES) { this.log.info('change: ' + name + '\'s picture let go (' + mib(held) + ' held in all: no room to keep it)'); return false; }
+        this.spare = { name, assets };
+        this.log.info('change: ' + name + '\'s picture stays loaded (' + mib(held) + ' held in all)');
+        return true;
+    }
+    _spareDrop(why) {
+        const sp = this.spare;
+        if (!sp) return;
+        this.spare = null;
+        sp.assets.forEach((a) => { if (a.c && a.m.get(a.k) !== a.v) a.c.drop(a.ref); });
+        if (why) this.log.info('change: ' + sp.name + '\'s picture let go (' + why + ')');
     }
     /** The layers now up but the picture: { c, ref, d } with d how far from the panel's middle each one's own middle is. */
     _revealBoxes() {
         const out = [], seen = new Set();
         this.widgets.forEach((x) => {
             const k = x.ci + ':' + x.ref;
-            if (!x.c || !x.ref || seen.has(k) || REVEAL_TYPES[x.w.type]) return;
+            if (!x.c || !x.ref || seen.has(k) || x.rv) return;
             seen.add(k);
             const b = x.sheet || x.w;
             out.push({ c: x.c, ref: x.ref, d: Math.abs(b.x + b.w / 2 - 960), o: -1 });
@@ -4595,7 +4666,7 @@ class HudApp {
     _revealRoom(plan) { const g = this.ghost.counts; return this._connCounts(plan).every((n, ci) => n + (g[ci] || 0) <= LAYER_BUDGET); }
     /** The renderer's status while waiting: the new picture written? ("asset 234 r8 1920x1890 of custom_allinone on panel: 1 writes, ...") */
     _revealStatus(text) {
-        const a = BS.art(hudData, REVEAL_SET[this.activeName]);
+        const a = BS.artSize(hudData, REVEAL_SET[this.activeName]);
         if (!a) return;
         const m = new RegExp('^asset \\d+ r8 ' + a.w + 'x' + a.h + ' of ' + this.client.app.replace(/[^\w-]/g, '') + ' on panel: (\\d+) writes', 'gm');
         // (every one of that size: the last theme's own is listed too when the pick went back to it)
@@ -4606,42 +4677,81 @@ class HudApp {
     _revealReady(now) {
         const g = this.ghost, wait = now - g.since;
         if (wait > REVEAL_WAIT_MS) return true;
-        if (g.done) return now - g.done > 80;
-        if (now - g.askAt > 200 && g.asked < 3) { g.askAt = now; g.asked++; this.client.status(); }
+        let sky = null, up = true;
+        this._layerRefs().forEach((q) => { const st = this.layerStates.get(q.key); if (!st || st.state !== 'shown') up = false; });
+        this.widgets.forEach((x) => { if (REVEAL_TYPES[x.w.type]) sky = this.layerStates.get(x.ci + ':' + x.ref); });
+        if (!g.done) {
+            // the service says it of the layer itself: waiting (for its picture), then shown. Its status, asked on the connection
+            // the picture isn't in the way on, says it too (asked on the picture's own, 1.9.164, the answer came after the picture:
+            // the change gave up asking at 1.7 s and opened on a picture not there yet)
+            if (sky && sky.state === 'waiting') g.waited = true;
+            else if (sky && sky.state === 'shown' && (g.waited || g.quick)) g.done = now;
+            if (!g.done && now - g.askAt > 150 && g.asked < 3) { g.askAt = now; g.asked++; (this.clients[1] && this.clients[1].ready ? this.clients[1] : this.client).status(); }
+        }
+        if (g.done) return up || now - g.done > 300;
         // a renderer whose status doesn't list the pictures: by the upload limit seen on the car (3.5 MB/s at the least)
-        return !g.told && wait > 1700 && this.client.backlog() === 0;
+        return !g.told && !g.waited && wait > 1700 && this.client.backlog() === 0;
     }
+    /** The opening in the cut layers' shaders, run by the service on its own clock: from here it moved about 15 times a second on
+     *  the owner's car (Dec 28 2026), whenever this loop came round. rvStep: a service that won't; then from here as before. */
+    _revealRun() {
+        const g = this.ghost, r3 = (v) => Math.round(v * 1000) / 1000;
+        const keys = (last) => { const out = []; for (let i = 0; i <= REVEAL_KEYS; i++) { const h = r3(revealAt(i / REVEAL_KEYS)); out.push([Math.round(i * REVEAL_MS / REVEAL_KEYS), last ? 0 : r3(1 - h), last ? h : 0, 0, 0]); } return out; };
+        const run = (x, last) => { if (x.rv && x.c && x.ref) x.rvA = this.rvStep ? 0 : x.c.animate(x.ref, { property: 'uniform', name: 'u_rv', keys: keys(last), interp: 'linear' }); };
+        g.widgets.forEach((x) => run(x, true));
+        this.widgets.forEach((x) => run(x, false));
+    }
+    /** The change is opening now: nothing else of ours is drawn meanwhile (0.3 s; the centre screen's page too, page.js). */
+    _opening() { return !!this.ghost && this.ghost.t0 > 0; }
     _revealStep() {
         const g = this.ghost, now = Date.now();
         if (!g) { clearInterval(this.revealT); this.revealT = null; return; }
         if (!this.client.ready) return;
         if (!g.t0) {
             if (!this._revealReady(now)) return;
+            this.widgets.forEach((x) => this._guard('widget ' + x.w.id, () => this._update(x, now, false)));       // its values as they are now
             g.t0 = now; g.fresh = this._revealBoxes();
+            global.ANIMOTION_OPENING = now + REVEAL_MS + 60;
+            this._revealRun();
             this.log.info('change: ' + g.name + ' to ' + this.activeName + ' opens after ' + (now - g.since) + ' ms');
         }
-        const f = Math.min(1, (now - g.t0) / REVEAL_MS), h = f * (0.55 + 0.9 * f - 0.45 * f * f), half = revealHalf(h);     // a soft start, then even, as in the video
-        this.widgets.forEach((x) => { if (REVEAL_TYPES[x.w.type] && x.ref && !x.sheet) x.c.uniform(x.ref, 'u_rv', [Math.round((1 - h) * 1000) / 1000, 0, 0, 0], { type: 'vec4' }); });
+        const f = Math.min(1, (now - g.t0) / REVEAL_MS), h = revealAt(f), half = revealHalf(h);
+        if (this.rvStep) {
+            const v = Math.round((1 - h) * 1000) / 1000;
+            this.widgets.forEach((x) => { if (x.rv && x.ref) x.c.uniform(x.ref, 'u_rv', [v, 0, 0, 0], { type: 'vec4' }); });
+            g.widgets.forEach((x) => { if (x.rv && x.ref) x.c.uniform(x.ref, 'u_rv', [0, 1 - v, 0, 0], { type: 'vec4' }); });
+        }
         const at = (d) => Math.round(Math.min(1, Math.max(0, (half - d) / 90 + 0.5)) * 10) / 10;
         const send = (l, v) => { if (l.o !== v) { l.o = v; l.c.set(l.ref, { opacity: v }); } };
         g.fresh.forEach((l) => send(l, f >= 1 ? 1 : at(l.d)));
-        g.box.forEach((l) => send(l, 1 - at(l.d)));
+        g.box.forEach((l) => send(l, f >= 1 ? 0 : 1 - at(l.d)));
         if (this.menu && this.menu.veil && half > this.menu.fromMiddle()) this.menu.veil();
-        if (f >= 1) this._revealEnd();
+        if (now - g.t0 >= REVEAL_MS + (this.rvStep ? 0 : 40)) this._revealEnd();       // (a little over: the service began a moment later)
     }
-    /** The change is over (or given up: why): the new theme all there, the last one's layers and pictures gone, the map and the menu to their new places. */
+    /** The change is over (or given up: why): the new theme all there, the last one's layers gone (its pictures too, unless there
+     *  is room to keep them), the map and the menu to their new places. */
     _revealEnd(why) {
         const g = this.ghost;
         if (!g) return;
         this.ghost = null;
         clearInterval(this.revealT); this.revealT = null;
+        global.ANIMOTION_OPENING = 0;
+        // all shown, said plainly, then the opening ended (the client would run it again after a reconnect)
+        this.widgets.forEach((x) => {
+            if (!x.rv || !x.ref) return;
+            x.c.uniform(x.ref, 'u_rv', [0, 0, 0, 0], { type: 'vec4' });
+            if (x.rvA) { x.c.stop(x.ref, x.rvA); x.rvA = 0; }
+        });
         if (why) {
             this.log.info('change: cut short (' + why + ')');
-            this.widgets.forEach((x) => { if (REVEAL_TYPES[x.w.type] && x.ref && !x.sheet) x.c.uniform(x.ref, 'u_rv', [0, 0, 0, 0], { type: 'vec4' }); });
             this._revealBoxes().forEach((l) => l.c.set(l.ref, { opacity: 1 }));
         }
         g.refs.forEach((r) => { if (r.c) r.c.drop(r.ref); });
-        g.assets.forEach((a) => { if (a.c) a.c.drop(a.ref); });
+        // its picture may stay loaded; the rest (its number sheet: 0.1 to 0.35 MB, sent again in no time) goes either way
+        const left = g.assets.filter((a) => a.c && a.m.get(a.k) !== a.v), big = left.filter((a) => a.m === this.bsTex);        // (not one in use again: picked back before it opened)
+        left.forEach((a) => { if (a.m !== this.bsTex) a.c.drop(a.ref); });
+        if (why || !this._spareKeep(g.name, big)) big.forEach((a) => a.c.drop(a.ref));
+        if (!why && this.mapWinCfg && this.setting('mapUp') === true) this.mapQuick = Date.now();       // the map straight in (_mapStep)
         if (this.mapLayout && !why) this._guard('map after the change', () => this._wazeWant());
         if (this.menu && !why) this._guard('menu after the change', () => this.menu.tick());
     }
@@ -5025,7 +5135,8 @@ class HudApp {
         else {
             c = this._clientAt(this._connOf(w));
             const base = { target: this.target, klass: w.class || 'content', z: w.z || 0, x: w.x, y: w.y, w: w.w, h: w.h };
-            if (this.ghost && !REVEAL_TYPES[w.type]) base.opacity = 0;            // shown as the opening reaches it (_revealStep)
+            const rv = this._revealed(w);
+            if (this.ghost && !rv) base.opacity = 0;            // shown as the opening reaches it (_revealStep)
             if (IMAGE_TYPES[w.type]) ref = c.image(Object.assign({ iw: w.w, ih: w.h }, w.type === 'nav' ? this._navImage(w) : null, base));
             else if (w.type === 'scvideo') ref = c.video(Object.assign({ vw: this.shows.vw, vh: this.shows.vh, fps: SC.CLIP_FPS, stall_ms: 600000, visible: 0 }, base));
             else {
@@ -5043,15 +5154,16 @@ class HudApp {
                     const cut = msgShader(fs, w.x, w.y, w.w, w.h);
                     if (cut) fs = cut; else this.log.warn('widget "' + w.id + '": its shader could not leave room for the car\'s messages');
                 }
-                if (REVEAL_TYPES[w.type]) fs = revealShader(fs, w.x, w.w) || fs;
+                if (rv) fs = revealShader(fs, w.x, w.w, !REVEAL_TYPES[w.type]) || fs;
                 ref = c.effect(Object.assign({ fs }, base, TIME_TYPES[w.type] ? { time: true, blend: w.type === 'mariosky' ? undefined : 'premultiplied' } : null));
                 if (ref) this.bsFs.set(w.id, fs);
             }
             if (!ref) { this.log.warn('widget "' + w.id + '": layer refused'); return; }
             this.placed.push({ c, ref, x: w.x, y: w.y, w: w.w, h: w.h, band: !!w.wzBand });
         }
-        if (!sheet && REVEAL_TYPES[w.type]) c.uniform(ref, 'u_rv', [this.ghost ? 1 : 0, 0, 0, 0], { type: 'vec4' });
-        const x = { w, ref, c, ci: sheet ? sheet.ci : this._connOf(w), sheet: sheet || null, last: null, lastPaint: 0, px: null, wz: !sheet && w.wzOn === true };
+        const cut = !sheet && this._revealed(w);
+        if (cut) c.uniform(ref, 'u_rv', [this.ghost ? 1 : 0, 0, 0, 0], { type: 'vec4' });
+        const x = { w, ref, c, rv: cut, ci: sheet ? sheet.ci : this._connOf(w), sheet: sheet || null, last: null, lastPaint: 0, px: null, wz: !sheet && w.wzOn === true };
         if (x.wz) { c.uniform(ref, 'u_wzw', [0, 0, 0, 0], { type: 'vec4' }); c.uniform(ref, 'u_wzc', [0, 0, 0, 18], { type: 'vec4' }); }
         this.widgets.set(w.id, x);
         const t = this.theme;
@@ -6043,7 +6155,7 @@ class HudApp {
         // the count-in's latched flash: the shift bars and arcs flash with it at 5 Hz (shift_cue.js)
         if (!flashing && this._countIn() && this.cue.now.shift) this.flash = this.cue.blink(now);
         // a theme with an animation clock: the readouts go out with its frames (_frameWidgets), not on this timer
-        if (!this.marioClockTimer) this.widgets.forEach((x) => this._guard('widget ' + x.w.id, () => this._update(x, now, false)));
+        if (!this.marioClockTimer && !this._opening()) this.widgets.forEach((x) => this._guard('widget ' + x.w.id, () => this._update(x, now, false)));
     }
 
     /**
@@ -6052,7 +6164,7 @@ class HudApp {
      * (the owner, Dec 9 2026: on Lighter the speedo was much better but still a little behind).
      */
     _frameWidgets(now) {
-        if (!this.client.ready || now - (this.fwAt || 0) < 28) return;
+        if (!this.client.ready || now - (this.fwAt || 0) < 28 || this._opening()) return;
         this.fwAt = now;
         this.widgets.forEach((x) => this._guard('widget ' + x.w.id, () => this._update(x, now, false)));
         if (this.ghost) this._guard('last theme', () => this._ghostLive(now));

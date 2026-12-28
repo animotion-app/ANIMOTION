@@ -71,6 +71,8 @@ function palette(planet, sport) {
     return { lit: v4(m.lit), trk: v4(m.trk), halo: v4(q.halo), mlt: v4(q.mlt), mdk: v4(q.mdk), r0: v4(q.r0), r1: v4(q.r1) };
 }
 /** A picture or mask from hud/art (tools/bake_bs_art.py): { w, h, fmt 'r8' | 'rgba8', buf }, null if missing. */
+/** Its size alone, nothing unpacked (2.7 MB, each time it was asked). */
+function artSize(data, name) { const j = data.json('art/' + name + '.json'); return j && j.z ? { w: j.w, h: j.h } : null; }
 function art(data, name) {
     const j = data.json('art/' + name + '.json');
     if (!j || !j.z) return null;
@@ -553,4 +555,4 @@ const LEVELS = { bssky: [skyAt, 3], bsaura: [auraAt, 2], bsplanet: [planetAt, 3]
 function shaderAt(type, level) { const e = LEVELS[type]; return e ? e[0](Math.min(level || 0, e[1])) : null; }
 const MAX_LEVEL = { bssky: 3, bsaura: 2, bsplanet: 3 };
 
-module.exports = { bssky: SKY_FS, bsaura: AURA_FS, bsplanet: PLANET_FS, shaderAt, MAX_LEVEL, art, palette, COLORS, layout: { LW, LH, PLANET, PW, PH, PR, RING, BAR, AURA, AURA_L, WISPS, ORBIT, PAN, WIN } };
+module.exports = { bssky: SKY_FS, bsaura: AURA_FS, bsplanet: PLANET_FS, shaderAt, MAX_LEVEL, art, artSize, palette, COLORS, layout: { LW, LH, PLANET, PW, PH, PR, RING, BAR, AURA, AURA_L, WISPS, ORBIT, PAN, WIN } };

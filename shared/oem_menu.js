@@ -51,6 +51,7 @@ class OemMenu {
     next() {
         const L = this.pages();
         this.page = L[(L.indexOf(this.page) + 1) % L.length];
+        this.away = '';
         this.log.info('bmw menu: page ' + this.page);
         if (this.o.opened) this.o.opened(this.page);
         try { fs.writeFileSync(this.file, JSON.stringify({ page: this.page })); } catch (e) { this.log.warn('bmw menu: page not kept: ' + e.message); }
@@ -95,7 +96,10 @@ class OemMenu {
         if (hide !== this.hid) { this.hid = hide; this.dotAt = ''; this.c.set(this.img, { visible: !hide }); if (hide && this.dotRef) this.c.set(this.dotRef, { visible: false }); }
         if (hide) return;
         const L = this.pages();
-        if (L.indexOf(this.page) < 0) this.page = L[0];      // a page the other list has: its first
+        // a page the other list has: its first here, and back to it with a list that has it, unless BC has stepped on (the owner's
+        // log, Dec 28 2026: Waze in ID8, M Hybrid, then ID8 again: on its music page, seven presses from Waze)
+        if (this.away && L.indexOf(this.away) >= 0) { this.page = this.away; this.away = ''; }
+        if (L.indexOf(this.page) < 0) { this.away = this.page; this.page = L[0]; }
         const st = this.o.state();
         const key = this.page + '|' + JSON.stringify(st);
         if (key !== this.key) {

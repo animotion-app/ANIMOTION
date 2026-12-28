@@ -264,6 +264,9 @@ class Page {
 
     /* ---------- drawing ---------- */
     render() {
+        // BMW's clusters changing over: this page waits, so nothing of ours holds the opening up (hud.js _opening; 0.3 s)
+        const held = (global.ANIMOTION_OPENING || 0) - Date.now();
+        if (held > 0 && held < 1000) return new Promise((r) => setTimeout(r, held));
         if (this.locked) return this.locked.render();                      // the code was switched off: the activation screen (main.js)
         if (this.cfg.screens && this.cfg.screens.open) return this.cfg.screens.render();   // a centre-screen design fills the screen
         if (this.guest && this.guestOn) return this.guest.render();         // the all-in-one app's other page is open
