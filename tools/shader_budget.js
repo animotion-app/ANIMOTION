@@ -283,15 +283,16 @@ if (require.main === module) {
             try { lay = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (e) { console.log('X ' + app + '/' + f + ': ' + e.message); worst = 'crash'; return; }
             (lay.widgets || []).forEach((w) => {
                 const GBK = require('../shared/gbkdash'), GBD = require('../shared/gbdash');
-                const src = w.type === 'gbpic' && w.fx === 'saiyan' ? GBD.gbgoku : w.type === 'gbpic' && w.fx === 'bat' ? GBK.gbkpic : w.type === 'gbdash' && w.skin === 'bat' ? GBD.gbdashBat : w.type === 'gbdash' && w.skin === 'mystic' ? GBD.gbdashMystic
+                const key = w.type + (w.type === 'stripbar' ? ':' + w.skin : '');
+                const src = w.type === 'stripbar' ? require('../shared/stripbar').FS[w.skin] : w.type === 'gbpic' && w.fx === 'saiyan' ? GBD.gbgoku : w.type === 'gbpic' && w.fx === 'bat' ? GBK.gbkpic : w.type === 'gbdash' && w.skin === 'bat' ? GBD.gbdashBat : w.type === 'gbdash' && w.skin === 'mystic' ? GBD.gbdashMystic
                     : w.type === 'gbpic' && w.fx === 'strange' ? require('../shared/gbsdash').gbspic : w.type === 'gbsfx' ? require('../shared/gbsdash')[w.hud ? 'gbsfxHud' : 'gbsfx'] : GBK[w.type] || shaders[w.type];
                 if (!src) return;
-                if (compiler && !(w.type in compiled)) {
+                if (compiler && !(key in compiled)) {
                     const b = compile(src);
                     if (b.missing) { compiler = false; console.log('! glslangValidator not found (brew install glslang): shaders not compiled'); }
-                    else compiled[w.type] = b;
+                    else compiled[key] = b;
                 }
-                const b = compiled[w.type], broken = b && !b.ok;
+                const b = compiled[key], broken = b && !b.ok;
                 const r = layer(src, w.w, w.h, app === 'custom_huds' ? 'hud' : 'panel');
                 (used[w.type] = used[w.type] || new Set()).add(app === 'custom_huds' ? 'hud' : 'cluster');
                 if (broken || r.level === 'crash') worst = 'crash';

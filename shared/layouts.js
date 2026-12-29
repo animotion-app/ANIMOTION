@@ -50,6 +50,7 @@ const TYPES = {
     aotsky: [],                              // Attack on Titan's two pictures (shared/aotdash.js)
     wlsky: [],
     fosky: [],                               // Fallout, the owner's design for plug-in hybrids (shared/fodash.js)                               // Wasteland, the plug-in hybrids' theme (shared/wldash.js)
+    stripbar: ['skin'],                      // the bottom bar of Fallout and Wasteland (shared/stripbar.js)
     aothud: [],                              // Attack on Titan's HUD: the wall and its signal fires under the speed (shared/aotdash.js)
     nthud: ['part'],
     darkring: ['signal', 'min', 'max'],
