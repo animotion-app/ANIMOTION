@@ -455,7 +455,7 @@ function revealShader(fs, w, plain) {
  * strip shows uncut below y 660 (his photo of 18:17, Dec 28 2026: a step at its foot): half a pixel right and down, 0.3 px more.
  * u_bw: x the message's window 0 shut .. 1 open, y the sign's, z the picture's opacity over a shut message window.
  */
-const CC_FULL_POWER_SOON = 2131, CC_LOW_FUEL_POWER = 2039, RED_LOW_FUEL = 4150, RED_CLIMB = 78, RED_CLIMB_SOON = 18, RED_SOON = 3500, RED_COLD = [50, 5000], RED_WARM = [70], RED_ORDER_OIL = 60, RED_BACK = 1500;      // an M car's redline while cold (_bmwRed)
+const CC_FULL_POWER_SOON = 2131, CC_LOW_FUEL_POWER = 2039, RED_LOW_FUEL = 4150, RED_SOON = 3500, RED_SMALL = 3600, RED_SMALL_UP = 18, RED_SMALL_S = 27, RED_EASE_S = 11.5, RED_OIL = [[58, 5000], [62.5, 5120], [64, 5250], [65, 5430], [70]], RED_ORDER_OIL = 60, RED_DOWN = 2400, RED_BACK = 1500;      // an M car's redline while cold (_bmwRed)
 const BMW_BOX = { x0: 700, x1: 1220, top: 602.5, foot: 618, bend: 40 }, BMW_SIGN = [538.5, 621.5, 40.7];
 function bmwShader(fs) {
     const re = /void\s+main\s*\(\s*(?:void)?\s*\)/, B = BMW_BOX, n = (v) => v.toFixed(1);
@@ -4405,38 +4405,51 @@ class HudApp {
      * Where BMW's own redline is, for our redrawings of its clusters (u_cm.z, u_cm.w). The setting ("redline"); left on the 7,000 every
      * car starts with, as BMW has it for this kind of car (carkind.js): 7,200 on an M car (the owner's X3 M, his photos: yellow from
      * 6,700, red from 7,200), 6,500 on another petrol one, 5,000 on a diesel, the last two the same warm or cold.
-     * An M car with its engine running has it lower while it is cold, and it climbs as the oil warms (BMW's handbook; read off the owner's
-     * photos and video of his X3 M's own dash, Dec 2026): red from 3,500 while BMW says "Full drive power available shortly" (its message
-     * 2131, both times seen), from 5,000 with the oil about 50 degrees, from 7,200 at 70 and up (his film of Dec 29 2026, 16:52: oil 70, yellow 6,690 to
-     * 7,180; 95 had been a guess); with the engine off 7,200 whatever the oil. BMW's
-     * cluster is told by the engine unit over a wire this app cannot hear, so between those points it is a straight line, a hundred at a
-     * time. A higher redline picked by hand is its warm end. (rPMEngineMaximumAllowed is not it: 2,500 with the engine off, 8,150 while
+     * An M car with its engine running has it lower while it is cold. All of it is read off the owner's films of his X3 M's own dash beside
+     * the log (a whole cold start on Dec 29 2026, 18:14; his others of Dec 28 and 29 agree):
+     *  - it sweeps down to 3,500 as the engine starts, with "Full drive power available shortly" (BMW's message 2131), and stays there
+     *    until the engine unit steps its reduction down (KLEINE, 44 s on), then 18 rpm a second from 3,600: 4,070 as the message goes;
+     *  - then it settles at 5,000, quickly at first and slower towards it (4,160, 14 s later 4,760, 23 s later 4,990);
+     *  - it stays there until the oil passes 58, and goes up with it: 5,110 at 62.5, 5,210 at 64, 5,390 at 65, all of it by 70 (between
+     *    those last two a straight line; at 65, five minutes after the start, it was still 5,400);
+     *  - with the engine "in order" (IN_ORDNUNG) all of it at once: a warm engine started again never has it lowered (his film of 18:26).
+     * With the engine off 7,200 whatever the oil. A higher redline picked by hand is its warm end. (rPMEngineMaximumAllowed is not it:
+     * 2,500 with the engine off, 8,150 while
      * BMW's own dash had its red from 3,500.)
      */
     _bmwRed(kind, top) {
         const red = this._carSet('redline') || 7000, oil = this._raw('oil'), t = Date.now();
-        const cold = kind === 'm' && !this.car.data().demo && (this._raw('rpm') || 0) > 300, soon = cold && this._ccUp(CC_FULL_POWER_SOON), low = cold && this._lowFuel();
+        const cold = kind === 'm' && !this.car.data().demo && (this._raw('rpm') || 0) > 300, low = cold && this._lowFuel();
+        if (!cold) { this.redRunAt = 0; this.redPeak = 0; this.redIdle = true; } else if (this.redIdle) { this.redRunAt = t; this.redIdle = false; }
+        // the engine unit lowers nothing: a warm start says so straight away, whatever our oil reading; later on only with the oil warm
+        // (it said so for 16 s at oil 30 once, Dec 29 2026)
+        const order = cold && this.redOrder && (this.redWarm || (isNum(oil) && oil >= RED_ORDER_OIL));
+        const soon = cold && !order && this._ccUp(CC_FULL_POWER_SOON), small = this.redSmallAt ? Math.max(0, (t - this.redSmallAt) / 1000) : 0;
         let now = red;
-        if (cold) {
-            // the engine unit says "IN_ORDNUNG" (nothing lowered) and the oil is warm: all of it
-            const order = this.redOrder && isNum(oil) && oil >= RED_ORDER_OIL;
-            if (isNum(oil) && oil < RED_WARM[0] && !order) now = Math.min(red, Math.round((RED_COLD[1] + (red - RED_COLD[1]) * Math.max(0, (oil - RED_COLD[0]) / (RED_WARM[0] - RED_COLD[0]))) / 100) * 100);
-            // "Low fuel level. Drive power adjusted": BMW locks an M car's red until it is refuelled, warm oil or not (the owner). Where,
-            // differs: 4,480 on Dec 28 2026 at 19:32 (oil 44), 4,150 on Dec 29 from 09:50 (oil 14) to 10:01 (warm). The later one
-            if (low) now = Math.min(now, RED_LOW_FUEL);
+        if (soon) now = Math.min(red, RED_OIL[0][1], this.redSmallAt ? RED_SMALL + RED_SMALL_UP * small : RED_SOON);
+        // (the engine has only just started: the message, or its "in order", is a moment behind the revs)
+        else if (cold && !order && isNum(oil) && (this.redSmallAt || t - (this.redRunAt || 0) >= 2000)) {
+            let i = 1;
+            while (i < RED_OIL.length - 1 && oil > RED_OIL[i][0]) i++;
+            const a = RED_OIL[i - 1], b = RED_OIL[i], top1 = isNum(b[1]) ? b[1] : red;
+            // it doesn't come down again for a degree less
+            now = this.redPeak = Math.min(red, Math.max(this.redPeak || 0, a[1] + (top1 - a[1]) * Math.min(1, Math.max(0, (oil - a[0]) / (b[0] - a[0])))));
         }
-        const was = this.redLive, dt = t - (this.redLiveAt || t);          // (however long another cluster showed: BMW's went on meanwhile)
+        // "Low fuel level. Drive power adjusted": BMW locks an M car's red until it is refuelled, warm oil or not (the owner). Where,
+        // differs: 4,480 on Dec 28 2026 at 19:32 (oil 44), 4,150 on Dec 29 from 09:50 (oil 14) to 10:01 (warm). The later one
+        if (low) now = Math.min(now, RED_LOW_FUEL);
+        const was = this.redLive, dt = Math.max(0, t - (this.redLiveAt || t)) / 1000;          // (however long another cluster showed: BMW's went on meanwhile)
         this.redLiveAt = t;
-        // "Full drive power available shortly": held at 3,500 until the engine unit steps its reduction down (KLEINE), then slowly up while
-        // the message is still there (both his films: some 18 rpm a second), 78 once it has gone. Down at once
-        // with the engine "in order" it goes back in a couple of seconds, not at the cold climb's pace (Dec 29 2026: refuelled, warm, BMW's
-        // was back at 7,200 while ours was still on its way)
-        const climb = soon ? (this.redSmallAt ? RED_CLIMB_SOON : 0) : this.redOrder ? RED_BACK : RED_CLIMB;
-        if (soon && !(this.redSoon && isNum(was))) this.redLive = Math.min(now, RED_SOON + (this.redSmallAt ? RED_CLIMB_SOON * (t - this.redSmallAt) / 1000 : 0));
-        else this.redLive = cold && this.redCold && isNum(was) && now > was ? Math.min(now, was + climb * dt / 1000) : now;
-        this.redSoon = soon;
-        this.redCold = cold;
-        if (now !== this.redWas) { if ((this.redSaid = (this.redSaid || 0) + 1) <= 60) this.log.info('redline: to ' + now + ' from ' + (isNum(was) ? Math.round(was) : '?') + ' (oil ' + oil + ', ' + Math.round(this._raw('rpm') || 0) + ' rpm' + (soon ? ', full power soon' : '') + (low ? ', low fuel: ' + this._fuelSaid() : '') + ')'); this.redWas = now; }
+        const ease = (from, s) => (now - from < 8 ? now : from + (now - from) * (1 - Math.exp(-s / RED_EASE_S)));
+        if (!cold || !isNum(was)) this.redLive = now;
+        else if (now < was) this.redLive = Math.max(now, was - RED_DOWN * dt);
+        else if (order) this.redLive = Math.min(now, was + RED_BACK * dt);                 // (refuelled, warm: BMW's was back at once)
+        else if (soon) this.redLive = Math.min(now, was + 80 * dt);
+        else this.redLive = ease(was, dt);
+        // not drawn since before the message went (another cluster, or this one only just picked): where BMW's has got to by now
+        if (cold && !order && !soon && !low && this.redSmallSeen && small < 120 && (!isNum(was) || dt > 3)) this.redLive = ease(Math.min(now, RED_SMALL + RED_SMALL_UP * Math.min(small, RED_SMALL_S)), Math.max(0, small - RED_SMALL_S));
+        const step = Math.round(now / 100) * 100;
+        if (step !== this.redWas) { if ((this.redSaid = (this.redSaid || 0) + 1) <= 60) this.log.info('redline: to ' + step + ' from ' + (isNum(was) ? Math.round(was) : '?') + ' (oil ' + oil + ', ' + Math.round(this._raw('rpm') || 0) + ' rpm' + (soon ? ', full power soon' : '') + (low ? ', low fuel: ' + this._fuelSaid() : '') + ')'); this.redWas = step; }
         return Math.min(Math.max(this.redLive, 3000), top * 1000 - (kind === 'm' ? 0 : 200));
     }
     /** The fuel as finely as the car says it, for the log: what BMW's low-fuel lock goes by isn't known yet. */
@@ -4455,8 +4468,10 @@ class HudApp {
         if (!v) return;
         const t = [v.rPMEngineMaximumAllowed, v.reductionDownControlRPMDrive2, v.statusEngineRunDrive].join(' ');
         // the engine's own step from its big reduction to the small one: BMW's red sets off with it
-        this.redOrder = /^IN_ORD/.test(v.reductionDownControlRPMDrive2);
-        if (/^(KLEINE|IN_ORD)/.test(v.reductionDownControlRPMDrive2) || v.reductionDownControlRPMDrive2 === 1) this.redSmallAt = this.redSmallAt || Date.now(); else this.redSmallAt = 0;
+        const r = v.reductionDownControlRPMDrive2, order = /^IN_ORD/.test(r), small = /^KLEINE/.test(r) || r === 1;
+        this.redWarm = order && (this.redWarm || !this.redSmallAt);              // in order without the small step first: a warm engine
+        this.redOrder = order;
+        if (!order && !small) { this.redSmallAt = 0; this.redBig = true; } else if (small && !this.redSmallAt) { this.redSmallAt = Date.now(); this.redSmallSeen = !!this.redBig; }
         if (t !== this.rpmSaidT && (this.rpmSaid = (this.rpmSaid || 0) + 1) <= 40) this.log.info('redline: the engine allows ' + (isNum(v.rPMEngineMaximumAllowed) ? v.rPMEngineMaximumAllowed * 50 : '?') + ' rpm, lowered ' + v.reductionDownControlRPMDrive2 + ', running ' + v.statusEngineRunDrive + ', oil ' + this._raw('oil'));
         this.rpmSaidT = t;
     }
