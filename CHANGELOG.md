@@ -4,6 +4,7 @@ Newest first.
 
 ## Dec 29 2026
 
+- **ANIMOTION 1.9.172 (release to own-pack): a short text for the Store.** The owner: "this is too long needs to be something short and sweet like a slogan"; he picked it from three. Only the app's description: "Not just a dash. A whole new world. Animated themes for your cluster, HUD and centre screen that react to every drive."
 - **ANIMOTION 1.9.171 (release to own-pack): BMW's media lists on every theme without a HUD, a bottom bar on Fallout and Wasteland, no more rebuild every minute.** The owner, Dec 29: "ONLY move the fallout wasteland huds off media and bottom bar changes with the settings into own pack", and the rebuild fix. From testing's 1.9.170, 1.9.171 and 1.9.173, on top of 1.9.169; nothing else from testing (no ID8, ID8 Track or ID7, no redline, revs, cruise or memory change).
   - **BMW's own station and media lists** (hud.js _asideCluster, _asideVeil): on a car whose lists open on the cluster (no HUD, or the HUD off), turning or pressing the steering wheel's scroll wheel hides the theme and its weather at once, BMW's dash shows with its list, and the theme is back as the list closes. BMW colour did this already. The setting stays "Make room for BMW's lists (cars without a HUD)", on by default. On older car software that does not report its lists the theme is back after 10 s, and it steps aside with a HUD on too.
   - **Wasteland's middle** starts lower (y 155), clear of the driver camera that cut the temperature and the time on a customer's 530e; the Waze window 20 px lower. Nothing taken out.
