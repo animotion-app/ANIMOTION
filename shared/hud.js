@@ -321,6 +321,7 @@ const ShiftCue = require('./shift_cue');            // the count-in shift lights
 const WL = require('./wldash');                     // Wasteland's scales
 const FO = require('./fodash');                     // Fallout's
 // the plug-in hybrids' themes: their layers get the hybrid's uniforms (_wlTick), and the speed scale each one draws
+const STRIPBAR = require('./stripbar');              // the bottom bar of Fallout and Wasteland (setting stripFill)
 const WL_TYPES = { wlsky: WL, fosky: FO };
 const { Hybrid, stateOf: hybridState } = require('./hybrid');   // a plug-in hybrid's battery, electric range and power
 const smartTemps = require('./smart_temps');        // "showWhen": "abnormal", temperature colours, slot bumping
@@ -907,10 +908,11 @@ class HudApp {
         // the steering wheel's scroll wheel used: the colour and our menu hide for BMW's own station and media lists (oem_aside.js)
         this.oemAside = this.target === 'panel' && OemTint && OemAside && ctx.settings.item('oemList') ? new OemAside({
             log: this.log,
-            on: () => this.setting('oemList') !== false && !!this.tint && (this.tint.state === 'showing' || this.tint.state === 'waiting'),
+            // (BMW colour, and every theme: the owner, Dec 28 2026, "the menu without huds ... can we make that work for all clusters")
+            on: () => this.setting('oemList') !== false && ((this._asideCan() && !this.vehHeld && !this.fxWelcome) || (!!this.tint && (this.tint.state === 'showing' || this.tint.state === 'waiting'))),
             // with a HUD BMW opens its lists there (the owner, Dec 25 2026, his X3), so the colour can stay
             hud: () => this.popupWatch && this.popupWatch.hudLists(),
-            changed: () => { if (this.tint) this.tint.sync(); if (this.menu) this.menu.tick(); },
+            changed: () => { if (this._asideCan() || this.asideHid) this._guard('aside', () => this._asideCluster(this.oemAside.active())); if (this.tint) this.tint.sync(); if (this.menu) this.menu.tick(); },
         }) : null;
         this.tint = this.target === 'panel' && OemTint && ctx.settings.item('oemTint') ? new OemTint({
             id: ctx.spec.id, socketPath: this.socketPath, log: this.log,
@@ -1589,6 +1591,8 @@ class HudApp {
         msgFloor = v === 'clear' ? 0 : MSG_SOFT;
         return v === 'soft' || v === 'clear' || v === 'auto';
     }
+    /** The bottom bar (shared/stripbar.js) stays whole over the message area: a pop-up opens its own window there (_msgCut). */
+    _msgWhole() { return this._msgMode() === 'auto' && this.client.cuts === true; }
     /** The "msgRoom" setting on the cluster: auto, soft, clear or off. */
     _msgMode() { return this.target === 'panel' && this.ctx.settings.item('msgRoom') ? this.setting('msgRoom') : 'off'; }
     /** cluster-render's cut-out over the message area (every app's layers, PROTOCOL.md "Cut-outs"): on while a pop-up shows. */
@@ -2003,8 +2007,7 @@ class HudApp {
         if (this.mrev) this._guard('hud rev counter', () => this.mrev.start());
         // Auto theme: check for sunrise / sunset once a minute; the status line too
         this.themeTimer = setInterval(() => this._guard('theme check', () => {
-            if (this._themeName() !== this.themeName || this._nightDim() !== this.nightOn || this._hudHoliday() !== (this.hudHoliday || null) ||
-                this._holidayNow() !== (this.holidayAt || null)) this._rebuild();
+            if (this._dayKey() !== this.dayKey) this._rebuild();
             this._status();
             if (this.client.ready) this.client.status();      // the scene ids (scenesApart) can change: guard, update
         }), 60000);
@@ -3624,6 +3627,9 @@ class HudApp {
         return holidays.pick(this.setting('holiday'), d.y, d.m, d.d) || null;
     }
 
+    /** What the time of day and the date decide, as the last build saw it. (Kept apart from what a build sets on its way: with BMW's own
+     *  dash or HUD it stops before the holiday's part, so between Christmas and New Year it was built again every minute.) */
+    _dayKey() { return [this._themeName(), this._nightDim(), this._hudHoliday(), this._holidayNow()].join('|'); }
     /** The holiday the "holiday" setting picks today (holidays.js), or null: the light string's, on either target. */
     _holidayNow() {
         if (!this.ctx.settings.item('holiday')) return null;
@@ -4194,6 +4200,9 @@ class HudApp {
                 const g = isNum(d.gear) && d.gear > 0 ? String(d.gear) : '';
                 return d.stage === 'D' ? this._program(d) + g : g;
             }
+            case 'tripDist': { const v = this.tripKm * (us ? 0.621371 : 1); return v < 99.95 ? v.toFixed(1) : String(Math.round(v)); }      // this drive's distance
+            case 'dayName': return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][this._now().getDay()];
+            case 'dayMonth': { const d = this._now(); return d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]; }
             case 'time': case 'ampm': {
                 const now = this._now();
                 const h = now.getHours(), m = now.getMinutes();
@@ -4236,7 +4245,7 @@ class HudApp {
         const off = isNum(zoned) ? zoned : this.config.utcOffsetMinutes;
         if (!isNum(off)) return new Date();
         const d = new Date(Date.now() + off * 60000);
-        return { getHours: () => d.getUTCHours(), getMinutes: () => d.getUTCMinutes() };
+        return { getHours: () => d.getUTCHours(), getMinutes: () => d.getUTCMinutes(), getDay: () => d.getUTCDay(), getDate: () => d.getUTCDate(), getMonth: () => d.getUTCMonth() };
     }
 
     /** Today's local date { y, m (1..12), d } by the same time zone as the clock (_now). */
@@ -4323,12 +4332,66 @@ class HudApp {
 
     _rebuild() {
         this._guard('rebuild', () => this._rebuildInner());
+        this._guard('day', () => { this.dayKey = this._dayKey(); });
         this._status();
         if (memTidy) memTidy.soon((this.target === 'panel' ? 'the cluster' : 'the HUD') + ' built (' + (this.activeName || this._layoutName()) + ')');
     }
 
+    /**
+     * BMW's own list comes to the cluster (oem_aside.js: the scroll wheel turned or pressed, on a car that shows its lists there, not on
+     * a HUD): every layer of ours hides at once, BMW's dash shows with its list, and the theme is back as it closes.
+     */
+    _asideCluster(on) {
+        if (on === (this.asideHid === true)) return;
+        this.asideHid = on;
+        this._asideVeil(on);
+        if (this.fx) this.fx.sync();          // (its weather and its curtain too)
+        if (on) return;
+        const now = Date.now();
+        this.widgets.forEach((x) => this._guard('widget ' + x.w.id, () => this._update(x, now, true)));
+    }
+    /** A cluster of ours that can step aside for BMW's lists: any but BMW's own dash and the screen test. */
+    _asideCan() { return this.target === 'panel' && !!this.activeName && this.activeName !== 'off' && this.activeName !== 'screentest' && this.widgets.size > 0; }
+    /**
+     * Every layer of ours on the cluster off (kept made, nothing sent again) and back as each one should be by then: a theme shows and
+     * hides layers of its own meanwhile (a pop-up, a song's cover, Mario's coins), so what it asks for is kept, not sent.
+     */
+    _asideVeil(on) {
+        const drawn = (l) => l && l.kind !== 'asset' && l.kind !== 'canvas' && l.kind !== 'value' && l.kind !== 'font' && l.kind !== 'scene' && (l.opts.target || 'panel') === 'panel';
+        const shown = (l) => l.opts.visible !== false && l.opts.visible !== 0;
+        this.clients.forEach((c) => {
+            if (on === !!c.veiled) return;
+            if (!on) {
+                c.veiled = false; delete c.set; delete c._layerMsg;
+                c.layers.forEach((l, ref) => { if (drawn(l) && shown(l)) c.set(ref, { visible: true }); });
+                return;
+            }
+            c.layers.forEach((l, ref) => { if (drawn(l) && shown(l)) { c.set(ref, { visible: false }); l.opts.visible = true; } });
+            c.veiled = true;
+            const P = Object.getPrototypeOf(c);
+            c.set = function (ref, opts) {
+                const l = this.layers.get(ref);
+                if (opts.visible === undefined || !drawn(l)) return P.set.call(this, ref, opts);
+                P.set.call(this, ref, Object.assign({}, opts, { visible: false }));
+                l.opts.visible = opts.visible;
+            };
+            // (one made meanwhile, or all of them again after a reconnect)
+            c._layerMsg = function (ref, l) {
+                if (!drawn(l)) return P._layerMsg.call(this, ref, l);
+                const was = l.opts.visible; l.opts.visible = false;
+                try { return P._layerMsg.call(this, ref, l); } finally { if (was === undefined) delete l.opts.visible; else l.opts.visible = was; }
+            };
+        });
+    }
+    /** Another cluster while BMW's list is up: this one is built anew, nothing to put back. */
+    _asideOver() {
+        if (!this.asideHid) return;
+        this.asideHid = false; this._asideVeil(false);
+        if (this.oemAside) this.oemAside.stop();
+    }
     _rebuildInner() {
         if (!this.client.ready) return; // the 'ready' handler calls us again
+        this._asideOver();
         if (this._vehKeep()) return;
         // another theme (picked, BC held, the drive mode's): the welcome covers the change, so the old theme's layers go
         // and the new one's are made under the curtain, then it opens in the new theme's style (the owner, Dec 9 2026:
@@ -4615,7 +4678,7 @@ class HudApp {
         s.members.forEach((w) => this._guard('widget ' + w.id, () => this._create(w, s)));
         let buf = s.buf;
         s.buf = null;                    // from here on _blit sends dirty rects
-        if (this._msgOn() && msgTouches(s.x, s.y, s.w, s.h)) buf = msgPixels(buf, null, s.x, s.y, s.w, s.h);
+        if (this._msgOn() && !(s.members[0].stripRow && this._msgWhole()) && msgTouches(s.x, s.y, s.w, s.h)) buf = msgPixels(buf, null, s.x, s.y, s.w, s.h);
         c.pixels(ref, null, buf);
     }
 
@@ -4626,7 +4689,7 @@ class HudApp {
      */
     _blit(x, rects, buf) {
         const w = x.w, s = x.sheet;
-        const msg = this._msgOn();
+        const msg = this._msgOn() && !(x.w.stripRow && this._msgWhole());
         if (!s) { x.c.pixels(x.ref, rects, msg && msgTouches(w.x, w.y, w.w, w.h) ? msgPixels(buf, rects, w.x, w.y, w.w, w.h) : buf); return; }
         const rs = rects && rects.length ? rects : [{ x: 0, y: 0, w: w.w, h: w.h }];
         const dx = w.x - s.x, dy = w.y - s.y;
@@ -4680,7 +4743,7 @@ class HudApp {
             else if (w.type === 'scvideo') ref = c.video(Object.assign({ vw: this.shows.vw, vh: this.shows.vh, fps: SC.CLIP_FPS, stall_ms: 600000, visible: 0 }, base));
             else {
                 // Beerus Space: the shader at the level the car compiles (_bsRefused steps a refused one down); none: no layer
-                let fs = BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : w.type === 'gbpic' && w.fx === 'saiyan' ? GB.gbgoku : w.type === 'gbpic' && w.fx === 'bat' ? GBK.gbkpic : w.type === 'gbpic' && w.fx === 'strange' ? GBS.gbspic
+                let fs = w.type === 'stripbar' ? STRIPBAR.FS[w.skin] : BS_TYPES[w.type] ? BS.shaderAt(w.type, this._bsLevel(w.type)) : w.type === 'swatch' ? calibration.SWATCH : w.type === 'gbpic' && w.fx === 'saiyan' ? GB.gbgoku : w.type === 'gbpic' && w.fx === 'bat' ? GBK.gbkpic : w.type === 'gbpic' && w.fx === 'strange' ? GBS.gbspic
                     : w.type === 'gbdash' && w.skin === 'bat' ? GB.gbdashBat : w.type === 'gbdash' && w.skin === 'mystic' ? GB.gbdashMystic : w.type === 'gbsfx' ? (w.hud ? GBS.gbsfxHud : GBS.gbsfx) : (w.type === 'gbbats' || w.type === 'gbstorm' || w.type === 'gbswarm' || w.type === 'gbroam') ? GBK[w.type] : shaders[w.type];
                 if (!fs) { this.log.info('widget "' + w.id + '": left out at Beerus level ' + this._bsLevel(w.type)); return; }
                 let wz = false;
@@ -4689,7 +4752,8 @@ class HudApp {
                     if (cut) { fs = cut; wz = true; } else this.log.warn('widget "' + w.id + '": its shader could not take the Waze window');
                 }
                 w.wzOn = wz;
-                if (this._msgOn() && msgTouches(w.x, w.y, w.w, w.h)) {
+                // (the bottom bar stays whole where a pop-up opens its own window (_msgCut): see-through, BMW's own street showed behind ours)
+                if (this._msgOn() && !(w.stripRow && this._msgWhole()) && msgTouches(w.x, w.y, w.w, w.h)) {
                     const cut = msgShader(fs, w.x, w.y, w.w, w.h);
                     if (cut) fs = cut; else this.log.warn('widget "' + w.id + '": its shader could not leave room for the car\'s messages');
                 }
@@ -5025,6 +5089,10 @@ class HudApp {
                 this._clkLink(c, ref, x);
             }
             if (!this.marioClockTimer) { this.marioClockMs = 33; this.marioClockTimer = setInterval(() => this._guard('mario clock', () => this._marioClock()), this._clockEvery(33)); }
+        } else if (w.type === 'stripbar') {
+            c.uniform(ref, 'u_box', [w.x, w.y, w.w, w.h], { type: 'vec4' });
+            x.lk = this._wl().look;
+            c.uniform(ref, 'u_lk', [x.lk]);
         } else if (SKY_TYPES[w.type]) {
             // Batman's picture, or SpiderMan's city or its man (each its own atlas, kept per connection)
             const a = this._bsAsset(x, SKY_TYPES[w.type]);
@@ -5572,7 +5640,7 @@ class HudApp {
     /** One of our themes shows on the cluster and the car is on: the fx connection may have layers. */
     _fxWanted() {
         return this.target === 'panel' && !!this.activeName && this.activeName !== 'off' && !this.vehHeld && !this.vstate.hold() && !this.guardHit
-            && !(this.screen && this.screen.yielded) && this.client.ready;
+            && !(this.screen && this.screen.yielded) && this.client.ready && !this.asideHid;
     }
     /** The weather to show now: the "weather" setting's preview, else the weather where the car is (and the sun). */
     _fxWeather() {
@@ -6234,6 +6302,12 @@ class HudApp {
                 return;
             }
             if (hard !== x.hard || force) { x.hard = hard; x.c.uniform(x.ref, 'u_s', [w.mode === 'sport' ? 1 : 0, hard]); }
+        } else if (w.type === 'stripbar') {
+            // the bottom bar's colour goes over with the theme's (_wlTick: the look over 0.35 s)
+            const goal = this._wl().look, dt = Math.min(0.25, Math.max(0, (now - (x.lkAt || now)) / 1000));
+            x.lkAt = now;
+            const v = force || Math.abs(goal - x.lk) < 0.01 ? goal : x.lk + (goal - x.lk) * (1 - Math.exp(-dt / 0.35));
+            if (v !== x.lk || force) { x.lk = v; x.c.uniform(x.ref, 'u_lk', [Math.round(v * 1000) / 1000]); }
         } else if (SKY_TYPES[w.type]) {
             // Sport lights the sky (SpiderMan: night falls); the cape flaps faster with the speed (0..120 mph) and the light pulses faster with the revs.
             // Eased here, every tick, toward where they should be (about 0.3 s): no 5 % steps that made the cape and the pulse

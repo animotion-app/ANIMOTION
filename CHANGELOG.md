@@ -2,6 +2,16 @@
 
 Newest first.
 
+## Dec 29 2026
+
+- **ANIMOTION 1.9.171 (release to own-pack): BMW's media lists on every theme without a HUD, a bottom bar on Fallout and Wasteland, no more rebuild every minute.** The owner, Dec 29: "ONLY move the fallout wasteland huds off media and bottom bar changes with the settings into own pack", and the rebuild fix. From testing's 1.9.170, 1.9.171 and 1.9.173, on top of 1.9.169; nothing else from testing (no ID8, ID8 Track or ID7, no redline, revs, cruise or memory change).
+  - **BMW's own station and media lists** (hud.js _asideCluster, _asideVeil): on a car whose lists open on the cluster (no HUD, or the HUD off), turning or pressing the steering wheel's scroll wheel hides the theme and its weather at once, BMW's dash shows with its list, and the theme is back as the list closes. BMW colour did this already. The setting stays "Make room for BMW's lists (cars without a HUD)", on by default. On older car software that does not report its lists the theme is back after 10 s, and it steps aside with a HUD on too.
+  - **Wasteland's middle** starts lower (y 155), clear of the driver camera that cut the temperature and the time on a customer's 530e; the Waze window 20 px lower. Nothing taken out.
+  - **Fill the bottom bar (Fallout, Wasteland)**, Settings, Cluster: off by default, listed only while one of the two is on or picked. Our own bar over BMW's strip (shared/stripbar.js): time, trip, range, average speed, oil, outside temperature, in the theme's look and the drive mode's colour; the day and the date take the places of the temperature and the time in the theme. BMW's gear letter stays uncovered.
+  - **No rebuild every minute** (hud.js _dayKey): with BMW's own cluster or HUD showing, the once-a-minute check compared the day's holiday with a value only a theme sets, so from Christmas to New Year it was built again every minute. In three and a half minutes: 8 builds before, 2 now (the start's).
+  - Bench: 13 themes stepping aside and back on x3m and the five ID7 profiles, with a song, a drive mode and Waze's window changed meanwhile: nothing left on screen, 0 errors, 0 refusals; BMW colour as before; the renderer restarted, also while aside. Fallout and Wasteland with the bar off and on, mph and km/h, two drive modes. Every other theme beside 1.9.169: the same but for what moves. Node 8 and listing checks pass.
+  - On the owner's X3 M (1.9.172 on testing): the lists on four themes (One Piece Luffy, Game Boi, Batman, Beerus Space), and the bar on Fallout and Wasteland, parked. The rebuild fix not in a car yet.
+
 ## Dec 28 2026
 
 - **ANIMOTION 1.9.169 (release to own-pack): a tidier Settings tab.** The owner, Dec 28: "settings change looks good can you push only this into own pack". Only the settings change of testing's 1.9.169, on top of 1.9.163; nothing else from testing.
