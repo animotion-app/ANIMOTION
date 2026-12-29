@@ -4,6 +4,7 @@ Newest first.
 
 ## Dec 29 2026
 
+- **ANIMOTION: a short text for the Store (own-pack 1.9.172, and here).** The owner: "this is too long needs to be something short and sweet like a slogan"; he picked it from three. Only the app's description: "Not just a dash. A whole new world. Animated themes for your cluster, HUD and centre screen that react to every drive."
 - **ANIMOTION 1.9.174: an M car's redline straight back to normal once it is warm and refuelled (testing).** The owner, with the log and a film of 1.9.173: "i put fuel in since the oil was warm bmw own cluster put the redline back to normal but ours is still slowly climbing back".
   - BMW's own dial with the oil at 70 °C: yellow from 6,690, red from 7,180, all of it back. Ours waited for 95 °C (a guess) and was on its way to 6,000 at 78 rpm a second. Full from 70 °C now (hud.js RED_WARM).
   - The engine unit says it too: "IN_ORDNUNG" (nothing lowered) from the start after the refuel, where it had said KLEINE_REDUZIERUNG with the same 70 °C and the low-fuel message on. With it and the oil at 60 °C or more: all of the redline, back in some 2.5 s once "Full drive power available shortly" has gone (how fast BMW's goes there isn't filmed). The cold climb and the low-fuel lock as before.
