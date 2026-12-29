@@ -26,6 +26,9 @@ const POPUP_SLOTS = [0x202];
 // 0x372. Status 1 or 2 on a car whose HUD is there and on, 0 without one; also 0 for a moment while the car sleeps or locks it
 const HUD_LISTS = [0x322, 0x372], HUD_FRESH_MS = 30000;
 const NOT_POPUPS = [0x100, 0x111, 0x200, 0x203];
+// BMW's road name at the bottom middle (0x1000313, the owner's X3 M, Dec 29 2026): status 2 while it shows, 0 while a message (Check
+// Control, the seat belts) has that place. opts.road(on) with every answer
+const ROAD_SLOT = 0x102;
 const LOG_MAX = 64 * 1024;
 
 /** "slot 0x202 status 2: 0x1000351 class 0 map 1, 0x..." lines of a status text -> Map slot -> { status, contents[] } */
@@ -86,6 +89,8 @@ class PopupWatch {
         // 0x202: where BMW's own list opens on the cluster (oem_aside.js)
         const l = slots.get(0x202);
         if (l && this.o.list) this.o.list(l.status === 2 && l.contents.some((c) => c));
+        const rd = slots.get(ROAD_SLOT);
+        if (rd && this.o.road) this.o.road(rd.status === 2 && rd.contents.some((c) => c));
         if (now - this.t0 < BASELINE_MS) {
             slots.forEach((v, k) => { const b = this.baseline.get(k) || new Set(); v.contents.forEach((c) => b.add(c)); this.baseline.set(k, b); });
             return;

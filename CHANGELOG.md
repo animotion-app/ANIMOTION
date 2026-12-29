@@ -4,6 +4,12 @@ Newest first.
 
 ## Dec 29 2026
 
+- **ANIMOTION 1.9.176: ID8 and ID8 Track make room for BMW's messages again, for every one of them (testing).** The owner: "for id8 and id8 track the cut out in the bottom middle for bmw notifications did you change this again looks like it doesn't work".
+  - Not changed since 1.9.168, but it had only ever opened for the low range (under 50 miles). Refuelled, it stayed shut: his film of 18:14 has ID8 over the upper line of "Full drive power available shortly". statusActiveCCMessage, which it waited for, says 65535 all the time on his car.
+  - And it opened when nothing was there: cluster slot 0x102, taken for a pop-up, is BMW's road name (0x1000313), up only while no message is.
+  - Now (hud.js _bmwMsg): open while the car's own list (statusMenuCCMessage) has a message in it, and for BMW's seat belt box, which no list has: 66 s from the start (65.5 and at most 66.6 on his films and logs). Shut while the road name shows, a new message first. A car that sends no list: as before.
+  - Only the bottom box: with a message and the belts at once BMW puts the belts in a second box above, under our map still. The other themes' own window is as it was.
+  - Bench (POST /list { road }): seven cases in real time on the X3 M and the five ID7 profiles, and Track on two; a message up through five changes of cluster; the change suite, M and diesel, on two: ends pixel for pixel as a fresh start, 0 errors.
 - **ANIMOTION 1.9.175: an M car's redline climbs from cold as slowly as BMW's, and never moves on a warm restart (testing).** The owner, with the log, three films and a photo of 1.9.174: "this is cold start bmw redline takes a very long time to hit normal redline compared to ours and on a fresh warm engine you can see it doesnt move".
   - BMW's own dial read frame by frame beside the log (hud.js _bmwRed), seconds after the engine started: down to 3,500 within 2.5 s; there until the engine unit steps to KLEINE_REDUZIERUNG (44 s); 18 rpm a second to 4,070 as "Full drive power available shortly" goes (71 s); 4,760 at 85 s, 5,000 from about 100 s; 5,110 at oil 62.5 (3 min 40), 5,400 at oil 65 (4 min 50); 7,200 on the photo at 6 min 45, needle at about 70. Ours went for 5,800 at oil 57 and 6,400 at 63.
   - Now the same path; between oil 65 and 70 a straight line, not filmed. It no longer drops for a degree less. ID8 picked half way through starts where BMW's is by then.
