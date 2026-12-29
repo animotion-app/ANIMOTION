@@ -36,7 +36,7 @@ const KINDS = {
     d: { art: 'ms-skyd', SPEEDS: SPEEDS2, top: 6, sy: SY2, ry: [592, 506.3, 406.7, 307, 239, 171, 103], red: { at: [6, 103], px: 68, end: 5.92 } },
 };
 // what only some cars show (bake_ms_art.py EXTRA): panel x, y, w, h; in the file x, y
-const EXTRA = { kmhTop: [176, 76, 108, 40, 1000, 960], mphTop: [176, 76, 108, 40, 1000, 1000], revTop: [1640, 72, 60, 46, 1000, 1040], degF: [1345, 410, 175, 200, 1590, 840] };
+const EXTRA = { kmhTop: [176, 84, 108, 40, 1000, 960], mphTop: [176, 84, 108, 40, 1000, 1000], revTop: [1640, 80, 60, 46, 1000, 1040], degF: [1345, 410, 175, 200, 1590, 840] };
 // the file's own layout (tools/bake_ms_art.py PK): the picture from y 100 (rows 0..559), its colours at half size (560..839), the
 // texts: numbers in strips that lean along with the rails, cut in two at y 365; the unit words; the small gauges' labels; the
 // band's map (the right one; the left its mirror)
@@ -110,7 +110,8 @@ return [
     // (the rail's inside edge: its upper and lower halves, rounded into each other as the rail is)
     '        float ra = ' + RAIL_X('p.y') + ', rb = 1701.2 - 0.621 * (p.y - 360.0), rk = max(16.0 - abs(ra - rb), 0.0) / 16.0, ax = p.x - (min(ra, rb) - rk * rk * 4.0);',
     '        float chan = smoothstep(-11.9, -10.9, ax) * smoothstep(-1.6, -2.6, ax) * step(0.5, R8);',
-    '        float e = 0.5 / ' + f(R.px) + ', top = ' + (R.yellow ? 'smoothstep(R8 + 0.15 - e, R8 + 0.15 + e, rvy)' : '1.0') + ', lo = R8' + (R.yellow ? ' - 0.48' : '') + ';',
+    // (a lowered one: the yellow ends at the mark itself, as on his own BMW dial, Dec 29 2026: 3.67 to 4.13, red from 4.15)
+    '        float up = 0.15 * clamp(R8 - 6.2, 0.0, 1.0), e = 0.5 / ' + f(R.px) + ', top = ' + (R.yellow ? 'smoothstep(R8 + up - e, R8 + up + e, rvy)' : '1.0') + ', lo = R8' + (R.yellow ? ' - 0.48' : '') + ';',
     '        float free = smoothstep(3.2, 4.2, abs(fract(rvy + 0.5) - 0.5) * ' + f(R.px) + ') * smoothstep(' + f(R.end) + ' + e, ' + f(R.end) + ' - e, rvy) * smoothstep(lo - e, lo + e, rvy);',
     '        float past = step(red, rv) * step(0.5, fract(t * 7.0)) * (1.0 - ev);',
     '        vec3 rs = vec3(1.0, max(0.185 - 0.0009 * (p.y - 103.0), 0.055), 0.36 - 0.0003 * (p.y - 103.0) - 0.0009 * max(p.y - 270.0, 0.0));',

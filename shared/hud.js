@@ -455,7 +455,7 @@ function revealShader(fs, w, plain) {
  * strip shows uncut below y 660 (his photo of 18:17, Dec 28 2026: a step at its foot): half a pixel right and down, 0.3 px more.
  * u_bw: x the message's window 0 shut .. 1 open, y the sign's, z the picture's opacity over a shut message window.
  */
-const CC_FULL_POWER_SOON = 2131, CC_LOW_FUEL_POWER = 2039, RED_LOW_FUEL = 4500, RED_CLIMB = 78, RED_CLIMB_AFTER = 23500, RED_SOON_MOST = 4200, RED_SOON = 3500, RED_COLD = [50, 5000], RED_WARM = [95];      // an M car's redline while cold (_bmwRed)
+const CC_FULL_POWER_SOON = 2131, CC_LOW_FUEL_POWER = 2039, RED_LOW_FUEL = 4150, RED_CLIMB = 78, RED_CLIMB_SOON = 18, RED_SOON = 3500, RED_COLD = [50, 5000], RED_WARM = [95];      // an M car's redline while cold (_bmwRed)
 const BMW_BOX = { x0: 700, x1: 1220, top: 602.5, foot: 618, bend: 40 }, BMW_SIGN = [538.5, 621.5, 40.7];
 function bmwShader(fs) {
     const re = /void\s+main\s*\(\s*(?:void)?\s*\)/, B = BMW_BOX, n = (v) => v.toFixed(1);
@@ -643,6 +643,7 @@ const MAP_ARROW_Y = 366, MAP_ARROW_AT = 0.6;
 const PIXEL_BYTES = 16 * 1024 * 1024;   // cluster-render's pixel memory for every app's images together (CompositorLimits.pixel_bytes)
 const SHEET_AREA_FRAC = 4;       // the first sheet size limit: 1/4 of the target area (see the header)
 const POOF_MS = 700;             // the Mario ghosts' puff when the map opens or closes
+const RPM_LEAD_MS = 90;         // the revs' lead (_rpmNow): about what our own easing and the way to the panel take
 const TICK_MS = 50;              // 20 Hz: shift bar and gauges
 const SPEED_SLOPE_MAX = 0.03;    // km/h per ms (about 0.85 g): a faster change between two speed readings is taken as noise
 const CLOCK_BACKLOG = 2048;      // bytes cluster-render may be behind before a theme clock tick is held back
@@ -1154,7 +1155,8 @@ class HudApp {
             if (code !== 0 || mb < MEM_STOP_MB) return;
             try { const lv = JSON.parse(fs.readFileSync(this.liveFile, 'utf8')); lv.stopMb = mb; fs.writeFileSync(this.liveFile, JSON.stringify(lv)); } catch (e) { /* no new theme up */ }
         });
-        if (!memTidy && MemTidy) memTidy = new MemTidy(this.log);
+        // (one for the cluster and the HUD: each has its own copy of this file)
+        if (!memTidy && MemTidy) memTidy = global.ANIMOTION_TIDY || (global.ANIMOTION_TIDY = new MemTidy(this.log));
         this.slotPicks = {};             // { layout: { slot id: sensor id } }: the readout slots' picks (page.js Readouts)
         try { this.slotPicks = JSON.parse(fs.readFileSync(this.slotsFile, 'utf8')) || {}; } catch (e) { /* none yet */ }
         this.layoutSlots = [];           // the active layout's "slots"
@@ -2006,6 +2008,8 @@ class HudApp {
         this.car.onSample((d, t) => this._gSample(d, t), () => { this.gBuf = []; this.gSm = null; this.resetG(); });
         // the speed shown leads the car's last reading by its trend (see _speedSample / _speedNow)
         this.spLead = { v: null, t: 0, slope: 0, iv: 100, n: 0, sum: 0, max: 0, logAt: Date.now() };
+        this.rpLead = { v: null, t: 0, slope: 0, iv: 40 };
+        this.car.onSample((d, t) => this._rpmSample(d, t), () => { this.rpLead.v = null; this.rpLead.slope = 0; });
         this.car.onSample((d, t) => this._speedSample(d, t), () => { this.spLead.v = null; this.spLead.slope = 0; });
         this.resetG();
         this.score = new ShiftScore(this.car, () => ({
@@ -2175,14 +2179,15 @@ class HudApp {
         this.clients.forEach((c) => c.connect());
         if (this.target === 'panel') global.ANIMOTION_SPARE = () => { if (this.spare) { this.noSpare = true; this._spareDrop('the renderer needs the room'); } };
         this.tickTimer = setInterval(() => this._guard('tick', () => this._tick()), TICK_MS);
+        // the cruise control's set speed the moment the car says it, not at the next frame
+        cruise.onChange(() => { if (this.client.ready && !this._opening()) this.widgets.forEach((x) => { if (x.w.type === 'cruise') this._guard('cruise', () => this._cruisePaint(x, false)); }); });
         if (this.oem) this._guard('oem picture', () => this.oem.start());
         if (this.tint) this._guard('bmw colour', () => this.tint.start());
         if (this.menu) this._guard('bmw menu', () => this.menu.start());
         if (this.mrev) this._guard('hud rev counter', () => this.mrev.start());
         // Auto theme: check for sunrise / sunset once a minute; the status line too
         this.themeTimer = setInterval(() => this._guard('theme check', () => {
-            if (this._themeName() !== this.themeName || this._nightDim() !== this.nightOn || this._hudHoliday() !== (this.hudHoliday || null) ||
-                this._holidayNow() !== (this.holidayAt || null)) this._rebuild();
+            if (this._dayKey() !== this.dayKey) this._rebuild();
             this._status();
             if (this.client.ready) this.client.status();      // the scene ids (scenesApart) can change: guard, update
         }), 60000);
@@ -3491,9 +3496,9 @@ class HudApp {
         // ID8 and ID8 Track: this kind of car's scales, in its units (also while the next cluster opens over them)
         const K = x.kind && WL_TYPES[x.w.type].KINDS[x.kind], top = K ? K.top : o.top;
         const us = (K ? this._carSet('units') : this.setting('units')) === 'us', kmh = this._raw('speed'), rpm = this._raw('rpm'), v = isNum(kmh) ? kmh : 0;
-        const goal = { sp: scaleFrac(us ? v * 0.621371 : v, (K || WL_TYPES[x.w.type] || WL).SPEEDS[us ? 'us' : 'metric']), rv: cl((isNum(rpm) ? rpm : 0) / (top * 1000)),
+        const goal = { sp: scaleFrac(us ? v * 0.621371 : v, (K || WL_TYPES[x.w.type] || WL).SPEEDS[us ? 'us' : 'metric']), rv: cl((isNum(rpm) ? this._rpmNow(rpm) : 0) / (top * 1000)),
             en: o.engine ? 1 : 0, dr: o.drive, ch: o.charge, lv: o.level, car: o.car ? 1 : 0, look: o.look, oil: o.oil, fu: o.fuel };
-        const T = { sp: 0.10, rv: 0.08, en: 0.16, dr: 0.18, ch: 0.18, lv: 0.6, car: 0.3, look: 0.35, oil: 1.0, fu: 1.0 }, e = first ? {} : x.wl;
+        const T = { sp: 0.10, rv: 0.05, en: 0.16, dr: 0.18, ch: 0.18, lv: 0.6, car: 0.3, look: 0.35, oil: 1.0, fu: 1.0 }, e = first ? {} : x.wl;
         Object.keys(goal).forEach((k) => { const c = e[k]; e[k] = first || Math.abs(goal[k] - c) < 0.0015 ? goal[k] : c + (goal[k] - c) * (1 - Math.exp(-dt / T[k])); });
         e.road = first ? 0 : (e.road + v / 3.6 * dt * 0.11) % 1;
         e.at = now; x.wl = e;
@@ -3976,6 +3981,9 @@ class HudApp {
         return holidays.pick(this.setting('holiday'), d.y, d.m, d.d) || null;
     }
 
+    /** What the time of day and the date decide, as the last build saw it. (Kept apart from what a build sets on its way: with BMW's own
+     *  dash or HUD it stops before the holiday's part, so between Christmas and New Year it was built again every minute.) */
+    _dayKey() { return [this._themeName(), this._nightDim(), this._hudHoliday(), this._holidayNow()].join('|'); }
     /** The holiday the "holiday" setting picks today (holidays.js), or null: the light string's, on either target. */
     _holidayNow() {
         if (!this.ctx.settings.item('holiday')) return null;
@@ -4339,6 +4347,29 @@ class HudApp {
         }
     }
 
+    /**
+     * The revs carried forward by their trend, as the speed is (the owner, Dec 29 2026: "our rpm is slightly delayed"): BMW's cluster
+     * has them straight from the engine, ours some 100 ms later. A reading leads by RPM_LEAD_MS, at most 250 rpm, faded out when no new
+     * one comes; nothing at a steady speed or idle. "Smooth gauges" off: the plain reading.
+     */
+    _rpmSample(d, t) {
+        const s = this.rpLead;
+        if (!isNum(d.rpm) || !isNum(t)) return;
+        if (s.v === null) { s.v = d.rpm; s.t = t; return; }
+        if (d.rpm === s.v) { if (t - s.t > 40) s.slope = 0; return; }
+        const dt = t - s.t;
+        if (dt <= 0) return;
+        const inst = Math.max(-12, Math.min(12, (d.rpm - s.v) / Math.max(dt, 10)));      // rpm a ms
+        // a turn round (a gear change, off the pedal) drops the old trend at once: no overshoot past it
+        s.slope = dt > 400 ? 0 : inst * s.slope < 0 ? inst * 0.4 : Math.abs(inst) < Math.abs(s.slope) ? inst : s.slope + (inst - s.slope) * 0.5;      // (easing off counts at once)
+        s.v = d.rpm; s.t = t;
+    }
+    _rpmNow(raw) {
+        const s = this.rpLead;
+        if (!isNum(raw) || !s || s.v === null || raw !== s.v || Math.abs(s.slope) < 0.4 || this.setting('smoothGauges') === false) return raw;
+        const age = Math.max(0, Date.now() - s.t), L = age <= RPM_LEAD_MS ? RPM_LEAD_MS : Math.max(0, 2 * RPM_LEAD_MS - age);
+        return Math.max(0, raw + Math.max(-250, Math.min(250, s.slope * L * Math.min(1, Math.max(0, (Math.abs(s.slope) - 0.4) / 0.6)))));
+    }
     _speedLeadMs() { return Math.max(60, Math.min(300, this.spLead.iv * 1.2)); }
 
     /** The speed to show: `raw` (km/h, the car's last reading) carried forward by its trend (above). */
@@ -4387,18 +4418,26 @@ class HudApp {
         let now = red;
         if (cold) {
             if (isNum(oil) && oil < RED_WARM[0]) now = Math.min(red, Math.round((RED_COLD[1] + (red - RED_COLD[1]) * Math.max(0, (oil - RED_COLD[0]) / (RED_WARM[0] - RED_COLD[0]))) / 100) * 100);
-            // "Low fuel level. Drive power adjusted": BMW holds an M car's red at 4,500 (his film of Dec 28 2026, 19:32)
+            // "Low fuel level. Drive power adjusted": BMW locks an M car's red until it is refuelled, warm oil or not (the owner). Where,
+            // differs: 4,480 on Dec 28 2026 at 19:32 (oil 44), 4,150 on Dec 29 from 09:50 (oil 14) to 10:01 (warm). The later one
             if (low) now = Math.min(now, RED_LOW_FUEL);
-            // "Full drive power available shortly": from 3,500, on its way up already in the message's last seconds
-            if (soon) now = Math.min(now, this.redSmallAt && t - this.redSmallAt >= RED_CLIMB_AFTER ? RED_SOON_MOST : RED_SOON);
         }
-        // up as slowly as BMW's (78 rpm a second in that film), down at once
         const was = this.redLive, dt = t - (this.redLiveAt || t);          // (however long another cluster showed: BMW's went on meanwhile)
         this.redLiveAt = t;
-        this.redLive = cold && this.redCold && isNum(was) && now > was ? Math.min(now, was + RED_CLIMB * dt / 1000) : now;
+        // "Full drive power available shortly": held at 3,500 until the engine unit steps its reduction down (KLEINE), then slowly up while
+        // the message is still there (both his films: some 18 rpm a second), 78 once it has gone. Down at once
+        const climb = soon ? (this.redSmallAt ? RED_CLIMB_SOON : 0) : RED_CLIMB;
+        if (soon && !(this.redSoon && isNum(was))) this.redLive = Math.min(now, RED_SOON + (this.redSmallAt ? RED_CLIMB_SOON * (t - this.redSmallAt) / 1000 : 0));
+        else this.redLive = cold && this.redCold && isNum(was) && now > was ? Math.min(now, was + climb * dt / 1000) : now;
+        this.redSoon = soon;
         this.redCold = cold;
-        if (now !== this.redWas) { if ((this.redSaid = (this.redSaid || 0) + 1) <= 60) this.log.info('redline: to ' + now + ' from ' + (isNum(was) ? Math.round(was) : '?') + ' (oil ' + oil + ', ' + Math.round(this._raw('rpm') || 0) + ' rpm' + (soon ? ', full power soon' : '') + (low ? ', low fuel' : '') + ')'); this.redWas = now; }
+        if (now !== this.redWas) { if ((this.redSaid = (this.redSaid || 0) + 1) <= 60) this.log.info('redline: to ' + now + ' from ' + (isNum(was) ? Math.round(was) : '?') + ' (oil ' + oil + ', ' + Math.round(this._raw('rpm') || 0) + ' rpm' + (soon ? ', full power soon' : '') + (low ? ', low fuel: ' + this._fuelSaid() : '') + ')'); this.redWas = now; }
         return Math.min(Math.max(this.redLive, 3000), top * 1000 - (kind === 'm' ? 0 : 200));
+    }
+    /** The fuel as finely as the car says it, for the log: what BMW's low-fuel lock goes by isn't known yet. */
+    _fuelSaid() {
+        const f = this._raw('fuel'), l = this.fuelL, r = this.rangeKm;
+        return (isNum(f) ? Math.round(f * 1000) / 10 + ' %' : '? %') + (isNum(l) ? ', ' + l + ' l' : '') + (isNum(r) ? ', range ' + r + ' km' : '');
     }
     /** BMW's "Low fuel level. Drive power adjusted" (2039). Its list holds three: a full one without it doesn't say it has gone. */
     _lowFuel() {
@@ -4410,8 +4449,8 @@ class HudApp {
     _rpmAllowed(v) {
         if (!v) return;
         const t = [v.rPMEngineMaximumAllowed, v.reductionDownControlRPMDrive2, v.statusEngineRunDrive].join(' ');
-        // the engine's own step from its big reduction to the small one: BMW's red sets off some 23 s later
-        if (/^KLEINE/.test(v.reductionDownControlRPMDrive2) || v.reductionDownControlRPMDrive2 === 1) this.redSmallAt = this.redSmallAt || Date.now(); else this.redSmallAt = 0;
+        // the engine's own step from its big reduction to the small one: BMW's red sets off with it
+        if (/^(KLEINE|IN_ORD)/.test(v.reductionDownControlRPMDrive2) || v.reductionDownControlRPMDrive2 === 1) this.redSmallAt = this.redSmallAt || Date.now(); else this.redSmallAt = 0;
         if (t !== this.rpmSaidT && (this.rpmSaid = (this.rpmSaid || 0) + 1) <= 40) this.log.info('redline: the engine allows ' + (isNum(v.rPMEngineMaximumAllowed) ? v.rPMEngineMaximumAllowed * 50 : '?') + ' rpm, lowered ' + v.reductionDownControlRPMDrive2 + ', running ' + v.statusEngineRunDrive + ', oil ' + this._raw('oil'));
         this.rpmSaidT = t;
     }
@@ -4734,6 +4773,8 @@ class HudApp {
     _rebuild() {
         if (this._guardYes('doors', () => this._doorsFirst())) return;
         this._guard('rebuild', () => this._rebuildInner());
+        this._guard('day', () => { this.dayKey = this._dayKey(); });
+        this.builtAt = Date.now();
         this._status();
         if (memTidy) memTidy.soon((this.target === 'panel' ? 'the cluster' : 'the HUD') + ' built (' + (this.activeName || this._layoutName()) + ')');
     }
@@ -6457,7 +6498,10 @@ class HudApp {
     }
 
     _tick() {
-        const now = Date.now();
+        const now = Date.now(), gap = this.tickWas ? now - this.tickWas : 0;
+        this.tickWas = now;
+        // the app held up: how long, and whether the memory collector was it (the owner, Dec 29 2026: a cruise value late)
+        if (gap > 300 && this.target === 'panel' && (this.heldN = (this.heldN || 0) + 1) <= 60) this.log.info('held up ' + gap + ' ms' + (memTidy && now - memTidy.at < gap + 400 ? ', the memory tidied in it: ' + memTidy.tookMs + ' ms' : '') + (now - (this.builtAt || 0) < 4000 ? ', a cluster being built' : ''));
         this._mapStep();
         this._marioTick();
         this._smoothRpm(now);

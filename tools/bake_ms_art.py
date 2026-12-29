@@ -39,12 +39,15 @@ SRC = os.path.join(HERE, 'fonts-src')
 W, H, AT_H = 1920, 660, 1890
 
 # the scales: each number's place on the panel (measured on the reference), position 0 at the bottom
-SPEED_Y = [608, 549, 491, 432, 374, 314, 258, 201, 144]
-SPEED_X = [328, 276, 240, 203, 158, 128, 146, 169, 201]
+# (Dec 29 2026, the owner: "our rpm numbers look like they need to be moved down slightly to match their scale". On a real iDrive 8 car
+# every number is level with its mark, both sides; the flattened reference leaned: its speed numbers 6 px low, its rev numbers 9 high.
+# Each at its mark now, moved along the rail so its distance from it stays.)
+SPEED_Y = [602, 543.5, 485.5, 426.5, 366.5, 307, 250.5, 193.5, 137]
+SPEED_X = [331.7, 279.4, 243.4, 206.4, 162.7, 131, 150, 173, 204.7]
 KMH = ['0', '30', '60', '90', '120', '150', '210', '270', '330']
 MPH = ['0', '20', '40', '60', '80', '100', '120', '160', '200']     # BMW's mph scale (the owner's other reference, ID8_2)
-REV_Y = [582, 538, 479, 417, 361, 298, 241, 184, 127]
-REV_X = [1612, 1633, 1676, 1715, 1742, 1773, 1748, 1714, 1687]
+REV_Y = [592, 543.5, 485.5, 426.5, 366.5, 307, 250.5, 193.5, 137]
+REV_X = [1605.7, 1629.6, 1671.9, 1709, 1738.6, 1775, 1753, 1719, 1692.3]
 READY = 0.25                                                        # the power meter's READY: at the rev scale's 2
 
 # Every car its own scales (the owner, Dec 28 2026: "perfect for all people no matter the car petrol diesel hybrid m car non m car"),
@@ -342,7 +345,7 @@ PK = dict(y0=100, rows=1110, chroma=560, text=840, half=365,
 
 
 # what only some cars show, in the small file's empty room: panel x, y, w, h; in the file x, y (shared/msdash.js EXTRA)
-EXTRA = {'kmhTop': (176, 76, 108, 40, 1000, 960), 'mphTop': (176, 76, 108, 40, 1000, 1000), 'revTop': (1640, 72, 60, 46, 1000, 1040), 'degF': (1345, 410, 175, 200, 1590, 840)}
+EXTRA = {'kmhTop': (176, 84, 108, 40, 1000, 960), 'mphTop': (176, 84, 108, 40, 1000, 1000), 'revTop': (1640, 80, 60, 46, 1000, 1040), 'degF': (1345, 410, 175, 200, 1590, 840)}
 
 
 def extra(o):
@@ -357,17 +360,17 @@ def extra(o):
     # BMW's own on a US car (his photos of two): 300, 210 and 120 where 150, 100 and 50 °C stand (302, 212, 122 °F), flush to the bar
     put('degF', [('300', 20, 1483, 428, 'bmwl', 'c'), ('°F', 17, 1477, 468, LBL, 'c'), ('210', 20, 1439, 508, 'bmwl', 'c'), ('120', 20, 1390, 586, 'bmwl', 'c')], (icon_oil, 1421, 546))
     if KIND == 'm': return
-    y = 103.0 - 8; x = 1920 - (RAIL_O[0][0] + RAIL_O[0][1] * (y - 140.0)) - 60
+    y = 103.0; x = 1920 - (RAIL_O[0][0] + RAIL_O[0][1] * (y - 140.0)) - 60
     put('kmhTop', [(KMH2[-1], 23, x, y, 'scale', 'c')]); put('mphTop', [(MPH2[-1], 23, x, y, 'scale', 'c')])
     if KIND == 'd': put('revTop', [('6', 28, 1920 - x - 60 + 38, y, 'scale', 'c')])
 
 
 def places(left):
-    """the shorter scales' numbers: as BMW's M ones stand to their ticks and the rail (8 px above the tick, this far outside)"""
+    """the shorter scales' numbers: as BMW's stand to their ticks and the rail (level with the tick, this far outside)"""
     Y = KINDS[KIND]['speed' if left else 'rev']; out = []
     for i, y in enumerate(Y):
         if y < 110: continue                                        # (extra())
-        yy = 608.0 if left and not i else y - 8; e = at(RAIL_O, yy) if yy > 330 or yy < 285 else 1742.0
+        yy = 602.0 if left and not i else y; e = at(RAIL_O, yy) if yy > 330 or yy < 285 else 1742.0
         out.append((i, e, yy))
     return out
 

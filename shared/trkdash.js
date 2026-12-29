@@ -170,10 +170,10 @@ return [
     // shared/msdash.js, mirrored; 155.5 px down at 8, 55 px a thousand)
     '        if (p.y > 156.0 && p.y < ' + (M ? '500.0' : '345.0') + ') {',
     // (the other cars': only red, from its mark)
-    '            float ry = ' + (M ? 'p.y < 319.5 ? 8.0 - (p.y - 155.5) / 55.0 : 5.0 - (p.y - 319.5) / 57.9' : f(R.at[0]) + ' - (p.y - ' + f(R.at[1]) + ') / ' + f(R.px)) + ', lo = R8' + (R.yellow ? ' - 0.48' : '') + ', d = 1433.2 - 0.6125 * (p.y - 200.0) - p.x, e = 0.5 / ' + f(R.px) + ';',
+    '            float up = 0.15 * clamp(R8 - 6.2, 0.0, 1.0), ry = ' + (M ? 'p.y < 319.5 ? 8.0 - (p.y - 155.5) / 55.0 : 5.0 - (p.y - 319.5) / 57.9' : f(R.at[0]) + ' - (p.y - ' + f(R.at[1]) + ') / ' + f(R.px)) + ', lo = R8' + (R.yellow ? ' - 0.48' : '') + ', d = 1433.2 - 0.6125 * (p.y - 200.0) - p.x, e = 0.5 / ' + f(R.px) + ';',
     '            float mk = smoothstep(1.6, 2.6, d) * smoothstep(9.9, 8.9, d) * step(0.5, R8) * (1.0 - ev) * smoothstep(3.2, 4.2, abs(fract(ry + 0.5) - 0.5) * ' + f(R.px) + ') * smoothstep(' + f(R.end) + ' + e, ' + f(R.end) + ' - e, ry) * smoothstep(lo - e, lo + e, ry);',
     '            vec3 yel = mix(vec3(1.0, 1.0, 0.314), vec3(1.0, 1.0, 0.75), step(R8 / ' + f(K.top) + ', rv) * step(0.5, fract(t * 7.0)));',
-    '            col = mix(col, mix(yel, vec3(0.92, 0.24, 0.32), ' + (R.yellow ? 'smoothstep(R8 + 0.15 - e, R8 + 0.15 + e, ry)' : '1.0') + '), mk);',
+    '            col = mix(col, mix(yel, vec3(0.92, 0.24, 0.32), ' + (R.yellow ? 'smoothstep(R8 + up - e, R8 + up + e, ry)' : '1.0') + '), mk);',
     '        }',
     '    }',
 ].concat(

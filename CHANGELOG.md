@@ -2,6 +2,18 @@
 
 Newest first.
 
+## Dec 29 2026
+
+- **ANIMOTION 1.9.173: the redline locks where BMW's does on low fuel, the revs and the cruise value keep up, ID8's numbers level with their marks, no more rebuild every minute (testing).** The owner, with the log, a film and a photo of 1.9.172: "our rpm is slightly delayed plus ours is stopped at 4k but with the engine warm and very low fuel my bmw stops the redline at just slightly above 3500 also when trying cruise and acc there was slight delay in showing the values", "when on low fuel and warm oil the rpm is locked until fuel level increases this is only for m cars", "our rpm numbers look like they need to be moved down slightly to match their scale".
+  - **Low fuel, M cars** (hud.js _bmwRed): BMW's red, read off his dial frame by frame, stands at 4,150 (yellow from 3,670) with the oil at 14 °C and ten minutes later warm: locked. The evening before it stood at 4,480: what sets the number isn't known, 4,150 is the later one. The log now has the fuel level, litres and range beside it.
+  - **The climb** starts with the engine unit's step to KLEINE_REDUZIERUNG, 18 rpm a second while "Full drive power available shortly" is up, 78 after it (it waited 23.5 s before).
+  - **The yellow** (msdash.js, trkdash.js) ended 150 rpm past a lowered red: now at it. At the full 7,200 as before.
+  - **The rev bar** (hud.js _rpmNow, ID8 and Track): carried forward by its trend, as the speed is. Simulated with his car's timings: 132 ms behind before, 22 now, at most 75 rpm over at a gear change.
+  - **Cruise control**: drawn the moment the car says it, not at the next frame.
+  - **Hold-ups:** his log has the app standing still for up to 0.96 s. With BMW's own HUD (or cluster) showing, the once-a-minute check built it again every minute while a holiday was on (_dayKey): in own-pack too. And the memory collector ran every 2.5 s, once for the cluster and once for the HUD, 133 times in ten minutes for nothing: one now, and only when the memory has grown (mem_tidy.js). The log says each hold-up over 0.3 s and its cause.
+  - **ID8's numbers** (bake_ms_art.py): each level with its mark, as on a real iDrive 8 car, both sides, every kind of car; the flattened reference leaned (rev numbers up to 10 px high, speed numbers 7 low). ID8 Track's were right.
+  - Bench: both his starts replayed; nine kinds of car; the change suite on six profiles, M car and diesel: ends pixel for pixel as a fresh start, 0 errors, 0 refusals; every other theme with the menu, the weather and cruise. Three and a half minutes with the HUD off: built 3 times, not 6, 100 MB, not 133. Going through every cluster on the bench still ends at about 170 to 185 MB, as before (the car stops the app at 192): not solved.
+
 ## Dec 28 2026
 
 - **ANIMOTION 1.9.172: no distance bars for the plain cruise control (testing).** The owner: "for people who dont have acc and only have normal cruise will they see the acc stuff as well when they activate cruise?" They did in part: "SET" and the speed, no steering wheel, but four faint empty distance bars; and a distance value outside 1 to 4 lit all four.
