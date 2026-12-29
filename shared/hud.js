@@ -455,7 +455,7 @@ function revealShader(fs, w, plain) {
  * strip shows uncut below y 660 (his photo of 18:17, Dec 28 2026: a step at its foot): half a pixel right and down, 0.3 px more.
  * u_bw: x the message's window 0 shut .. 1 open, y the sign's, z the picture's opacity over a shut message window.
  */
-const CC_FULL_POWER_SOON = 2131, CC_LOW_FUEL_POWER = 2039, RED_LOW_FUEL = 4150, RED_CLIMB = 78, RED_CLIMB_SOON = 18, RED_SOON = 3500, RED_COLD = [50, 5000], RED_WARM = [95];      // an M car's redline while cold (_bmwRed)
+const CC_FULL_POWER_SOON = 2131, CC_LOW_FUEL_POWER = 2039, RED_LOW_FUEL = 4150, RED_CLIMB = 78, RED_CLIMB_SOON = 18, RED_SOON = 3500, RED_COLD = [50, 5000], RED_WARM = [70], RED_ORDER_OIL = 60, RED_BACK = 1500;      // an M car's redline while cold (_bmwRed)
 const BMW_BOX = { x0: 700, x1: 1220, top: 602.5, foot: 618, bend: 40 }, BMW_SIGN = [538.5, 621.5, 40.7];
 function bmwShader(fs) {
     const re = /void\s+main\s*\(\s*(?:void)?\s*\)/, B = BMW_BOX, n = (v) => v.toFixed(1);
@@ -4407,7 +4407,8 @@ class HudApp {
      * 6,700, red from 7,200), 6,500 on another petrol one, 5,000 on a diesel, the last two the same warm or cold.
      * An M car with its engine running has it lower while it is cold, and it climbs as the oil warms (BMW's handbook; read off the owner's
      * photos and video of his X3 M's own dash, Dec 2026): red from 3,500 while BMW says "Full drive power available shortly" (its message
-     * 2131, both times seen), from 5,000 with the oil about 50 degrees, from 7,200 at 95 and up; with the engine off 7,200 whatever the oil. BMW's
+     * 2131, both times seen), from 5,000 with the oil about 50 degrees, from 7,200 at 70 and up (his film of Dec 29 2026, 16:52: oil 70, yellow 6,690 to
+     * 7,180; 95 had been a guess); with the engine off 7,200 whatever the oil. BMW's
      * cluster is told by the engine unit over a wire this app cannot hear, so between those points it is a straight line, a hundred at a
      * time. A higher redline picked by hand is its warm end. (rPMEngineMaximumAllowed is not it: 2,500 with the engine off, 8,150 while
      * BMW's own dash had its red from 3,500.)
@@ -4417,7 +4418,9 @@ class HudApp {
         const cold = kind === 'm' && !this.car.data().demo && (this._raw('rpm') || 0) > 300, soon = cold && this._ccUp(CC_FULL_POWER_SOON), low = cold && this._lowFuel();
         let now = red;
         if (cold) {
-            if (isNum(oil) && oil < RED_WARM[0]) now = Math.min(red, Math.round((RED_COLD[1] + (red - RED_COLD[1]) * Math.max(0, (oil - RED_COLD[0]) / (RED_WARM[0] - RED_COLD[0]))) / 100) * 100);
+            // the engine unit says "IN_ORDNUNG" (nothing lowered) and the oil is warm: all of it
+            const order = this.redOrder && isNum(oil) && oil >= RED_ORDER_OIL;
+            if (isNum(oil) && oil < RED_WARM[0] && !order) now = Math.min(red, Math.round((RED_COLD[1] + (red - RED_COLD[1]) * Math.max(0, (oil - RED_COLD[0]) / (RED_WARM[0] - RED_COLD[0]))) / 100) * 100);
             // "Low fuel level. Drive power adjusted": BMW locks an M car's red until it is refuelled, warm oil or not (the owner). Where,
             // differs: 4,480 on Dec 28 2026 at 19:32 (oil 44), 4,150 on Dec 29 from 09:50 (oil 14) to 10:01 (warm). The later one
             if (low) now = Math.min(now, RED_LOW_FUEL);
@@ -4426,7 +4429,9 @@ class HudApp {
         this.redLiveAt = t;
         // "Full drive power available shortly": held at 3,500 until the engine unit steps its reduction down (KLEINE), then slowly up while
         // the message is still there (both his films: some 18 rpm a second), 78 once it has gone. Down at once
-        const climb = soon ? (this.redSmallAt ? RED_CLIMB_SOON : 0) : RED_CLIMB;
+        // with the engine "in order" it goes back in a couple of seconds, not at the cold climb's pace (Dec 29 2026: refuelled, warm, BMW's
+        // was back at 7,200 while ours was still on its way)
+        const climb = soon ? (this.redSmallAt ? RED_CLIMB_SOON : 0) : this.redOrder ? RED_BACK : RED_CLIMB;
         if (soon && !(this.redSoon && isNum(was))) this.redLive = Math.min(now, RED_SOON + (this.redSmallAt ? RED_CLIMB_SOON * (t - this.redSmallAt) / 1000 : 0));
         else this.redLive = cold && this.redCold && isNum(was) && now > was ? Math.min(now, was + climb * dt / 1000) : now;
         this.redSoon = soon;
@@ -4450,6 +4455,7 @@ class HudApp {
         if (!v) return;
         const t = [v.rPMEngineMaximumAllowed, v.reductionDownControlRPMDrive2, v.statusEngineRunDrive].join(' ');
         // the engine's own step from its big reduction to the small one: BMW's red sets off with it
+        this.redOrder = /^IN_ORD/.test(v.reductionDownControlRPMDrive2);
         if (/^(KLEINE|IN_ORD)/.test(v.reductionDownControlRPMDrive2) || v.reductionDownControlRPMDrive2 === 1) this.redSmallAt = this.redSmallAt || Date.now(); else this.redSmallAt = 0;
         if (t !== this.rpmSaidT && (this.rpmSaid = (this.rpmSaid || 0) + 1) <= 40) this.log.info('redline: the engine allows ' + (isNum(v.rPMEngineMaximumAllowed) ? v.rPMEngineMaximumAllowed * 50 : '?') + ' rpm, lowered ' + v.reductionDownControlRPMDrive2 + ', running ' + v.statusEngineRunDrive + ', oil ' + this._raw('oil'));
         this.rpmSaidT = t;
@@ -6501,7 +6507,7 @@ class HudApp {
         const now = Date.now(), gap = this.tickWas ? now - this.tickWas : 0;
         this.tickWas = now;
         // the app held up: how long, and whether the memory collector was it (the owner, Dec 29 2026: a cruise value late)
-        if (gap > 300 && this.target === 'panel' && (this.heldN = (this.heldN || 0) + 1) <= 60) this.log.info('held up ' + gap + ' ms' + (memTidy && now - memTidy.at < gap + 400 ? ', the memory tidied in it: ' + memTidy.tookMs + ' ms' : '') + (now - (this.builtAt || 0) < 4000 ? ', a cluster being built' : ''));
+        if (gap > 300 && gap < 60000 && this.target === 'panel' && (this.heldN = (this.heldN || 0) + 1) <= 60) this.log.info('held up ' + gap + ' ms' + (memTidy && now - memTidy.at < gap + 400 ? ', the memory tidied in it: ' + memTidy.tookMs + ' ms' : '') + (now - (this.builtAt || 0) < 4000 ? ', a cluster being built' : ''));
         this._mapStep();
         this._marioTick();
         this._smoothRpm(now);
