@@ -297,6 +297,7 @@ const fs = require('fs');
 const path = require('path');
 const sensors = require('./sensors');
 const { CoverArt } = require('./cover_art');
+const { ScreenProbe } = require('./screen_probe');
 require('./own_kit');                    // (what this app adds to the files it shares with the Arcade)
 const { ClusterRender, DEFAULT_PATH } = require('./cluster_render_client.js');
 const Layouts = require('./layouts');
@@ -478,7 +479,6 @@ function bmwShader(fs, type) {
         '    bws = max(bws * u_bw.y, u_bw.w * smoothstep(0.7, -0.7, length(max(bwt, 0.0)) + min(max(bwt.x, bwt.y), 0.0) - ' + n(T.r) + '));\n' +
         '    gl_FragColor *= (1.0 - bwm * mix(1.0 - u_bw.z, 1.0, u_bw.x)) * (1.0 - bws);\n}\n';
 }
-const PHONE_LAYOUT = 'woc/phone';
 const SIGN_THEMES = { ms: 1, trk: 1, m7: 1 };
 const BELT_BOX_MS = 66000;           // BMW's seat belt box after the start (_bmwMsg)
 const LOW_RANGE_KM = [80, 88];      // BMW asks for fuel from about 50 miles on; its message stays up: the window open under the first, shut over the second
@@ -2516,16 +2516,14 @@ class HudApp {
      */
     _mapHost(r) {
         if (!this.waze || this.target !== 'panel' || this.ghost) return;      // (after the change: _revealEnd)
-        // (a parked map asks for it too: the phone isn't switched back and forth with each press of BC)
-        const layout = r && this.phoneCard && (this.activeName === 'ms' || this.activeName === 'trk') ? PHONE_LAYOUT : '';
-        const key = r ? [r.conn, r.x, r.y, r.w, r.h, r.src_x, r.src_y, r.src_w, r.src_h, layout].join(',') : '';
+        const key = r ? [r.conn, r.x, r.y, r.w, r.h, r.src_x, r.src_y, r.src_w, r.src_h].join(',') : '';
         if (key === this.hostKey) return;
         const same = this.hostCi !== null && r && r.conn === this.hostCi && this.hostRect && !!this.hostRect.park === !!r.park && this.hostRect.x === r.x && this.hostRect.y === r.y;
         if (same) {
             // the same window, another picture or part of it: sent over the one that stands, so the map stays up
             this.hostKey = key; this.hostRect = r;
-            this._clientAt(r.conn).host('panel', { target: 'map', x: r.x, y: r.y, w: r.w, h: r.h, src_x: r.src_x, src_y: r.src_y, src_w: r.src_w, src_h: r.src_h, layout });
-            this.log.info('waze: the map ' + (layout ? 'with the phone\'s own directions on it' : 'alone') + ', its ' + r.src_w + 'x' + r.src_h + ' at ' + r.src_x + ',' + r.src_y);
+            this._clientAt(r.conn).host('panel', { target: 'map', x: r.x, y: r.y, w: r.w, h: r.h, src_x: r.src_x, src_y: r.src_y, src_w: r.src_w, src_h: r.src_h });
+            this.log.info('waze: the map\'s part: ' + r.src_w + 'x' + r.src_h + ' at ' + r.src_x + ',' + r.src_y);
             return;
         }
         if (this.hostCi !== null && this.clients[this.hostCi]) this.clients[this.hostCi].unhost('map');
@@ -2535,7 +2533,7 @@ class HudApp {
         this.hostRect = r || null;
         this.waze.hostState(null);
         if (!r) { if (was) this.log.info('waze: map host ended'); return; }
-        this._clientAt(r.conn).host('panel', { target: 'map', x: r.x, y: r.y, w: r.w, h: r.h, src_x: r.src_x, src_y: r.src_y, src_w: r.src_w, src_h: r.src_h, layout });
+        this._clientAt(r.conn).host('panel', { target: 'map', x: r.x, y: r.y, w: r.w, h: r.h, src_x: r.src_x, src_y: r.src_y, src_w: r.src_w, src_h: r.src_h });
         this.log.info('waze: map ' + (r.park ? 'parked (window shut: hidden, little to send)' : 'host') + ' at ' + r.x + ',' + r.y + ' ' + r.w + 'x' + r.h + ', the map\'s ' + r.src_w + 'x' + r.src_h + ' at ' + r.src_x + ',' + r.src_y +
             ', connection ' + (r.conn + 1) + (this.clients[r.conn].ready ? (this.clients[r.conn].hostLayers ? '' : ' (kept: this cluster-render can\'t host)') : ' (sent once connected)'));
     }
@@ -2663,6 +2661,7 @@ class HudApp {
         if (this.wzHud) this._guard('waze HUD stop', () => this.wzHud.stop());
         if (this.directions) this._guard('directions stop', () => this.directions.stop());
         if (this.coverArt) this.coverArt.stop();
+        if (this.screenProbe) this.screenProbe.stop();
         if (this.routeCards) this._guard('route cards stop', () => this.routeCards.stop());
         this._guard('screen stop', () => this.screen.stop());
         this.clients.forEach((c) => c.close());
@@ -7515,38 +7514,15 @@ class HudApp {
     }
     /**
      * Waze gives the car no turns and no arrival over CarPlay (the owner, Dec 30 2026: "how can we make waze work i dont use apple
-     * maps"), but the iPhone draws them itself on the cluster's full page (maps:/car/instrumentcluster) in place of the map alone.
-     * Maps on cluster has that page as its layout "woc/phone" (its README, "Map layouts"), the map drawn for an area 504 x 368 at
-     * 286, 72 of its 1088 x 480, and a host may ask for it. Asked for on ID8 and Track while the phone's app guides and
-     * gives nothing; what it draws there is the app's own doing (his drive of 12:04 that day: the map alone, no card). The same part of the
-     * map either way: the arrow stands at the same place on both. With one that gives them (Apple Maps) our own cards show.
+     * maps"). The iPhone's full cluster page (Maps on cluster's "woc/phone") was asked for in 1.9.181 to 1.9.183: his phone took it
+     * (carplay.active: area 2, result 0) and Waze drew the map alone there. Its card is only on the centre screen: while Waze guides,
+     * screen_probe.js tells the log whether the app may take that picture, and where the card stands.
      */
     _phoneCardTick() {
-        const c = this.clients[this.hostCi !== null && this.hostCi !== undefined ? this.hostCi : 0], n = this.activeName;
-        const s = (n === 'ms' || n === 'trk') && this.waze && this.waze.phoneCard() && c && c.hostLayout ? this._navSource() : null;
-        const g = s ? s.gives() : null, t = Date.now();
-        if (n === 'ms' || n === 'trk') {
-            const why = !this.waze || !this.waze.st ? '' : !this.waze.phoneCard() ? 'Maps on cluster doesn\'t offer the phone\'s own directions here' : c && c.ready && !c.hostLayout ? 'this cluster-render can\'t ask for the phone\'s own directions' : 'the phone\'s own directions can be asked for';
-            if (why && why !== this.phoneWhy && (this.phoneWhys = (this.phoneWhys || 0) + 1) <= 6) { this.phoneWhy = why; this.log.info('waze: ' + why); }
-        }
-        // on at once; off when the app gives its route, or 15 s after the route's end (a new one, a reconnect)
-        if (g === false) { this.phoneOffAt = 0; if (this.phoneCard) return; this.phoneCard = true; }
-        else {
-            if (!this.phoneCard) return;
-            if (g !== true && s) { if (!this.phoneOffAt) this.phoneOffAt = t; if (t - this.phoneOffAt < 15000) return; }
-            this.phoneCard = false; this.phoneOffAt = 0;
-        }
-        if (this.phoneCard) setTimeout(() => this._guard('phone page', () => this._phonePage()), 12000);
-        if (this.hostRect && !this.ghost && this.mapRect !== undefined) this._mapHost(this.hostRect.park ? this.hostRect : this.mapRect || this.hostRect);
-    }
-    /** Which page the phone draws now, to the log: Maps on cluster's own files (world-readable): the areas offered and the one in use. */
-    _phonePage() {
-        const dir = process.env.WAZE_LAYOUTS || '/run/waze-on-cluster/layouts';
-        fs.readFile(path.join(dir, 'carplay.session'), 'utf8', (e, areas) => fs.readFile(path.join(dir, 'carplay.active'), 'utf8', (e2, active) => {
-            const a = e ? 'its areas can\'t be read (' + e.code + ')' : (areas.match(/^(area|off) .*$/gm) || ['no areas']).map((l) => l.slice(0, 90)).slice(0, 6).join('; ');
-            const said = a + ' | in use: ' + (e2 ? e2.code : active.replace(/\s+/g, ' ').trim().slice(0, 90));
-            if (said !== this.pageSaid && (this.pageLines = (this.pageLines || 0) + 1) <= 4) { this.pageSaid = said; this.log.info('waze: the phone\'s page: ' + said); }
-        }));
+        const n = this.activeName, s = n === 'ms' || n === 'trk' ? this._navSource() : null;
+        const g = s ? s.gives() === false : false;
+        if (g && !this.screenProbe) this.screenProbe = new ScreenProbe({ log: this.log });
+        if (this.screenProbe) this.screenProbe.guiding(g);
     }
     /** Where the route's cards go now, null: nowhere (not on a cluster that has them, a change of clusters, BMW's own list or none of ours up). */
     _routeWhere() {

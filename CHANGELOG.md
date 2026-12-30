@@ -4,6 +4,11 @@ Newest first.
 
 ## Dec 30 2026
 
+- **ANIMOTION 1.9.184: may the app see Waze's turn card on the centre screen: a check, to the log (testing).** The owner, Dec 30: "music works directions no".
+  - His log of 1.9.183 (12:46 to 12:48): the iPhone was offered its full cluster page and took it (carplay.active: area 2, result 0), and Waze drew the map alone on it. The author of waze-hud (GitHub, JustAnotherPU) saw the same on his X5 on Nov 3: no turn card in Waze's cluster picture. That page is no longer asked for; the map is as it was.
+  - Waze's card is on the centre screen, and the head unit has its own program that takes a picture of it. screen_probe.js, while Waze guides with ID8 or ID8 Track up: whether an app may run it, how long a picture takes and, as 64 x 24 grey levels, where the card stands on a right-hand drive car. Three pictures at most a start (after 10, 40 and 100 s), in memory, deleted at once; nothing readable is logged and nothing is sent.
+  - Nothing else changes. If the app may not take it, a small helper from the Store would have to.
+  - Bench: the program allowed, refused, missing and hanging (stopped after 6 s): no stall over 19 ms, nothing left behind; a Waze route and one with turns on both clusters; the change suite, M and diesel, on six profiles.
 - **ANIMOTION 1.9.183: the song's album cover on the media page of ID8 and ID8 Track; the Waze map in the middle of its window again (testing).** The owner, Dec 30: "for the music menu item can we add album art per song".
   - His log of 1.9.181 and 1.9.182 (11:57 to 12:10): the song's own title is there, and CarPlay's record names a JPEG on the head unit's RAM disk for each song, which the app may open.
   - cover_art.js reads that file while the media page shows, and jpeg_small.js (written for this app: the car's Node has no picture decoder) makes it 150 x 150 in slices of 5 ms, so the clusters keep moving. The last four songs' covers are kept in memory, none on disk. No cover, radio, or a file it can't read: the note as before.
