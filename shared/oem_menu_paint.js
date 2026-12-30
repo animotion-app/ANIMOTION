@@ -7,7 +7,7 @@
  * layout: the places below are BMW's, measured on the owner's five photos of his M cluster (IMG_1303..1311, each fitted to
  * the panel by the rev numbers to 2-4 px). The image is W x H at PANEL_X, PANEL_Y on the 1920 x 720 panel.
  *
- *   media     album tile, the title, the artist, the time, a progress line          (BMW's media page)
+ *   media     the album's cover (a note without one), the title, the artist, the time, a progress line          (BMW's media page)
  *   gear      the gear, big, with the gearbox program beside it, over a line          (BMW's gear page)
  *   g         rings at 0.8 g and 1.2 g and a cross; the dot is a layer of its own      (BMW's g-meter)
  *   oilboost  engine oil temperature and boost, each a bar on its scale               (BMW's page)
@@ -28,6 +28,7 @@
  * centre plate (st.style 'id8') BMW's blue, and the drive mode's top bar red, as BMW's ID8 M Sport cluster.
  * paint(page, st) -> straight RGBA Buffer (W*H*4). Plain Node 8.
  */
+const covers = require('./cover_art');
 const textRaster = require('./hud_text');
 const arabic = require('./arabic');
 
@@ -160,12 +161,26 @@ function scaleBar(buf, x0, x1, y, v, red, accent) {
 
 // the pages ---------------------------------------------------------------------------------------------------------
 
+/** A picture (RGB) at (x, y), its corners r round. */
+function cover(buf, art, x, y, r) {
+    for (let j = 0; j < art.h; j++) {
+        for (let i = 0; i < art.w; i++) {
+            const qx = Math.max(Math.abs(i + 0.5 - art.w / 2) - art.w / 2 + r, 0), qy = Math.max(Math.abs(j + 0.5 - art.h / 2) - art.h / 2 + r, 0);
+            const a = qx && qy ? clamp(r + 0.5 - Math.hypot(qx, qy), 0, 1) : 1, p = (j * art.w + i) * 3;
+            if (a > 0) over(buf, ((y + j) * W + x + i) * 4, [art.data[p], art.data[p + 1], art.data[p + 2], 255], a);
+        }
+    }
+}
 function pageMedia(buf, st, accent) {
     const m = st.media || {};
-    // the album tile (the car's album art doesn't reach the app): a note in the colour
-    rbox(buf, 154, 22, 132, 132, 10, TILE, accent, 3);
-    disc(buf, 207, 112, 13, accent); disc(buf, 247, 102, 13, accent);
-    line(buf, 219, 112, 219, 58, 5, accent); line(buf, 259, 102, 259, 50, 5, accent); line(buf, 219, 60, 259, 50, 8, accent);
+    // the song's cover (cover_art.js), else a tile with a note in the colour
+    const art = m.cover ? covers.get(m.cover) : null;
+    if (art) cover(buf, art, 220 - art.w / 2, 14, 10);
+    else {
+        rbox(buf, 154, 22, 132, 132, 10, TILE, accent, 3);
+        disc(buf, 207, 112, 13, accent); disc(buf, 247, 102, 13, accent);
+        line(buf, 219, 112, 219, 58, 5, accent); line(buf, 259, 102, 259, 50, 5, accent); line(buf, 219, 60, 259, 50, 8, accent);
+    }
     if (!m.title) { text(buf, 'No media', 'om_text', 220, 214, DIM, 'center'); return; }
     // Arabic script in its own fonts, joined and right to left (arabic.js); a title in letters no font here has gives its
     // place to the artist, so a song that plays never shows as nothing (the owner's car, Dec 27 2026)

@@ -4,6 +4,12 @@ Newest first.
 
 ## Dec 30 2026
 
+- **ANIMOTION 1.9.183: the song's album cover on the media page of ID8 and ID8 Track; the Waze map in the middle of its window again (testing).** The owner, Dec 30: "for the music menu item can we add album art per song".
+  - His log of 1.9.181 and 1.9.182 (11:57 to 12:10): the song's own title is there, and CarPlay's record names a JPEG on the head unit's RAM disk for each song, which the app may open.
+  - cover_art.js reads that file while the media page shows, and jpeg_small.js (written for this app: the car's Node has no picture decoder) makes it 150 x 150 in slices of 5 ms, so the clusters keep moving. The last four songs' covers are kept in memory, none on disk. No cover, radio, or a file it can't read: the note as before.
+  - Waze: in the same log and his photos of 12:04 the iPhone drew the map alone on the page asked for, no turn and no arrival, and our part of that page had put his arrow about 100 px right of the middle. The part is the plain map's again. The log now says which page the phone was offered and which it uses (Maps on cluster's own files).
+  - SET beside the speed limit sign, one pair of stripes at each change: seen working in the same log and photos.
+  - Bench: covers baseline, progressive, grey, with restart markers, 120 to 1200 px, not square, cut short, CMYK, empty; Node 8; the change suite, M and diesel, on six profiles: no errors, 0 px from a fresh start.
 - **ANIMOTION 1.9.182: the Arcade no longer shows an update when only ANIMOTION changed (testing).** The owner, Dec 30: "arcade keeps updating can we make sure nothings gerting mixed".
   - The Arcade itself had not changed since 0.10.56 (Dec 25). Both apps are built from kit/ and four shared files, and the Store counts a change of any of them as an update of both: 1.9.179 had changed kit/runtime/canvas.js and 1.9.181 shared/cluster_render_client.js. Both are back as they were on Dec 25, byte for byte; ANIMOTION's additions are in its own shared/own_kit.js.
   - tools/check_listing.js, run before each push, now fails when an app's files change without its version: it catches those two updates.

@@ -296,6 +296,7 @@
 const fs = require('fs');
 const path = require('path');
 const sensors = require('./sensors');
+const { CoverArt } = require('./cover_art');
 require('./own_kit');                    // (what this app adds to the files it shares with the Arcade)
 const { ClusterRender, DEFAULT_PATH } = require('./cluster_render_client.js');
 const Layouts = require('./layouts');
@@ -478,9 +479,6 @@ function bmwShader(fs, type) {
         '    gl_FragColor *= (1.0 - bwm * mix(1.0 - u_bw.z, 1.0, u_bw.x)) * (1.0 - bws);\n}\n';
 }
 const PHONE_LAYOUT = 'woc/phone';
-// the part of that page for a slanting plate: its area's left edge (286) 146 px in from the window's, clear of the slant (ID8's and
-// Track's plates are 145 px in at their top corners), its top edge a little below the window's
-const PHONE_PART = (r) => { const w = Math.min(r.w, 1088), h = Math.min(r.h, 480); return { src_x: Math.max(0, Math.min(1088 - w, 140)), src_y: 480 - h, src_w: w, src_h: h }; };
 const SIGN_THEMES = { ms: 1, trk: 1, m7: 1 };
 const BELT_BOX_MS = 66000;           // BMW's seat belt box after the start (_bmwMsg)
 const LOW_RANGE_KM = [80, 88];      // BMW asks for fuel from about 50 miles on; its message stays up: the window open under the first, shut over the second
@@ -2520,7 +2518,6 @@ class HudApp {
         if (!this.waze || this.target !== 'panel' || this.ghost) return;      // (after the change: _revealEnd)
         // (a parked map asks for it too: the phone isn't switched back and forth with each press of BC)
         const layout = r && this.phoneCard && (this.activeName === 'ms' || this.activeName === 'trk') ? PHONE_LAYOUT : '';
-        if (layout && !r.park) r = Object.assign({}, r, PHONE_PART(r));
         const key = r ? [r.conn, r.x, r.y, r.w, r.h, r.src_x, r.src_y, r.src_w, r.src_h, layout].join(',') : '';
         if (key === this.hostKey) return;
         const same = this.hostCi !== null && r && r.conn === this.hostCi && this.hostRect && !!this.hostRect.park === !!r.park && this.hostRect.x === r.x && this.hostRect.y === r.y;
@@ -2665,6 +2662,7 @@ class HudApp {
         if (this.waze) this._guard('waze stop', () => this.waze.stop());
         if (this.wzHud) this._guard('waze HUD stop', () => this.wzHud.stop());
         if (this.directions) this._guard('directions stop', () => this.directions.stop());
+        if (this.coverArt) this.coverArt.stop();
         if (this.routeCards) this._guard('route cards stop', () => this.routeCards.stop());
         this._guard('screen stop', () => this.screen.stop());
         this.clients.forEach((c) => c.close());
@@ -3850,7 +3848,7 @@ class HudApp {
         if (this.activeName === 'ms' || this.activeName === 'trk') { st.style = 'id8'; const tc = this._oemClColours(); st.tint = [tc[1] ? tc[0] : -1, tc[3] ? tc[2] : -1]; }   // (the OEM clusters' colours)
         if (page === 'media') {
             const m = this.media, e = this._mediaElapsed();
-            st.media = this._mediaOn() ? { title: m.titleFull || m.title, artist: m.titleFull ? m.artistFull : m.artist, elapsed: e === null ? null : Math.floor(e), total: m.total || 0 } : {};
+            st.media = this._mediaOn() ? { title: m.titleFull || m.title, artist: m.titleFull ? m.artistFull : m.artist, elapsed: e === null ? null : Math.floor(e), total: m.total || 0, cover: this._coverKey() } : {};
         } else if (page === 'gear') {
             const d = this.car.data();
             st.gear = d.stage === 'P' || d.stage === 'R' || d.stage === 'N' ? { letter: d.stage }
@@ -6425,6 +6423,14 @@ class HudApp {
         }
     }
 
+    /** The key of the playing song's cover, '' without one: CarPlay's file for it, read while the media page shows (cover_art.js). */
+    _coverKey() {
+        const p = this.player, m = this.media, mine = !!(p && p.title && m && m.titleFull === p.title);
+        if (!this.coverArt) this.coverArt = new CoverArt({ log: this.log, changed: () => { if (this.menu) this._guard('album cover', () => this.menu.tick()); } });
+        // (the record comes once without the file at a new song, then with it)
+        this.coverArt.want(mine ? p.cover : '');
+        return this.coverArt.key;
+    }
     /** CarPlay's own record of the song playing (MediaPlayer, instance CarPlayMedia): a list of { key, value }. */
     _playerFeed(v) {
         if (!Array.isArray(v)) return;
@@ -6432,15 +6438,7 @@ class HudApp {
         v.forEach((e) => { if (e) { const k = PLAYER_KEYS[e.key] || String(e.key), s = val(e.value); if (s !== undefined && s !== null) o[k] = String(s).replace(/\s+/g, ' ').trim(); } });
         const keys = v.map((e) => (e ? PLAYER_KEYS[e.key] || String(e.key) : '?')).join(' ');
         if (keys !== this.playerSaid && (this.playerLines = (this.playerLines || 0) + 1) <= 8) { this.playerSaid = keys; this.log.info('carplay song: the car has ' + (keys || 'nothing')); }
-        if (o.COVER_FILE && o.COVER_FILE !== this.coverAt && (this.coverAt = o.COVER_FILE) && (this.coverLines = (this.coverLines || 0) + 1) <= 6) {
-            // (can its cover be shown? to the log only for now: where it lies, whether it opens here, what kind of picture)
-            fs.open(o.COVER_FILE, 'r', (e, fd) => {
-                if (e) { this.log.info('carplay song: cover at ' + o.COVER_FILE.slice(0, 120) + ': ' + (e.code || e.message)); return; }
-                const b = Buffer.alloc(16);
-                fs.read(fd, b, 0, 16, 0, (e2, n) => { fs.close(fd, () => {}); this.log.info('carplay song: cover at ' + o.COVER_FILE.slice(0, 120) + ' opens, starts ' + b.slice(0, n || 0).toString('hex') + ', size ' + (o.COVER_SIZE || '?')); });
-            });
-        }
-        const p = { title: o.TITLE || '', artist: o.ARTIST || '', album: o.ALBUM || '' }, was = this.player || {};
+        const p = { title: o.TITLE || '', artist: o.ARTIST || '', album: o.ALBUM || '', cover: o.COVER_FILE || '' }, was = this.player || {};
         this.player = p;
         if ((p.title !== was.title || p.artist !== was.artist || p.album !== was.album) && this.mediaMeta) this._mediaFeed('meta', this.mediaMeta);
     }
@@ -7520,7 +7518,8 @@ class HudApp {
      * maps"), but the iPhone draws them itself on the cluster's full page (maps:/car/instrumentcluster) in place of the map alone.
      * Maps on cluster has that page as its layout "woc/phone" (its README, "Map layouts"), the map drawn for an area 504 x 368 at
      * 286, 72 of its 1088 x 480, and a host may ask for it. Asked for on ID8 and Track while the phone's app guides and
-     * gives nothing; what it draws there is the app's own doing. With one that gives them (Apple Maps) our own cards show.
+     * gives nothing; what it draws there is the app's own doing (his drive of 12:04 that day: the map alone, no card). The same part of the
+     * map either way: the arrow stands at the same place on both. With one that gives them (Apple Maps) our own cards show.
      */
     _phoneCardTick() {
         const c = this.clients[this.hostCi !== null && this.hostCi !== undefined ? this.hostCi : 0], n = this.activeName;
@@ -7537,7 +7536,17 @@ class HudApp {
             if (g !== true && s) { if (!this.phoneOffAt) this.phoneOffAt = t; if (t - this.phoneOffAt < 15000) return; }
             this.phoneCard = false; this.phoneOffAt = 0;
         }
+        if (this.phoneCard) setTimeout(() => this._guard('phone page', () => this._phonePage()), 12000);
         if (this.hostRect && !this.ghost && this.mapRect !== undefined) this._mapHost(this.hostRect.park ? this.hostRect : this.mapRect || this.hostRect);
+    }
+    /** Which page the phone draws now, to the log: Maps on cluster's own files (world-readable): the areas offered and the one in use. */
+    _phonePage() {
+        const dir = process.env.WAZE_LAYOUTS || '/run/waze-on-cluster/layouts';
+        fs.readFile(path.join(dir, 'carplay.session'), 'utf8', (e, areas) => fs.readFile(path.join(dir, 'carplay.active'), 'utf8', (e2, active) => {
+            const a = e ? 'its areas can\'t be read (' + e.code + ')' : (areas.match(/^(area|off) .*$/gm) || ['no areas']).map((l) => l.slice(0, 90)).slice(0, 6).join('; ');
+            const said = a + ' | in use: ' + (e2 ? e2.code : active.replace(/\s+/g, ' ').trim().slice(0, 90));
+            if (said !== this.pageSaid && (this.pageLines = (this.pageLines || 0) + 1) <= 4) { this.pageSaid = said; this.log.info('waze: the phone\'s page: ' + said); }
+        }));
     }
     /** Where the route's cards go now, null: nowhere (not on a cluster that has them, a change of clusters, BMW's own list or none of ours up). */
     _routeWhere() {
