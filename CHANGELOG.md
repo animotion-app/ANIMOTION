@@ -4,6 +4,15 @@ Newest first.
 
 ## Dec 30 2026
 
+- **ANIMOTION 1.9.179: Road View, a new design in the Screens tab: the streets round the car, the traffic its front camera sees and the owner's own X3 M from behind (testing).** The owner, Dec 30, with a film of Tesla's: "is this something we can create"; "it doesn't have to be exactly real as long as everything in irl is visible".
+  - shared/road_view.js. The streets, pavements, buildings, trees, lights and crossings are OpenStreetMap's (road_net.js; the credit stands on the screen), asked of the public Overpass servers in squares of about 550 m, only while it is open, and kept for a month: the server learns roughly where the car is. For testing only: customers need a map server of our own first.
+  - The car's place: its GPS as text (GnssPositioning, SatellitePositioning) or the navigation's own (Positioning), carried on by speed and cornering between fixes and held to the street and lane (road_pose.js).
+  - Vehicles, lane lines, signs and the traffic light: the front camera's messages, as Live View read them on his car in December. Only read; nothing is made up: without them no other cars are drawn, without a position the lanes the camera sees.
+  - Nothing is asked of the car before Road View is first opened. Pictures are made when drawn and let go when it is closed; past 176 MB the streets are left out. About 20 pictures a second.
+  - The log says every 30 s which messages came and how often, where the place came from (never where it is), the time a picture takes and the memory.
+  - The car is baked from his photo with an ANIMOTION plate; neither the photo nor his plate is in here. The software picture (kit/runtime/canvas.js) now draws pictures with see-through parts.
+  - Bench: BENCH_ROAD=1 drives through a piece of Leeds (bench/fake-road.js). On the five profiles with the car's Node 8: opened, driven, left for another design and back, a theme changed under it, closed: no errors, 1 to 2 ms a picture. In the kit's emulator, the car's own drawing engine: 20 a second, about 26 MB more while open (Beerus Space about 20). Followed the made-up GPS (0.5 s late, 3 m off) within a lane, a roundabout included. Without the camera, and with the map server failing: as above.
+  - Not tried yet: the car's real GPS messages and the real map server.
 - **ANIMOTION 1.9.178: ID8, ID8 Track and BMW M leave BMW's place at the bottom free for its short notes too, and nothing of ours cuts into the stripes as they open (testing).** The owner, 09:51, with a photo of Track over "Steering wheel heating activated.": "the cut out at the bottom still doesn't work".
   - Such a note is in no list of messages: 1.9.176 opened for the list and the seat belts only. What it does do is send BMW's road name away (cluster slot 0x102 to status 0) for 6 to 8 s: five times in his log of that morning, once with Track up. So now the place is open for whatever BMW has there, and shut only while the road name shows (hud.js _bmwMsg, roadKnown). With no road name and no message BMW's own line shows there in place of ours.
   - The slots are asked for every 0.35 s while one of these clusters is up (1 s before).

@@ -40,6 +40,8 @@ const hu = headUnit(stage, { live: true, dataDir, log, image: () => Promise.reso
 const { spec, settings, ui } = hu;
 // a stand-in for BMW's guidance service (the HUD's directions), driven by POST /nav (fake-nav.js)
 const fakeNav = require('./fake-nav').install(hu, log);
+// BENCH_ROAD=1: a drive through a piece of Leeds, for Road View (fake-road.js)
+const fakeRoad = process.env.BENCH_ROAD ? require('./fake-road').install(hu, log, () => manual) : null;
 let cruiseTimer = null;                 // the fake cruise control's record, resent (POST /cruise)
 
 // the app's HudApp instance, for the values the page shows (hud.js is loaded by the app's main.js)

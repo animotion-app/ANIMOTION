@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "Not just a dash. A whole new world. Animated themes for your cluster, HUD and centre screen that react to every drive.",
-  "version": "1.9.178",
+  "version": "1.9.179",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -102,7 +102,16 @@
     "weather.js",
     "mem_probe.js",
     "cruise.js",
-    "cruise_paint.js"
+    "cruise_paint.js",
+    "road_view.js",
+    "road_screen.js",
+    "road_map.js",
+    "road_art.js",
+    "road_net.js",
+    "road_pose.js",
+    "live_scene.js",
+    "live_demo.js",
+    "nmea.js"
   ],
   "signals": {
     "de.bmw.infotainment.vehicle.CDS": {
@@ -193,6 +202,53 @@
       "IndicatorSteeringColumn": "s",
       "IndicatorSteeringColumnComplete": "s",
       "_optional": "the left stalk's raw value: the BC button (0x40: a press opens or closes the theme's Waze window, held the next theme) and the Button test"
+    },
+    "de.bmw.environmentalmodel.ObjectRecognitionFrontCamera2": {
+      "_broadcasts": [
+        "ObjectPosition",
+        "ObjectMovement",
+        "ObjectRecognition"
+      ],
+      "_optional": "Road View on the centre screen (shared/road_view.js), only read: the vehicles the car's front camera sees"
+    },
+    "de.bmw.environmentalmodel.LaneBoundaries": {
+      "_broadcasts": [
+        "LaneBoundaries"
+      ],
+      "_optional": "Road View on the centre screen (shared/road_view.js), only read: the lane lines"
+    },
+    "de.bmw.environmentalmodel.SignRecognitionFrontCamera": {
+      "_broadcasts": [
+        "TrafficSignRecognitionFrontCamera"
+      ],
+      "_optional": "Road View on the centre screen (shared/road_view.js), only read: the traffic signs"
+    },
+    "de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy": {
+      "_broadcasts": [
+        "RecognitionTrafficLightCamera"
+      ],
+      "_optional": "Road View on the centre screen (shared/road_view.js), only read: the traffic light"
+    },
+    "de.bmw.sensors.gnss.GnssPositioning": {
+      "_broadcasts": [
+        "positioning"
+      ],
+      "_optional": "Road View on the centre screen (shared/road_view.js), only read: where the car is, for the streets round it"
+    },
+    "de.bmw.infotainment.SatellitePositioning": {
+      "_broadcasts": [
+        "updatePosition"
+      ],
+      "_optional": "Road View on the centre screen (shared/road_view.js), only read: where the car is, for the streets round it"
+    },
+    "de.bmw.infotainment.navigation.positioning.Positioning": {
+      "_instances": "Main_Instance",
+      "currentLocation": "rs",
+      "_optional": "Road View on the centre screen (shared/road_view.js), only read: where the car is, where the GPS itself is not sent"
+    },
+    "de.bmw.chassis.SpeedAcceleration": {
+      "YawSpeedVehicle": "s",
+      "_optional": "Road View on the centre screen (shared/road_view.js), only read: how fast the car turns (logged only)"
     },
     "de.bmw.body.Wiper": {
       "wiperSteeringColumn": "s",
@@ -1752,6 +1808,10 @@
         [
           "beerus",
           "Beerus Space (vitals, music player)"
+        ],
+        [
+          "road",
+          "Road View (the streets, traffic, your car)"
         ],
         [
           "mario",

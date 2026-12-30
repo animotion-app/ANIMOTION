@@ -28,12 +28,14 @@ const Joker = require('./dark_screen');
 const Luffy = require('./nt_screen');
 const Gear5 = require('./g5_screen');
 const Showcase = require('./showcase_screen');
+const { RoadView } = require('./road_view');
 const SC = require('./showcase');
 const { Relay } = require('./relay');
 
 // the order a swipe or the design pill steps through them; colours: the tab's card swatches; theme / cat: the
 // category chips it shows under (the cluster theme it goes with, page.js catChips), always: in every category
 const DESIGNS = [
+    { id: 'road', always: true, name: 'Road View', tag: 'the streets · traffic · your car · music', colors: ['#1c2440', '#2684ff', '#f0b088'] },
     { id: 'beerus', theme: 'bs', name: 'Beerus Space', tag: 'planets · vitals · music', colors: ['#120a3a', '#5a2bb8', '#2aa3ff'] },
     { id: 'mario', theme: 'mario', name: 'Mario', tag: 'night sky · ghosts · music', colors: ['#07102e', '#12275a', '#ffd23f'] },
     { id: 'city', theme: 'city', name: 'Batman', tag: 'skyscraper gauges · music', colors: ['#05070e', '#1b2c5c', '#ffd36a'] },
@@ -59,6 +61,7 @@ class Screens {
         this.open = false;               // a design fills the screen (else the page shows)
         this.onChange = null;            // page.js: redraw
         this.relay = null; this.shows = null;
+        this.road = null;                // Road View (road_view.js), made when it is first shown
     }
 
     get designs() { return DESIGNS; }
@@ -68,7 +71,7 @@ class Screens {
     kick() { if (this.onChange) this.onChange(); }
     /** Show a design across the screen (id: that one, else the one picked last). */
     show(id) { if (id) this.set('screenDesign', id); this.startRelay(); this.open = true; this.kick(); }
-    close() { this.open = false; this.kick(); }
+    close() { this.open = false; if (this.road) this.road.close(); this.kick(); }
     step(k) { const i = IDS.indexOf(this.current()); this.set('screenDesign', IDS[(i + k + IDS.length) % IDS.length]); }
     /** Whether the LCD colour can be changed on this design (the plain Game Boi and Pocket Dash). */
     hasPalette(id) { return id === 'gameboi' || id === 'pocket'; }
@@ -138,6 +141,15 @@ class Screens {
 
     /** The design across the whole screen, with the Menu pill (o.preview: without it, for tools/screen_previews.py). */
     render(o) {
+        const isRoad = this.current() === 'road';
+        if (isRoad && !this.road) this.road = new RoadView(this.ctx, this.cluster);
+        if (this.road && !isRoad) this.road.close();
+        // Road View moves all the time: about 20 pictures a second are enough, the rest of the app needs the time too
+        const w = isRoad && !(o && o.preview) ? this.road.wait() : 0;
+        if (w > 3) return new Promise((r) => setTimeout(r, w)).then(() => (this.open ? this._render(o) : null));
+        return this._render(o);
+    }
+    _render(o) {
         const ctx = this.ctx, s = ctx.settings, cl = this.cluster || {};
         const cv = ctx.canvas(Pocket.SW, 520);
         const bottom = G.pageBottom(cv);
@@ -149,7 +161,7 @@ class Screens {
         const mode = cl.driveMode ? (plus ? 'SPORT PLUS' : MODE_NAME[cl.driveMode] || null) : null;
         const opts = { design, media: this.media(now, demo), fuel: fuelL !== null ? fuelL / tank : demo ? 0.62 : null, palette: s.get('screenPalette'),
             us: s.get('units') !== 'metric', tempF: s.get('tempUnit') === 'f', redline: s.get('redline'), bottom, now,
-            sport, plus, mode, place: cv.place, relay: this.relay, parked: this.parked() };
+            sport, plus, mode, preview: !!(o && o.preview), place: cv.place, relay: this.relay, parked: this.parked() };
         // "Screens: fit / size / left-right / up-down" (the owner, Dec 9 2026: fit the designs to other cars' screens, kept
         // between starts): the design is drawn whole and scaled as one picture, so nothing in it moves against anything else
         const fit = this.fitOf(cv, bottom), t0 = cv.targets.length;
@@ -157,7 +169,7 @@ class Screens {
             cv.fillRect(0, 0, Pocket.SW, bottom, '#000000');
             cv.xf(fit.s, fit.ox, fit.oy);
         }
-        const hit = design === 'beerus' ? Beerus.draw(cv, d, opts) : design === 'mario' ? Mario.draw(cv, d, opts) : design === 'city' ? City.draw(cv, d, opts) : design === 'spider' ? Spider.draw(cv, d, opts) : design === 'dark' ? Joker.draw(cv, d, opts) : design === 'nt' ? Luffy.draw(cv, d, opts) : design === 'g5' ? Gear5.draw(cv, d, opts) : design === 'gameboi' ? GameBoi.draw(cv, d, opts)
+        const hit = design === 'road' ? this.road.draw(cv, d, opts) : design === 'beerus' ? Beerus.draw(cv, d, opts) : design === 'mario' ? Mario.draw(cv, d, opts) : design === 'city' ? City.draw(cv, d, opts) : design === 'spider' ? Spider.draw(cv, d, opts) : design === 'dark' ? Joker.draw(cv, d, opts) : design === 'nt' ? Luffy.draw(cv, d, opts) : design === 'g5' ? Gear5.draw(cv, d, opts) : design === 'gameboi' ? GameBoi.draw(cv, d, opts)
             : design === 'gbc' ? GameBoi.draw(cv, d, Object.assign({}, opts, { palette: 'amber', charizard: true }))
                 : design === 'goku' ? GameBoi.draw(cv, d, Object.assign({}, opts, { palette: sport || (o && o.preview) ? 'blue' : 'silver' }))
                 : design === 'gbk' ? GameBoi.draw(cv, d, Object.assign({}, opts, { palette: 'batman', batman: true, sport: sport || !!(o && o.preview) }))
@@ -173,7 +185,7 @@ class Screens {
         cv.target(pill[0], pill[1], pill[2], pill[3], () => this.step(1), 'screen:design', 13);
         // which design this is, one dot each, right of the pill
         const di = IDS.indexOf(design), dcy = pill[1] + pill[3] / 2;
-        const dk = design === 'beerus' || design === 'mario' || design === 'city' || design === 'spider' || design === 'dark' || design === 'nt' || design === 'g5' || design === 'showcase' || design === 'gbk' || design === 'gbs' ? '#ffffff' : '#2a2a35';
+        const dk = design === 'road' || design === 'beerus' || design === 'mario' || design === 'city' || design === 'spider' || design === 'dark' || design === 'nt' || design === 'g5' || design === 'showcase' || design === 'gbk' || design === 'gbs' ? '#ffffff' : '#2a2a35';
         IDS.forEach((n, i) => cv.circle(pill[0] + pill[2] + 20 + i * 18, dcy, i === di ? 5.5 : 4, i === di ? dk : dk + '55'));
         // START on the Game Boi consoles goes back too (on the others it is the design pill)
         if (hit.startBtn && hit.startBtn !== pill) cv.target(hit.startBtn[0], hit.startBtn[1], hit.startBtn[2], hit.startBtn[3], () => this.close(), 'screen:start', 13);

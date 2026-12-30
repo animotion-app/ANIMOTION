@@ -52,7 +52,7 @@ def main():
     os.makedirs(SHOTS, exist_ok=True)
     subprocess.run(['node', os.path.join(HERE, 'shot_screens.js'), DIST, SHOTS], check=True)
     for f in sorted(os.listdir(SHOTS)):
-        if not f.endswith('.png'):
+        if not f.endswith('.png') or f == 'road.png':     # (Road View's own: a street of the bench's drive, bench/fake-road.js)
             continue
         im = Image.open(os.path.join(SHOTS, f)).convert('RGBA')
         name = 'screen_' + f[:-4]
