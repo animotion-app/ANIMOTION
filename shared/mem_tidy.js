@@ -38,6 +38,9 @@ function gcDeep() {
 function mem() { const m = process.memoryUsage(); return { rss: m.rss / MB, heap: m.heapUsed / MB, ext: m.external / MB }; }
 function memText(m) { m = m || mem(); return Math.round(m.rss) + ' MB (heap ' + Math.round(m.heap) + ', buffers ' + Math.round(m.ext) + ')'; }
 
+/** BMW's stripes are over the cluster (hud.js, till when at most). */
+function opening() { return (global.ANIMOTION_OPENING || 0) > Date.now(); }
+
 class MemTidy {
     constructor(log) {
         this.log = log;
@@ -60,6 +63,7 @@ class MemTidy {
     check() {
         let m = mem();
         if (m.rss > this.peak) this.peak = m.rss;
+        if (opening() && m.rss < WARN_MB) return;
         if (m.rss < TIDY_MB || (this.left && m.rss < this.left + GROW_MB && Date.now() - this.at < CALM_MS)) return;
         const before = m.rss;
         m = this.tidy(false);
@@ -71,10 +75,16 @@ class MemTidy {
     /** After a theme is built: the old theme's pictures freed now, and once more when the new one's have gone out. */
     soon(why) {
         this.soonT.forEach(clearTimeout);
-        this.soonT = [1500, 6000].map((ms) => setTimeout(() => {
+        const from = Date.now();
+        this.soonT = [1500, 6000].map((ms, i) => {
+            const run = () => {
+            // BMW's stripes still over the cluster (hud.js): after them, the collector holds everything up for 0.1 to 0.3 s
+            if (opening() && Date.now() - from < ms + 8000) { this.soonT[i] = setTimeout(run, 200); if (this.soonT[i].unref) this.soonT[i].unref(); return; }
             const b = mem(), a = this.tidy(true, ms < 2000);
             if (ms > 2000) this.log.info('memory after ' + why + ': ' + memText(a) + ' (tidied from ' + Math.round(b.rss) + ' MB, ' + this.count + ' times so far, ' + this.mostMs + ' ms at most)');
-        }, ms));
+            };
+            return setTimeout(run, ms);
+        });
         this.soonT.forEach((t) => t.unref && t.unref());
     }
     text() { return memText(); }

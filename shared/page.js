@@ -232,9 +232,11 @@ class Page {
         // the all-in-one HUD: a layout picked here wins over "HUD matches the cluster" (turned off)
         if (this.item('follow') && this.get('follow') === true) this.set('follow', false);
         // the other modes' a moment later: each is kept on its own, 0.1 to 0.25 s of the change's wait on the car (Dec 28 2026)
-        const rest = () => { const q = this.restPick; this.restPick = null; clearTimeout(this.restT); if (q) ['inComfort', 'inSport', 'inEco'].forEach((k) => { if (k !== q.key) this.set(k, q.v); }); };
+        // (and not while the stripes are still over the cluster: his log of Dec 30 2026, 0.86 s in the middle of their opening)
+        const rest = () => { if ((global.ANIMOTION_OPENING || 0) > Date.now() && (this.restWaits = (this.restWaits || 0) + 1) < 40) { clearTimeout(this.restT); this.restT = setTimeout(rest, 200); return; } this.restWaits = 0; restNow(); };
+        const restNow = () => { const q = this.restPick; this.restPick = null; clearTimeout(this.restT); if (q) ['inComfort', 'inSport', 'inEco'].forEach((k) => { if (k !== q.key) this.set(k, q.v); }); };
         const put = () => {
-            if (this.restPick && !(all && key !== 'hudLayout')) rest();         // the last pick's, before this one of a single mode
+            if (this.restPick && !(all && key !== 'hudLayout')) restNow();         // the last pick's, before this one of a single mode
             this.set(key, v);
             if (all && key !== 'hudLayout') { this.restPick = { key, v }; clearTimeout(this.restT); this.restT = setTimeout(rest, 2500); }
         };

@@ -1093,7 +1093,8 @@ class HudApp {
             // the slot report alone, for BMW colour's stepping aside (oem_aside.js: is there a HUD for BMW's lists)
             report: () => !!this.oemAside && this.oemAside.o.on() && this.client.ready,
             list: (open) => { if (this.oemAside) this.oemAside.list(open); },
-            road: (on) => { this.roadUp = on; if (REVEAL_SET[this.activeName]) this._bmwWin(); },
+            road: (on) => { this.roadUp = on === true; this.roadKnown = on !== null; if (REVEAL_SET[this.activeName]) this._bmwWin(); },
+            fast: () => !!REVEAL_SET[this.activeName],
         }) : null;
         // Theme guard: a theme after which the cluster went down twice within GUARD_MS of showing is turned off (BMW's own
         // cluster shows) until it is picked again or the app is updated; kept in <data>/theme_guard.json
@@ -1721,9 +1722,11 @@ class HudApp {
      *    Dec 29 2026, 18:14: 2131 in it for as long as "Full drive power available shortly" stood there. (statusActiveCCMessage says 65535
      *    all the time on his car. The window had opened for the low range alone: refuelled, it stayed shut over that message.)
      *  - the seat belts, from the start until some 66 s after it (65.5 and at most 66.6 s, his two starts of that day), which no list has
-     *  - but not while BMW's road name is there (popup_watch.js): it only shows with neither of them. Asked for once a second, so a
+     *  - and its short notes ("Steering wheel heating activated.", the owner's photo of Dec 30 2026), which nothing names: so with a
+     *    cluster-render that tells of the slots it is open for whatever BMW has there, always, but for one thing:
+     *  - not while BMW's road name is there (popup_watch.js): it only shows with none of them. Asked for three times a second, so a
      *    message that has only just come goes first.
-     * A car that never sends the list: as before, by the slots' pop-ups and the low range.
+     * Without the slots, a car that never sends the list either: by the low range, as before.
      */
     _bmwMsg() {
         const t = Date.now(), km = this.rangeKm, l = this.ccList;
@@ -1732,10 +1735,11 @@ class HudApp {
         if (up.some((n) => (this.ccWere || []).indexOf(n) < 0)) this.ccNewAt = t;
         this.ccWere = up;
         const left = this.beltAt ? this.beltAt + BELT_BOX_MS - t : 0;
-        if (this.roadUp && t - (this.ccNewAt || 0) > 2500 && t - (this.beltAt || 0) > 2500) return '';
+        if (this.roadUp && t - (this.ccNewAt || 0) > 1500 && t - (this.beltAt || 0) > 1500) return '';
         if (this.ccUp) return 'the car says one is up';
         if (up.length) return 'message ' + key;
         if (left > 0 && left <= BELT_BOX_MS) return 'the seat belts';
+        if (this.roadKnown && !this.roadUp) return 'no road name there: a note of BMW\'s, or nothing';
         if (!l) return this.msgPop && !this.roadUp ? 'a pop-up' : this.lowRange ? 'range ' + km + ' km' : '';
         return '';
     }
@@ -5042,9 +5046,14 @@ class HudApp {
         this._valuesNow();
         c.t0 = now;
         clearInterval(this.coverT);
-        global.ANIMOTION_OPENING = now + ST_OPEN_MS * 1.5 + 100;
+        global.ANIMOTION_OPENING = now + 3000;                    // (at most: they say when they are gone)
         this.log.info('change: ' + c.from + ' to ' + this.activeName + ' opens after ' + (now - c.since) + ' ms, covered' + (map ? ', the map not there yet' : '') + (c.gap > 60 ? ' (held up ' + c.gap + ' ms at a time)' : ''));
-        this.mst.open(() => { if (this.cover === c) this.cover = null; });
+        this.mst.open(() => {
+            if (this.cover !== c) return;
+            this.cover = null;
+            global.ANIMOTION_OPENING = Date.now() + 100;
+            this.log.info('change: open after ' + (Date.now() - now) + ' ms');
+        });
     }
     _revealStep() {
         const g = this.ghost, now = Date.now();
@@ -5286,7 +5295,7 @@ class HudApp {
         if (this.fx && this.fxWelcome) {
             // the welcome: the curtain covers the theme while its layers are made, then opens in the theme's style
             this.fxWelcome = false;
-            if (this.setting('intro') !== false) { this.fx.cover(); clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => this._guard('welcome', () => { if (REVEAL_SET[this.activeName]) this._valuesNow(); this.fx.welcome(); }), 900); }
+            if (this.setting('intro') !== false) { this.fx.cover(); clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => this._guard('welcome', () => { if (REVEAL_SET[this.activeName]) { this._valuesNow(); global.ANIMOTION_OPENING = Date.now() + 1700; } this.fx.welcome(); }), 900); }
         }
         this.mapWinCfg = this.target === 'panel' && layout.mapWin && Array.isArray(layout.mapWin.rect) ? layout.mapWin : null;
         this.mapMoversList = null; this.mapWinSent = null; this.mapShift = undefined;

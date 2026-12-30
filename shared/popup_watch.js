@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ASK_MS = 1000;            // a status request this often
+const ASK_FAST_MS = 350;        // and this often while opts.fast(): a note is up for 6 s, the window should be open with it
 const BASELINE_MS = 15000;      // the slots seen this long after the first answer are the cluster's usual ones
 const LINGER_MS = 1200;         // the cut-out stays this long after a pop-up's slot is empty again
 const POPUP_SLOTS = [0x202];
@@ -26,8 +27,9 @@ const POPUP_SLOTS = [0x202];
 // 0x372. Status 1 or 2 on a car whose HUD is there and on, 0 without one; also 0 for a moment while the car sleeps or locks it
 const HUD_LISTS = [0x322, 0x372], HUD_FRESH_MS = 30000;
 const NOT_POPUPS = [0x100, 0x111, 0x200, 0x203];
-// BMW's road name at the bottom middle (0x1000313, the owner's X3 M, Dec 29 2026): status 2 while it shows, 0 while a message (Check
-// Control, the seat belts) has that place. opts.road(on) with every answer
+// BMW's road name at the bottom middle (0x1000313, the owner's X3 M, Dec 29 2026): status 2 while it shows, 0 while anything else has
+// that place: a Check Control message, the seat belts, or a short note no list has ("Steering wheel heating activated.", Dec 30: 6 to
+// 8 s each time, five in his log of that morning). opts.road(on) with every answer, null from a cluster-render that names no such slot
 const ROAD_SLOT = 0x102;
 const LOG_MAX = 64 * 1024;
 
@@ -59,7 +61,13 @@ class PopupWatch {
     }
     start() {
         if (this.timer) return;
-        this.timer = setInterval(() => { try { this._tick(); } catch (e) { this.log.warn('pop-up watch: ' + e); } }, ASK_MS);
+        let last = 0;
+        this.timer = setInterval(() => {
+            const now = Date.now(), fast = !!this.o.fast && this.o.fast() && !this.waiting;
+            if (!fast && now - last < ASK_MS - 100) return;
+            last = now;
+            try { this._tick(); } catch (e) { this.log.warn('pop-up watch: ' + e); }
+        }, ASK_FAST_MS);
     }
     stop() {
         if (this.timer) clearInterval(this.timer);
@@ -90,7 +98,7 @@ class PopupWatch {
         const l = slots.get(0x202);
         if (l && this.o.list) this.o.list(l.status === 2 && l.contents.some((c) => c));
         const rd = slots.get(ROAD_SLOT);
-        if (rd && this.o.road) this.o.road(rd.status === 2 && rd.contents.some((c) => c));
+        if (this.o.road) this.o.road(rd ? rd.status === 2 && rd.contents.some((c) => c) : null);
         if (now - this.t0 < BASELINE_MS) {
             slots.forEach((v, k) => { const b = this.baseline.get(k) || new Set(); v.contents.forEach((c) => b.add(c)); this.baseline.set(k, b); });
             return;
