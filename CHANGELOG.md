@@ -2,6 +2,15 @@
 
 Newest first.
 
+## Dec 30 2026
+
+- **ANIMOTION 1.9.177: the M stripes between BMW's clusters move evenly; ID8, ID8 Track and BMW M drawn only when something changes (testing).** The owner, Dec 29, with a film of ID8 to ID8 Track: "take a look at the animation its laggy".
+  - His film, 60 pictures a second: the doors moved smoothly for 0.15 s, then once every 0.2 s, in big steps (his films of Dec 28 and 29 the same, some openings smooth). Where they stood each time was right for the moment, so this app kept time and the cluster's drawing did not.
+  - On the bench: the theme clock (u_clock) went to the cluster's picture 20 to 30 times a second, and each has the whole picture drawn again: 72 to 89 ms on the bench's X3 M, the stripes 7. On ID8 and Track that clock only blinks the rev bar past the red; on BMW M nothing uses it. Now it goes only from 400 rpm under the red (hud.js _bmwBlink): 0 a second at 3,000 and 6,500 rpm, 16 at 7,400.
+  - While the stripes are over the cluster its values wait, 2.5 s at most, and are sent as they are just before it is uncovered (_striped, _valuesNow). Waze's video at 4 pictures a second meanwhile (m_stripes.js).
+  - The opening from another theme or BMW's own dash (cluster_fx.js, stripes): 60 steps a second in place of 20 to 30, and held up they wait instead of jumping.
+  - Bench, with revs and speed changing: waits over 60 ms in one change 11 to 14 before, 1 to 5 now (X3 M, weakest, older). The change suite, M and diesel, on six profiles: ends pixel for pixel as a fresh start, 0 errors. That this is all of it on the car is for his next film to show.
+
 ## Dec 29 2026
 
 - **ANIMOTION 1.9.176: ID8 and ID8 Track make room for BMW's messages again, for every one of them (testing).** The owner: "for id8 and id8 track the cut out in the bottom middle for bmw notifications did you change this again looks like it doesn't work".

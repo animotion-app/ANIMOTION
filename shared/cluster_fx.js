@@ -28,6 +28,7 @@ const OPEN_MS = 2600, CLOSE_MS = 2200;    // welcome, goodbye
 const SHUT_MS = 12000;                    // a goodbye that isn't followed by the car switching off opens again
 const TICK_MS = 16;
 const STYLE_MS = { stripes: [1150, 1150] };                 // a style's own welcome and goodbye
+const STRIPES_STEP_MS = 60;           // the most they move on in one step
 const STRIPES_IN_MS = 480, STRIPES_HOLD_MS = 700;           // the stripes run up as the curtain covers; how long they stay after a goodbye
 
 // per theme (the layout's key); anything else: the iris in the theme's accent
@@ -365,16 +366,17 @@ class ClusterFx {
     shut() { return this.mode === 'shut' || this.mode === 'closing'; }
     busy() { return this.mode !== 'idle'; }
     _run(from, to, ms, mode) {
-        this.from = from; this.to = to; this.dur = ms; this.t0 = Date.now(); this.mode = mode; this.ph = from;
+        this.from = from; this.to = to; this.dur = ms; this.t0 = this.tickAt = Date.now(); this.mode = mode; this.ph = from;
         this.log.info('fx: ' + (mode === 'opening' ? 'welcome' : 'goodbye') + ' (' + this._look().style + ')');
-        this.sync(); this._clock();
+        this.sync(); clearInterval(this.timer); this.timer = null; this._clock();
     }
 
     /* ---- the clock: the curtain while it moves, the weather while it does ---- */
     _clock() {
         if (this.timer) return;
         // as often as the theme's animation goes (o.period: 16, 33 or 50 ms; "Theme animation"), not always 60 a second
-        const ms = Math.max(TICK_MS, (this.o.period && this.o.period()) || TICK_MS);
+        // (the M stripes always 60: the cluster under them stands still meanwhile, hud.js _striped)
+        const ms = this.mode === 'opening' && this._look().style === 'stripes' ? TICK_MS : Math.max(TICK_MS, (this.o.period && this.o.period()) || TICK_MS);
         this.timer = setInterval(() => this._guard(this._tick), ms);
     }
     /**
@@ -394,6 +396,10 @@ class ClusterFx {
         const now = Date.now();
         let moving = false;
         if (this.mode === 'opening' || this.mode === 'closing') {
+            // the M stripes: with this loop held up they wait, they don't jump (as m_stripes.js)
+            const gap = now - (this.tickAt || now);
+            if (gap > STRIPES_STEP_MS && this._look().style === 'stripes') this.t0 += gap - STRIPES_STEP_MS;
+            this.tickAt = now;
             const f = Math.min(1, (now - this.t0) / this.dur);
             this.ph = this.from + (this.to - this.from) * ease(f);
             if (f >= 1) {

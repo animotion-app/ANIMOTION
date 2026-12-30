@@ -19,6 +19,7 @@ const { ClusterRender } = require('./cluster_render_client');
 
 const W = 1920, H = 660;                 // clear of BMW's bottom strip
 const SHUT_MS = 340, OPEN_MS = 820;      // the doors shutting, opening
+const HOLD_FPS = 4;                      // other apps' video meanwhile
 const STEP_MS = 40;                      // the most they move on in one step
 const GLINT_MS = 1100;                   // the light's run up the stripes
 const TRAVEL = 1290;                     // px each door goes, measured along x: out of the panel at both sides
@@ -60,6 +61,8 @@ class MStripes {
                 this.ref = this.c.effect({ target: 'panel', klass: 'overlay', z: 88, x: 0, y: 0, w: W, h: H, fs: this.o.fs || FS, visible: false, prewarm: true });
                 if (!this.ref) return;
                 this.c.uniform(this.ref, 'u_st', [1, 0, 0, 0], { type: 'vec4' });
+                // while they show, other apps' video on the cluster (Waze's map, up to 4 MB/s) at a few pictures a second
+                if (this.c.othersFps) this.c.set(this.ref, { others_fps: HOLD_FPS });
                 if (this.o.fs) this.c.uniform(this.ref, 'u_bw', this.win, { type: 'vec4' });
             }));
             this.c.on('disconnected', () => this._guard(() => this.off()));

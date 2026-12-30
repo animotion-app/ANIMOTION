@@ -423,6 +423,7 @@ const REVEAL_BYTES = 14 * 1048576;
 const REVEAL_MS = 620, REVEAL_WAIT_MS = 5000;
 const REVEAL_UNDER = 60;            // the cut runs this far behind the stripes' inner edge (they are 150 px a side)
 const REVEAL_KEYS = 10;             // the opening's steps as the service is told them (it runs between them on its own clock)
+const STRIPED_MS = 2500;            // the longest the cluster's values wait for the stripes over it (_striped)
 const REVEAL_HOLD_FPS = 4;          // other apps' cluster video (Waze's) meanwhile: its 4 MB/s left the new picture 1.3 of the car's 5
 // The last cluster's picture stays loaded after a change, so going back sends nothing (2.1 to 2.7 MB): while everything of ours,
 // counted twice as the service does, leaves this much of its 16 MiB: Waze's map on its own slot and on the HUD (3.24 + 0.85, measured
@@ -2944,6 +2945,9 @@ class HudApp {
             const key = slow ? x.ci + ':slow' : x.ci, v = this.marioClk && this.marioClk.get(key);
             if (BS_TYPES[x.w.type] && (this.bsFs.get(x.w.id) || '').indexOf('u_clock') < 0) return;      // a Beerus level without the clock
             if (BS_TYPES[x.w.type] && this.bsClk && this.bsClk.has(x.ci)) return;                         // the service runs its clock
+            // BMW's clusters: their clock only blinks the rev bar past the red (ID7's nothing), and each tick had the whole picture drawn
+            // again, 20 to 30 times a second (the owner, Dec 29 2026, "look at the animation its laggy": the stripes over it moved 5 times)
+            if (REVEAL_TYPES[x.w.type] && !this._bmwBlink(x.w.type)) { if (x.w.type === 'm7sky' && !this._opening()) this._mhTick(x); return; }
             if (v) { if (!sent.has(key)) { sent.add(key); x.c.setValue(v, [t]); } } else x.c.uniform(x.ref, 'u_clock', [t]);
             if (x.w.type === 'ntsky' || x.w.type === 'nthud') this._ntTick(x);
             if (SWEEP_SKY[x.w.type]) this._g5Tick(x);
@@ -2952,6 +2956,14 @@ class HudApp {
             if (HUD_SWEEP[x.w.type]) this._g5Hud(x, false);
         });
         if (this.fx && lvl < 2) this.fx.frame();          // the weather in the same frame as the theme (cluster_fx.js frame)
+    }
+
+    /** ID8 or ID8 Track with the revs at the red or just short of it (and half a second after): its blink needs the clock. */
+    _bmwBlink(type) {
+        if (type === 'm7sky') return false;
+        const rpm = this._raw('rpm'), now = Date.now();
+        if (isNum(rpm) && rpm >= (this.redDrawn || 6000) - 400) this.blinkAt = now;
+        return now - (this.blinkAt || 0) < 500;
     }
 
     /** The ghosts move in their shader (u_time); only the panic switch is sent, and only when it changes. */
@@ -4487,7 +4499,7 @@ class HudApp {
         if (cold && !order && !soon && !low && this.redSmallSeen && small < 120 && (!isNum(was) || dt > 3)) this.redLive = ease(Math.min(now, RED_SMALL + RED_SMALL_UP * Math.min(small, RED_SMALL_S)), Math.max(0, small - RED_SMALL_S));
         const step = Math.round(now / 100) * 100;
         if (step !== this.redWas) { if ((this.redSaid = (this.redSaid || 0) + 1) <= 60) this.log.info('redline: to ' + step + ' from ' + (isNum(was) ? Math.round(was) : '?') + ' (oil ' + oil + ', ' + Math.round(this._raw('rpm') || 0) + ' rpm' + (soon ? ', full power soon' : '') + (low ? ', low fuel: ' + this._fuelSaid() : '') + ')'); this.redWas = step; }
-        return Math.min(Math.max(this.redLive, 3000), top * 1000 - (kind === 'm' ? 0 : 200));
+        return (this.redDrawn = Math.min(Math.max(this.redLive, 3000), top * 1000 - (kind === 'm' ? 0 : 200)));
     }
     /** The fuel as finely as the car says it, for the log: what BMW's low-fuel lock goes by isn't known yet. */
     _fuelSaid() {
@@ -5003,7 +5015,18 @@ class HudApp {
         this.widgets.forEach((x) => run(x, false));
     }
     /** The change is opening now: nothing else of ours is drawn meanwhile (0.6 s; the centre screen's page not since the pick, page.js). */
-    _opening() { return (!!this.ghost && this.ghost.t0 > 0) || (!!this.cover && this.cover.t0 > 0) || this.asideHid === true; }
+    _opening() { return (!!this.ghost && this.ghost.t0 > 0) || (!!this.cover && this.cover.t0 > 0) || this.asideHid === true || this._striped(); }
+    /**
+     * BMW's stripes are over the cluster (the doors, or the opening's): its values wait, at most STRIPED_MS. Each one that changes has the
+     * whole picture drawn again (72 to 80 ms on the bench's X3 M, the stripes 7), and the stripes stood still for that long.
+     */
+    _striped() {
+        const m = this.mst, now = Date.now(), f = this.fx;
+        if (m && m.phase && now - m.at < STRIPED_MS) return true;
+        return !!f && f.mode === 'opening' && !!REVEAL_SET[this.activeName] && now - f.t0 < STRIPED_MS;
+    }
+    /** Its values as they are now, once: just before it is uncovered. */
+    _valuesNow() { const now = Date.now(); this.widgets.forEach((x) => this._guard('widget ' + x.w.id, () => this._update(x, now, false))); }
     /** Under the doors the next cluster is up: they open once its page is painted and Waze's map is in it (or it has been long enough). */
     _coverOpen(g) {
         clearInterval(this.coverT);
@@ -5016,6 +5039,7 @@ class HudApp {
         if (c.t0 || up < c.least) return;
         const map = this.mapQuick > 0 && this._mapGoal(), page = !!this.menu && this.menu.veiled === true && this.menu.active();
         if ((map || page) && up < COVER_MOST_MS) { this._mapStep(); return; }
+        this._valuesNow();
         c.t0 = now;
         clearInterval(this.coverT);
         global.ANIMOTION_OPENING = now + ST_OPEN_MS * 1.5 + 100;
@@ -5262,7 +5286,7 @@ class HudApp {
         if (this.fx && this.fxWelcome) {
             // the welcome: the curtain covers the theme while its layers are made, then opens in the theme's style
             this.fxWelcome = false;
-            if (this.setting('intro') !== false) { this.fx.cover(); clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => this._guard('welcome', () => this.fx.welcome()), 900); }
+            if (this.setting('intro') !== false) { this.fx.cover(); clearTimeout(this.fxOpenT); this.fxOpenT = setTimeout(() => this._guard('welcome', () => { if (REVEAL_SET[this.activeName]) this._valuesNow(); this.fx.welcome(); }), 900); }
         }
         this.mapWinCfg = this.target === 'panel' && layout.mapWin && Array.isArray(layout.mapWin.rect) ? layout.mapWin : null;
         this.mapMoversList = null; this.mapWinSent = null; this.mapShift = undefined;
