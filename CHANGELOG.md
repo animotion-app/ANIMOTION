@@ -4,6 +4,10 @@ Newest first.
 
 ## Dec 30 2026
 
+- **ANIMOTION 1.9.182: the Arcade no longer shows an update when only ANIMOTION changed (testing).** The owner, Dec 30: "arcade keeps updating can we make sure nothings gerting mixed".
+  - The Arcade itself had not changed since 0.10.56 (Dec 25). Both apps are built from kit/ and four shared files, and the Store counts a change of any of them as an update of both: 1.9.179 had changed kit/runtime/canvas.js and 1.9.181 shared/cluster_render_client.js. Both are back as they were on Dec 25, byte for byte; ANIMOTION's additions are in its own shared/own_kit.js.
+  - tools/check_listing.js, run before each push, now fails when an app's files change without its version: it catches those two updates.
+  - Bench: 60 pictures drawn as before; Waze's page asked for as in 1.9.181; the Arcade starts, with none of ANIMOTION's files in it; the change suite on six profiles.
 - **ANIMOTION 1.9.181: Waze's own directions and arrival on the map of ID8 and ID8 Track; a turn card and an arrival line from apps that give the car their route; the song's own title (testing).** The owner, Dec 30: "is there any waywe can display waze information" above Track's oil and fuel, "a small section under it where it showw eta hrs miles" under the map, and "how can we make waze work i dont use apple maps".
   - His log of 1.9.180 (11:19 to 11:22) settled what the car is told: with Waze guiding, nothing (projectedGuidanceMetadataAvailable false); with another app for 46 s, turns, four lanes, the arrival (11:30), 9 min and 5.1 mi.
   - Waze: the iPhone draws an app's own directions on the cluster's full page. Maps on cluster offers that page as its layout "woc/phone", and a theme hosting the map may ask for it (cluster-render PROTOCOL.md "The host's layout"). ID8 and Track do while the phone's app guides and gives the car nothing (hud.js _phoneCardTick), and show the part of the page clear of their slanting edges; the map alone again 15 s after the route's end. What is drawn there is Waze's doing; it may leave the turn out. The log says whether this car's Maps on cluster and Cluster renderer can be asked. No other theme is changed.

@@ -13,6 +13,7 @@
  *
  * draw(cv, d, o): as the other designs (city_screen.js), with o.scene (LiveScene), o.cruise (cruise.js), o.sky.
  */
+require('./own_kit');
 const Rec = require('./kit/record');
 const Art = require('./road_art');
 

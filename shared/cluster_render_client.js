@@ -344,7 +344,6 @@ class ClusterRender extends EventEmitter {
             this.renderState = ev.render_state === 1;   /* takes blend factors, depth_func, color_mask */
             this.samplers = ev.samplers === 1;   /* takes mipmapped sampling, mirror, wrap_u/v, anisotropy */
             this.hostLayers = ev.host_layers === 1;   /* takes a host from layers (host('panel', ...)) */
-            this.hostLayout = ev.host_layout === 1;   /* takes a host's layout (PROTOCOL.md "The host's layout") */
             this.hostHide = ev.host_hide === 1;   /* takes a host's hide */
             this.canvases = ev.canvas === 1;   /* takes canvases and layers drawn in them */
             this.curves = ev.curves === 1;   /* takes interp ease_in, ease_out, ease_in_out, smooth */
@@ -823,8 +822,6 @@ class ClusterRender extends EventEmitter {
         m.shown = flag(opts.shown !== false);
         /* with shown false, hidden while into is on screen, not shown on the target's own slot */
         if (opts.hide) m.hide = 1;
-        /* the picture wanted of the hosted app, "<owner>/<name>" (an older service ignores it) */
-        if (opts.layout) m.layout = opts.layout;
         /* the part: all four with src_w and src_h, else none (all of it), as the C++ client */
         if (opts.src_w && opts.src_h) {
             m.src_x = opts.src_x || 0;

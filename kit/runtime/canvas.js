@@ -73,11 +73,7 @@ class Canvas {
             let di = (py * this.w + x0) * 4;
             for (let px = x0; px < x1; px++, di += 4) {
                 const si = (sy + Math.min(sw - 1, ((px - x + 0.5) * fx) | 0)) * 4;
-                const a = src[si + 3];
-                if (a === 255) { d[di] = src[si]; d[di + 1] = src[si + 1]; d[di + 2] = src[si + 2]; d[di + 3] = 255; } else if (a) {
-                    // see-through (bimmer-lab): over what is there
-                    const k = a / 255; d[di] += (src[si] - d[di]) * k; d[di + 1] += (src[si + 1] - d[di + 1]) * k; d[di + 2] += (src[si + 2] - d[di + 2]) * k; d[di + 3] = Math.max(d[di + 3], a);
-                }
+                d[di] = src[si]; d[di + 1] = src[si + 1]; d[di + 2] = src[si + 2]; d[di + 3] = 255;
             }
         }
         return this;

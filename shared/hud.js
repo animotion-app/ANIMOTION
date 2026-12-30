@@ -296,6 +296,7 @@
 const fs = require('fs');
 const path = require('path');
 const sensors = require('./sensors');
+require('./own_kit');                    // (what this app adds to the files it shares with the Arcade)
 const { ClusterRender, DEFAULT_PATH } = require('./cluster_render_client.js');
 const Layouts = require('./layouts');
 const { THEMES, M_STRIPE, LIGHTS, VERDICT, color } = require('./hud_themes');
