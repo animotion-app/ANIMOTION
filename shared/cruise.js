@@ -40,7 +40,7 @@ const MAX_LINES = 400, LOG_GAP_MS = 1000;
 const LOOK = { LDM_ACTIVE: 'active', LDM_STANDBY: 'standby', LDM_BRAKE_ONLY: 'standby', LDM_UEBERTRETEN: 'override', LDM_CRITICAL: 'critical' };
 const BARS_LOOK = { LDM_ACTIVE: 'active', LDM_STANDBY: 'standby', LDM_PASSOVER: 'override', LDM_CRITICAL: 'critical' };
 
-const OFF = { on: false, look: 'off', set: null, bars: 0, barsLook: 'off', limit: null, atLimit: false, next: null, nextDist: null, nextM: null, wheel: 'off', hands: false };
+const OFF = { on: false, look: 'off', set: null, bars: 0, barsLook: 'off', limit: null, atLimit: false, next: null, nextDist: null, nextM: null, wheel: 'off', hands: false, offer: false };
 const WHEEL = { LDM_STW_GREY: 'grey', LDM_STW_GREEN: 'green', LDM_STW_YELLOW: 'yellow', LDM_STW_RED: 'red' };
 let state = OFF, key = 'off', started = false, lastLimit = null, lastLimitAt = 0, lines = 0, lastLog = 0, logWait = null;
 let next = null, nextDist = null, nextAt = 0, slaKey = '', slaLines = 0;
@@ -72,6 +72,10 @@ function decode(r, now) {
     const acc = r.activeCruiseControl || {}, x = r.xSpeedLimitAssist || {}, tja = r.trafficJamAssist || {};
     const wheel = WHEEL[String(tja.steeringWheel)] || 'off', hands = String(tja.ldmHandsSymbol) === 'LDM_HANDS_ON';
     const look = LOOK[String(r.ldmSymColor)] || 'off';
+    // BMW's own "SET" beside its speed limit sign, while the limit can be taken for the set speed (the owner's photo, Dec 30 2026: set 77
+    // in a 70). In his logs it is offered whenever the two differ, TAKEOVER_OCCURED for 3 s once taken, then none; LDM_VSLI_SET meanwhile
+    // for a limit just announced.
+    const offer = /^TAKEOVER_(SET|OCCURED|OCCURRED|INCREASE|REDUCTION|REQUEST)$/.test(String(x.ldmAdditionalSign)) || String(x.vSLIAdditionalSign) === 'LDM_VSLI_SET';
     const sp = r.cruiseCtrlSpeedHUD;
     const set = num(sp) && sp !== NONE && sp > 0 && sp < 400 ? Math.round(sp) : null;
     // 1 to 4, else none: a car with the plain cruise control keeps no distance, and an "invalid" value there is not four bars
@@ -92,14 +96,14 @@ function decode(r, now) {
     // off: still the limits (and the next one) while the car reports them
     const nm = metres(nd);
     if (!on) return limit === null && next === null ? OFF : Object.assign({}, OFF, { limit, next, nextDist: nd, nextM: nm });
-    return { on, look, set, bars, barsLook, limit, atLimit: set !== null && set === limit, next, nextDist: nd, nextM: nm, wheel, hands };
+    return { on, look, set, bars, barsLook, limit, atLimit: set !== null && set === limit, next, nextDist: nd, nextM: nm, wheel, hands, offer };
 }
 
-const keyOf = (s) => [s.on ? 'on' : 'off', s.look, s.set, s.bars, s.barsLook, s.limit === null ? '' : s.limit, s.next === null ? '' : s.next, s.nextDist, s.wheel, s.hands].join('|');
+const keyOf = (s) => [s.on ? 'on' : 'off', s.look, s.set, s.bars, s.barsLook, s.limit === null ? '' : s.limit, s.next === null ? '' : s.next, s.nextDist, s.wheel, s.hands, s.offer].join('|');
 const say = (s) => (s.on ? s.look + (s.set !== null ? ', set ' + s.set : ', no set speed') + ', ' + s.bars + ' bars' : 'off') +
     (s.limit !== null ? ', limit ' + s.limit + (s.atLimit ? ' (set to it)' : '') : '') +
     (s.next !== null ? ', next limit ' + s.next + (s.nextDist ? ' in ' + s.nextDist : '') : '') +
-    (s.wheel !== 'off' ? ', steering ' + s.wheel + (s.hands ? ' (hands on asked)' : '') : '');
+    (s.wheel !== 'off' ? ', steering ' + s.wheel + (s.hands ? ' (hands on asked)' : '') : '') + (s.offer ? ', SET by the sign' : '');
 
 /** A record from the car (or the bench): the state, and the listeners told if what shows changed. */
 function feed(r, log) {

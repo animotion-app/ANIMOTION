@@ -429,7 +429,9 @@ const REVEAL_HOLD_FPS = 4;          // other apps' cluster video (Waze's) meanwh
 // counted twice as the service does, leaves this much of its 16 MiB: Waze's map on its own slot and on the HUD (3.24 + 0.85, measured
 // on the owner's car) and a little over
 const SPARE_ROOM = 4.2 * 1048576;
-const COVER_LEAST_MS = 160, COVER_NEW_MS = 320, COVER_MOST_MS = 1100;          // under the doors with the next cluster up: for its page and Waze's map to be there
+// a BMW cluster's number sheets beside its picture, counted twice (ID7's four: 3.1 MiB on the owner's car, the others' up to 2.1)
+const sheetRoom = (name) => (name === 'm7' ? 2.7 : 1.5) * 1048576;
+const COVER_LEAST_MS = 160, COVER_NEW_MS = 320, COVER_MOST_MS = 1100, COVER_WAIT_MS = 4500;          // under the doors with the next cluster up: for its page and Waze's map to be there
 const { MStripes, FS: ST_FS, OPEN_MS: ST_OPEN_MS, TRAVEL: ST_TRAVEL, SLOPE: ST_SLOPE } = require('./m_stripes');
 /** How far open (0..1) at f of the time: away gently, then quicker, and out. */
 const revealAt = (f) => (f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2);
@@ -454,19 +456,25 @@ function revealShader(fs, w, plain) {
  * 7 px there, and the sign showed cut on its left with bits of BMW's dial on its right): the message's box under its white arch, in
  * the middle of the panel to a pixel, the sign's disc. The sign once more against its own white middle and its foot, which BMW's
  * strip shows uncut below y 660 (his photo of 18:17, Dec 28 2026: a step at its foot): half a pixel right and down, 0.3 px more.
- * u_bw: x the message's window 0 shut .. 1 open, y the sign's, z the picture's opacity over a shut message window.
+ * BMW's green "SET" beside the sign, while the car offers its limit to the cruise control (cruise.js offer): its place from his photo of
+ * Dec 30 2026 laid on the panel by the scale's numbers and the sign, x 444 to 497, y 602 to 638. On ID7 it stands where the dial's "mph"
+ * does, so that goes with it, as on BMW's.
+ * u_bw: x the message's window 0 shut .. 1 open, y the sign's, z the picture's opacity over a shut message window, w SET's.
  */
 const CC_FULL_POWER_SOON = 2131, CC_LOW_FUEL_POWER = 2039, RED_LOW_FUEL = 4150, RED_SOON = 3500, RED_SMALL = 3600, RED_SMALL_UP = 18, RED_SMALL_S = 27, RED_EASE_S = 11.5, RED_OIL = [[58, 5000], [62.5, 5120], [64, 5250], [65, 5430], [70]], RED_ORDER_OIL = 60, RED_DOWN = 2400, RED_BACK = 1500;      // an M car's redline while cold (_bmwRed)
-const BMW_BOX = { x0: 700, x1: 1220, top: 602.5, foot: 618, bend: 40 }, BMW_SIGN = [538.5, 621.5, 40.7];
-function bmwShader(fs) {
+const BMW_BOX = { x0: 700, x1: 1220, top: 602.5, foot: 618, bend: 40 }, BMW_SIGN = [538.5, 621.5, 40.7], BMW_SET = { x: 438, m7: 427, y0: 598, y1: 641.5, r: 4 };
+function bmwShader(fs, type) {
     const re = /void\s+main\s*\(\s*(?:void)?\s*\)/, B = BMW_BOX, n = (v) => v.toFixed(1);
+    const T = BMW_SET, tx = type === 'm7sky' ? T.m7 : T.x, tw = (BMW_SIGN[0] - tx) / 2, th = (T.y1 - T.y0) / 2;
     if (!re.test(fs)) return null;
     return fs.replace(re, 'void bw_main()') + (/uniform\s+vec4\s+u_bw\s*;/.test(fs) ? '' : '\nuniform vec4 u_bw;') + '\nvoid main() {\n    bw_main();\n    vec2 bwp = v_uv * vec2(1920.0, 660.0);\n' +
         '    if (bwp.y < 570.0) return;\n' +
         '    float bwe = clamp(1.0 - min(bwp.x - ' + n(B.x0) + ', ' + n(B.x1) + ' - bwp.x) / ' + n(B.bend) + ', 0.0, 1.0);\n' +      // 1 at either end .. 0 where the arch is level
         '    float bwm = smoothstep(-0.7, 0.7, bwp.y - (' + n(B.top) + ' + ' + n(B.foot - B.top) + ' * bwe * bwe)) * smoothstep(-0.7, 0.7, min(bwp.x - ' + n(B.x0) + ', ' + n(B.x1) + ' - bwp.x));\n' +
         '    float bws = smoothstep(0.7, -0.7, distance(bwp, vec2(' + n(BMW_SIGN[0]) + ', ' + n(BMW_SIGN[1]) + ')) - ' + n(BMW_SIGN[2]) + ');\n' +
-        '    gl_FragColor *= (1.0 - bwm * mix(1.0 - u_bw.z, 1.0, u_bw.x)) * (1.0 - bws * u_bw.y);\n}\n';
+        '    vec2 bwt = abs(bwp - vec2(' + n(tx + tw) + ', ' + n(T.y0 + th) + ')) - vec2(' + n(tw - T.r) + ', ' + n(th - T.r) + ');\n' +
+        '    bws = max(bws * u_bw.y, u_bw.w * smoothstep(0.7, -0.7, length(max(bwt, 0.0)) + min(max(bwt.x, bwt.y), 0.0) - ' + n(T.r) + '));\n' +
+        '    gl_FragColor *= (1.0 - bwm * mix(1.0 - u_bw.z, 1.0, u_bw.x)) * (1.0 - bws);\n}\n';
 }
 const SIGN_THEMES = { ms: 1, trk: 1, m7: 1 };
 const BELT_BOX_MS = 66000;           // BMW's seat belt box after the start (_bmwMsg)
@@ -1236,7 +1244,7 @@ class HudApp {
             // the HUD's own settings (hud_..., the all-in-one app's HUD): nothing of the cluster's, so not built again (the
             // owner's car, Dec 13 2026: each three BC presses set hud_wazeShow and built the whole Mario cluster again)
             else if (/^hud_/.test(key) || key === 'demo' || key === 'oemList') this._status();
-            else this._rebuild();
+            else this._rebuild(THEME_KEYS.indexOf(key) >= 0);
         });
     }
     /** The theme up now is whole: no problem loading it, nothing refused, no layer in error or stalled past its check. */
@@ -1704,9 +1712,9 @@ class HudApp {
     _bmwWin() {
         if (this.target !== 'panel' || !REVEAL_SET[this.activeName]) return;
         const mode = this._msgMode(), why = mode === 'auto' ? this._bmwMsg() : mode === 'clear' ? 'always' : '', msg = !!why;
-        const set = this.ctx.settings.item('roadSign') ? this.setting('roadSign') : 'auto';
-        const sign = !!SIGN_THEMES[this.activeName] && (set === 'on' || (set === 'auto' && this._signSeen()));
-        const v = [msg ? 1 : 0, sign ? 1 : 0, mode === 'off' ? 1 : MSG_SOFT, 0], k = v.join(',');
+        const sign = this._signOn();
+        const offer = sign && cruise.get().offer === true;
+        const v = [msg ? 1 : 0, sign ? 1 : 0, mode === 'off' ? 1 : MSG_SOFT, offer ? 1 : 0], k = v.join(',');
         if (k === this.bwSent) return;
         const was = String(this.bwSent || '').split(',');
         let sent = false;
@@ -1714,6 +1722,7 @@ class HudApp {
         if (!sent) return;
         this.bwSent = k;
         if (this.mst) this.mst.windows(v);
+        if (was[3] !== undefined && was[3] !== String(v[3]) && (this.setLines = (this.setLines || 0) + 1) <= 60) this.log.info('bmw windows: SET beside the sign ' + (offer ? 'shows' : 'gone'));
         if (was[0] !== String(v[0]) || was[1] !== String(v[1])) this.log.info('bmw windows: message ' + (msg ? 'open (' + why + ')' : 'shut' + (this.roadUp ? ' (the road name is there)' : '')) + ', sign ' + (sign ? 'open' : 'shut'));
     }
     /**
@@ -1755,6 +1764,12 @@ class HudApp {
         } else if (s !== 10) this.beltAt = 0;
         else return;
         this._guard('bmw windows', () => this._bmwWin());
+    }
+    /** BMW's own speed limit sign shows in this cluster ("roadSign"), its SET beside it: ours says no SET of its own then. */
+    _signOn() {
+        if (this.target !== 'panel' || !SIGN_THEMES[this.activeName]) return false;
+        const set = this.ctx.settings.item('roadSign') ? this.setting('roadSign') : 'auto';
+        return set === 'on' || (set === 'auto' && this._signSeen());
     }
     _signSeen() {
         if (this.signKept === undefined) { try { this.signKept = JSON.parse(fs.readFileSync(path.join(this.ctx.dataDir, 'road_sign.json'), 'utf8')).seen === true; } catch (e) { this.signKept = false; } }
@@ -2040,6 +2055,8 @@ class HudApp {
             trackProgress: (v) => this._mediaFeed('progress', v),
         };
         this.car = new Car(this.ctx, ['rpm', 'speed', 'temps', 'accel', 'gear', 'torque'], extra);
+        // what this car gives for the next turn, the arrival time and the song's cover: to the log alone (route_probe.js)
+        if (this.target === 'panel') this._guard('route check', () => { this.routeCheck = require('./route_probe').start(this.ctx, this.log); });
         // "Play demo": this.car becomes the show's stand-in (the car's own data unless the show plays)
         this.demo = new DemoShow(this.car, this._demoHooks(), this.log);
         this.car = this.demo.car;
@@ -2221,7 +2238,7 @@ class HudApp {
         if (this.target === 'panel') global.ANIMOTION_SPARE = () => { if (this.spare) { this.noSpare = true; this._spareDrop('the renderer needs the room'); } };
         this.tickTimer = setInterval(() => this._guard('tick', () => this._tick()), TICK_MS);
         // the cruise control's set speed the moment the car says it, not at the next frame
-        cruise.onChange(() => { if (this.client.ready && !this._opening()) this.widgets.forEach((x) => { if (x.w.type === 'cruise') this._guard('cruise', () => this._cruisePaint(x, false)); }); });
+        cruise.onChange(() => { this._guard('bmw windows', () => this._bmwWin()); if (this.client.ready && !this._opening()) this.widgets.forEach((x) => { if (x.w.type === 'cruise') this._guard('cruise', () => this._cruisePaint(x, false)); }); });
         if (this.oem) this._guard('oem picture', () => this.oem.start());
         if (this.tint) this._guard('bmw colour', () => this.tint.start());
         if (this.menu) this._guard('bmw menu', () => this.menu.start());
@@ -2618,6 +2635,7 @@ class HudApp {
         if (this.waze) this._guard('waze stop', () => this.waze.stop());
         if (this.wzHud) this._guard('waze HUD stop', () => this.wzHud.stop());
         if (this.directions) this._guard('directions stop', () => this.directions.stop());
+        if (this.routeCheck) this._guard('route check stop', () => this.routeCheck.stop());
         this._guard('screen stop', () => this.screen.stop());
         this.clients.forEach((c) => c.close());
         this.atlases.clear();
@@ -3227,7 +3245,7 @@ class HudApp {
     }
     /** The vehicle state changed: drop at switch-off, build again once it is back to normal. */
     _vehicleState() {
-        if (this.ghost && (this.vstate.drop() || this.vstate.hold())) this._revealEnd('the car switches off');
+        if (this.ghost && (this.vstate.drop() || this.vstate.hold())) { this._revealEnd('the car switches off'); if (this.mst) this.mst.off(); }
         if (this.vstate.drop() && this.onCarOff) this.onCarOff();          // main.js: a switched-off code counts from here
         if (this.vstate.drop() && this.marioT0) this._clockRestart('the car switched off');
         if (this.vstate.drop() && this.guardRest) { this.log.info('theme guard: the car switched off; ' + this.guardRest + ' (lighter) at the next drive'); this.guardRest = null; }
@@ -4844,9 +4862,12 @@ class HudApp {
 
     /* ---------------- layers ---------------- */
 
-    _rebuild() {
+    /** pick: only another cluster was asked for (nothing else about this one changed). */
+    _rebuild(pick) {
+        if (this.doorsT && !this.doorsGo && pick !== true) this.doorsOther = true;
         if (this._guardYes('doors', () => this._doorsFirst())) return;
         this._guard('rebuild', () => this._rebuildInner());
+        this._guard('doors', () => this._doorsRest());
         this._guard('day', () => { this.dayKey = this._dayKey(); });
         this.builtAt = Date.now();
         this._status();
@@ -4865,19 +4886,50 @@ class HudApp {
             if (this.doorsGo || !this.client.ready || this.vstate.drop() || this.vstate.hold()) { clearInterval(this.doorsT); this.doorsT = null; return false; }
             return true;
         }
-        if (this.target !== 'panel' || !this.mst || !this.client.ready || next === this.activeName || !REVEAL_SET[next] || !REVEAL_SET[this.activeName] || this.ghost || this.cover || this.asideHid || this.asideTo !== undefined
+        // (the doors shut already, waiting to open: built behind them as they are; opening: shut again from where they are)
+        if (this.cover && !this.cover.t0) return false;
+        if (this.target !== 'panel' || !this.mst || !this.client.ready || next === this.activeName || !REVEAL_SET[next] || !REVEAL_SET[this.activeName] || this.ghost || this.asideHid || this.asideTo !== undefined
             || !this.widgets.size || !(this.targetState && this.targetState.state === 'shown') || this.setting('intro') === false || this.fxWelcome || this.vstate.drop() || this.vstate.hold() || !this.mst.shut()) return false;
         const at = Date.now();
+        clearInterval(this.coverT); this.cover = null;
+        this.doorsOther = false; this.doorsFrom = this.activeName;
         global.ANIMOTION_OPENING = at + 1500;                      // (the centre screen's page waits: page.js)
         this.doorsT = setInterval(() => this._guard('doors', () => {
             const now = Date.now();
             if (!this.mst.covered(now) && now - at < 1500) return;
+            // picked back meanwhile, and nothing else changed: the one that is up is the one wanted (his log of Dec 30 2026, 10:27:51:
+            // built again for nothing, beside its own pictures, and the renderer full)
+            if (this._layoutName() === this.activeName && !this.doorsOther && this._themeFine()) {
+                clearInterval(this.doorsT); this.doorsT = null;
+                this.log.info('change: back to ' + this.activeName + ', still up');
+                this._coverOpen({ since: at, name: this.activeName, gap: 0, quick: true });
+                return;
+            }
             this.doorsGo = true;
             try { this.pickedAt = at; this._rebuild(); } finally { this.doorsGo = false; this.pickedAt = 0; }
-            // picked back, or another theme, meanwhile: nothing to wait for behind the doors
-            if (!this.ghost && this.mst.phase === 'shut') { if (REVEAL_SET[this.activeName]) this._coverOpen({ since: at, name: this.activeName, gap: 0, quick: true }); else this.mst.off(); }
         }), 16);
         return true;
+    }
+    /**
+     * A build is done and the doors are shut with no change of two clusters behind them (no room for both, or built again): they open
+     * once this one is all there (_builtUp). The one animation: it had been the doors' and the curtain's on top of each other (his log of
+     * Dec 30 2026, 10:27:41 and 10:28:11, ID7 to Track).
+     */
+    _doorsRest() {
+        const m = this.mst;
+        if (!m || m.phase !== 'shut' || this.ghost || (this.doorsT && !this.doorsGo) || this.asideHid || this.asideTo !== undefined) return;
+        if (!REVEAL_SET[this.activeName] || !this.widgets.size) { clearInterval(this.coverT); this.cover = null; m.off(); return; }
+        const c = this.cover;
+        this._coverOpen({ since: c ? c.since : this.pickedAt || Date.now(), name: c ? c.from : this.doorsFrom || this.activeName, gap: 0, quick: true, wait: true });
+    }
+    /** Every layer of the cluster just built shows, its picture too (which the service has waiting first, then shown). */
+    _builtUp(c, now) {
+        if (this.memRetryT || !this.client.ready) return false;
+        let sky = null, up = true;
+        this._layerRefs().forEach((q) => { const st = this.layerStates.get(q.key); if (!st || st.state !== 'shown') up = false; });
+        this.widgets.forEach((x) => { if (REVEAL_TYPES[x.w.type]) sky = this.layerStates.get(x.ci + ':' + x.ref); });
+        if (sky && sky.state === 'waiting') c.waited = true;
+        return up && !!sky && (c.waited || now - c.at > 700);
     }
 
     /* ---- BMW's change between its clusters (REVEAL_SET): the last theme stays up, live, while the next one's layers and
@@ -4892,7 +4944,7 @@ class HudApp {
         // (too big beside the one still up, as M Hybrid was: the curtain, before the renderer refuses it: a refusal counted
         // against the change being waited for, and put ID8 and Track under the curtain until the next start)
         const nart = g && !g.t0 && can && next !== g.name ? BS.artSize(hudData, REVEAL_SET[next]) : null;
-        const need2 = g ? g.held + (nart ? nart.w * nart.h * 2 : 0) + 1.5 * 1048576 : 0;
+        const need2 = g ? g.held + (nart ? nart.w * nart.h * 2 : 0) + sheetRoom(next) : 0;
         if (g && !g.t0 && can && need2 < (this.revealCap || REVEAL_BYTES) && !(this.revealNo && this.revealNo.has(this._pair(g.name, next)))) {
             g.need = need2;
             this.log.info('change: ' + next + ' instead'); g.since = g.picked = Date.now(); g.done = 0; g.waited = false; g.quick = next === g.name;
@@ -4907,8 +4959,8 @@ class HudApp {
         if (!can || !REVEAL_SET[this.activeName] || next === this.activeName || !this.widgets.size || !(this.targetState && this.targetState.state === 'shown')) return next === this.activeName ? false : plain();
         // both pictures in the renderer's memory together (each counted twice, as its images are): sure not to fit, the curtain
         const art = BS.artSize(hudData, REVEAL_SET[next]), spare = this.spare;       // (the spare's is in there already)
-        const own = this._heldBytes() - (spare ? spare.assets.reduce((n, a) => n + (art ? art.w * art.h * 2 : 0), 0) : 0), need = own + (art ? art.w * art.h * 2 : 0) + 1.5 * 1048576;
-        if (need >= (this.revealCap || REVEAL_BYTES) || (this.revealNo && this.revealNo.has(this._pair(this.activeName, next)))) { this.log.info('change: ' + mib(need) + ' for both, more than the renderer has: under the curtain'); return plain(); }
+        const own = this._heldBytes() - (spare ? spare.assets.reduce((n, a) => n + (art ? art.w * art.h * 2 : 0), 0) : 0), need = own + (art ? art.w * art.h * 2 : 0) + sheetRoom(next);
+        if (need >= (this.revealCap || REVEAL_BYTES) || (this.revealNo && this.revealNo.has(this._pair(this.activeName, next)))) { this.log.info('change: ' + mib(need) + ' for both, more than the renderer has: one after the other'); return plain(); }
         const use = this._assetsOf(next), old = [];
         const mine = (k) => use.has(String(k));
         this.atlases.forEach((a, k) => {
@@ -5034,13 +5086,22 @@ class HudApp {
     /** Under the doors the next cluster is up: they open once its page is painted and Waze's map is in it (or it has been long enough). */
     _coverOpen(g) {
         clearInterval(this.coverT);
-        const c = this.cover = { at: Date.now(), t0: 0, since: g.picked || g.since, from: g.name, gap: g.gap || 0, least: g.quick ? COVER_LEAST_MS : COVER_NEW_MS };      // (a picture just sent: a little longer, it must stand there when they part)
-        global.ANIMOTION_OPENING = c.at + COVER_MOST_MS + ST_OPEN_MS + 200;
+        const c = this.cover = { at: Date.now(), t0: 0, since: g.picked || g.since, from: g.name, gap: g.gap || 0, least: g.quick ? COVER_LEAST_MS : COVER_NEW_MS, wait: !!g.wait, upAt: 0, waited: false };      // (a picture just sent: a little longer, it must stand there when they part)
+        global.ANIMOTION_OPENING = c.at + (c.wait ? COVER_WAIT_MS : 0) + COVER_MOST_MS + ST_OPEN_MS + 200;
         this.coverT = setInterval(() => this._guard('change', () => this._coverStep()), 16);
     }
     _coverStep() {
-        const c = this.cover, now = Date.now(), up = now - c.at;
-        if (c.t0 || up < c.least) return;
+        const c = this.cover, now = Date.now();
+        if (!c || c.t0) return;
+        if (c.wait && !c.upAt) {
+            if (now - c.at < COVER_WAIT_MS && !this._builtUp(c, now)) return;
+            c.upAt = now;
+            if (this.mapWinCfg && this.setting('mapUp') === true) this.mapQuick = now;       // the map straight in (_mapStep)
+            if (this.mapLayout) this._guard('map after the change', () => this._wazeWant());
+            if (this.menu) this._guard('menu after the change', () => this.menu.tick());
+        }
+        const up = now - (c.upAt || c.at);
+        if (up < c.least) return;
         const map = this.mapQuick > 0 && this._mapGoal(), page = !!this.menu && this.menu.veiled === true && this.menu.active();
         if ((map || page) && up < COVER_MOST_MS) { this._mapStep(); return; }
         this._valuesNow();
@@ -5095,7 +5156,8 @@ class HudApp {
         this.ghost = null;
         clearInterval(this.revealT); this.revealT = null;
         global.ANIMOTION_OPENING = 0;
-        if (this.mst && (why || !g.cover)) this.mst.off();
+        // (given up with the doors shut: they stay, and open over what is built next: _doorsRest)
+        if (this.mst && !(g.cover && (!why || this.mst.phase === 'shut'))) this.mst.off();
         // all shown, said plainly, then the opening ended (the client would run it again after a reconnect)
         this.widgets.forEach((x) => {
             if (!x.rv || !x.ref) return;
@@ -5192,11 +5254,12 @@ class HudApp {
      *  ones still open from the middle (1.9.162: one refusal, ID8 to M Hybrid, had put them all under it until the next start). */
     _revealNoMemory() {
         // (that pair, and anything clearly bigger: Track to ID7 refused had taken ID8 and Track, as big within 0.1 MiB, with it)
-        this.revealCap = Math.min(this.revealCap || REVEAL_BYTES, this.ghost.need + 0.3 * 1048576);
+        this.revealCap = Math.min(this.revealCap || REVEAL_BYTES, this.ghost.need);
         (this.revealNo = this.revealNo || new Set()).add(this._pair(this.ghost.name, this.activeName));
         this.log.info('change: no room for ' + mib(this.ghost.need) + ' of pictures: ' + this.ghost.name + ' and ' + this.activeName + ' change under the curtain from now on');
         this._revealEnd('no pixel memory for both');
-        if (this.fx) { this.fxWelcome = true; this._guard('cover', () => this.fx.cover()); }
+        if (this.mst && this.mst.phase === 'shut') this._coverOpen({ since: Date.now(), name: this.activeName, gap: 0, quick: true, wait: true });
+        else if (this.fx) { this.fxWelcome = true; this._guard('cover', () => this.fx.cover()); }
     }
     /** The last theme's speed, revs and gauges go on while it is still up (in its own colours). */
     _ghostLive(now) {
@@ -5223,7 +5286,8 @@ class HudApp {
         if (turned) { if (this.ghost) this._revealEnd('another kind of car'); this._spareDrop('another kind of car'); }
         this.kindUp = kind; this.sigUp = this._kindSig();
         const reveal = this._revealBegin(next);
-        if (!reveal && this.fx && this.target === 'panel' && this.activeName && next !== this.activeName && next !== 'off' && next !== 'screentest' && this.setting('intro') !== false) {
+        const doors = !!this.mst && this.mst.phase === 'shut' && !!REVEAL_SET[next];       // (BMW's stripes cover it already)
+        if (!reveal && !doors && this.fx && this.target === 'panel' && this.activeName && next !== this.activeName && next !== 'off' && next !== 'screentest' && this.setting('intro') !== false) {
             this.fxWelcome = true;
             this._guard('cover', () => this.fx.cover(next));
         }
@@ -5600,7 +5664,7 @@ class HudApp {
                     const cut = msgShader(fs, w.x, w.y, w.w, w.h);
                     if (cut) fs = cut; else this.log.warn('widget "' + w.id + '": its shader could not leave room for the car\'s messages');
                 }
-                if (REVEAL_TYPES[w.type]) { fs = bmwShader(fs) || fs; this.bwSent = ''; }
+                if (REVEAL_TYPES[w.type]) { fs = bmwShader(fs, w.type) || fs; this.bwSent = ''; }
                 if (rv) fs = revealShader(fs, w) || fs;
                 ref = c.effect(Object.assign({ fs }, base, TIME_TYPES[w.type] ? { time: true, blend: w.type === 'mariosky' ? undefined : 'premultiplied' } : null));
                 if (ref) this.bsFs.set(w.id, fs);
@@ -7428,7 +7492,7 @@ class HudApp {
     /** A rounded tag: fill in the tone colour (bright for a fresh grade), text centred on it. Empty text: nothing. */
     /** The cruise control readout ("cruise" widget, cruise_paint.js): painted again only when what it shows changes. */
     _cruisePaint(x, force) {
-        const w = x.w, st = cruise.get(), fg = w.color ? color(this.theme, w.color) : cruisePaint.WHITE;   // BMW's white unless the layout says
+        const w = x.w, st = cruise.get(), label = !this._signOn(), fg = w.color ? color(this.theme, w.color) : cruisePaint.WHITE;   // BMW's white unless the layout says
         // the next limit flashes as BMW's does (the owner, Dec 17 2026), faster as the sign nears: every 1.2 s from 800 m
         // or more, down to 0.35 s at the sign, 0.9 s with no distance; each flash repaints only the small sign's corner
         let shown = true;
@@ -7436,10 +7500,10 @@ class HudApp {
             const per = st.nextM === null || st.nextM === undefined ? 900 : 350 + 850 * Math.min(1, Math.max(0, st.nextM / 800));
             shown = (Date.now() % per) < per * 0.6;
         }
-        const k = (st.on ? [st.look, st.set, st.bars, st.barsLook, st.atLimit, st.next, shown, st.wheel, st.hands].join('|') : 'off') + '|' + fg.join(',');
+        const k = (st.on ? [st.look, st.set, st.bars, st.barsLook, st.atLimit, st.next, shown, st.wheel, st.hands, label].join('|') : 'off') + '|' + fg.join(',');
         if (!force && k === x.last) return;
         x.last = k;
-        this._blitDiff(x, cruisePaint.paint(w.w, w.h, st, { font: w.font, labelFont: w.labelFont, fg, bars: w.bars, nextShown: shown }));
+        this._blitDiff(x, cruisePaint.paint(w.w, w.h, st, { font: w.font, labelFont: w.labelFont, fg, bars: w.bars, set: label, nextShown: shown }));
     }
 
     _paintBadge(w, s, tone, fresh) {

@@ -77,7 +77,7 @@ class MStripes {
     close() { const c = this.c; clearInterval(this.t); this.t = null; this.c = null; this.ref = 0; this._idle(); if (c) this._guard(() => c.close()); }
     get on() { return !!(this.ref && this.c && this.c.ready); }
     /** BMW's own message and speed sign keep showing through the doors (hud.js _bmwWin). */
-    windows(v) { this.win = [v[0], v[1], 1, 0]; this._guard(() => { if (this.on && this.o.fs) this.c.uniform(this.ref, 'u_bw', this.win, { type: 'vec4' }); }); }
+    windows(v) { this.win = [v[0], v[1], 1, v[3] || 0]; this._guard(() => { if (this.on && this.o.fs) this.c.uniform(this.ref, 'u_bw', this.win, { type: 'vec4' }); }); }
 
     /** How far open they are now. */
     gap() { return this.from + (this.to - this.from) * ease(this.f); }

@@ -23,7 +23,8 @@
  *                      when the car steers with the cruise control off.
  *
  * paint(W, H, state, opts) -> straight RGBA Buffer (W*H*4). opts: { font (the figures), labelFont ("SET"), fg (rgba,
- * the text on a dark disc), bars: false (no distance bars), nextShown: false (the next sign's flash, off) }. state: cruise.js get().
+ * the text on a dark disc), bars: false (no distance bars), set: false (no "SET": BMW's
+ * own stands beside its speed limit sign), nextShown: false (the next sign's flash, off) }. state: cruise.js get().
  */
 const textRaster = require('./hud_text');
 
@@ -123,7 +124,7 @@ function paint(W, H, st, opts) {
     // foot, the next limit's small sign over the big one
     const rowH = H >= 96 ? Math.round(H * 0.64) : H;
     const R = Math.floor(rowH / 2) - 2, cy = H - rowH / 2;
-    const lw = Math.ceil(textRaster.measure('SET', labelFont, 0));
+    const label = o.set !== false, lw = label ? Math.ceil(textRaster.measure('SET', labelFont, 0)) : 0;
     const gap = Math.round(H * 0.14), bw = bars ? Math.round(H * 0.42) : 0;
     // the wheel: over the bars in a tall widget, else right of them
     const wr = wc ? (rowH < H ? Math.max(6, Math.min(Math.round(R * 0.5), Math.floor((H - rowH) / 2) - 2)) : Math.max(6, Math.round(R * 0.5))) : 0;
@@ -131,14 +132,16 @@ function paint(W, H, st, opts) {
     // a short widget (no room over the sign, Game Boi's strip under the console): the next limit beside the sign instead
     const hasNext = st.next !== null && st.next !== undefined, rnS = rowH === H && hasNext ? Math.max(8, Math.round(R * 0.62)) : 0;
     const nSide = rnS ? Math.round(gap / 2) + 2 * rnS : 0;
-    const total = lw + gap + 2 * R + nSide + (bars ? gap + bw : 0) + wSide;
+    const total = (label ? lw + gap : 0) + 2 * R + nSide + (bars ? gap + bw : 0) + wSide;
     let x = Math.max(0, Math.round((W - total) / 2));
     // SET between two lines
     const lh = Math.max(2, Math.round(H * 0.035)), cell = textRaster.loadFont(labelFont).metrics.cellHeight;
-    text(buf, W, H, 'SET', labelFont, x, cy, fg, 'left');
-    rect(buf, W, H, x, cy - cell / 2 - lh - 2, lw, lh, col);
-    rect(buf, W, H, x, cy + cell / 2 + 2, lw, lh, col);
-    x += lw + gap;
+    if (label) {
+        text(buf, W, H, 'SET', labelFont, x, cy, fg, 'left');
+        rect(buf, W, H, x, cy - cell / 2 - lh - 2, lw, lh, col);
+        rect(buf, W, H, x, cy + cell / 2 + 2, lw, lh, col);
+        x += lw + gap;
+    }
     // the sign
     const scx = x + R, sign = st.atLimit;
     if (sign) disc(buf, W, H, scx, cy, R, SIGN.fill, SIGN.ring, Math.max(3, R * 0.2));

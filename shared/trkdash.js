@@ -64,7 +64,7 @@ const K = KINDS[kind], M = kind === 'm', RDY = M ? READY : fracAt(K.ry, K.top, 4
 return [
     'precision highp float;',
     'uniform sampler2D u_ctex;', 'uniform float u_clock;', 'uniform vec4 u_cm;', 'uniform vec4 u_tc;', 'uniform vec4 u_nv;', 'uniform vec4 u_hy;', 'uniform vec4 u_hz;', 'uniform vec4 u_ha;',
-    'uniform vec4 u_wzw;', 'uniform vec4 u_wzc;',
+    'uniform vec4 u_wzw;', 'uniform vec4 u_wzc;', 'uniform vec4 u_bw;',
     'varying vec2 v_uv;',
     'float tx(vec2 q) { return texture2D(u_ctex, q / vec2(' + f(LW) + ', ' + f(AT_H) + ')).r; }',
     'vec3 ycc(float Y, float cb, float cr) { cb -= 0.502; cr -= 0.502; float ck = smoothstep(0.015, 0.09, Y); cb *= ck; cr *= ck; return clamp(vec3(Y + 1.402 * cr, Y - 0.344 * cb - 0.714 * cr, Y + 1.772 * cb), 0.0, 1.0); }',
@@ -80,8 +80,11 @@ return [
     '    float showB = smoothstep(edge + 5.0, edge - 5.0, sw);',
     '    float moving = st * (1.0 - st) * 4.0;',
     '    if (p.x < 820.0) {',
-    '        vec2 ha = vec2(clamp(p.x * 0.5 - 175.0, 0.5, 234.5), 810.0 + clamp(p.y * 0.5, 45.5, 329.5));',
-    '        vec3 ca = p.x < 350.0 || p.y < 90.0 ? vec3(0.0) : ycc(tx(vec2(p.x - 350.0, 765.0 + min(p.y, 659.5))), tx(vec2(470.0 + ha.x, ha.y)), tx(vec2(705.0 + ha.x, ha.y)));',
+    // the fuel's 0 up and left while BMW's speed limit sign shows, whole beside it (as ID8's, msdash.js; it had lost its corner to the sign)
+    '        vec2 pa = p; bool cut = false;',
+    '        if (u_bw.y > 0.5 && p.x > 486.0 && p.x < 522.0 && p.y > 563.0 && p.y < 601.0) { if (p.x < 511.5 && p.y < 589.5) pa += vec2(10.0, 11.0); else cut = p.x > 493.0 && p.y > 573.0; }',
+    '        vec2 ha = vec2(clamp(pa.x * 0.5 - 175.0, 0.5, 234.5), 810.0 + clamp(pa.y * 0.5, 45.5, 329.5));',
+    '        vec3 ca = p.x < 350.0 || p.y < 90.0 || cut ? vec3(0.0) : ycc(tx(vec2(pa.x - 350.0, 765.0 + min(pa.y, 659.5))), tx(vec2(470.0 + ha.x, ha.y)), tx(vec2(705.0 + ha.x, ha.y)));',
     // the speed rail lit from 0 to the speed, a white mark at it (A)
     '        float rl = ' + mp('rail') + ';',
     '        if (rl > 0.5 && p.x > 380.0 && p.x < 720.0) {',
