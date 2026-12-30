@@ -38,6 +38,7 @@ function writeStatus() {
     const s = { state, target, page: state === 'showing' ? 'Waze map, 15 frames/s' : null, reason: state === 'idle' ? 'Waiting for the phone\'s map' : null,
         cluster: 1, hud: hud.on ? 1 : 0, hud_state: !hud.on ? 'off' : state === 'showing' ? 'showing' : 'idle',
         hud_width_pct: hud.pct, hud_x: hud.x, hud_y: hud.y, hud_keep_shown: 0 };
+    if (opt('card', '0') !== 'none') s.carplay_card = 0;          // (0.18's status: the phone's own directions can be asked for)
     const h = hosted();
     if (h) s.hosted = 1;
     if (h !== wasHosted) { wasHosted = h; log(h ? 'map hosted (status "hosted": 1)' : 'map on its own slot'); }

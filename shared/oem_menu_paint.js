@@ -170,8 +170,10 @@ function pageMedia(buf, st, accent) {
     // Arabic script in its own fonts, joined and right to left (arabic.js); a title in letters no font here has gives its
     // place to the artist, so a song that plays never shows as nothing (the owner's car, Dec 27 2026)
     const show = (s, font, y, c) => {
-        if (arabic.has(s)) { text(buf, fitVisual(String(s), font + '_ar', 372), font + '_ar', 220, y, c, 'center'); return; }
-        text(buf, fit(plain(s), font, 372), font, 220, y, c, 'center');
+        if (arabic.has(s)) { text(buf, fitVisual(String(s), font + '_ar', 356), font + '_ar', 220, y, c, 'center'); return; }
+        // (356: to 398 of the page's 400; at 372 a long name ended cut through a letter. Smaller letters before any are cut off)
+        const t = plain(s), f = (font === 'om_title' ? ['om_title', 'om_text', 'om_trip'] : ['om_text', 'om_trip']).filter((k) => textRaster.measure(t, k, 0) <= 356)[0] || 'om_trip';
+        text(buf, fit(t, f, 356), f, 220, y, c, 'center');
     };
     const drawn = (s) => arabic.has(s) || !!plain(s);
     const title = drawn(m.title) ? m.title : m.artist, artist = title === m.artist ? '' : m.artist;

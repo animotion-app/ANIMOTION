@@ -476,6 +476,10 @@ function bmwShader(fs, type) {
         '    bws = max(bws * u_bw.y, u_bw.w * smoothstep(0.7, -0.7, length(max(bwt, 0.0)) + min(max(bwt.x, bwt.y), 0.0) - ' + n(T.r) + '));\n' +
         '    gl_FragColor *= (1.0 - bwm * mix(1.0 - u_bw.z, 1.0, u_bw.x)) * (1.0 - bws);\n}\n';
 }
+const PHONE_LAYOUT = 'woc/phone';
+// the part of that page for a slanting plate: its area's left edge (286) 146 px in from the window's, clear of the slant (ID8's and
+// Track's plates are 145 px in at their top corners), its top edge a little below the window's
+const PHONE_PART = (r) => { const w = Math.min(r.w, 1088), h = Math.min(r.h, 480); return { src_x: Math.max(0, Math.min(1088 - w, 140)), src_y: 480 - h, src_w: w, src_h: h }; };
 const SIGN_THEMES = { ms: 1, trk: 1, m7: 1 };
 const BELT_BOX_MS = 66000;           // BMW's seat belt box after the start (_bmwMsg)
 const LOW_RANGE_KM = [80, 88];      // BMW asks for fuel from about 50 miles on; its message stays up: the window open under the first, shut over the second
@@ -744,6 +748,8 @@ const MVIEW_RPM = 8000;            // the M view theme's rev scale: 0..8
 const MVIEW_SPEED = { us: 200, metric: 330 };
 const VDASH_RPM = 8000;            // the Vector theme's rev counter: 0..8
 const MEDIA_IF = 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState';   // the head unit's now playing (front)
+const PLAYER_IF = 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer';
+const PLAYER_KEYS = { 3: 'TITLE', 5: 'ARTIST', 7: 'ALBUM', 17: 'COVER_FILE', 54: 'COVER_SIZE' };
 const MEDIA_TYPES = { 1: 'ARTIST', 2: 'ALBUM', 3: 'TITLE' };
 /** A song's text for the baked fonts: accents dropped, curly quotes and dashes made plain, the rest left out. */
 function mediaText(v) {
@@ -2054,9 +2060,19 @@ class HudApp {
             playerMetadata: (v) => this._mediaFeed('meta', v),
             trackProgress: (v) => this._mediaFeed('progress', v),
         };
+        // CarPlay's own record of the song: its title, where the line above has the artist and the album (all of the owner's logs)
+        extra[PLAYER_IF] = { $instance: 'CarPlayMedia', currentItemMetadata: (v) => this._playerFeed(v) };
         this.car = new Car(this.ctx, ['rpm', 'speed', 'temps', 'accel', 'gear', 'torque'], extra);
-        // what this car gives for the next turn, the arrival time and the song's cover: to the log alone (route_probe.js)
-        if (this.target === 'panel') this._guard('route check', () => { this.routeCheck = require('./route_probe').start(this.ctx, this.log); });
+        // the next turn beside Track, the arrival under its map and ID8's (route_cards.js)
+        if (this.target === 'panel') {
+            this._guard('route cards', () => {
+                this.routeCards = new (require('./route_cards').RouteCards)({
+                    id: this.ctx.spec.id, socketPath: this.socketPath, log: this.log,
+                    where: () => this._routeWhere(),
+                    data: () => { const s = this._navSource(), v = s.view('route'); return { turn: v && v.show, trip: s.arrival() }; },
+                });
+            });
+        }
         // "Play demo": this.car becomes the show's stand-in (the car's own data unless the show plays)
         this.demo = new DemoShow(this.car, this._demoHooks(), this.log);
         this.car = this.demo.car;
@@ -2258,6 +2274,8 @@ class HudApp {
         this._startDme();
         if (this.waze) { this.waze.start(); this._wazeWant(); }
         if (this.wzHud) this.wzHud.start();
+        if (this.routeCards) this.routeCards.start();
+        if (this.target === 'panel') this.phoneT = setInterval(() => this._guard('phone card', () => this._phoneCardTick()), 1000);
         this.screen.start();
     }
 
@@ -2499,8 +2517,19 @@ class HudApp {
      */
     _mapHost(r) {
         if (!this.waze || this.target !== 'panel' || this.ghost) return;      // (after the change: _revealEnd)
-        const key = r ? [r.conn, r.x, r.y, r.w, r.h, r.src_x, r.src_y, r.src_w, r.src_h].join(',') : '';
+        // (a parked map asks for it too: the phone isn't switched back and forth with each press of BC)
+        const layout = r && this.phoneCard && (this.activeName === 'ms' || this.activeName === 'trk') ? PHONE_LAYOUT : '';
+        if (layout && !r.park) r = Object.assign({}, r, PHONE_PART(r));
+        const key = r ? [r.conn, r.x, r.y, r.w, r.h, r.src_x, r.src_y, r.src_w, r.src_h, layout].join(',') : '';
         if (key === this.hostKey) return;
+        const same = this.hostCi !== null && r && r.conn === this.hostCi && this.hostRect && !!this.hostRect.park === !!r.park && this.hostRect.x === r.x && this.hostRect.y === r.y;
+        if (same) {
+            // the same window, another picture or part of it: sent over the one that stands, so the map stays up
+            this.hostKey = key; this.hostRect = r;
+            this._clientAt(r.conn).host('panel', { target: 'map', x: r.x, y: r.y, w: r.w, h: r.h, src_x: r.src_x, src_y: r.src_y, src_w: r.src_w, src_h: r.src_h, layout });
+            this.log.info('waze: the map ' + (layout ? 'with the phone\'s own directions on it' : 'alone') + ', its ' + r.src_w + 'x' + r.src_h + ' at ' + r.src_x + ',' + r.src_y);
+            return;
+        }
         if (this.hostCi !== null && this.clients[this.hostCi]) this.clients[this.hostCi].unhost('map');
         const was = this.hostKey;
         this.hostKey = key;
@@ -2508,7 +2537,7 @@ class HudApp {
         this.hostRect = r || null;
         this.waze.hostState(null);
         if (!r) { if (was) this.log.info('waze: map host ended'); return; }
-        this._clientAt(r.conn).host('panel', { target: 'map', x: r.x, y: r.y, w: r.w, h: r.h, src_x: r.src_x, src_y: r.src_y, src_w: r.src_w, src_h: r.src_h });
+        this._clientAt(r.conn).host('panel', { target: 'map', x: r.x, y: r.y, w: r.w, h: r.h, src_x: r.src_x, src_y: r.src_y, src_w: r.src_w, src_h: r.src_h, layout });
         this.log.info('waze: map ' + (r.park ? 'parked (window shut: hidden, little to send)' : 'host') + ' at ' + r.x + ',' + r.y + ' ' + r.w + 'x' + r.h + ', the map\'s ' + r.src_w + 'x' + r.src_h + ' at ' + r.src_x + ',' + r.src_y +
             ', connection ' + (r.conn + 1) + (this.clients[r.conn].ready ? (this.clients[r.conn].hostLayers ? '' : ' (kept: this cluster-render can\'t host)') : ' (sent once connected)'));
     }
@@ -2612,7 +2641,7 @@ class HudApp {
 
     stop() {
         clearTimeout(this.gtextRebuildT);
-        clearTimeout(this.beltT);
+        clearTimeout(this.beltT); clearInterval(this.phoneT);
         clearInterval(this.tickTimer);
         clearInterval(this.themeTimer);
         clearInterval(this.statusTimer);
@@ -2635,7 +2664,7 @@ class HudApp {
         if (this.waze) this._guard('waze stop', () => this.waze.stop());
         if (this.wzHud) this._guard('waze HUD stop', () => this.wzHud.stop());
         if (this.directions) this._guard('directions stop', () => this.directions.stop());
-        if (this.routeCheck) this._guard('route check stop', () => this.routeCheck.stop());
+        if (this.routeCards) this._guard('route cards stop', () => this.routeCards.stop());
         this._guard('screen stop', () => this.screen.stop());
         this.clients.forEach((c) => c.close());
         this.atlases.clear();
@@ -4905,6 +4934,7 @@ class HudApp {
                 this._coverOpen({ since: at, name: this.activeName, gap: 0, quick: true });
                 return;
             }
+            if (this.routeCards) this.routeCards.drop();              // (their room for the next cluster's picture)
             this.doorsGo = true;
             try { this.pickedAt = at; this._rebuild(); } finally { this.doorsGo = false; this.pickedAt = 0; }
         }), 16);
@@ -6359,6 +6389,11 @@ class HudApp {
                 const rows = String(v.threeRowText).split(/[\r\n]+/).map(line).filter(Boolean);
                 title = rows[0] || ''; artist = rows[1] || '';
             }
+            // the lines name the artist and the album, not the song: CarPlay's own record has it (_playerFeed), if it is this one's
+            this.mediaMeta = v;
+            const p = this.player, same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+            if (p && p.title && !lines.some(([t, k]) => t && k === 'TITLE') && !v.threeRowText &&
+                lines.some(([t, k]) => (k === 'ARTIST' && same(t, p.artist)) || (k === 'ALBUM' && same(t, p.album)))) { title = p.title; artist = p.artist || artist; }
             // the song as the car sends it, for our menu's media page, which draws Arabic too (arabic.js); the themes' own
             // fonts have Latin letters only: a title they can't show gives its place to the artist (the owner's car, Dec 27
             // 2026: an Arabic title was dropped whole and every theme took it for nothing playing)
@@ -6387,6 +6422,26 @@ class HudApp {
             if (pos !== m.elapsed) m.moved = now;
             m.elapsed = pos; m.total = t / k; m.at = now; m.progTrack = v.trackId;
         }
+    }
+
+    /** CarPlay's own record of the song playing (MediaPlayer, instance CarPlayMedia): a list of { key, value }. */
+    _playerFeed(v) {
+        if (!Array.isArray(v)) return;
+        const o = {}, val = (x) => (x && typeof x === 'object' ? (x.stringValue !== undefined ? x.stringValue : x.numeric !== undefined ? x.numeric : '') : x);
+        v.forEach((e) => { if (e) { const k = PLAYER_KEYS[e.key] || String(e.key), s = val(e.value); if (s !== undefined && s !== null) o[k] = String(s).replace(/\s+/g, ' ').trim(); } });
+        const keys = v.map((e) => (e ? PLAYER_KEYS[e.key] || String(e.key) : '?')).join(' ');
+        if (keys !== this.playerSaid && (this.playerLines = (this.playerLines || 0) + 1) <= 8) { this.playerSaid = keys; this.log.info('carplay song: the car has ' + (keys || 'nothing')); }
+        if (o.COVER_FILE && o.COVER_FILE !== this.coverAt && (this.coverAt = o.COVER_FILE) && (this.coverLines = (this.coverLines || 0) + 1) <= 6) {
+            // (can its cover be shown? to the log only for now: where it lies, whether it opens here, what kind of picture)
+            fs.open(o.COVER_FILE, 'r', (e, fd) => {
+                if (e) { this.log.info('carplay song: cover at ' + o.COVER_FILE.slice(0, 120) + ': ' + (e.code || e.message)); return; }
+                const b = Buffer.alloc(16);
+                fs.read(fd, b, 0, 16, 0, (e2, n) => { fs.close(fd, () => {}); this.log.info('carplay song: cover at ' + o.COVER_FILE.slice(0, 120) + ' opens, starts ' + b.slice(0, n || 0).toString('hex') + ', size ' + (o.COVER_SIZE || '?')); });
+            });
+        }
+        const p = { title: o.TITLE || '', artist: o.ARTIST || '', album: o.ALBUM || '' }, was = this.player || {};
+        this.player = p;
+        if ((p.title !== was.title || p.artist !== was.artist || p.album !== was.album) && this.mediaMeta) this._mediaFeed('meta', this.mediaMeta);
     }
 
     /** The Lyric HUD's texts (lyrics.js): looked up once per song, the line for the song's position now. */
@@ -7454,10 +7509,41 @@ class HudApp {
     /** The directions' source (subscriptions, the event list), started with the first nav widget, kept until stop(). */
     _navSource() {
         if (!this.directions) {
-            const shown = () => { let on = false; this.widgets.forEach((x) => { if (x.w.type === 'nav') on = true; }); return on; };
+            const shown = () => { let on = !!this.routeCards && (this.activeName === 'ms' || this.activeName === 'trk'); this.widgets.forEach((x) => { if (x.w.type === 'nav') on = true; }); return on; };
             this.directions = this._navMods().Nav.start(this.ctx, this.log, { wanted: () => this._navMode() !== 'off' && shown() });
         }
         return this.directions;
+    }
+    /**
+     * Waze gives the car no turns and no arrival over CarPlay (the owner, Dec 30 2026: "how can we make waze work i dont use apple
+     * maps"), but the iPhone draws them itself on the cluster's full page (maps:/car/instrumentcluster) in place of the map alone.
+     * Maps on cluster has that page as its layout "woc/phone" (its README, "Map layouts"), the map drawn for an area 504 x 368 at
+     * 286, 72 of its 1088 x 480, and a host may ask for it. Asked for on ID8 and Track while the phone's app guides and
+     * gives nothing; what it draws there is the app's own doing. With one that gives them (Apple Maps) our own cards show.
+     */
+    _phoneCardTick() {
+        const c = this.clients[this.hostCi !== null && this.hostCi !== undefined ? this.hostCi : 0], n = this.activeName;
+        const s = (n === 'ms' || n === 'trk') && this.waze && this.waze.phoneCard() && c && c.hostLayout ? this._navSource() : null;
+        const g = s ? s.gives() : null, t = Date.now();
+        if (n === 'ms' || n === 'trk') {
+            const why = !this.waze || !this.waze.st ? '' : !this.waze.phoneCard() ? 'Maps on cluster doesn\'t offer the phone\'s own directions here' : c && c.ready && !c.hostLayout ? 'this cluster-render can\'t ask for the phone\'s own directions' : 'the phone\'s own directions can be asked for';
+            if (why && why !== this.phoneWhy && (this.phoneWhys = (this.phoneWhys || 0) + 1) <= 6) { this.phoneWhy = why; this.log.info('waze: ' + why); }
+        }
+        // on at once; off when the app gives its route, or 15 s after the route's end (a new one, a reconnect)
+        if (g === false) { this.phoneOffAt = 0; if (this.phoneCard) return; this.phoneCard = true; }
+        else {
+            if (!this.phoneCard) return;
+            if (g !== true && s) { if (!this.phoneOffAt) this.phoneOffAt = t; if (t - this.phoneOffAt < 15000) return; }
+            this.phoneCard = false; this.phoneOffAt = 0;
+        }
+        if (this.hostRect && !this.ghost && this.mapRect !== undefined) this._mapHost(this.hostRect.park ? this.hostRect : this.mapRect || this.hostRect);
+    }
+    /** Where the route's cards go now, null: nowhere (not on a cluster that has them, a change of clusters, BMW's own list or none of ours up). */
+    _routeWhere() {
+        const n = this.activeName;
+        if ((n !== 'ms' && n !== 'trk') || this.ghost || (this.doorsT && this.mst && this.mst.phase === 'shut') || (this.cover && !this.cover.t0) || this.asideHid || this.asideTo !== undefined) return null;
+        if (!(this.targetState && this.targetState.state === 'shown') || this.vstate.drop() || this.vstate.hold() || (this.oemAside && this.oemAside.active())) return null;
+        return { name: n, turns: n === 'trk', map: this.setting('mapUp') === true, h24: this.setting('clock') === '24h' };
     }
     /** "navDirections": 'route' (the default), 'near' or 'off'. */
     _navMode() { const m = this.setting('navDirections'); return m === 'off' || m === 'near' ? m : 'route'; }

@@ -200,10 +200,12 @@ setInterval(() => {
     if (typeof manual.mediaTitle === 'string') {
         const MS = 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState';
         hu.feed(MS, 'playerMetadata', { sink: 'FRONT', menuEntry: 1, trackId: 7, uiType: 'TWO_LINES', firstLineText: manual.mediaTitle,
-            firstLineType: 'TITLE', secondLineText: String(manual.mediaArtist || ''), secondLineType: 'ARTIST', threeRowText: '' });
+            firstLineType: manual.mediaTypes ? manual.mediaTypes[0] : 'TITLE', secondLineText: String(manual.mediaArtist || ''), secondLineType: manual.mediaTypes ? manual.mediaTypes[1] : 'ARTIST', threeRowText: '' });
         hu.feed(MS, 'trackProgress', { sink: 'FRONT', menuEntry: 1, trackId: 7, elapsed: Math.round(num('mediaElapsed', 0) * 1000),
             total: Math.round(num('mediaTotal', 0) * 1000), hasProgress: true, isSeekable: true });
     }
+    // CarPlay's own record of the song, when the POST carries `carplayTitle` (with carplayArtist, carplayAlbum, carplayCover)
+    if (typeof manual.carplayTitle === 'string') hu.feed('de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer', 'currentItemMetadata', [['TITLE', manual.carplayTitle], ['ARTIST', manual.carplayArtist], ['ALBUM', manual.carplayAlbum], ['COVER_FILE', manual.carplayCover]].filter((e) => e[1]).map((e) => ({ key: e[0], value: { stringValue: e[1] } })));
     // the trip computer's averages in miles a gallon, as the owner's X3 M sends them (only when the POST carries `mpg`)
     if (manual.mpg) hu.feed('de.bmw.infotainment.KombiIF', 'statusBordcomputerAverage', { speedAverage1BC1: 295, consumptionAverage1BC1: Math.round(num('mpg', 22.5) * 10), statusUnitOfMeasurementSpeedBC: 'MPH__MLS', statusUnitOfMeasurementConsumptionBC: 'VERBRAUCH_IN_MPG_UK' });
     // tyres (TPMS, the fields the car answers a read with): pressure in 0.1 bar, temperature raw - 40 C; the rear pair a notch higher

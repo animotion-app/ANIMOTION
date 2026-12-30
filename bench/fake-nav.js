@@ -20,6 +20,11 @@ const dist = (m) => (m >= 1000 ? { distance: (m / 1000).toFixed(1), unit: 'KM' }
 const road = (t) => ({ elements: [{ text: t }] });
 const lane = (follow, hi, others) => ({ directionToFollow: follow, directionsToFollow: follow === 'NONE' ? [] : [follow], otherDirections: others || [], isHighlighted: hi, additionalLaneInfo: 'NONE' });
 
+const GUIDANCE = 'de.bmw.infotainment.navigation.guiding.Guidance';
+const mi = (t) => ({ distance: String(t), unit: 'MILE_US' });
+/** The arrival, as the owner's car sent it on Dec 30 2026 (Apple Maps); none: its values with no route. */
+const NO_DEST = { travelTime: 4294967295, estimatedArrivalTime: { time: { invalid: true, hour: 0, minute: 0, seconds: 0 } }, formattedDistance: { distance: '', unit: 'NONE' } };
+const dest = (h, m, secs, d) => ({ travelTime: secs, estimatedArrivalTime: { time: { invalid: false, hour: h, minute: m, seconds: 0 } }, formattedDistance: mi(d) });
 /** The scenarios: the events (first: the next turn) at metres m to go, and the lanes row (null: rows []). */
 const SCENARIOS = {
     turn: { from: 450, events: (m) => [{ intersection: { uid: 1, direction: 'RIGHT', formattedDistance: dist(m), description: road('Example Street') } }] },
@@ -38,6 +43,13 @@ const SCENARIOS = {
             { intersection: { uid: 6, direction: 'RIGHT', formattedDistance: dist(m + 80), distanceToDestination: 820 + m, description: road('Mill Lane') } },
         ],
     },
+    // the owner's roads: CarPlay's card in his photo of 10:36 (74 mi, 6A M25), and his route of 11:21 with its lanes
+    m25: { from: 1, dest: dest(12, 53, 7980, 128), events: () => [{ branch: { uid: 8, branchType: 'HIGHWAY_OUT_LEFT', formattedDistance: mi(74), description: road('6A M25 Heathrow, Stansted, Dartford') } }] },
+    exit: { from: 1, dest: dest(23, 5, 540, 4.5), events: () => [{ branch: { uid: 9, branchType: 'BRANCH_LEFT', formattedDistance: mi(0.7), description: road('A5460 Narborough') } }],
+        lanes: { rows: [{ lanes: [lane('SLIGHT_LEFT', true), lane('NONE', false, ['STRAIGHT_ON']), lane('NONE', false, ['STRAIGHT_ON']), lane('NONE', false, ['STRAIGHT_ON'])], recommendedCarPositionLaneIndex: 0, laneMarkers: ['SOLID', 'DASHED', 'DASHED', 'DASHED', 'SOLID'] }] } },
+    ring: { from: 1, dest: dest(9, 0, 45000, 1204), events: () => [{ roundabout: { uid: 10, exitNumber: 2, exitAngle: 180, driveDirection: 'LEFT', formattedDistance: { distance: '350', unit: 'YARD' }, description: road('A1(M) Llanfairpwllgwyngyll Industrial Estate and Retail Park North') } }] },
+    // Waze over CarPlay: guiding, nothing handed to the car
+    waze: { from: 1, none: true, events: () => [] },
     uturn: { from: 200, events: (m) => [{ intersection: { uid: 7, direction: 'UTURN_LEFT', formattedDistance: dist(m), description: road('') } }] },
 };
 
@@ -54,6 +66,8 @@ function install(hu, log) {
     };
     const feed = () => {
         hu.feed(CARPLAY, 'projectedGuidanceActive', !!sc);
+        hu.feed(CARPLAY, 'projectedGuidanceMetadataAvailable', !!sc && !sc.none);
+        if (!sc || sc.dest) hu.feed(GUIDANCE, 'finalDestinationInfo', sc ? sc.dest : NO_DEST);
         hu.feed(PHONE, 'currentLaneGuiding', sc && sc.lanes ? sc.lanes : { rows: [] });
     };
     return {

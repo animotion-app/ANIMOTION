@@ -453,7 +453,7 @@ const renderServer = net.createServer((sock) => {
             st.app = m.app || '?';
             if (m.proto !== 1) bad('hello proto ' + m.proto + ', service speaks 1');
             log('info', 'renderer: hello from ' + st.app + ' (proto ' + m.proto + ')');
-            writeEv(sock, Object.assign({ ev: 'hello', backend: 'bench', targets: Object.keys(TARGETS).join(',') }, CAR && CAR.noRenderState ? {} : { render_state: 1 }, HOST_LAYERS ? { host_layers: 1 } : {}, process.env.BENCH_NO_OTHERS_FPS === '1' ? {} : { others_fps: 1 }, process.env.BENCH_CUTOUT === '1' ? { cutout: 1 } : {}));   // BENCH_CUTOUT: a newer cluster-render, which cuts a window for BMW's pop-ups (said only, not drawn)
+            writeEv(sock, Object.assign({ ev: 'hello', backend: 'bench', targets: Object.keys(TARGETS).join(',') }, CAR && CAR.noRenderState ? {} : { render_state: 1 }, HOST_LAYERS ? { host_layers: 1, host_layout: 1 } : {}, process.env.BENCH_NO_OTHERS_FPS === '1' ? {} : { others_fps: 1 }, process.env.BENCH_CUTOUT === '1' ? { cutout: 1 } : {}));   // BENCH_CUTOUT: a newer cluster-render, which cuts a window for BMW's pop-ups (said only, not drawn)
             // a car says its targets are shown (the theme guard and health watch count from it); the plain bench never did
             if (CAR) setTimeout(() => Object.keys(TARGETS).forEach((t) => writeEv(sock, { ev: 'target', target: t, state: 'shown' })), 500);
             return;
@@ -644,7 +644,7 @@ const renderServer = net.createServer((sock) => {
                 // a live host that only moves stays live with no "hosting" event, as the car's cluster-render does (the
                 // owner's log, Dec 11 2026 17:51: parked corner -> window, only the "host" event every client gets)
                 mapHost = { conn, sock, app: st.app, m, state: prev ? 'live' : null, reason: prev ? '' : null };
-                log('info', 'renderer: host from ' + st.app + ': map into ' + m.into + ' at ' + m.x + ',' + m.y + ' ' + m.w + 'x' + m.h);
+                log('info', 'renderer: host from ' + st.app + ': map into ' + m.into + ' at ' + m.x + ',' + m.y + ' ' + m.w + 'x' + m.h + (m.layout ? ', layout ' + m.layout : ''));
                 hostEval();
                 if (prev && mapHost.state === 'live') hostBroadcast(m);   // moved: tell everyone the new rect
                 return;

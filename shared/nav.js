@@ -125,6 +125,17 @@ function distOf(b) {
     return { dist: d, unit: u, uk: unitName === 'MILE_UK' || unitName === 'YARD' };
 }
 
+const DEST_MS = 300000;      // an arrival not said again for this long isn't shown (it comes with every tenth of a mile, or minute)
+/** finalDestinationInfo: the arrival (the car's own local time), the seconds and the distance left; null without a route (its time invalid, 0xffffffff s). */
+function decodeDest(v) {
+    if (!isObj(v)) return null;
+    const t = isObj(v.estimatedArrivalTime) && isObj(v.estimatedArrivalTime.time) ? v.estimatedArrivalTime.time : null, secs = v.travelTime;
+    if (!t || t.invalid === true || typeof t.hour !== 'number' || typeof t.minute !== 'number' || t.hour > 23 || t.minute > 59) return null;
+    if (typeof secs !== 'number' || !(secs >= 0) || secs > 7 * 86400) return null;
+    const d = distOf(v);
+    return { hour: t.hour, minute: t.minute, secs, dist: d.dist, unit: d.unit };
+}
+
 /** About how far, in metres, from the car's own text ('0,5' km = 500 m); null if it can't be read. */
 function metres(m) {
     if (!m || !m.dist || !m.unit) return null;
@@ -365,6 +376,9 @@ function Tracker() {
     // the last readable turn (giving way counts from it), the last reply of any kind, the current turn's identity
     let lastTurnAt = -Infinity, lastDataAt = -Infinity, turnKey = '';
     // given way for this route; when the directions were last asked for (coming back on after a pause restarts the count)
+    // the arrival (finalDestinationInfo), and whether the phone hands its route over at all (ANIMOTION, Dec 30 2026)
+    let dest = null, destAt = 0;
+    const gives = { carplay: null, androidauto: null };
     let gaveWay = false, lastViewAt = -Infinity, resumedAt = -Infinity;
     // the guides whose turns Redline has read this drive (CAR_PLAY, ANDROID_AUTO, BMW): never given way to again
     const readable = {};
@@ -392,7 +406,7 @@ function Tracker() {
     };
     /** Showing needs a route: once CarPlay / Android Auto / BMW said for certain, that; else the provider will do. */
     const routing = () => (route.sureSeen ? routeSure(route) : routingOf(route));
-    const reset = (now) => { turn = null; dart = null; lanes = null; turnKey = ''; route.resetAt = now; };
+    const reset = (now) => { turn = null; dart = null; lanes = null; dest = null; turnKey = ''; route.resetAt = now; };
     const self = {
         /** A field of one of the sources (navlog.js's names): guidance / phone / carplay / androidauto; 'available'. */
         field(src, name, v, now) {
@@ -406,6 +420,9 @@ function Tracker() {
             } else if (src === 'guidance' && name === 'guidanceState') route.state = v;
             // by name or number (the catalog's ProjectedModeGuidingProvider); something else kept as it came
             else if (src === 'guidance' && name === 'guidingProvider') route.provider = v === null || v === undefined ? null : enumOf('ProjectedModeGuidingProvider', v) || String(v);
+            else if (name === 'finalDestinationInfo') { dest = decodeDest(v); destAt = now; }
+            // the phone stops handing its route over (another app on it took over): its turns and arrival are over with it
+            else if (name === 'projectedGuidanceMetadataAvailable') { gives[src] = v === true; if (v === false && (src === 'carplay' ? route.carplay : route.aa)) { dest = null; turn = null; lanes = null; } }
             else if (name === 'projectedGuidanceActive') route[src === 'carplay' ? 'carplay' : 'aa'] = v === true;
             else if (name === 'conclusiveDart') { dart = decodeDart(v); dartAt = now; seen(dart, now); }
             else if (name === 'currentLaneGuiding') { lanes = decodeLanes(v); lanesAt = now; }
@@ -488,6 +505,12 @@ function Tracker() {
             return { show: m, giveWay: false };
         },
         error: () => lastErr,
+        /** The arrival: { hour, minute, secs, dist, unit }, or null: no route, a phone that gives none, or none for DEST_MS. */
+        arrival(now) {
+            if (!dest || !routing() || now - destAt > DEST_MS) return null;
+            return (route.carplay && gives.carplay === false) || (!route.carplay && route.aa && gives.androidauto === false) ? null : dest;
+        },
+        gives: () => (route.carplay ? gives.carplay : route.aa ? gives.androidauto : null),
     };
     return self;
 }
@@ -498,14 +521,14 @@ function Tracker() {
  */
 const SOURCES = [
     { name: 'guidance', iface: 'de.bmw.infotainment.navigation.guiding.Guidance', inst: 'Main_Instance',
-        fields: ['guidanceState', 'guidingProvider', 'conclusiveDart', 'currentLaneGuiding'] },
+        fields: ['guidanceState', 'guidingProvider', 'conclusiveDart', 'currentLaneGuiding', 'finalDestinationInfo'] },
     // where CarPlay / Android Auto hand BMW their lanes (read only; the car's catalog has a getter and a notifier)
     { name: 'phone', iface: 'de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding', inst: 'Main_Instance',
         fields: ['currentLaneGuiding'] },
     { name: 'carplay', iface: 'de.bmw.infotainment.a4a.carplay.CarPlayManager', inst: 'CarPlayManagerInst1',
-        fields: ['projectedGuidanceActive'] },
+        fields: ['projectedGuidanceActive', 'projectedGuidanceMetadataAvailable'] },
     { name: 'androidauto', iface: 'de.bmw.infotainment.sdi.aap.androidautoprojectedmanager.AndroidAutoProjectedManager', inst: 'AndroidAutoProjectedManagerInst1',
-        fields: ['projectedGuidanceActive'] },
+        fields: ['projectedGuidanceActive', 'projectedGuidanceMetadataAvailable'] },
 ];
 /*
  * Phone navigation: CarPlay hands BMW its turns (ProjectedModeGuiding.updateEventsOnRoute) and they don't reach
@@ -600,7 +623,7 @@ function probe(ctx, note, tap, opts) {
  */
 function start(ctx, log, opts) {
     const T = Tracker();
-    let lastLine = '', lastErrNote = null;
+    let lastLine = '', lastErrNote = null, lastDest = '';
     const note = (s) => { try { if (log) log.info('directions: ' + s); } catch (e) { /* no log */ } };
     const tap = (src, name, v, askedAt) => {
         try {
@@ -630,8 +653,17 @@ function start(ctx, log, opts) {
             } catch (e) { return { show: null, giveWay: false }; }
         },
         routing: () => T.routing(),
+        /** Whether the phone's app hands its route to the car: true, false (Waze), null (no phone guiding, or not said). */
+        gives: () => (T.routing() ? T.gives() : null),
+        arrival() {
+            try {
+                const a = T.arrival(mono()), g = T.gives(), s = a ? 'the arrival comes' : g === false ? 'the app on the phone gives the car no turns and no arrival' : '';
+                if (s && s !== lastDest) { lastDest = s; note(s); }
+                return a;
+            } catch (e) { return null; }
+        },
         stop() { P.stop(); },
     };
 }
 
-module.exports = { start, probe, mono, Tracker, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, THEN_M };
+module.exports = { start, probe, mono, Tracker, decodeDest, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, THEN_M };

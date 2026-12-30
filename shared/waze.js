@@ -118,6 +118,9 @@ class Waze {
         this._refresh();
     }
 
+    /** Maps on cluster can have the phone draw its own directions on the map (its status says "carplay_card"; CarPlay, a car it fits). */
+    phoneCard() { return !!(this.st && this.st.card); }
+
     /** For the page: { text, up, ok } (ok: false when something is wrong). */
     info() {
         const s = this.st;
@@ -170,7 +173,7 @@ class Waze {
             if (err || Date.now() - st.mtime.getTime() > STALE_MS) return this._update(null);
             fs.readFile(this.statusPath, 'utf8', (e, txt) => {
                 let s = null;
-                try { if (!e) { const j = JSON.parse(txt); s = { state: String(j.state || ''), target: j.target == null ? null : String(j.target), hosted: j.hosted === 1, at: Date.now() }; } } catch (x) { s = null; }
+                try { if (!e) { const j = JSON.parse(txt); s = { state: String(j.state || ''), target: j.target == null ? null : String(j.target), hosted: j.hosted === 1, card: j.carplay_card === 0 || j.carplay_card === 1, at: Date.now() }; } } catch (x) { s = null; }
                 this._update(s);
             });
         });

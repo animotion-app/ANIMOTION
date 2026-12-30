@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "Not just a dash. A whole new world. Animated themes for your cluster, HUD and centre screen that react to every drive.",
-  "version": "1.9.180",
+  "version": "1.9.181",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -50,7 +50,7 @@
     "ntdash.js",
     "showcase.js",
     "popup_watch.js",
-    "route_probe.js",
+    "route_cards.js",
     "relay.js",
     "qr.js",
     "lyrics.js",
@@ -185,8 +185,12 @@
       "_instances": "HMI_CID",
       "playerMetadata": "rs",
       "trackProgress": "rs",
-      "coverArt": "rs",
       "_optional": "now playing (title, artist, progress) in the Vector theme's music panel"
+    },
+    "de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer": {
+      "_instances": "CarPlayMedia",
+      "currentItemMetadata": "rs",
+      "_optional": "the song's own title over CarPlay, where the head unit's media line has the album"
     },
     "de.bmw.infotainment.vehicle.TPMS": {
       "statusTyrePressure": "rs",
@@ -271,8 +275,7 @@
       "guidingProvider": "rs",
       "conclusiveDart": "rs",
       "currentLaneGuiding": "rs",
-      "finalDestinationInfo": "rs",
-      "nextDestinationInfo": "rs"
+      "finalDestinationInfo": "rs"
     },
     "de.bmw.infotainment.navigation.guiding.GuidanceEventList": {
       "_optional": "directions on the HUD: the phone's turns (CarPlay, Android Auto)",
