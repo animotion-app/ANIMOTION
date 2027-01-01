@@ -9,7 +9,7 @@
  * centre screen there is no card, and nothing shows.
  *
  *   const c = new WazeCard({ log });   c.want(name)   // 'trk', 'ms', or '' (off)
- *   c.get(name) -> null or { turn, trip (RGBA buffers of BOX[name]'s sizes), turnN, tripN (new with each change) }
+ *   c.get(name) -> null or { turn, trip (RGBA buffers of BOX[name]'s sizes), note (or null), turnN, tripN, noteN (new with each change) }
  *
  * Without the tool nothing happens (one line in the log). Never throws. Plain Node 8.
  */
@@ -17,14 +17,15 @@ const net = require('net');
 
 const SOCK = process.env.ANIMOTION_SCREEN || '/run/animotion-screen/screen.sock';
 const FPS = 2, STALE_MS = 3000, KEEP_MS = 1300, AGAIN_MS = 30000, MOST = 640 * 300 * 4;
-/** Where they stand on each cluster: Track's turn over its gauges, the arrival under the map (on ID8 with the arrow and the distance). */
+/** Where they stand on each cluster: Track's turn over its gauges, the arrival under the map (on ID8 with the arrow and the distance), Waze's
+ *  warnings (a speed camera, an obstruction: the owner, Jan 1 2027) in the map, under the car's arrow. */
 const BOX = {
-    trk: { turn: { x: 1586, y: 176, w: 300, h: 214 }, trip: { x: 150, y: 585, w: 282, h: 36 } },
-    ms: { turn: null, trip: { x: 652, y: 564, w: 498, h: 36 } },
+    trk: { turn: { x: 1586, y: 176, w: 300, h: 214 }, trip: { x: 150, y: 585, w: 282, h: 36 }, note: { x: 186, y: 502, w: 330, h: 56 } },
+    ms: { turn: null, trip: { x: 652, y: 564, w: 498, h: 36 }, note: { x: 724, y: 492, w: 330, h: 56 } },
 };
 
 class WazeCard {
-    constructor(o) { this.log = o.log; this.name = ''; this.turnN = 0; this.tripN = 0; this.lines = 0; this._clear(); }
+    constructor(o) { this.log = o.log; this.name = ''; this.turnN = 0; this.tripN = 0; this.noteN = 0; this.lines = 0; this._clear(); }
     want(name) {
         name = BOX[name] ? name : '';
         if (name === this.name) return;
@@ -36,11 +37,11 @@ class WazeCard {
     get(name) {
         const t = Date.now(), b = BOX[this.name];
         if (!b || name !== this.name || t - this.beat > STALE_MS || t - this.seen > KEEP_MS || !this.trip || (b.turn && !this.turn)) return null;
-        return { turn: this.turn, trip: this.trip, turnN: this.turnN, tripN: this.tripN };
+        return { turn: this.turn, trip: this.trip, note: this.note, turnN: this.turnN, tripN: this.tripN, noteN: this.noteN };
     }
     _say(s) { if (this.lines++ < 40) this.log.info('waze card: ' + s); }
-    _clear() { this.turn = this.trip = null; this.seen = this.beat = 0; }
-    _ask() { const b = BOX[this.name], size = (r) => (r ? r.w + 'x' + r.h : '0x0'); this.s.write('show ' + FPS + ' ' + size(b.turn) + ' ' + size(b.trip) + ' ' + (b.turn ? 0 : 1) + '\n'); }
+    _clear() { this.turn = this.trip = this.note = null; this.seen = this.beat = 0; }
+    _ask() { const b = BOX[this.name], size = (r) => (r ? r.w + 'x' + r.h : '0x0'); this.s.write('show ' + FPS + ' ' + size(b.turn) + ' ' + size(b.trip) + ' ' + (b.turn ? 0 : 1) + ' ' + size(b.note) + '\n'); }
     _open() {
         clearTimeout(this.again);
         if (!this.name || this.s) return;
@@ -61,11 +62,11 @@ class WazeCard {
                 if (e < 0) { buf = Buffer.concat([buf, d]); if (buf.length > 4096) s.destroy(); return; }
                 const l = Buffer.concat([buf, d.slice(0, e)]).toString('latin1'), f = l.split(' ');
                 buf = Buffer.alloc(0); d = d.slice(e + 1);
-                if (f[0] === 'turn' || f[0] === 'trip') {
+                if (l === 'note 0 0') this.note = null; else if (f[0] === 'turn' || f[0] === 'trip' || f[0] === 'note') {
                     const w = +f[1], h = +f[2];
                     if (!(w > 0 && h > 0 && w * h * 4 <= MOST)) { s.destroy(); return; }
                     pic = { what: f[0], w, h, b: Buffer.alloc(w * h * 4), n: 0 };
-                } else if (f[0] === 'seen') { this.beat = Date.now(); if (f[1] === '1') this.seen = this.beat; } else if (l === 'no such command') this._say('the Waze helper is an older one: update it in the Store, then restart the head unit'); else this._say(l.replace(/^log /, '').slice(0, 300));
+                } else if (f[0] === 'seen') { this.beat = Date.now(); if (f[1] === '1') this.seen = this.beat; } else if (l === 'no such command') this._say('the Waze helper is an older one: update it in the Store, then restart the head unit'); else this._say(l.replace(/^log /, '').slice(0, 720));
             }
         });
         s.on('error', (e) => { if (this.err !== e.code) { this.err = e.code; this._say(e.code === 'ENOENT' ? 'the Waze helper is not installed, or the head unit has not restarted since (' + SOCK + ')' : 'the Waze helper: ' + e.code); } });

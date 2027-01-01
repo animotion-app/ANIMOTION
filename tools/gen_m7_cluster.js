@@ -27,7 +27,10 @@ const text = (id, x, y, w, f, txt, look, extra) => {
 // the big speed right-aligned against its unit, as BMW's (his photo: the 0's middle at 580, 363; mph at 673, 387)
 text('speed', 618, 363, adv('m7_speed') * 3 + 20, 'm7_speed', '{{speed}}', INK, { type: 'gtext', rate: 100, align: 'right' });
 text('unit', 630, 387, 80, 'm7_unit', '{{u:speedLc}}', SOFT, { align: 'left' });
-text('gear', 1347, 353, 150, 'm7_gear', '{{gearSport}}', INK);
+text('gear', 1347, 353, 88, 'm7_gear', '{{gearBmw}}', INK);
+// the gear BMW's gearbox is in, small and faint before the D on its line (the owner, Jan 1 2027: "on my oem cluster it shows a faint gear
+// number when in drive"; his photo of that day); gone in P, R, N and by hand, when the big one is the gear (hud.js gearBmw, gearFaint)
+text('gnum', 1293, 353 + (cell('m7_gear') - cell('m7_gnum')) / 2, 72, 'm7_gnum', '{{gearFaint}}', ['m7Faint', 'm7Rim', 'm7Faint'], { align: 'right' });
 // a plug-in hybrid (his hybrid reference): the drive mode under the speed's line, the battery % and the electric range
 text('mode', 300, 436, 220, 'm7_word', '{{wlMode}}', INK, { align: 'left', showWhen: 'wl:car' });     // under the speed's line (clear of a 3-digit speed)
 text('soc', 1798, 522, 110, 'm7_word', '{{hvSoc}}%', INK, { showWhen: 'wl:car' });

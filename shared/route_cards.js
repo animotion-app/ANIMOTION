@@ -154,13 +154,13 @@ class RouteCards {
     /** opts: { id, socketPath, log, where () => { name, turns, map, h24 } or null (nothing to show on now), data () => { turn, trip } } */
     constructor(opts) {
         this.o = opts; this.log = opts.log; this.c = null; this.t = null; this.quiet = 0; this.said = '';
-        this.L = { turn: { ref: 0, key: '', at: '' }, trip: { ref: 0, key: '', at: '' } };
+        this.L = { turn: { ref: 0, key: '', at: '' }, trip: { ref: 0, key: '', at: '' }, note: { ref: 0, key: '', at: '' } };
     }
     start() { if (!this.t) { this.t = setInterval(() => this._guard(() => this.tick()), TICK_MS); if (this.t.unref) this.t.unref(); } }
     stop() { clearInterval(this.t); this.t = null; this._off(); }
     _guard(f) { try { return f(); } catch (e) { if (this.err !== e.message) { this.err = e.message; this.log.warn('route cards: ' + e.message); } } }
     /** Both off now (a change of cluster: their picture memory is wanted); back with the next tick that has them. */
-    drop() { this._guard(() => { this._none('turn'); this._none('trip'); }); }
+    drop() { this._guard(() => { this._none('turn'); this._none('trip'); this._none('note'); }); }
     _none(k) { const l = this.L[k]; if (l.ref && this.c) this.c.drop(l.ref); l.ref = 0; l.key = ''; l.at = ''; }
     tick() {
         const w = this.o.where(), d = w ? this.o.data() : null;
@@ -174,7 +174,7 @@ class RouteCards {
         this.quiet = Date.now();
         if (!this.c) {
             this.c = new ClusterRender(this.o.id + '_route', this.o.socketPath);
-            this.c.on('refused', (op, ref, why) => { this.log.warn('route cards: refused ' + op + ' (' + why + ')'); if (op === 'layer') { this.L.turn.ref === ref && this._none('turn'); this.L.trip.ref === ref && this._none('trip'); this.wait = Date.now() + 15000; } });
+            this.c.on('refused', (op, ref, why) => { this.log.warn('route cards: refused ' + op + ' (' + why + ')'); if (op === 'layer') { this.L.turn.ref === ref && this._none('turn'); this.L.trip.ref === ref && this._none('trip'); this.L.note.ref === ref && this._none('note'); this.wait = Date.now() + 15000; } });
             this.c.connect();
         }
         if (!this.c.ready || (this.wait && Date.now() < this.wait)) return;
@@ -182,9 +182,11 @@ class RouteCards {
             // (its own numbers for each card: the distance changes often, the arrival doesn't)
             this._card('turn', turnAt, 'waze' + z.turnN, () => z.turn);
             this._card('trip', tripAt, 'waze' + z.tripN, () => z.trip);
+            this._card('note', w.map && z.note ? WAZE[w.name].note : null, 'waze' + z.noteN, () => z.note);
             if (this.said !== 'waze ' + w.name) { this.said = 'waze ' + w.name; this.log.info('route cards: Waze\'s own card on ' + w.name + (turnAt ? '' : ', the arrival line alone')); }
             return;
         }
+        this._none('note');
         this._card('turn', turnAt, turnAt ? turnKey(d.turn) : '', () => paintTurn(turnAt.w, turnAt.h, d.turn));
         this._card('trip', tripAt, tripAt ? tripKey(d.trip, w.h24) : '', () => paintTrip(tripAt.w, tripAt.h, d.trip, w.h24));
         const s = (turnAt ? 'the next turn' : '') + (turnAt && tripAt ? ' and ' : '') + (tripAt ? 'the arrival' : '');
@@ -208,7 +210,7 @@ class RouteCards {
     _off() {
         if (this.c) { try { this.c.close(); } catch (e) { /* gone */ } }
         this.c = null; this.said = '';
-        ['turn', 'trip'].forEach((k) => { this.L[k] = { ref: 0, key: '', at: '' }; });
+        ['turn', 'trip', 'note'].forEach((k) => { this.L[k] = { ref: 0, key: '', at: '' }; });
     }
 }
 

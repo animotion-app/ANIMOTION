@@ -2,7 +2,7 @@
   "id": "custom_allinone",
   "title": "ANIMOTION",
   "description": "Not just a dash. A whole new world. Animated themes for your cluster, HUD and centre screen that react to every drive.",
-  "version": "1.9.186",
+  "version": "1.9.187",
   "internet": true,
   "maxDiskUsage": 104857600,
   "vendor": "custom",
@@ -134,6 +134,7 @@
     "de.bmw.infotainment.drivingexcitement.FES": {
       "statusSwitchDriveDynamicSport2": "rs",
       "statusActualValueTorque2": "rs",
+      "operationPaddleSwitch": "s",
       "statusFESVehicleDynamicSwitchHMI": "rs",
       "statusVehicleDynamicEngine": "rs"
     },

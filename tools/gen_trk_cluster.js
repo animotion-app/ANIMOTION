@@ -24,14 +24,17 @@ const text = (id, x, y, w, f, txt, look, extra) => {
     W.push(Object.assign({ id, type: 'text', z: 10, x: Math.round(x0), y: Math.round(y - cell(f) / 2), w: Math.round(w), h: cell(f), text: txt,
         font: f, color: look[0], outline: look[1], sportColor: look[2], sportOutline: look[1], glow: false, conn: 1 }, e));
 };
-text('gear', 940, 334, 170, 'trk_gear', '{{gearSport}}', INK);
+text('gear', 940, 334, 104, 'trk_gear', '{{gearBmw}}', INK);
+// the gear BMW's gearbox is in, small and faint before the D on its line (the owner, Jan 1 2027: "on my oem cluster it shows a faint gear
+// number when in drive"; his photo of that day); gone in P, R, N and by hand, when the big one is the gear (hud.js gearBmw, gearFaint)
+text('gnum', 886, 334 + (cell('trk_gear') - cell('trk_gnum')) / 2, 48, 'trk_gnum', '{{gearFaint}}', ['trkFaint', 'trkRim', 'trkFaint'], { align: 'right' });
 text('speed', 978, 462, adv('trk_speed') * 3 + 16, 'trk_speed', '{{speed}}', INK, { type: 'gtext', rate: 100, align: 'right' });
 text('unit', 984, 472, 70, 'trk_unit', '{{u:speedLc}}', INK, { align: 'left' });
 // the speed in the other unit under it, smaller (BMW's ID8 Track: 121 km/h, 75 mph; the owner's photo, Dec 27 2026)
 text('speed2', 978, 503, 90, 'trk_unit', '{{speed2}}', INK, { align: 'right' });
 text('unit2', 984, 503, 70, 'trk_unit', '{{u:speed2Lc}}', INK, { align: 'left' });
 // the cruise control as BMW's own HUD shows it, in the black band beside the gear (the owner, Dec 28 2026); empty while it is off
-W.push({ id: 'cruise', type: 'cruise', class: 'content', z: 12, x: 683, y: 282, w: 184, h: 108, font: 'badge', labelFont: 'head', conn: 1 });
+W.push({ id: 'cruise', type: 'cruise', class: 'content', z: 12, x: 675, y: 282, w: 184, h: 108, font: 'badge', labelFont: 'head', conn: 1 });
 W.forEach((w) => { if (w.type === 'gtext') { w.chars = '0123456789-'; w.conn = 0; } });
 const mapWin = { rect: MAP_RECT, arrow: MAP_ARROW, conn: 0, shift: 0, extMs: 300, winMs: 400, radius: 18, ring: 'trkRing', ringSport: 'trkRing', centre: true };
 const out = {

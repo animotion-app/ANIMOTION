@@ -193,6 +193,7 @@ def main(photo):
     D = '0123456789'
     mh.bake_font('m7_speed', 'Orbitron[wght].ttf', 92, D + '-', 1.10, 'Bold', {'0': 'O'}, 1)
     mh.bake_font('m7_gear', 'Orbitron[wght].ttf', 92, 'PRNDSM-' + D, 1.10, 'Bold', {'0': 'O'}, 1)
+    mh.bake_font('m7_gnum', 'Orbitron[wght].ttf', 69, D, 1.10, 'Bold', {'0': 'O'}, 1)        # the gear, faint, before the D
     mh.bake_font('m7_unit', 'BarlowSemiCondensed-Medium.ttf', 30, ''.join(chr(i) for i in range(32, 127)))
     mh.bake_font('m7_word', 'BarlowCondensed-Bold.ttf', 34, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz .-0123456789%')
 

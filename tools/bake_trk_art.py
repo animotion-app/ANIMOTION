@@ -327,6 +327,7 @@ def main():
     _m = importlib.util.spec_from_file_location('mh', os.path.join(HERE, 'bake_mh_art.py')); mh = importlib.util.module_from_spec(_m); _m.loader.exec_module(mh)
     D = '0123456789'
     mh.bake_font('trk_gear', 'Orbitron[wght].ttf', 110, 'PRNDSM-' + D, 1.10, 'Bold', {'0': 'O'}, 1)
+    mh.bake_font('trk_gnum', 'Orbitron[wght].ttf', 50, D, 1.10, 'Bold', {'0': 'O'}, 1)        # the gear, faint, before the D
     mh.bake_font('trk_speed', 'Orbitron[wght].ttf', 56, D + '-', 1.10, 'Bold', {'0': 'O'}, 1)
     mh.bake_font('trk_unit', LBL, 22, ''.join(chr(i) for i in range(32, 127)))
 

@@ -20,6 +20,7 @@ typedef struct { int x, y, w, h; } rect;
  *   FULL    Waze over the whole screen: a black (or white) card top right, the arrival box of two lines bottom right
  *   SPLIT   CarPlay's own page with the map, the next turn and the music or the call side by side: a grey tile top left, the arrival
  *           in one line along the map's foot
+ * On both Waze's notes (a speed camera, a car on the hard shoulder) come in a black bubble with a coloured sign, over the car's arrow.
  * Each: where the turn's card can reach; where its edge lies in that (FULL: the left one, the map before it; SPLIT: the right one, the
  * black gap after it); a stretch of its ground.
  */
@@ -93,7 +94,8 @@ static int find_turn(const uint8_t *screen, int page, char *why, size_t wn) {
     part *p = &P_turn; const place_of *c = &CARD[page]; grey(p, screen, c->x, c->y, c->w, c->h);
     const int w = c->w, h = c->h, bg = share(p, c->gx0, 30, c->gx1, 190, 0.5); int flat = 0, all = 0; double sum[3] = { 0, 0, 0 };
     for (int y = 30; y < 190; y += 2) for (int x = c->gx0; x < c->gx1; x += 2) { all++; if (near_(p->g[y * w + x], bg)) { flat++; const uint8_t *s = p->px + ((size_t)y * SW + x) * 4; for (int z = 0; z < 3; z++) sum[z] += s[z]; } }
-    if ((page == FULL ? bg > 60 && bg < 200 : bg < 16 || (bg > 110 && bg < 170)) || flat * 10 < all * 6) { snprintf(why, wn, "no flat card, ground %d, %d %% of it", bg, 100 * flat / all); return 0; }
+    /* (FULL: any colour, each app has its own card: Waze's black or white, others green) */
+    if ((page == FULL ? 0 : bg < 16 || (bg > 110 && bg < 170)) || flat * 10 < all * 6) { snprintf(why, wn, "no flat card, ground %d, %d %% of it", bg, 100 * flat / all); return 0; }
     for (int z = 0; z < 3; z++) p->ground[z] = (int)(sum[z] / flat + 0.5);
     int left = -1, right = w - 16;
     if (page == FULL) {                         /* the map before its edge, the ground after */
@@ -160,6 +162,7 @@ static int find_trip(const uint8_t *screen, int page, char *why, size_t wn) {
 /* Looks for both: 1 they are there (P_turn, P_trip_ok). A card alone counts for a minute after both were seen in the same place: a
  * note of the phone's or a warning of Waze's lies over the arrival now and then (the owner's log of Jan 1 2027, 16:48); the arrival
  * stays as it was. An arrival alone never does (a song and its artist stand like that). t: milliseconds. */
+static int page_now;                            /* the page looked at last */
 static int look(const uint8_t *screen, int64_t t, char *a, char *b, size_t n) {
     static int64_t both; static int page_was = -1, left_was, top_was;
     int page = FULL, turn = find_turn(screen, FULL, a, n);
@@ -168,6 +171,7 @@ static int look(const uint8_t *screen, int64_t t, char *a, char *b, size_t n) {
         if (r) { page = SPLIT; turn = 1; snprintf(a, n, "%s", o); } else { size_t l = strlen(a); snprintf(a + l, n - l, "; split: %s", o); }
     }
     if (!turn) { snprintf(b, n, "not looked for"); return 0; }
+    page_now = page;
     if (find_trip(screen, page, b, n)) { both = t; page_was = page; left_was = P_turn.left; top_was = P_turn.top; return 1; }
     return page == page_was && both && t - both < 60000 && abs(P_turn.left - left_was) < 3 && abs(P_turn.top - top_was) < 4;
 }
@@ -230,5 +234,65 @@ static void draw_trip(uint8_t *out, int W, int H, int head) {
     x += put(out, W, H, &P_trip_ok, a, (int)(x + 0.5), base - (int)(a->h * k + 0.5), k, 0) + air;
     put(out, W, H, &P_trip_ok, b, (int)(x + 0.5), base - (int)(b->h * k + 0.5), k, 0);
 }
+/* The longest black stretch of a row between x0 and x1. */
+static int black_run(const uint8_t *s, int y, int x0, int x1, int *from) {
+    int best = 0, n = 0; const uint8_t *p = s + ((size_t)y * SW + x0) * 4;
+    for (int x = x0; x < x1; x++, p += 4) { if (p[0] < 28 && p[1] < 28 && p[2] < 28) { if (++n > best) { best = n; *from = x - n + 1; } } else n = 0; }
+    return best;
+}
+/* Waze's note, if one is up: 1, and where (its bubble on the screen). The street's name has a bubble too: lower, without a sign. */
+static int find_note(const uint8_t *s, rect *r) {
+    const int cx = page_now == FULL ? 667 : 1193, x0 = cx - 380, x1 = cx + 380, y1 = page_now == FULL ? 716 : 632; int from = 0, n;
+#define IN(y) ((n = black_run(s, y, x0, x1, &from)) >= 150 && abs(from + n / 2 - cx) <= 60)
+    for (int t = 440; t < y1 - 60; t++) {
+        if (!IN(t) || !IN(t + 2) || !IN(t + 4)) continue;
+        int l = SW, e = 0;
+        for (int y = t; y < t + 7; y++) if (IN(y)) { if (from < l) l = from; if (from + n > e) e = from + n; }
+        /* its ends about half way down, outside the sign and the words */
+        for (int y = t + 34; y <= t + 42; y += 4) {
+            for (int d = 1; d < 40 && l - d > 0; d++) if (black_run(s, y, l - d, l - d + 8, &from) >= 7) { l -= d; d = 0; }
+            for (int d = 1; d < 40 && e + d < SW; d++) if (black_run(s, y, e + d - 7, e + d + 1, &from) >= 7) { e += d; d = 0; }
+        }
+        /* its foot from the middle of both round ends (another bubble may stand right under it) */
+        int mid[2];
+        for (int q = 0; q < 2; q++) {
+            const int x = q ? e - 20 : l + 14; int u = t + 38, d = t + 38;
+            while (u > t && black_run(s, u - 1, x, x + 6, &from) >= 5) u--;
+            while (d < y1 - 1 && black_run(s, d + 1, x, x + 6, &from) >= 5) d++;
+            mid[q] = u + d;
+        }
+        const int b = mid[0] - t;
+        if (abs(mid[0] - mid[1]) > 10 || b - t < 60 || b - t > 100 || b >= SH) { t += 6; continue; }
+        if (e - l < 220 || e - l > 740) { t += 6; continue; }
+        int colour = 0, white = 0;
+        for (int y = t + 8; y < b - 8; y += 2) for (int x = l + 12; x < e - 12; x += 2) {
+            const uint8_t *p = s + ((size_t)y * SW + x) * 4; int mx = p[0], mn = p[0];
+            for (int z = 1; z < 3; z++) { if (p[z] > mx) mx = p[z]; if (p[z] < mn) mn = p[z]; }
+            if (x < l + 120) colour += mx - mn > 70; else white += mn > 180;
+        }
+        if (colour < 40 || white < 60) { t += 6; continue; }
+        *r = (rect){ l, t, e - l, b - t + 1 };
+        return 1;
+    }
+#undef IN
+    return 0;
+}
+/* The bubble as it is, smaller, its round ends cut anew, a thin edge round it. */
+static void draw_note(uint8_t *out, int W, int H, const uint8_t *s, const rect *r) {
+    memset(out, 0, (size_t)W * H * 4);
+    const double k = fmin(1, fmin((double)W / r->w, (double)H / r->h)); const int w = (int)(r->w * k), h = (int)(r->h * k), x0 = (W - w) / 2, y0 = (H - h) / 2;
+    for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
+        double c[3] = { 0, 0, 0 }, n = 0;
+        for (double v = j / k; v < (j + 1) / k - 1e-6; v = floor(v) + 1) for (double u = i / k; u < (i + 1) / k - 1e-6; u = floor(u) + 1) {
+            double f = (fmin(floor(v) + 1, (j + 1) / k) - v) * (fmin(floor(u) + 1, (i + 1) / k) - u); int yy = r->y + (int)v, xx = r->x + (int)u;
+            if (yy >= SH || xx >= SW) continue;
+            const uint8_t *p = s + ((size_t)yy * SW + xx) * 4; for (int z = 0; z < 3; z++) c[z] += p[2 - z] * f; n += f;
+        }
+        double R = h / 2.0, dx = fmax(fabs(i + 0.5 - w / 2.0) - (w / 2.0 - R), 0), d = R - hypot(dx, j + 0.5 - R), a = fmin(1, fmax(0, d + 0.5)), edge = d < 2 ? 1 : 0;
+        uint8_t *o = out + ((size_t)(y0 + j) * W + x0 + i) * 4; static const int E[3] = { 84, 92, 104 };
+        for (int z = 0; z < 3; z++) o[z] = (uint8_t)clamp8(edge ? E[z] : d < 5 ? 0 : n > 0 ? c[z] / n : 0);
+        o[3] = (uint8_t)clamp8(255 * a);
+    }
+}
 /* Another picture, not the same with a shimmer. */
-static int differs(const uint8_t *a, const uint8_t *b, size_t px) { int n = 0; for (size_t i = 0; i < px; i++) n += abs(a[i * 4 + 3] - b[i * 4 + 3]) > 48; return n > 5; }
+static int differs(const uint8_t *a, const uint8_t *b, size_t px) { int n = 0; for (size_t i = 0; i < px; i++) n += abs(a[i * 4 + 3] - b[i * 4 + 3]) > 48 || (a[i * 4 + 3] > 99 && abs(a[i * 4 + 1] - b[i * 4 + 1]) > 60); return n > 5; }

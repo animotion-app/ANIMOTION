@@ -264,6 +264,7 @@
  * Text tokens: {{speed}} {{u:speed}} {{oil}} {{coolant}} {{boost}} {{u:boost}} {{rpm}}
  * {{gear}} (P / R / N, D3 / S3 / M3 by the shifter programme, or just 3 when the selector position is unknown), {{gearnum}} (3, or P / R / N)
  * {{spd:<i>}} (speed scale label i of SPEED_SCALE: 0..200 mph, 0..320 km/h) {{range}} {{u:distLc}} (mi, km) {{u:dist}} (MI, KM) {{ambient}} (outside, signed: +75) {{u:speedLc}} (mph, km/h) {{speed2}} {{u:speed2Lc}} {{u:speed2}} (the speed in the other unit) {{mediaTitle}} {{mediaArtist}} {{mediaElapsed}} {{speedMph}} (always mph) {{badgeRs}} (the Badge setting's model without BMW lettering, else 992 GT3 RS) {{mediaLeft}} {{mediaTitleCaps}} {{mediaLeftCaps}} (A-Z, 0-9 only; "-3 05") (now playing, HmiMediaState; empty without) {{ampmLc}} (am, pm) {{torque}} {{u:torque}} (lb-ft, Nm) {{torquePct}} {{powerPct}} (% of config.engine's peak) {{boostHi}} {{boostMid}}
+ * {{gearBmw}} {{gearFaint}} (BMW's clusters: D with the gear faint before it, the gear alone by hand)
  * (gauge labels for 1.4 / 0.7 bar in the display unit) {{stage}} (P R N, D / S / M by the shifter programme) {{gearInD}} (gear number while in D) {{mode}} (COMFORT, SPORT, SPORT PLUS, SPORT INDIVIDUAL, ECO PRO, ...) {{modeTitle}} (the same in title case: Sport Plus)
  * {{temp:<deg C>}} (that temperature in the display unit, °F rounded to 10, for gauge labels) {{setup:engine|chassis|steering|gearbox}} (what that part is set to in the drive mode now)
  * {{time}} {{ampm}} {{u:temp}} (°F / °C) {{gLat}} {{gLong}} (g, 2 decimals) {{gSide}} ("0.42 L", "0.42 R")
@@ -776,6 +777,13 @@ const PRESS_TO_BAR = { BAR: 1, KPA: 0.01, PSI: 1 / 14.5038 };
 const unitName = (map, v) => map[v] || (Object.values(map).indexOf(v) >= 0 ? v : null);
 // MDrive dataDisplayGearbox.displayProgramGearbox: the programme the cluster shows next to the gear (car_vitals, MIT)
 const PROGRAMS = { S_MINUS_PROGRAMM: 'S', M_MINUS_PROGRAMM: 'M', 1: 'S', 2: 'M' };
+// all of that display's values (the unit's catalog, MiscTypes.DisplayProgramGearbox): D the gearbox shifts by itself (nothing beside the
+// gear), S, M by hand; L and C hold a gear too; B a hybrid's strong braking, still automatic; X no value
+const PROGRAM_KIND = { DUNKELSCHALTUNG: 'D', S_MINUS_PROGRAMM: 'S', M_MINUS_PROGRAMM: 'M', L_MINUS_PROGRAMM: 'M', C_MINUS_PROGRAMM: 'M', B_PROGRAMM: 'D', SIGNAL_UNGUELTIG: 'X', 0: 'D', 1: 'S', 2: 'M', 3: 'M', 4: 'M', 5: 'D', 7: 'X' };
+// FES operationPaddleSwitch (OperationShiftPaddle): a pull of a paddle, or a long one of the right paddle (back to automatic)
+const PADDLE_TIP = /^TIP__(MINUS|PLUS)|^LANGZUG_MINUS/, PADDLE_BACK = /^LANGZUG_PLUS$/;
+const PADDLE_NUM = { 1: 'TIP__MINUS__', 2: 'TIP__PLUS__', 5: 'TIP__MINUS__', 6: 'TIP__PLUS__', 7: 'LANGZUG_MINUS', 8: 'LANGZUG_PLUS' };
+const PADDLE_NOW_MS = 1500, PADDLE_KEEP_MS = 8000;
 const MODE_NAME = { comfort: 'Comfort', sport: 'Sport', eco: 'Eco Pro' };
 const FRESH_MS = 3000;
 const TZ_AUTO = -9999;           // the "timeZone" setting's Automatic: the head unit's own time zone
@@ -1975,6 +1983,7 @@ class HudApp {
                 dataDisplayGearbox: (v) => {
                     const raw = v && v.displayProgramGearbox;
                     this.program = PROGRAMS[raw] || null;
+                    this._progRaw(raw, v && v.displayDriveLogicGearbox);
                     // for the shift grades (as Redline): D / S (the gearbox shifts: AUTO) or M, null while the car hasn't said
                     this.gradeMode = PROGRAMS[raw] || (raw === 0 || /^D/i.test(String(raw)) ? 'D' : null);
                 },
@@ -2002,6 +2011,7 @@ class HudApp {
                 },
             },
             'de.bmw.infotainment.drivingexcitement.FES': {
+                operationPaddleSwitch: (v) => this._guard('paddle', () => this._paddle(v)),
                 statusSwitchDriveDynamicSport2: (v) => {
                     this._diag('Sport2', v, ['displayBoostPressure', 'displayMaximumValueBoostPressure']);
                     const raw = v && v.displayBoostPressure;
@@ -4265,9 +4275,38 @@ class HudApp {
         return f ? (v - 32) * 5 / 9 : v;
     }
 
+    /** The gearbox display's raw value, to know when the gears are shifted by hand (_byHand). */
+    _progRaw(raw, logic) {
+        const k = PROGRAM_KIND[raw] || (/^D/i.test(String(raw)) ? 'D' : 'X'), d = this.car ? this.car.data() : {};
+        if (k === 'D') this.progAuto = true;                       // (this car does say when the gearbox shifts by itself)
+        this.progKind = k;
+        if (d.stage === 'D' && this.progAuto && k !== 'D' && !(k === 'S' && !this.mCar)) this.progFollows = true;
+        const s = raw + ', logic ' + logic;
+        if (s !== this.progSaid && (this.progLines = (this.progLines || 0) + 1) <= 40) { this.progSaid = s; this.log.info('gearbox shows: ' + s + ' (gear ' + (d.stage || '?') + ' ' + d.gear + ')'); }
+    }
+    /** A shift paddle (FES operationPaddleSwitch). */
+    _paddle(v) {
+        const raw = v && v.operationPaddleSwitch, p = typeof raw === 'number' ? PADDLE_NUM[raw] || '' : String(raw);
+        if (PADDLE_TIP.test(p)) this.padAt = Date.now(); else if (PADDLE_BACK.test(p)) this.padAt = 0;
+        if ((PADDLE_TIP.test(p) || PADDLE_BACK.test(p)) && (this.padLines = (this.padLines || 0) + 1) <= 30) { const d = this.car.data(); this.log.info('paddle: ' + raw + ' (gear ' + (d.stage || '?') + ' ' + d.gear + ', gearbox ' + this.progKind + ')'); }
+    }
+    /**
+     * The driver shifts: a paddle pulled in D, or the gearbox in M (the owner, Jan 1 2027: "when the paddles on the steering wheel is
+     * pressed the cluster needs to shoot to manual gears, at the moment it stays on D"). A pull counts at once; after that the gearbox's
+     * own word does: M (an M car's S too: its sequential gears), or no value where it said D before (his X3 M left D for a few shifts
+     * and came back without ever saying M: logs of Dec 26 to 30). A car that never says shows the gear for 8 s after the last pull.
+     */
+    _byHand(d) {
+        if (d.stage && d.stage !== 'D') return false;
+        const k = d.demo ? d.program : this.progKind || d.program;
+        if (k === 'M' || (k === 'S' && this.mCar) || (k === 'X' && this.progAuto)) return true;
+        const t = this.padAt && !d.demo ? Date.now() - this.padAt : Infinity;
+        return t < PADDLE_NOW_MS || (!this.progFollows && t < PADDLE_KEEP_MS);
+    }
     /** The shifter programme letter next to the gear: S or M from the M drive display, else from the gearbox status, else D. */
     _program(d) {
         const p = this.program || d.program;
+        if (p !== 'S' && this._byHand(d)) return 'M';
         return p === 'S' || p === 'M' ? p : 'D';
     }
 
@@ -4722,6 +4761,17 @@ class HudApp {
                 if (d.stage === 'P' || d.stage === 'R' || d.stage === 'N') return d.stage;
                 const g = isNum(d.gear) && d.gear > 0 ? String(d.gear) : '';
                 return this.driveMode === 'sport' && this.driveVariant === 'plus' && g ? g : (d.stage === 'D' || g ? 'D' : '-');
+            }
+            // BMW's own: P / R / N, D (S in the gearbox's sport programme) with the gear small and faint before it, the gear itself by hand
+            case 'gearBmw': {
+                const d = this.car.data();
+                if (d.stage === 'P' || d.stage === 'R' || d.stage === 'N') return d.stage;
+                const g = isNum(d.gear) && d.gear > 0 ? String(d.gear) : '';
+                return g && this._byHand(d) ? g : (d.stage || g ? (this._program(d) === 'S' ? 'S' : 'D') : '-');
+            }
+            case 'gearFaint': {
+                const d = this.car.data();
+                return (!d.stage || d.stage === 'D') && isNum(d.gear) && d.gear > 0 && !this._byHand(d) ? String(d.gear) : '';
             }
             case 'gearSport': {      // P / R / N; the gear number in Sport (and in manual, M), D otherwise
                 const d = this.car.data();

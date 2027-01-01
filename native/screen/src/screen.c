@@ -13,12 +13,13 @@
  *   the service   uid 3918, no groups: the socket, the picture, the card
  *
  * The socket (/run/animotion-screen/screen.sock, group tm_oap_app: the head unit's apps), one client at a time, the newest:
- *   ->  show <fps 1-4> <w>x<h> <w>x<h> <0|1>                   the turn's picture (0x0: none), the arrival's, 1: with the arrow and the
- *                                                              distance before the arrival
+ *   ->  show <fps 1-4> <w>x<h> <w>x<h> <0|1> [<w>x<h>]         the turn's picture (0x0: none), the arrival's, 1: with the arrow and the
+ *                                                              distance before the arrival; a note's of Waze's (since 0.4.0)
  *   ->  stop
  *   <-  hello <version>
  *   <-  log <words>                                            what happened, for the app's log
  *   <-  turn <w> <h>\n<w * h * 4 bytes>, trip <w> <h>\n<...>     RGBA, straight alpha: the first time and whenever it changed
+ *   <-  note <w> <h>\n<...>, note 0 0                          the same for a note (a speed camera ahead); 0 0: gone
  *   <-  seen <0|1>                                             after each picture of the screen: the card and the box are there
  *   <-  no <words>                                             refused
  * 0.1.0 had "watch" and grey levels instead. The program runs only between show and stop (or the client's end).
@@ -47,7 +48,7 @@
 #include <unistd.h>
 #include "card.h"
 
-#define VERSION "0.3.0"
+#define VERSION "0.4.0"
 #define W 1920
 #define H 720
 #define FRAME ((size_t)W * H * 4)
@@ -149,7 +150,7 @@ static void starter(int in, int out, int errs) {
 /* ---------------- the service ---------------- */
 static int cfd = -1, pic = -1, to_starter, from_starter, err_fd;
 static uint8_t *frame; static size_t got;
-static struct { int w, h, sent; uint8_t *now, *last; } box[2]; static int asked, head, fps;      /* the turn's, the arrival's */
+static struct { int w, h, sent; uint8_t *now, *last; } box[3]; static int asked, head, fps;      /* the turn's, the arrival's, a note's */
 static char told[12][24]; static int tolds;
 static int helped, waiting;                /* its --help asked for; the answer not here yet */
 static int way, good = -1;                 /* the account tried (0, 1), the one that gave a picture */
@@ -187,6 +188,26 @@ static void frame_done(void) {
             if (send_all(h, (size_t)m) < 0 || send_all(box[i].now, px * 4) < 0) { client_end(); return; }
         }
     }
+    if (box[2].w) {
+        rect r; int up = both && find_note(frame, &r); size_t px = (size_t)box[2].w * box[2].h; char h[40];
+        if (!up && box[2].sent) { box[2].sent = 0; if (send_all("note 0 0\n", 9) < 0) { client_end(); return; } }
+        if (up) {
+            draw_note(box[2].now, box[2].w, box[2].h, frame, &r);
+            if (!box[2].sent || differs(box[2].now, box[2].last, px)) {
+                static int notes; if (!box[2].sent && notes++ < 12) say("log a note of Waze's: %dx%d at %d,%d, %s", r.w, r.h, r.x, r.y, page_now == FULL ? "full" : "split");
+                memcpy(box[2].last, box[2].now, px * 4); box[2].sent = 1;
+                int m = snprintf(h, sizeof h, "note %d %d\n", box[2].w, box[2].h);
+                if (send_all(h, (size_t)m) < 0 || send_all(box[2].now, px * 4) < 0) { client_end(); return; }
+            }
+        }
+    }
+    /* what lies over the arrival box now and then (full page): where things stand, 20 px a cell, nothing that can be read */
+    static int covered; static int64_t covered_at;
+    if (both && page_now == FULL && (!strncmp(b, "no ", 3) || strstr(b, " lines ")) && covered < 4 && now_ms() - covered_at > 15000) {
+        char g[640]; int k = 0; covered++; covered_at = now_ms();
+        for (int y = 320; y + 20 <= 720; y += 20) { for (int x = 1212; x + 20 <= 1792; x += 20) { unsigned v = 0; for (int j = 0; j < 20; j += 4) for (int i = 0; i < 20; i += 4) v += frame[((size_t)(y + j) * W + x + i) * 4 + 1]; g[k++] = "0123456789abcdef"[v / 25 / 16]; } g[k++] = '/'; }
+        g[k] = 0; say("log over the arrival box: %s", g);
+    }
     /* each kind of answer once: how the card lies in this car, or what was there instead */
     char kind[24]; snprintf(kind, sizeof kind, "%d%d%.20s", both, 0, both ? a[0] == 's' ? "split" : "" : strcmp(b, "not looked for") ? b : a);
     for (char *q = kind; *q; q++) if (*q >= '0' && *q <= '9' && q > kind + 1) *q = '#';
@@ -196,10 +217,10 @@ static void frame_done(void) {
 }
 static void command(char *l) {
     if (!strncmp(l, "stop", 4)) { asked = 0; grab_stop(); retry_at = 0; return; }
-    int f, tw, th, rw, rh, hd;
-    if (sscanf(l, "show %d %dx%d %dx%d %d", &f, &tw, &th, &rw, &rh, &hd) != 6) { say("no such command"); return; }
-    if (f < 1 || f > 4 || tw < 0 || th < 0 || tw > MOST_W || th > MOST_H || (tw && (tw < 100 || th < 80)) || rw < 200 || rw > MOST_W || rh < 20 || rh > MOST_H) { say("no: 1 to 4 pictures a second, 100x80 to %dx%d and 200x20 to %dx%d", MOST_W, MOST_H, MOST_W, MOST_H); return; }
-    box[0].w = tw; box[0].h = tw ? th : 0; box[1].w = rw; box[1].h = rh; head = hd; box[0].sent = box[1].sent = 0; asked = 1;
+    int f, tw, th, rw, rh, hd, nw = 0, nh = 0;
+    if (sscanf(l, "show %d %dx%d %dx%d %d %dx%d", &f, &tw, &th, &rw, &rh, &hd, &nw, &nh) < 6) { say("no such command"); return; }
+    if (f < 1 || f > 4 || tw < 0 || th < 0 || tw > MOST_W || th > MOST_H || (tw && (tw < 100 || th < 80)) || rw < 200 || rw > MOST_W || rh < 20 || rh > MOST_H || nw < 0 || nh < 0 || nw > MOST_W || nh > MOST_H || (nw && (nw < 150 || nh < 30))) { say("no: 1 to 4 pictures a second, 100x80 to %dx%d and 200x20 to %dx%d", MOST_W, MOST_H, MOST_W, MOST_H); return; }
+    box[0].w = tw; box[0].h = tw ? th : 0; box[1].w = rw; box[1].h = rh; head = hd; box[2].w = nw; box[2].h = nw ? nh : 0; box[0].sent = box[1].sent = box[2].sent = 0; asked = 1;
     if (!helped) { helped = 1; grab_stop(); fps = f; waiting = 1; order('h'); return; }
     if (waiting) { fps = f; return; }
     if (!running || f != fps) { fps = f; if (good < 0) way = 0; grab_start(); }
@@ -234,7 +255,7 @@ int main(int argc, char **argv) {
     close(a[0]); close(b[1]); close(e[1]); to_starter = a[1]; from_starter = b[0]; err_fd = e[0];
     fcntl(to_starter, F_SETFD, FD_CLOEXEC);
     struct stat ws; char about[120]; if (stat(o_wayland, &ws)) snprintf(about, sizeof about, "%s: %s", o_wayland, strerror(errno)); else snprintf(about, sizeof about, "%s %o %u:%u", o_wayland, ws.st_mode & 07777, ws.st_uid, ws.st_gid);
-    frame = malloc(FRAME); for (int i = 0; i < 2; i++) { box[i].now = malloc(MOST_W * MOST_H * 4); box[i].last = malloc(MOST_W * MOST_H * 4); if (!box[i].now || !box[i].last) return 1; }
+    frame = malloc(FRAME); for (int i = 0; i < 3; i++) { box[i].now = malloc(MOST_W * MOST_H * 4); box[i].last = malloc(MOST_W * MOST_H * 4); if (!box[i].now || !box[i].last) return 1; }
     if (!frame) return 1;
     if (geteuid() == 0 && become(OWN_ID, OWN_ID, NULL, 0) < 0) { perror("our own account"); return 1; }
     prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);

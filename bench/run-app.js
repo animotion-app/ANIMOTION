@@ -139,6 +139,7 @@ function press(key, value) {
     comp.emit('action', { row });
 }
 
+let paddleN = null;
 // manual signals as raw SOME/IP values (a copy of kit/runtime/car.js SCALE; FES boost from hud.js)
 const SCALE = { rpm: [0.25, 0], speed: [0.015625, 0], accel: [0.002, -65], temp: [1, -48], torque: [0.5, -1023.5], boost: [0.01, 0] };
 const raw = (k, v) => Math.round((v - SCALE[k][1]) / SCALE[k][0]);
@@ -194,7 +195,9 @@ setInterval(() => {
     if (manual.typeEngine !== undefined) hu.feed('de.bmw.infotainment.vehicle.Vehicle2', 'statusVehiclePartType', { typeBody: 33, quantityCylinder: 6, quantityGear: 8, typeEngine: manual.typeEngine });
     // an M car's M Setup engine mode (issue #8), only when the POST carries `mEngine` (1 / 'KOMFORT', 2 / 'SPORT', 3 / 'SPORT_PLUS')
     if (manual.mEngine !== undefined && manual.mEngine !== null) hu.feed('de.bmw.infotainment.misc.MDrive', 'controlDisplayMSystems', { controlDisplayEngineMode: manual.mEngine });
-    hu.feed('de.bmw.infotainment.misc.MDrive', 'dataDisplayGearbox', { displayProgramGearbox: manual.program === 'S' ? 'S_MINUS_PROGRAMM' : manual.program === 'M' ? 'M_MINUS_PROGRAMM' : 'D_PROGRAMM' });
+    hu.feed('de.bmw.infotainment.misc.MDrive', 'dataDisplayGearbox', { displayProgramGearbox: manual.programRaw !== undefined && manual.programRaw !== null ? manual.programRaw : manual.program === 'S' ? 'S_MINUS_PROGRAMM' : manual.program === 'M' ? 'M_MINUS_PROGRAMM' : 'DUNKELSCHALTUNG', displayDriveLogicGearbox: 1 });
+    // a pull of a shift paddle, once for each POST with a new `paddle` ("TIP__PLUS__BETAETIGT_UND_ENTPRELLT", "LANGZUG_PLUS") and `paddleN`
+    if (manual.paddle && manual.paddleN !== paddleN) { paddleN = manual.paddleN; hu.feed('de.bmw.infotainment.drivingexcitement.FES', 'operationPaddleSwitch', { operationPaddleSwitch: manual.paddle }); }
     // now playing (HmiMediaState, as the head unit sends it), only when the POST carries `mediaTitle`;
     // mediaElapsed / mediaTotal in seconds, sent as ms
     if (typeof manual.mediaTitle === 'string') {

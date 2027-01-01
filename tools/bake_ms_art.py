@@ -447,6 +447,7 @@ def main():
     D = '0123456789'
     mh.bake_font('ms_speed', 'Orbitron[wght].ttf', 96, D + '-', 1.10, 'Bold', {'0': 'O'}, 1)
     mh.bake_font('ms_gear', 'Orbitron[wght].ttf', 96, 'PRNDSM-' + D, 1.10, 'Bold', {'0': 'O'}, 1)
+    mh.bake_font('ms_gnum', 'Orbitron[wght].ttf', 43, D, 1.10, 'Bold', {'0': 'O'}, 1)        # the gear, faint, before the D
     mh.bake_font('ms_unit', 'BarlowSemiCondensed-Medium.ttf', 28, ''.join(chr(i) for i in range(32, 127)))
 
 
