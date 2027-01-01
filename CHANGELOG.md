@@ -4,6 +4,12 @@ Newest first.
 
 ## Jan 1 2027
 
+- **Waze helper 0.3.0: Waze's turn and arrival from CarPlay's split view too (testing; ANIMOTION stays 1.9.186).** The owner, Jan 1: "i wish i didnt need the center screen open"; his photo of 16:42 has the split view with the turn, the arrival and a call.
+  - card.h: a second page, the turn in the grey tile top left, the arrival in one line along the map's foot. Of the tile under it (the music, a call) nothing leaves the helper.
+  - His log of 1.9.186 (16:43 to 16:50): the stalls of 1.9.185 are gone (three of 0.3 to 0.4 s in 6 min, 20 in 35 s before). The card went each time something lay over the arrival box (16:48:04, 16:48:13, 16:49:19): now the turn stays for up to a minute after both were last seen in the same place, the arrival as it was.
+  - Black letters on a white road sign stay black; colours taken off the tile's grey.
+  - The head unit's screen program (winston-grabber 1.0.4) takes a whole screen alone: CarPlay behind one of BMW's own pages can't be read with it.
+  - Bench: both photos, 24 drawn cards, 11 other screens; on Track and ID8 from the split view to Spotify, Waze's own page, a covered arrival box and back; the second account, refused sizes, a hard kill. No file of the app changed.
 - **ANIMOTION 1.9.186 and Waze helper 0.2.0: Waze's card no longer holds the clusters up, its whole card shows, road signs in colour (testing).** His photo and log of Jan 1, 16:17 (1.9.185, helper 0.1.0): Waze's turn, lanes and arrival on Track, on the M25.
   - The car lets the helper in as its second account (hmi_5000); as its own: "didn't get DRM device name from Wayland compositor".
   - Checking and scaling the card in the app took 224 and 161 ms a picture, twice a second: held up 20 times in 35 s, 0.3 to 0.9 s each. All of it is now in the helper (card.h, under 5 ms on the bench), which sends finished pictures, and only when they change; about 1 ms each for the app.

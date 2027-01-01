@@ -47,7 +47,7 @@
 #include <unistd.h>
 #include "card.h"
 
-#define VERSION "0.2.0"
+#define VERSION "0.3.0"
 #define W 1920
 #define H 720
 #define FRAME ((size_t)W * H * 4)
@@ -161,7 +161,7 @@ static int send_all(const void *b, size_t n) {
     while (n && cfd >= 0) { ssize_t r = send(cfd, p, n, MSG_NOSIGNAL); if (r <= 0) { if (r < 0 && errno == EINTR) continue; return -1; } p += r; n -= (size_t)r; }
     return cfd < 0 ? -1 : 0;
 }
-static void say(const char *f, ...) { char b[400]; va_list a; va_start(a, f); int n = vsnprintf(b, sizeof b - 1, f, a); va_end(a); if (n < 0) return; if (n > (int)sizeof b - 2) n = sizeof b - 2; b[n++] = '\n'; if (cfd >= 0) send_all(b, (size_t)n); }
+static void say(const char *f, ...) { char b[700]; va_list a; va_start(a, f); int n = vsnprintf(b, sizeof b - 1, f, a); va_end(a); if (n < 0) return; if (n > (int)sizeof b - 2) n = sizeof b - 2; b[n++] = '\n'; if (cfd >= 0) send_all(b, (size_t)n); }
 static void order(char c) { if (write(to_starter, &c, 1) < 0) quit_all = 1; }
 static void grab_stop(void) { if (running) order('k'); running = 0; if (pic >= 0) close(pic); pic = -1; got = 0; }
 static void grab_start(void) { grab_stop(); words[0] = 0; frames = 0; last_at = now_ms(); running = 1; started = 0; order((char)((way ? 'i' : 'a') + fps - 1)); }
@@ -175,7 +175,7 @@ static void client_end(void) { if (cfd >= 0) close(cfd); cfd = -1; asked = 0; to
 
 static void frame_done(void) {
     if (!frames++) { good = way; say("log the centre screen comes, as %s", way ? "hmi_5000" : "our own account"); }
-    char a[200], b[200]; int t = find_turn(frame, a, sizeof a), r = find_trip(frame, b, sizeof b), both = t && r;
+    char a[300], b[300]; int both = look(frame, now_ms(), a, b, sizeof a);
     if (both) {
         if (box[0].w) draw_turn(box[0].now, box[0].w, box[0].h);
         draw_trip(box[1].now, box[1].w, box[1].h, head);
@@ -188,7 +188,7 @@ static void frame_done(void) {
         }
     }
     /* each kind of answer once: how the card lies in this car, or what was there instead */
-    char kind[24]; snprintf(kind, sizeof kind, "%d%d%.20s", t, r, t ? r ? "" : b : a);
+    char kind[24]; snprintf(kind, sizeof kind, "%d%d%.20s", both, 0, both ? a[0] == 's' ? "split" : "" : strcmp(b, "not looked for") ? b : a);
     for (char *q = kind; *q; q++) if (*q >= '0' && *q <= '9' && q > kind + 1) *q = '#';
     int known = 0; for (int i = 0; i < tolds; i++) known |= !strcmp(told[i], kind);
     if (!known && tolds < 12) { strcpy(told[tolds++], kind); say("log %s; turn: %s; arrival: %s", both ? "the card is there" : "no card", a, b); }
