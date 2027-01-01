@@ -297,7 +297,7 @@ const fs = require('fs');
 const path = require('path');
 const sensors = require('./sensors');
 const { CoverArt } = require('./cover_art');
-const { ScreenProbe } = require('./screen_probe');
+const { WazeCard } = require('./waze_card');
 require('./own_kit');                    // (what this app adds to the files it shares with the Arcade)
 const { ClusterRender, DEFAULT_PATH } = require('./cluster_render_client.js');
 const Layouts = require('./layouts');
@@ -2068,7 +2068,7 @@ class HudApp {
                 this.routeCards = new (require('./route_cards').RouteCards)({
                     id: this.ctx.spec.id, socketPath: this.socketPath, log: this.log,
                     where: () => this._routeWhere(),
-                    data: () => { const s = this._navSource(), v = s.view('route'); return { turn: v && v.show, trip: s.arrival() }; },
+                    data: () => { const s = this._navSource(), v = s.view('route'); return { turn: v && v.show, trip: s.arrival(), waze: this.wazeCard ? this.wazeCard.get() : null }; },
                 });
             });
         }
@@ -2661,7 +2661,7 @@ class HudApp {
         if (this.wzHud) this._guard('waze HUD stop', () => this.wzHud.stop());
         if (this.directions) this._guard('directions stop', () => this.directions.stop());
         if (this.coverArt) this.coverArt.stop();
-        if (this.screenProbe) this.screenProbe.stop();
+        if (this.wazeCard) this.wazeCard.stop();
         if (this.routeCards) this._guard('route cards stop', () => this.routeCards.stop());
         this._guard('screen stop', () => this.screen.stop());
         this.clients.forEach((c) => c.close());
@@ -7515,14 +7515,15 @@ class HudApp {
     /**
      * Waze gives the car no turns and no arrival over CarPlay (the owner, Dec 30 2026: "how can we make waze work i dont use apple
      * maps"). The iPhone's full cluster page (Maps on cluster's "woc/phone") was asked for in 1.9.181 to 1.9.183: his phone took it
-     * (carplay.active: area 2, result 0) and Waze drew the map alone there. Its card is only on the centre screen: while Waze guides,
-     * screen_probe.js tells the log whether the app may take that picture, and where the card stands.
+     * (carplay.active: area 2, result 0) and Waze drew the map alone there. Its card is only on the centre screen, which apps may
+     * not see (his log of Jan 1 2027: /run/wayland is kept from them): the Store's tool animotion-screen reads that card and the
+     * arrival box alone, while the phone's app guides and gives the car nothing (waze_card.js).
      */
     _phoneCardTick() {
-        const n = this.activeName, s = n === 'ms' || n === 'trk' ? this._navSource() : null;
-        const g = s ? s.gives() === false : false;
-        if (g && !this.screenProbe) this.screenProbe = new ScreenProbe({ log: this.log });
-        if (this.screenProbe) this.screenProbe.guiding(g);
+        const n = this.activeName, s = n === 'ms' || n === 'trk' ? this._navSource() : null, g = !!s && s.gives() === false && this._navMode() !== 'off', t = Date.now();
+        if (g) { this.cardAt = t; if (!this.wazeCard) this.wazeCard = new WazeCard({ log: this.log }); }
+        // (a few seconds on: a change of cluster, a new route)
+        if (this.wazeCard) this.wazeCard.want(!!(g || (this.cardAt && t - this.cardAt < 6000 && (!s || s.gives() !== true))));
     }
     /** Where the route's cards go now, null: nowhere (not on a cluster that has them, a change of clusters, BMW's own list or none of ours up). */
     _routeWhere() {

@@ -7,7 +7,8 @@
  *
  * Both from what the car itself is told (nav.js: BMW's guidance service). Over CarPlay that is up to the app on the phone: in the
  * owner's log of that day, 11:19 to 11:22, the car was given nothing for one route (Waze, its map on the cluster) and turns, lanes,
- * arrival, minutes and miles for another (projectedGuidanceMetadataAvailable true). With nothing given, nothing shows.
+ * arrival, minutes and miles for another (projectedGuidanceMetadataAvailable true). With nothing given, Waze's own
+ * card off the centre screen stands in the same places (waze_card.js: data().waze), else nothing shows.
  *
  * One connection of its own (as oem_menu.js), opened with the first turn and closed when the route is over; each card is a layer
  * only while it shows, so with no route none of the renderer's picture memory is taken. Plain Node 8.
@@ -15,6 +16,7 @@
 const { ClusterRender } = require('./cluster_render_client');
 const textRaster = require('./hud_text');
 const Pic = require('./hud_nav');
+const WazePic = require('./waze_card');
 const { Canvas } = require('./kit/canvas');
 
 const TICK_MS = 200, IDLE_MS = 20000;
@@ -23,6 +25,8 @@ const BLUE = [0, 92, 175, 255], GREEN = [0, 104, 71, 255], YELLOW = [255, 214, 7
 // where they go: Track's turn right of the rev band's numbers, over the gauges (y 430 on); the arrival under each map's lower edge,
 // clear of BMW's speed limit sign and its SET (x 438 on) and of BMW's message (y 602 on)
 const TURN = { trk: { x: 1586, y: 176, w: 300, h: 214 } };
+// (Waze's own picture of them, waze_card.js: on ID8 the turn stands in that line too)
+const PIC_TRIP = { trk: { x: 150, y: 585, w: 282, h: 36 }, ms: { x: 652, y: 564, w: 498, h: 36 } };
 const TRIP = { trk: { x: 150, y: 585, w: 282, h: 36 }, ms: { x: 760, y: 564, w: 400, h: 36 } };
 
 const FONT = 'trk_unit';          // (Track's own small letters: all of ASCII, a comma too)
@@ -162,7 +166,8 @@ class RouteCards {
     _none(k) { const l = this.L[k]; if (l.ref && this.c) this.c.drop(l.ref); l.ref = 0; l.key = ''; l.at = ''; }
     tick() {
         const w = this.o.where(), d = w ? this.o.data() : null;
-        const turnAt = w && w.turns && d && d.turn ? TURN[w.name] : null, tripAt = w && w.map && d && d.trip ? TRIP[w.name] : null;
+        const z = d && !d.turn && !d.trip ? d.waze : null;
+        const turnAt = w && w.turns && d && (d.turn || z) ? TURN[w.name] : null, tripAt = w && w.map && d && (d.trip || z) ? (z ? PIC_TRIP : TRIP)[w.name] : null;
         if (!turnAt && !tripAt) {
             this.drop();
             if (this.c && Date.now() - this.quiet > IDLE_MS) this._off();
@@ -175,6 +180,13 @@ class RouteCards {
             this.c.connect();
         }
         if (!this.c.ready || (this.wait && Date.now() < this.wait)) return;
+        if (z) {
+            // (its own numbers for each card: the distance changes often, the arrival doesn't)
+            this._card('turn', turnAt, 'waze' + z.turnN, () => WazePic.paintTurnPic(turnAt.w, turnAt.h, z.turn));
+            this._card('trip', tripAt, 'waze' + z.tripN + (w.turns ? '' : ',' + z.turnN), () => WazePic.paintTripPic(tripAt.w, tripAt.h, z.trip, w.turns ? null : z.turn.head));
+            if (this.said !== 'waze ' + w.name) { this.said = 'waze ' + w.name; this.log.info('route cards: Waze\'s own card on ' + w.name + (turnAt ? '' : ', the arrival line alone')); }
+            return;
+        }
         this._card('turn', turnAt, turnAt ? turnKey(d.turn) : '', () => paintTurn(turnAt.w, turnAt.h, d.turn));
         this._card('trip', tripAt, tripAt ? tripKey(d.trip, w.h24) : '', () => paintTrip(tripAt.w, tripAt.h, d.trip, w.h24));
         const s = (turnAt ? 'the next turn' : '') + (turnAt && tripAt ? ' and ' : '') + (tripAt ? 'the arrival' : '');

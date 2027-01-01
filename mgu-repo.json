@@ -56,6 +56,16 @@
       "mguHmi": [
         "ID7"
       ]
+    },
+    {
+      "id": "animotion-screen",
+      "kind": "tool",
+      "path": "native/screen",
+      "optional": true,
+      "uninstallable": true,
+      "mguHmi": [
+        "ID7"
+      ]
     }
   ]
 }

@@ -2,6 +2,16 @@
 
 Newest first.
 
+## Jan 1 2027
+
+- **ANIMOTION 1.9.185 and the new Store tool ANIMOTION Waze helper 0.1.0 (animotion-screen): Waze's own turn and arrival on ID8 and ID8 Track (testing).** The owner, Dec 30: "how can we make waze work i dont use apple maps"; his yes to a helper, Jan 1.
+  - His log of 1.9.184: an app may not see the centre screen (/run/wayland 770 root:911, EACCES; winston-grabber "unable to connect to display", three times). His photo of Jan 1 has the turn card and the arrival box on a right-hand drive car.
+  - native/screen (animotion-screen, C, static): while ANIMOTION asks, runs the head unit's own screen program twice a second and hands over grey levels of those two parts alone; anything else is refused. uid 3918, no network, nothing saved, no BMW file changed.
+  - waze_card.js: finds the card (flat, dark or light, its edge, an arrow first) and the two lines of the arrival box, both or nothing, and keeps them as pictures: nothing is read as words, so roundabouts and any unit come as Waze draws them. route_cards.js: on Track the turn above the oil and fuel, the arrival under the map; on ID8 all on one line under the map. Another app on the centre screen: nothing shows, about a second later.
+  - Directions the car is given (Apple Maps) show as before and come first. Without the helper nothing changes. screen_probe.js is gone.
+  - Right-hand drive only so far: a left-hand drive car's card stands elsewhere.
+  - Bench: his photo; 11 drawn screens (day, night, roundabout, lanes, long road, no line, moved by up to 8 px) and 9 that are not the card (Spotify, lists, a dialog, the home screen, black, white) taken rightly; the helper refused, hung, killed, falling back to the second account; the change suite, M and diesel, on six profiles.
+
 ## Dec 30 2026
 
 - **ANIMOTION 1.9.184: may the app see Waze's turn card on the centre screen: a check, to the log (testing).** The owner, Dec 30: "music works directions no".

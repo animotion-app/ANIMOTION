@@ -1,0 +1,13 @@
+[Unit]
+Description=ANIMOTION screen helper (Waze's turn card and arrival box from the centre screen, for ANIMOTION's clusters)
+
+[Service]
+# root to make its socket (/run/animotion-screen, group tm_oap_app: the apps); then the service runs as uid 3918 with no groups. A
+# small starter stays root only to run the head unit's own screen program as an account that may see the screen (src/screen.c).
+# No network. Nothing runs until ANIMOTION asks.
+ExecStart=/var/opt/animotion-screen/current/animotion-screen
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
