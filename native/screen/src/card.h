@@ -89,6 +89,27 @@ static void sign_letters(part *p, int x0, int x1) {
     }
 }
 
+/* The split view's lanes stand on a strip under the turn, its ground lighter (the owner's photo of Jan 1 2027, 18:26; darker on a light
+ * tile): their ink too. 0: no strip (the gap before the next tile is black, or too low for one). */
+static int lane_strip(part *p, int left, int right, int foot, int bg) {
+    const int w = p->w, x0 = left + 20, y0 = foot + 6; uint8_t mid[120]; int n = 0;
+    if (y0 + 40 > p->h) return 0;
+    const int m0 = share(p, x0, y0, right, y0 + 3, 0.5);
+    if (p->light ? m0 > bg - 5 || m0 < 90 : m0 < bg + 6 || m0 > 190) return 0;
+    for (; n < 120 && y0 + n < p->h; n++) {
+        const int m = share(p, x0, y0 + n, right, y0 + n + 1, 0.5); int flat = 0;
+        for (int x = x0; x < right; x++) flat += near_(p->g[(y0 + n) * w + x], m);
+        if (abs(m - m0) > 12 || flat * 2 < right - x0) break;
+        mid[n] = (uint8_t)m;
+    }
+    if (n < 40 || n > 115) return 0;
+    for (int j = 0; j < n - 5; j++) for (int x = x0; x < right; x++) {
+        const int g = p->g[(y0 + j) * w + x], d = p->light ? mid[j] - g : g - mid[j], far = p->light ? mid[j] : 255 - mid[j];
+        if (d > 14) p->a[(y0 + j) * w + x] = (uint8_t)clamp8(255.0 * (d - 10) / (far * 0.94 - 10));
+    }
+    return 1;
+}
+
 /* The turn card of a page: 1 found (its lines in P_turn.band, the arrow and the distance first), 0 not, why says. */
 static int find_turn(const uint8_t *screen, int page, char *why, size_t wn) {
     part *p = &P_turn; const place_of *c = &CARD[page]; grey(p, screen, c->x, c->y, c->w, c->h);
@@ -123,12 +144,13 @@ static int find_turn(const uint8_t *screen, int page, char *why, size_t wn) {
         if (line[y] || line[y - 1] || line[y + 1]) continue;
         for (int x = left + 20; x < right; x++) { int d = p->light ? bg - p->g[y * w + x] : p->g[y * w + x] - bg; if (d > 16) p->a[y * w + x] = (uint8_t)clamp8(255.0 * (d - 10) / (strong * 0.94 - 10)); }
     }
+    const int lanes = page == SPLIT ? lane_strip(p, left, right, foot, bg) : 0;
     bands(p, left + 20, right, 6);
     const rect *b = p->band;
     if (!p->n || b->h < 24 || b->h > 120 || b->x - left < INK0 || b->x - left > INK1) { snprintf(why, wn, "no arrow where it stands, %d,%d %dx%d", p->n ? b->x - left : 0, p->n ? b->y : 0, p->n ? b->w : 0, p->n ? b->h : 0); return 0; }
     if (p->light) sign_letters(p, left + 20, right);
     p->left = left; p->top = top;
-    snprintf(why, wn, "%s %d,%d to %d, ground %d, ink %d, %d lines", page == FULL ? "full" : "split", left, top, foot, bg, strong, p->n);
+    snprintf(why, wn, "%s %d,%d to %d, ground %d, ink %d, %d lines%s", page == FULL ? "full" : "split", left, top, foot, bg, strong, p->n, lanes ? ", the lanes on a strip of their own" : "");
     return 1;
 }
 /* A page's arrival: P_trip.band has the time, then the rest. Its glass shows the map behind it, blurred. */
@@ -280,7 +302,7 @@ static int find_note(const uint8_t *s, rect *r) {
 /* The bubble as it is, smaller, its round ends cut anew, a thin edge round it. */
 static void draw_note(uint8_t *out, int W, int H, const uint8_t *s, const rect *r) {
     memset(out, 0, (size_t)W * H * 4);
-    const double k = fmin(1, fmin((double)W / r->w, (double)H / r->h)); const int w = (int)(r->w * k), h = (int)(r->h * k), x0 = (W - w) / 2, y0 = (H - h) / 2;
+    const double k = fmin(1, fmin((double)W / r->w, (H > 56 ? 56.0 : H) / r->h)); const int w = (int)(r->w * k), h = (int)(r->h * k), x0 = (W - w) / 2, y0 = (H - h) / 2;
     for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
         double c[3] = { 0, 0, 0 }, n = 0;
         for (double v = j / k; v < (j + 1) / k - 1e-6; v = floor(v) + 1) for (double u = i / k; u < (i + 1) / k - 1e-6; u = floor(u) + 1) {
@@ -293,6 +315,167 @@ static void draw_note(uint8_t *out, int W, int H, const uint8_t *s, const rect *
         for (int z = 0; z < 3; z++) o[z] = (uint8_t)clamp8(edge ? E[z] : d < 5 ? 0 : n > 0 ? c[z] / n : 0);
         o[3] = (uint8_t)clamp8(255 * a);
     }
+}
+/*
+ * CarPlay's own pop-up (its banner low on the screen) while another app is there: Waze sends its turns and warnings as these then, each
+ * with Waze's icon, a picture, two lines (the owner's screenshot of Jan 1 2027, 18:15: "Speed camera, In 0.3 mi" over Spotify). Other
+ * apps' (a message, a call) look the same but for the icon: nothing is taken unless the icon is Waze's.
+ * FACE: that icon's face as 16 x 16 cells of 3 px, its left top 12 px into the icon; -1: outside its white edge, where the icon's
+ * ground shows (black here; each of the iPhone's icon styles has its own).
+ */
+enum { CELL = 3, FACES = 16, ICON_X0 = 340, ICON_X1 = 640, ICON_Y = 598, ICON_DY = 14, ICON_W = 71 };
+static const int16_t FACE[FACES * FACES] = {
+    -1, -1, -1, -1, -1, -1, -1, 150, 183, 172, 133, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, 185, 109, 70, 86, 79, 75, 157, 157, -1, -1, -1,
+    -1, -1, -1, -1, 157, 79, 205, 253, 254, 254, 242, 153, 75, 184, -1, -1,
+    -1, -1, -1, 170, 95, 250, 254, 254, 255, 255, 255, 254, 208, 72, 160, -1,
+    -1, -1, 162, 68, 246, 255, 254, 254, 254, 255, 254, 254, 254, 166, 142, -1,
+    -1, -1, 168, 147, 254, 254, 212, 81, 247, 254, 241, 77, 219, 248, 70, 142,
+    -1, -1, 119, 204, 254, 254, 220, 110, 249, 255, 246, 106, 227, 254, 94, 173,
+    -1, -1, 101, 220, 255, 255, 254, 253, 255, 255, 255, 253, 254, 254, 108, 167,
+    -1, 121, 94, 225, 254, 255, 239, 92, 251, 254, 249, 90, 244, 254, 85, 168,
+    148, 119, 90, 254, 255, 255, 254, 163, 73, 125, 71, 168, 254, 238, 78, 122,
+    136, 69, 231, 255, 254, 254, 255, 254, 240, 210, 241, 254, 254, 123, 166, -1,
+    -1, 180, 73, 239, 233, 163, 220, 254, 255, 255, 254, 254, 153, 107, -1, -1,
+    -1, -1, 180, 69, 32, 0, 13, 220, 254, 242, 192, 84, 112, 141, -1, -1,
+    -1, -1, -1, 180, 0, 0, 0, 54, 70, 13, 1, 1, 167, -1, -1, -1,
+    -1, -1, -1, 140, 68, 0, 38, 184, 181, 60, 0, 42, 160, -1, -1, -1,
+    -1, -1, -1, -1, 143, 182, 163, -1, -1, 149, 182, 162, -1, -1, -1, -1
+};
+static const double FACE_SURE = 0.86;
+typedef struct { int x, y; double score; rect glyph; int mono, light, ground; } banner;
+static part P_note;
+static uint32_t face_sum[(ICON_X1 - ICON_X0 + 80) * (2 * ICON_DY + 80)];
+
+/* Waze's icon where a banner has it: its place and how well it fits (-1 to 1). */
+static double find_face(const uint8_t *s, int *bx, int *by) {
+    const int W = ICON_X1 - ICON_X0 + 72, H = 2 * ICON_DY + 72, S = W + 1, oy = ICON_Y - ICON_DY; double best = -1, n = 0, mt = 0, vt = 0;
+    memset(face_sum, 0, sizeof(uint32_t) * (size_t)S);
+    for (int y = 0; y < H; y++) { const uint8_t *p = s + ((size_t)(oy + y) * SW + ICON_X0) * 4; uint32_t r = 0; face_sum[(y + 1) * S] = 0; for (int x = 0; x < W; x++, p += 4) { r += (uint32_t)((29 * p[0] + 150 * p[1] + 77 * p[2]) >> 8); face_sum[(y + 1) * S + x + 1] = face_sum[y * S + x + 1] + r; } }
+    for (int i = 0; i < FACES * FACES; i++) if (FACE[i] >= 0) { n++; mt += FACE[i]; vt += (double)FACE[i] * FACE[i]; }
+    mt /= n; vt -= n * mt * mt;
+    for (int pass = 0; pass < 2; pass++) {       /* every second place, then all around the best */
+        const int x0 = pass ? *bx - ICON_X0 - 1 : 0, x1 = pass ? x0 + 2 : ICON_X1 - ICON_X0, y0 = pass ? *by - oy - 1 : 0, y1 = pass ? y0 + 2 : 2 * ICON_DY;
+        for (int y = y0; y <= y1; y += pass ? 1 : 2) for (int x = x0; x <= x1; x += pass ? 1 : 2) {
+            if (x < 0 || y < 0 || x > ICON_X1 - ICON_X0 || y > 2 * ICON_DY) continue;
+            double a = 0, aa = 0, at = 0;
+            for (int j = 0, i = 0; j < FACES; j++) {
+                const uint32_t *u = face_sum + (y + 12 + j * CELL) * S + x + 12, *d = u + CELL * S;
+                for (int k = 0; k < FACES; k++, i++, u += CELL, d += CELL) { if (FACE[i] < 0) continue; double v = (d[CELL] - d[0] - u[CELL] + u[0]) / (double)(CELL * CELL); a += v; aa += v * v; at += v * FACE[i]; }
+            }
+            double va = aa - a * a / n, r = va < n * 400 ? -1 : (at - a * mt) / sqrt(va * vt);
+            if (r > best) { best = r; *bx = ICON_X0 + x; *by = oy + y; }
+        }
+        if (best < 0.3) break;
+    }
+    return best;
+}
+/* How far a pixel of the banner is from its glass. */
+static int off_glass(const uint8_t *q, int ground) { int v = (29 * q[0] + 150 * q[1] + 77 * q[2]) >> 8, mx = q[0] > q[1] ? q[0] : q[1], mn = q[0] < q[1] ? q[0] : q[1]; if (q[2] > mx) mx = q[2]; if (q[2] < mn) mn = q[2]; v = abs(v - ground); return v > mx - mn ? v : mx - mn; }
+/* Waze's banner: 1, its picture's place in b, its lines in P_note. b->score says how sure the icon was. */
+static int find_banner(const uint8_t *s, banner *b) {
+    b->score = find_face(s, &b->x, &b->y);
+    if (b->score < FACE_SURE) return 0;
+    part *p = &P_note; const int w = 795, h = 92;
+    /* the picture stands 20 px after the icon, the words 32 px after that; without a picture the words start there */
+    grey(p, s, b->x + 82, b->y - 10, w, h); p->light = 0;
+    b->ground = share(p, 0, 0, w, h, 0.5); b->light = b->ground > 140;
+    int first = -1, last = -1, words = -1;
+    for (int x = 0; x < 150 && words < 0; x++) {
+        int n = 0; for (int y = 6; y < h - 6; y++) n += off_glass(p->px + ((size_t)y * SW + x) * 4, b->ground) > 80;
+        if (!n) continue;
+        if (first >= 0 && x - last > 19) words = x; else { if (first < 0) first = x; last = x; }
+    }
+    if (first < 0) return 0;
+    if (words < 0 || last - first > 90 || last - first < 12) { words = first; b->glyph.w = 0; }
+    else {
+        int t = h, e = -1, c = 0, n = 0; const int l = first > 2 ? first - 2 : 0;
+        for (int y = 2; y < h - 2; y++) for (int x = first; x <= last; x++) { const uint8_t *q = p->px + ((size_t)y * SW + x) * 4; if (off_glass(q, b->ground) <= 80) continue; if (y < t) t = y; if (y > e) e = y; n++; int mx = q[0] > q[2] ? q[0] : q[2], mn = q[0] < q[2] ? q[0] : q[2]; c += mx - mn > 60; }
+        b->glyph = (rect){ l, t - 2, last + 3 - l, e - t + 5 }; b->mono = c * 20 < n;
+    }
+    /* the words: white on dark glass or black on light; what shows through the glass is far weaker */
+    const int S = b->light ? share(p, words, 0, w, h, 0.004) : share(p, words, 0, w, h, 0.996); const double far = b->light ? b->ground - S : S - b->ground;
+    if (far < 90) return 0;
+    for (int y = 0; y < h; y++) for (int x = words > 3 ? words - 3 : 0; x < w; x++) { int d = b->light ? b->ground - p->g[y * w + x] : p->g[y * w + x] - b->ground; p->a[y * w + x] = (uint8_t)clamp8(255 * (d / far - 0.4) / 0.5); }
+    /* (its round button may reach in on the right: off, to the clean columns before it) */
+    int end = w;
+    for (int x = w - 1, clean = 0; x > w - 60; x--) { int ink = 0; for (int y = 0; y < h && !ink; y++) ink = p->a[y * w + x] > 45; if (ink) { clean = 0; end = x; } else if (++clean > 2 && end < w) break; else if (end == w) break; }
+    bands(p, words > 3 ? words - 3 : 0, end, 2);
+    return p->n >= 1 && p->n <= 3 && p->band[0].h >= 14 && p->band[0].h < 60;
+}
+/* Where a line too long goes on: the space between two words that leaves the shorter longest half; 0: none. */
+static int word_gap(const part *p, const rect *r, int *next) {
+    int gap = 0, best = 0, most = r->w;
+    for (int x = r->x; x < r->x + r->w; x++) {
+        int ink = 0; for (int y = r->y; y < r->y + r->h && !ink; y++) ink = p->a[y * p->w + x] > 45;
+        if (!ink) { gap++; continue; }
+        if (gap >= 7) { const int l = x - gap - r->x, q = r->x + r->w - x, m = l > q ? l : q; if (l > 20 && m < most) { most = m; best = x - gap; *next = x; } }
+        gap = 0;
+    }
+    return best;
+}
+/* It as the cluster's own bubble: black, a thin edge, the picture, the lines under each other (a long first one on two, where the box
+ * has the height). No icon: on Waze's map it is Waze's. 56 px high, more only with three lines. */
+static void draw_banner(uint8_t *out, int W, int H, const banner *b) {
+    const part *p = &P_note; static uint8_t ink[640 * 300 * 4], seen[128 * 128]; static int todo[128 * 128];
+    rect L[3] = { { 0, 0, 0, 0 } }; double k[3], tall = 0, gk = 0; int gw = 0, n = 0, wide = 0, next = 0; const int bh0 = H > 56 ? 56 : H;
+    if (b->glyph.w) { gk = fmin((bh0 - 14.0) / b->glyph.h, 54.0 / b->glyph.w); if (gk > 0.85) gk = 0.85; gw = (int)(b->glyph.w * gk + 0.5); }
+    const int air = bh0 * 2 / 5, left = gw ? gw + 12 : 0, room = W - 2 * air - left;
+    for (int i = 0; i < p->n && i < 2; i++) L[n++] = p->band[i];
+    int at = 0; const int three = H >= 64 && L[0].w * 0.5 > room && (at = word_gap(p, &L[0], &next)) > 0;
+    if (three) { const rect t = L[0]; if (n > 1) L[2] = L[1]; L[0].w = at - t.x; L[1] = (rect){ next, t.y, t.x + t.w - next, t.h }; n++; }
+    const double most = three ? 0.5 : 0.62, least = three ? 0.4 : 0.46; const int step = three ? 2 : 5;
+    for (int i = 0; i < n; i++) k[i] = fmax(least, fmin(most, (double)room / L[i].w));
+    if (three) k[0] = k[1] = fmin(k[0], k[1]);
+    for (int i = 0; i < n; i++) { int w = (int)(L[i].w * k[i] + 0.5); if (w > room) w = room; if (w > wide) wide = w; tall += L[i].h * k[i] + (i ? step : 0); }
+    const int bh = three ? H : bh0, by = (H - bh) / 2, bw = 2 * air + left + wide, x0 = (W - bw) / 2; const double low = tall > bh - 8 ? (bh - 8) / tall : 1;
+    memset(out, 0, (size_t)W * H * 4); memset(ink, 0, (size_t)W * H * 4);
+    static const int E[3] = { 84, 92, 104 };
+    for (int j = 0; j < bh; j++) for (int i = 0; i < bw; i++) {
+        double R = bh0 / 2.0, dx = fmax(fabs(i + 0.5 - bw / 2.0) - (bw / 2.0 - R), 0), dy = fmax(fabs(j + 0.5 - bh / 2.0) - (bh / 2.0 - R), 0), d = R - hypot(dx, dy), a = fmin(1, fmax(0, d + 0.5));
+        if (dx <= 0) d = fmin(j, bh - 1 - j) + 0.5;
+        uint8_t *o = out + ((size_t)(by + j) * W + x0 + i) * 4; for (int z = 0; z < 3; z++) o[z] = (uint8_t)(d < 2 ? E[z] : 0); o[3] = (uint8_t)clamp8(255 * a);
+    }
+    double y = (H - tall * low) / 2;
+    for (int i = 0; i < n; i++) {
+        rect r = L[i]; const double q = k[i] * low; if (r.w * q > room) r.w = (int)(room / q);
+        const int cut = r.w < L[i].w, x = x0 + air + left, hh = (int)(r.h * q + 0.5);
+        put(ink, W, H, p, &r, x, (int)(y + 0.5), q, 0);
+        if (cut) for (int j = (int)(y + 0.5); j < (int)(y + 0.5) + hh + 1 && j < H; j++) for (int u = 0; u < 24; u++) { int v = x + room - 1 - u; if (v >= 0 && v < W) { uint8_t *o = ink + ((size_t)j * W + v) * 4 + 3; *o = (uint8_t)(*o * u / 24); } }
+        y += r.h * q + step * low;
+    }
+    for (size_t i = 0; i < (size_t)W * H; i++) { uint8_t *o = out + i * 4, *q = ink + i * 4; if (q[3]) for (int z = 0; z < 3; z++) o[z] = (uint8_t)((q[z] * q[3] + o[z] * (255 - q[3])) / 255); }
+    if (!gw) return;
+    /* the picture without the glass round it: that is filled in from the sides, over soft steps only */
+    const rect g = b->glyph; const int G = g.w, N = g.h > 127 ? 127 : g.h; int m = 0;
+    if (G > 127) return;
+    memset(seen, 0, sizeof seen);
+#define PX(X, Y) (p->px + ((size_t)(g.y + (Y)) * SW + g.x + (X)) * 4)
+#define SEED(X, Y) do { if (!seen[(Y) * 128 + (X)] && off_glass(PX(X, Y), b->ground) < 60) { seen[(Y) * 128 + (X)] = 1; todo[m++] = (Y) * 128 + (X); } } while (0)
+    for (int x = 0; x < G; x++) { SEED(x, 0); SEED(x, N - 1); }
+    for (int v = 0; v < N; v++) { SEED(0, v); SEED(G - 1, v); }
+    while (m) {
+        const int c = todo[--m], cx = c % 128, cy = c / 128; static const int go[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }; const uint8_t *a = PX(cx, cy);
+        for (int d = 0; d < 4; d++) { int u = cx + go[d][0], v = cy + go[d][1]; if (u < 0 || v < 0 || u >= G || v >= N || seen[v * 128 + u]) continue; const uint8_t *q = PX(u, v); if (abs(q[0] - a[0]) < 14 && abs(q[1] - a[1]) < 14 && abs(q[2] - a[2]) < 14 && off_glass(q, b->ground) < 60) { seen[v * 128 + u] = 1; todo[m++] = v * 128 + u; } }
+    }
+#undef SEED
+    const int hh = (int)(g.h * gk + 0.5), gy = (H - hh) / 2;
+    for (int j = 0; j < hh; j++) for (int i = 0; i < gw; i++) {
+        double c[3] = { 0, 0, 0 }, t = 0;
+        for (double v = j / gk; v < (j + 1) / gk - 1e-6; v = floor(v) + 1) for (double u = i / gk; u < (i + 1) / gk - 1e-6; u = floor(u) + 1) {
+            const int xx = (int)u, yy = (int)v; if (xx >= G || yy >= N) continue;
+            const double f = (fmin(floor(v) + 1, (j + 1) / gk) - v) * (fmin(floor(u) + 1, (i + 1) / gk) - u); t += f;
+            if (seen[yy * 128 + xx]) continue;
+            const uint8_t *q = PX(xx, yy);
+            if (b->mono) {                      /* a plain arrow: white, whichever way it is drawn there */
+                const int l = (29 * q[0] + 150 * q[1] + 77 * q[2]) >> 8; const double e = fmin(1, fmax(0, b->light ? (b->ground - l) / (double)b->ground : (l - b->ground) / (250.0 - b->ground)));
+                c[0] += 240 * e * f; c[1] += 241 * e * f; c[2] += 243 * e * f;
+            } else for (int z = 0; z < 3; z++) c[z] += q[2 - z] * f;
+        }
+        uint8_t *o = out + ((size_t)(gy + j) * W + x0 + air + i) * 4;
+        if (t > 0) for (int z = 0; z < 3; z++) o[z] = (uint8_t)clamp8(c[z] / t);
+    }
+#undef PX
 }
 /* Another picture, not the same with a shimmer. */
 static int differs(const uint8_t *a, const uint8_t *b, size_t px) { int n = 0; for (size_t i = 0; i < px; i++) n += abs(a[i * 4 + 3] - b[i * 4 + 3]) > 48 || (a[i * 4 + 3] > 99 && abs(a[i * 4 + 1] - b[i * 4 + 1]) > 60); return n > 5; }

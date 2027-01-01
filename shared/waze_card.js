@@ -6,10 +6,11 @@
  * Waze gives the car no turns. The Store's tool animotion-screen (native/screen) finds its card on the centre screen while Waze guides
  * and this asks, and hands over two pictures ready to show: the turn (Track) and the arrival line. All the work is the tool's: done here
  * (1.9.185) it held the clusters up by 0.3 to 0.9 s again and again in the owner's car (log of Jan 1 2027). With another app on the
- * centre screen there is no card, and nothing shows.
+ * centre screen (Spotify) there is no card; then Waze's pop-ups over it show, turns and warnings, as long as they are up (1.9.188, the
+ * tool's 0.5.0: the owner, Jan 1 2027, "it sends a notification style pop up for details can we use this"). Other apps' never do.
  *
  *   const c = new WazeCard({ log });   c.want(name)   // 'trk', 'ms', or '' (off)
- *   c.get(name) -> null or { turn, trip (RGBA buffers of BOX[name]'s sizes), note (or null), turnN, tripN, noteN (new with each change) }
+ *   c.get(name) -> null or { turn, trip (RGBA buffers of BOX[name]'s sizes, both null with a pop-up alone), note (or null), turnN, tripN, noteN (new with each change) }
  *
  * Without the tool nothing happens (one line in the log). Never throws. Plain Node 8.
  */
@@ -18,10 +19,11 @@ const net = require('net');
 const SOCK = process.env.ANIMOTION_SCREEN || '/run/animotion-screen/screen.sock';
 const FPS = 2, STALE_MS = 3000, KEEP_MS = 1300, AGAIN_MS = 30000, MOST = 640 * 300 * 4;
 /** Where they stand on each cluster: Track's turn over its gauges, the arrival under the map (on ID8 with the arrow and the distance), Waze's
- *  warnings (a speed camera, an obstruction: the owner, Jan 1 2027) in the map, under the car's arrow. */
+ *  warnings (a speed camera, an obstruction: the owner, Jan 1 2027) in the map, under the car's arrow; there too its pop-ups over
+ *  another app (56 px high in the middle, all of it with a long turn on two lines). */
 const BOX = {
-    trk: { turn: { x: 1586, y: 176, w: 300, h: 214 }, trip: { x: 150, y: 585, w: 282, h: 36 }, note: { x: 186, y: 502, w: 330, h: 56 } },
-    ms: { turn: null, trip: { x: 652, y: 564, w: 498, h: 36 }, note: { x: 724, y: 492, w: 330, h: 56 } },
+    trk: { turn: { x: 1586, y: 176, w: 300, h: 214 }, trip: { x: 150, y: 585, w: 282, h: 36 }, note: { x: 186, y: 496, w: 330, h: 68 } },
+    ms: { turn: null, trip: { x: 652, y: 564, w: 498, h: 36 }, note: { x: 724, y: 486, w: 330, h: 68 } },
 };
 
 class WazeCard {
@@ -36,8 +38,10 @@ class WazeCard {
     /** What shows now; nothing once the pictures stop, or a moment after the card has gone. */
     get(name) {
         const t = Date.now(), b = BOX[this.name];
-        if (!b || name !== this.name || t - this.beat > STALE_MS || t - this.seen > KEEP_MS || !this.trip || (b.turn && !this.turn)) return null;
-        return { turn: this.turn, trip: this.trip, note: this.note, turnN: this.turnN, tripN: this.tripN, noteN: this.noteN };
+        if (!b || name !== this.name || t - this.beat > STALE_MS) return null;
+        const card = t - this.seen <= KEEP_MS && !!this.trip && (!b.turn || !!this.turn);
+        if (!card && !this.note) return null;
+        return { turn: card ? this.turn : null, trip: card ? this.trip : null, note: this.note, turnN: this.turnN, tripN: this.tripN, noteN: this.noteN };
     }
     _say(s) { if (this.lines++ < 40) this.log.info('waze card: ' + s); }
     _clear() { this.turn = this.trip = this.note = null; this.seen = this.beat = 0; }

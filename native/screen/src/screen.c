@@ -19,7 +19,8 @@
  *   <-  hello <version>
  *   <-  log <words>                                            what happened, for the app's log
  *   <-  turn <w> <h>\n<w * h * 4 bytes>, trip <w> <h>\n<...>     RGBA, straight alpha: the first time and whenever it changed
- *   <-  note <w> <h>\n<...>, note 0 0                          the same for a note (a speed camera ahead); 0 0: gone
+ *   <-  note <w> <h>\n<...>, note 0 0                          the same for a note (a speed camera ahead), and since 0.5.0 for Waze's
+ *                                                              pop-up while another app is there (then with seen 0); 0 0: gone
  *   <-  seen <0|1>                                             after each picture of the screen: the card and the box are there
  *   <-  no <words>                                             refused
  * 0.1.0 had "watch" and grey levels instead. The program runs only between show and stop (or the client's end).
@@ -48,7 +49,7 @@
 #include <unistd.h>
 #include "card.h"
 
-#define VERSION "0.4.0"
+#define VERSION "0.5.0"
 #define W 1920
 #define H 720
 #define FRAME ((size_t)W * H * 4)
@@ -188,13 +189,16 @@ static void frame_done(void) {
             if (send_all(h, (size_t)m) < 0 || send_all(box[i].now, px * 4) < 0) { client_end(); return; }
         }
     }
-    if (box[2].w) {
-        rect r; int up = both && find_note(frame, &r); size_t px = (size_t)box[2].w * box[2].h; char h[40];
+    if (box[2].w) {                              /* a note on Waze's map; with another app there, Waze's pop-up (only with Waze's own icon) */
+        rect r; banner n; memset(&n, 0, sizeof n); const int note = both && find_note(frame, &r), pop = !both && find_banner(frame, &n), up = note || pop; size_t px = (size_t)box[2].w * box[2].h; char h[40];
+        static int unsure; if (!both && !pop && n.score > 0.7 && unsure++ < 6) say("log a pop-up that may be Waze's: %.2f at %d,%d", n.score, n.x, n.y);
         if (!up && box[2].sent) { box[2].sent = 0; if (send_all("note 0 0\n", 9) < 0) { client_end(); return; } }
         if (up) {
-            draw_note(box[2].now, box[2].w, box[2].h, frame, &r);
+            if (note) draw_note(box[2].now, box[2].w, box[2].h, frame, &r); else draw_banner(box[2].now, box[2].w, box[2].h, &n);
             if (!box[2].sent || differs(box[2].now, box[2].last, px)) {
-                static int notes; if (!box[2].sent && notes++ < 12) say("log a note of Waze's: %dx%d at %d,%d, %s", r.w, r.h, r.x, r.y, page_now == FULL ? "full" : "split");
+                static int notes, pops;
+                if (!box[2].sent && note && notes++ < 12) say("log a note of Waze's: %dx%d at %d,%d, %s", r.w, r.h, r.x, r.y, page_now == FULL ? "full" : "split");
+                if (!box[2].sent && pop && pops++ < 20) say("log Waze's pop-up: %.2f at %d,%d, picture %dx%d%s, %d lines, %d wide, glass %d", n.score, n.x, n.y, n.glyph.w, n.glyph.h, n.glyph.w && n.mono ? " (one colour)" : "", P_note.n, P_note.band[0].w, n.ground);
                 memcpy(box[2].last, box[2].now, px * 4); box[2].sent = 1;
                 int m = snprintf(h, sizeof h, "note %d %d\n", box[2].w, box[2].h);
                 if (send_all(h, (size_t)m) < 0 || send_all(box[2].now, px * 4) < 0) { client_end(); return; }

@@ -8,7 +8,7 @@
  * Both from what the car itself is told (nav.js: BMW's guidance service). Over CarPlay that is up to the app on the phone: in the
  * owner's log of that day, 11:19 to 11:22, the car was given nothing for one route (Waze, its map on the cluster) and turns, lanes,
  * arrival, minutes and miles for another (projectedGuidanceMetadataAvailable true). With nothing given, Waze's own
- * card off the centre screen stands in the same places (waze_card.js: data().waze), else nothing shows.
+ * card off the centre screen stands in the same places (waze_card.js: data().waze), or its pop-up alone in the map, else nothing shows.
  *
  * One connection of its own (as oem_menu.js), opened with the first turn and closed when the route is over; each card is a layer
  * only while it shows, so with no route none of the renderer's picture memory is taken. Plain Node 8.
@@ -165,8 +165,9 @@ class RouteCards {
     tick() {
         const w = this.o.where(), d = w ? this.o.data() : null;
         const z = d && !d.turn && !d.trip ? d.waze : null;
-        const turnAt = w && w.turns && d && (d.turn || z) ? (z ? WAZE[w.name].turn : TURN[w.name]) : null, tripAt = w && w.map && d && (d.trip || z) ? (z ? WAZE[w.name].trip : TRIP[w.name]) : null;
-        if (!turnAt && !tripAt) {
+        const turnAt = w && w.turns && d && (d.turn || (z && z.trip)) ? (z ? WAZE[w.name].turn : TURN[w.name]) : null, tripAt = w && w.map && d && (d.trip || (z && z.trip)) ? (z ? WAZE[w.name].trip : TRIP[w.name]) : null;
+        const noteAt = w && w.map && z && z.note ? WAZE[w.name].note : null;
+        if (!turnAt && !tripAt && !noteAt) {
             this.drop();
             if (this.c && Date.now() - this.quiet > IDLE_MS) this._off();
             return;
@@ -182,8 +183,9 @@ class RouteCards {
             // (its own numbers for each card: the distance changes often, the arrival doesn't)
             this._card('turn', turnAt, 'waze' + z.turnN, () => z.turn);
             this._card('trip', tripAt, 'waze' + z.tripN, () => z.trip);
-            this._card('note', w.map && z.note ? WAZE[w.name].note : null, 'waze' + z.noteN, () => z.note);
-            if (this.said !== 'waze ' + w.name) { this.said = 'waze ' + w.name; this.log.info('route cards: Waze\'s own card on ' + w.name + (turnAt ? '' : ', the arrival line alone')); }
+            this._card('note', noteAt, 'waze' + z.noteN, () => z.note);
+            const said = 'waze ' + w.name + (z.trip ? '' : ' pop-up');
+            if (this.said !== said) { this.said = said; this.log.info('route cards: ' + (z.trip ? 'Waze\'s own card on ' + w.name + (turnAt ? '' : ', the arrival line alone') : 'Waze\'s pop-up on ' + w.name)); }
             return;
         }
         this._none('note');
