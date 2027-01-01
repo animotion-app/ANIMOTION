@@ -16,7 +16,7 @@
 const { ClusterRender } = require('./cluster_render_client');
 const textRaster = require('./hud_text');
 const Pic = require('./hud_nav');
-const WazePic = require('./waze_card');
+const WAZE = require('./waze_card').BOX;
 const { Canvas } = require('./kit/canvas');
 
 const TICK_MS = 200, IDLE_MS = 20000;
@@ -25,8 +25,6 @@ const BLUE = [0, 92, 175, 255], GREEN = [0, 104, 71, 255], YELLOW = [255, 214, 7
 // where they go: Track's turn right of the rev band's numbers, over the gauges (y 430 on); the arrival under each map's lower edge,
 // clear of BMW's speed limit sign and its SET (x 438 on) and of BMW's message (y 602 on)
 const TURN = { trk: { x: 1586, y: 176, w: 300, h: 214 } };
-// (Waze's own picture of them, waze_card.js: on ID8 the turn stands in that line too)
-const PIC_TRIP = { trk: { x: 150, y: 585, w: 282, h: 36 }, ms: { x: 652, y: 564, w: 498, h: 36 } };
 const TRIP = { trk: { x: 150, y: 585, w: 282, h: 36 }, ms: { x: 760, y: 564, w: 400, h: 36 } };
 
 const FONT = 'trk_unit';          // (Track's own small letters: all of ASCII, a comma too)
@@ -167,7 +165,7 @@ class RouteCards {
     tick() {
         const w = this.o.where(), d = w ? this.o.data() : null;
         const z = d && !d.turn && !d.trip ? d.waze : null;
-        const turnAt = w && w.turns && d && (d.turn || z) ? TURN[w.name] : null, tripAt = w && w.map && d && (d.trip || z) ? (z ? PIC_TRIP : TRIP)[w.name] : null;
+        const turnAt = w && w.turns && d && (d.turn || z) ? (z ? WAZE[w.name].turn : TURN[w.name]) : null, tripAt = w && w.map && d && (d.trip || z) ? (z ? WAZE[w.name].trip : TRIP[w.name]) : null;
         if (!turnAt && !tripAt) {
             this.drop();
             if (this.c && Date.now() - this.quiet > IDLE_MS) this._off();
@@ -182,8 +180,8 @@ class RouteCards {
         if (!this.c.ready || (this.wait && Date.now() < this.wait)) return;
         if (z) {
             // (its own numbers for each card: the distance changes often, the arrival doesn't)
-            this._card('turn', turnAt, 'waze' + z.turnN, () => WazePic.paintTurnPic(turnAt.w, turnAt.h, z.turn));
-            this._card('trip', tripAt, 'waze' + z.tripN + (w.turns ? '' : ',' + z.turnN), () => WazePic.paintTripPic(tripAt.w, tripAt.h, z.trip, w.turns ? null : z.turn.head));
+            this._card('turn', turnAt, 'waze' + z.turnN, () => z.turn);
+            this._card('trip', tripAt, 'waze' + z.tripN, () => z.trip);
             if (this.said !== 'waze ' + w.name) { this.said = 'waze ' + w.name; this.log.info('route cards: Waze\'s own card on ' + w.name + (turnAt ? '' : ', the arrival line alone')); }
             return;
         }

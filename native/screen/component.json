@@ -1,9 +1,9 @@
 {
   "id": "animotion-screen",
   "kind": "tool",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "title": "ANIMOTION Waze helper",
-  "description": "Waze's next turn and arrival on ANIMOTION's ID8 and ID8 Track clusters. Waze gives the car no directions, so while it guides this reads two small parts of the centre screen, CarPlay's turn card and arrival box, and hands them to ANIMOTION. No other part of the screen can be asked for; nothing is saved or sent anywhere. Waze has to be open on the centre screen. Right-hand drive cars with the 1920x720 screen. Takes effect after the next start of the car.",
+  "description": "Waze's next turn and arrival on ANIMOTION's ID8 and ID8 Track clusters. Waze gives the car no directions, so while it guides this looks for CarPlay's turn card and arrival box on the centre screen and hands small pictures of them to ANIMOTION. Nothing else of the screen leaves it; nothing is saved or sent anywhere. Waze has to be open on the centre screen. Right-hand drive cars with the 1920x720 screen. Takes effect after the next start of the car.",
   "optional": true,
   "uninstallable": true,
   "mguHmi": [

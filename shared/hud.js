@@ -2068,7 +2068,7 @@ class HudApp {
                 this.routeCards = new (require('./route_cards').RouteCards)({
                     id: this.ctx.spec.id, socketPath: this.socketPath, log: this.log,
                     where: () => this._routeWhere(),
-                    data: () => { const s = this._navSource(), v = s.view('route'); return { turn: v && v.show, trip: s.arrival(), waze: this.wazeCard ? this.wazeCard.get() : null }; },
+                    data: () => { const s = this._navSource(), v = s.view('route'); return { turn: v && v.show, trip: s.arrival(), waze: this.wazeCard ? this.wazeCard.get(this.activeName) : null }; },
                 });
             });
         }
@@ -7523,7 +7523,7 @@ class HudApp {
         const n = this.activeName, s = n === 'ms' || n === 'trk' ? this._navSource() : null, g = !!s && s.gives() === false && this._navMode() !== 'off', t = Date.now();
         if (g) { this.cardAt = t; if (!this.wazeCard) this.wazeCard = new WazeCard({ log: this.log }); }
         // (a few seconds on: a change of cluster, a new route)
-        if (this.wazeCard) this.wazeCard.want(!!(g || (this.cardAt && t - this.cardAt < 6000 && (!s || s.gives() !== true))));
+        if (this.wazeCard) this.wazeCard.want(g ? n : this.cardAt && t - this.cardAt < 6000 && (!s || s.gives() !== true) ? this.wazeCard.name : '');
     }
     /** Where the route's cards go now, null: nowhere (not on a cluster that has them, a change of clusters, BMW's own list or none of ours up). */
     _routeWhere() {

@@ -3,24 +3,25 @@
  *
  * Waze gives the car no turns over CarPlay and draws none on the cluster's picture, so the only place they stand is the centre
  * screen. The head unit's own program for pictures of that screen (/usr/bin/winston-grabber) needs the compositor's socket, which
- * apps are kept from (/run/wayland, root's and its group's only). This service runs it while ANIMOTION asks, and hands over grey
- * levels of two small parts of the picture: the ZONES below, where CarPlay stands its turn card and its arrival box. Nothing
- * else of the screen leaves this program, whoever asks; nothing is written to a file, and it has no network.
+ * apps are kept from (/run/wayland, root's and its group's only). This service runs it while ANIMOTION asks, looks for that card and
+ * box (card.h), and hands over two small pictures of them, ready to show. Nothing else of the screen leaves this program, whoever
+ * asks; nothing is written to a file, and it has no network.
  *
  * Two processes:
  *   the starter   stays root, reads nothing but single letters from the other (a pipe) and only ever starts that one program, as an
  *                 account without rights of its own, or stops it
- *   the service   uid 3918, no groups: the socket, the picture, the two parts
+ *   the service   uid 3918, no groups: the socket, the picture, the card
  *
  * The socket (/run/animotion-screen/screen.sock, group tm_oap_app: the head unit's apps), one client at a time, the newest:
- *   ->  watch <fps 1-4> <x>,<y>,<w>,<h> [<x>,<y>,<w>,<h>]      the parts wanted, each inside one of ZONES
+ *   ->  show <fps 1-4> <w>x<h> <w>x<h> <0|1>                   the turn's picture (0x0: none), the arrival's, 1: with the arrow and the
+ *                                                              distance before the arrival
  *   ->  stop
  *   <-  hello <version>
  *   <-  log <words>                                            what happened, for the app's log
- *   <-  pic <n> <x> <y> <w> <h>\n<w * h bytes of grey>          part n, the first time and whenever it changed
- *   <-  beat                                                   after each picture of the screen
+ *   <-  turn <w> <h>\n<w * h * 4 bytes>, trip <w> <h>\n<...>     RGBA, straight alpha: the first time and whenever it changed
+ *   <-  seen <0|1>                                             after each picture of the screen: the card and the box are there
  *   <-  no <words>                                             refused
- * The program runs only between watch and stop (or the client's end).
+ * 0.1.0 had "watch" and grey levels instead. The program runs only between show and stop (or the client's end).
  *
  * Plain C, linked statically (tools/build.sh), so the head unit's older C library doesn't matter.
  */
@@ -44,16 +45,15 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include "card.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.2.0"
 #define W 1920
 #define H 720
 #define FRAME ((size_t)W * H * 4)
 #define OWN_ID 3918
-#define PARTS 2
-
-/* x, y, w, h: CarPlay's turn card (top) and arrival box (bottom), beside its dock: right-hand drive, then left-hand drive */
-static const int ZONES[][4] = { { 1200, 0, 600, 300 }, { 1200, 540, 600, 180 }, { 100, 0, 640, 300 }, { 100, 540, 640, 180 } };
+#define MOST_W 640
+#define MOST_H 300
 
 static const char *o_sock = "/run/animotion-screen/screen.sock", *o_grabber = "/usr/bin/winston-grabber", *o_wayland = "/run/wayland", *o_group = "tm_oap_app";
 static char fifo[256];
@@ -89,7 +89,8 @@ static int become(uid_t uid, gid_t gid, const gid_t *gs, int n) { return setgrou
 
 /* ---------------- the starter ---------------- */
 /* 'a' + fps - 1: our own account with the groups of the compositor's folder and the graphics device; 'i' + fps - 1: the head unit's own
- * screen account (hmi_5000), which another project's tool runs this program as; 'k': stop. Answers 's' started, 'f' not, 'x' ended. */
+ * screen account (hmi_5000), which another project's tool runs this program as; 'k': stop; 'h': its --help. Answers 's' started, 'f' not,
+ * 'x' ended, 'h' helped. */
 static void starter(int in, int out, int errs) {
     pid_t pid = -1;
     signal(SIGINT, SIG_IGN);
@@ -99,6 +100,17 @@ static void starter(int in, int out, int errs) {
             char c; if (read(in, &c, 1) <= 0) break;
             if (pid > 0) { kill(pid, SIGTERM); for (int i = 0; i < 20 && waitpid(pid, &st, WNOHANG) != pid; i++) { usleep(50000); if (i == 18) kill(pid, SIGKILL); } pid = -1; }
             if (c == 'k') continue;
+            if (c == 'h') {                        /* what the program can do, in its own words (main logs them once) */
+                pid_t q = fork();
+                if (q == 0) {
+                    int nul = open("/dev/null", O_RDWR); dup2(nul, 0); dup2(errs, 1); dup2(errs, 2); for (int i = 3; i < 64; i++) close(i);
+                    if (geteuid() == 0 && become(OWN_ID, OWN_ID, NULL, 0) < 0) _exit(126);
+                    prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); execl(o_grabber, o_grabber, "--help", (char *)NULL); _exit(127);
+                }
+                for (int i = 0; q > 0 && waitpid(q, &st, WNOHANG) != q; i++) { usleep(20000); if (i == 50) kill(q, SIGKILL); }
+                if (write(out, "h", 1) < 0) break;
+                continue;
+            }
             int as_hmi = c >= 'i', fps = as_hmi ? c - 'i' + 1 : c - 'a' + 1;
             uid_t uid = OWN_ID; gid_t gid = OWN_ID, gs[32]; int n = 0, root = geteuid() == 0;
             if (fps < 1 || fps > 4 || (as_hmi && !account("hmi_5000", &uid, &gid))) { if (write(out, "f", 1) < 0) break; continue; }
@@ -137,7 +149,9 @@ static void starter(int in, int out, int errs) {
 /* ---------------- the service ---------------- */
 static int cfd = -1, pic = -1, to_starter, from_starter, err_fd;
 static uint8_t *frame; static size_t got;
-static struct { int x, y, w, h; uint8_t *last; } part[PARTS]; static int parts, fps, fresh;
+static struct { int w, h, sent; uint8_t *now, *last; } box[2]; static int asked, head, fps;      /* the turn's, the arrival's */
+static char told[12][24]; static int tolds;
+static int helped, waiting;                /* its --help asked for; the answer not here yet */
 static int way, good = -1;                 /* the account tried (0, 1), the one that gave a picture */
 static int64_t last_at, retry_at; static int running, started; static unsigned frames;   /* started: this one's 's' has come */
 static char words[200];                    /* the program's own last words */
@@ -157,40 +171,37 @@ static void grab_failed(const char *why) {
     if (good >= 0) { retry_at = now_ms() + 3000; if (!frames) good = -1; return; }
     way ^= 1; retry_at = now_ms() + (way ? 200 : 60000);
 }
-static void client_end(void) { if (cfd >= 0) close(cfd); cfd = -1; parts = 0; grab_stop(); retry_at = 0; }
+static void client_end(void) { if (cfd >= 0) close(cfd); cfd = -1; asked = 0; tolds = 0; grab_stop(); retry_at = 0; }
 
 static void frame_done(void) {
     if (!frames++) { good = way; say("log the centre screen comes, as %s", way ? "hmi_5000" : "our own account"); }
-    for (int i = 0; i < parts; i++) {
-        size_t n = (size_t)part[i].w * part[i].h, k = 0; unsigned diff = 0;
-        static uint8_t g[600 * 300 + 640 * 300];
-        for (int y = 0; y < part[i].h; y++) {
-            const uint8_t *p = frame + ((size_t)(part[i].y + y) * W + part[i].x) * 4;
-            for (int x = 0; x < part[i].w; x++, p += 4, k++) { g[k] = (uint8_t)((29 * p[0] + 150 * p[1] + 77 * p[2]) >> 8); int d = g[k] - part[i].last[k]; diff += d > 10 || d < -10; }
+    char a[200], b[200]; int t = find_turn(frame, a, sizeof a), r = find_trip(frame, b, sizeof b), both = t && r;
+    if (both) {
+        if (box[0].w) draw_turn(box[0].now, box[0].w, box[0].h);
+        draw_trip(box[1].now, box[1].w, box[1].h, head);
+        for (int i = 0; i < 2; i++) {
+            size_t px = (size_t)box[i].w * box[i].h; char h[40];
+            if (!px || (box[i].sent && !differs(box[i].now, box[i].last, px))) continue;
+            memcpy(box[i].last, box[i].now, px * 4); box[i].sent = 1;
+            int m = snprintf(h, sizeof h, "%s %d %d\n", i ? "trip" : "turn", box[i].w, box[i].h);
+            if (send_all(h, (size_t)m) < 0 || send_all(box[i].now, px * 4) < 0) { client_end(); return; }
         }
-        if (fresh && diff < 12) continue;
-        memcpy(part[i].last, g, n);
-        char h[80]; int m = snprintf(h, sizeof h, "pic %d %d %d %d %d\n", i, part[i].x, part[i].y, part[i].w, part[i].h);
-        if (send_all(h, (size_t)m) < 0 || send_all(g, n) < 0) { client_end(); return; }
     }
-    fresh = 1;
-    if (send_all("beat\n", 5) < 0) client_end();
+    /* each kind of answer once: how the card lies in this car, or what was there instead */
+    char kind[24]; snprintf(kind, sizeof kind, "%d%d%.20s", t, r, t ? r ? "" : b : a);
+    for (char *q = kind; *q; q++) if (*q >= '0' && *q <= '9' && q > kind + 1) *q = '#';
+    int known = 0; for (int i = 0; i < tolds; i++) known |= !strcmp(told[i], kind);
+    if (!known && tolds < 12) { strcpy(told[tolds++], kind); say("log %s; turn: %s; arrival: %s", both ? "the card is there" : "no card", a, b); }
+    if (send_all(both ? "seen 1\n" : "seen 0\n", 7) < 0) client_end();
 }
 static void command(char *l) {
-    if (!strncmp(l, "stop", 4)) { parts = 0; grab_stop(); retry_at = 0; return; }
-    if (strncmp(l, "watch ", 6)) { say("no such command"); return; }
-    int f = 0, r[PARTS][4], n = 0, used = 0; char *p = l + 6;
-    if (sscanf(p, "%d%n", &f, &used) != 1 || f < 1 || f > 4) { say("no: pictures a second 1 to 4"); return; }
-    p += used;
-    while (n < PARTS && sscanf(p, " %d,%d,%d,%d%n", &r[n][0], &r[n][1], &r[n][2], &r[n][3], &used) == 4) {
-        int in = 0;
-        for (size_t z = 0; z < sizeof ZONES / sizeof *ZONES; z++) { const int *q = ZONES[z]; in |= r[n][0] >= q[0] && r[n][1] >= q[1] && r[n][2] > 0 && r[n][3] > 0 && r[n][2] <= q[2] && r[n][3] <= q[3] && r[n][0] + r[n][2] <= q[0] + q[2] && r[n][1] + r[n][3] <= q[1] + q[3]; }
-        if (!in) { say("no: only CarPlay's turn card and arrival box may be read"); return; }
-        n++; p += used;
-    }
-    if (!n) { say("no: which part"); return; }
-    for (int i = 0; i < n; i++) { part[i].x = r[i][0]; part[i].y = r[i][1]; part[i].w = r[i][2]; part[i].h = r[i][3]; }
-    parts = n; fresh = 0;
+    if (!strncmp(l, "stop", 4)) { asked = 0; grab_stop(); retry_at = 0; return; }
+    int f, tw, th, rw, rh, hd;
+    if (sscanf(l, "show %d %dx%d %dx%d %d", &f, &tw, &th, &rw, &rh, &hd) != 6) { say("no such command"); return; }
+    if (f < 1 || f > 4 || tw < 0 || th < 0 || tw > MOST_W || th > MOST_H || (tw && (tw < 100 || th < 80)) || rw < 200 || rw > MOST_W || rh < 20 || rh > MOST_H) { say("no: 1 to 4 pictures a second, 100x80 to %dx%d and 200x20 to %dx%d", MOST_W, MOST_H, MOST_W, MOST_H); return; }
+    box[0].w = tw; box[0].h = tw ? th : 0; box[1].w = rw; box[1].h = rh; head = hd; box[0].sent = box[1].sent = 0; asked = 1;
+    if (!helped) { helped = 1; grab_stop(); fps = f; waiting = 1; order('h'); return; }
+    if (waiting) { fps = f; return; }
     if (!running || f != fps) { fps = f; if (good < 0) way = 0; grab_start(); }
 }
 
@@ -223,14 +234,14 @@ int main(int argc, char **argv) {
     close(a[0]); close(b[1]); close(e[1]); to_starter = a[1]; from_starter = b[0]; err_fd = e[0];
     fcntl(to_starter, F_SETFD, FD_CLOEXEC);
     struct stat ws; char about[120]; if (stat(o_wayland, &ws)) snprintf(about, sizeof about, "%s: %s", o_wayland, strerror(errno)); else snprintf(about, sizeof about, "%s %o %u:%u", o_wayland, ws.st_mode & 07777, ws.st_uid, ws.st_gid);
-    frame = malloc(FRAME); for (int i = 0; i < PARTS; i++) part[i].last = calloc(1, 640 * 300);
-    if (!frame || !part[PARTS - 1].last) return 1;
+    frame = malloc(FRAME); for (int i = 0; i < 2; i++) { box[i].now = malloc(MOST_W * MOST_H * 4); box[i].last = malloc(MOST_W * MOST_H * 4); if (!box[i].now || !box[i].last) return 1; }
+    if (!frame) return 1;
     if (geteuid() == 0 && become(OWN_ID, OWN_ID, NULL, 0) < 0) { perror("our own account"); return 1; }
     prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
     fprintf(stderr, "animotion-screen " VERSION " on %s, uid %d, %s\n", o_sock, (int)getuid(), about);
     char line[200]; size_t ln = 0;
     while (!quit_all) {
-        struct pollfd p[5] = { { ls, POLLIN, 0 }, { from_starter, POLLIN, 0 }, { err_fd, POLLIN, 0 }, { cfd, POLLIN, 0 }, { pic, POLLIN, 0 } };
+        struct pollfd p[5] = { { ls, POLLIN, 0 }, { from_starter, POLLIN, 0 }, { waiting ? -1 : err_fd, POLLIN, 0 }, { cfd, POLLIN, 0 }, { pic, POLLIN, 0 } };
         if (poll(p, 5, 500) < 0 && errno != EINTR) break;
         if (p[0].revents & POLLIN) {
             int c = accept4(ls, NULL, NULL, SOCK_CLOEXEC);
@@ -239,6 +250,13 @@ int main(int argc, char **argv) {
         }
         if (p[1].revents) {
             char c; if (read(from_starter, &c, 1) <= 0) break;
+            if (c == 'h') {
+                static char t[3000]; ssize_t n = read(err_fd, t, sizeof t - 1); waiting = 0;
+                for (ssize_t i = 0; i < n; i++) if (t[i] < 32 || t[i] > 126) t[i] = ' ';
+                if (n > 0) { t[n] = 0; for (ssize_t i = 0; i < n && i < 2000; i += 230) say("log the screen program: %.230s", t + i); }
+                if (asked && cfd >= 0) { way = 0; grab_start(); }
+                continue;
+            }
             if (c == 's' && running && pic < 0) { started = 1; pic = open(fifo, O_RDWR | O_NONBLOCK | O_CLOEXEC); if (pic < 0) { snprintf(words, sizeof words, "%s", strerror(errno)); grab_failed("its pipe"); } else fcntl(pic, F_SETPIPE_SZ, 1 << 20); }
             else if (c == 'f' && running) grab_failed("not started");
             else if (c == 'x' && running && started) { char t[512]; ssize_t n = read(err_fd, t, sizeof t - 1); if (n > 0 && !words[0]) { t[n] = 0; t[strcspn(t, "\n")] = 0; snprintf(words, sizeof words, "%.190s", t); } grab_failed("it ended"); }
@@ -258,7 +276,7 @@ int main(int argc, char **argv) {
         }
         int64_t t = now_ms();
         if (running && t - last_at > (frames ? 5000 : 8000)) grab_failed("none in time");
-        if (!running && parts && cfd >= 0 && retry_at && t >= retry_at) { retry_at = 0; grab_start(); }
+        if (!running && asked && cfd >= 0 && retry_at && t >= retry_at) { retry_at = 0; grab_start(); }
     }
     close(to_starter);                               /* the starter ends with it: stops the program, tidies the folder */
     waitpid(st, NULL, 0);

@@ -4,6 +4,14 @@ Newest first.
 
 ## Jan 1 2027
 
+- **ANIMOTION 1.9.186 and Waze helper 0.2.0: Waze's card no longer holds the clusters up, its whole card shows, road signs in colour (testing).** His photo and log of Jan 1, 16:17 (1.9.185, helper 0.1.0): Waze's turn, lanes and arrival on Track, on the M25.
+  - The car lets the helper in as its second account (hmi_5000); as its own: "didn't get DRM device name from Wayland compositor".
+  - Checking and scaling the card in the app took 224 and 161 ms a picture, twice a second: held up 20 times in 35 s, 0.3 to 0.9 s each. All of it is now in the helper (card.h, under 5 ms on the bench), which sends finished pictures, and only when they change; about 1 ms each for the app.
+  - The line under the lanes (the turn after this one) was cut through: the card was taller than the part read. Read to its foot now; its lines closer together, so all four fit; the last one left out before all gets too small.
+  - Road signs in their own colours, also on a light card; lanes not to take stay dim.
+  - The helper logs once what options the head unit's screen program has (could CarPlay be read while another page is in front: "i wish i didnt need the center screen open").
+  - Helper 0.1.0 with this app: nothing shows, the log says to update it.
+  - Bench: his photo, 13 drawn cards and 9 other screens; a route on Track, ID8 and ID7 with changes between them; the helper refused, hung, killed, on its second account; the change suite, M and diesel, on six profiles.
 - **ANIMOTION 1.9.185 and the new Store tool ANIMOTION Waze helper 0.1.0 (animotion-screen): Waze's own turn and arrival on ID8 and ID8 Track (testing).** The owner, Dec 30: "how can we make waze work i dont use apple maps"; his yes to a helper, Jan 1.
   - His log of 1.9.184: an app may not see the centre screen (/run/wayland 770 root:911, EACCES; winston-grabber "unable to connect to display", three times). His photo of Jan 1 has the turn card and the arrival box on a right-hand drive car.
   - native/screen (animotion-screen, C, static): while ANIMOTION asks, runs the head unit's own screen program twice a second and hands over grey levels of those two parts alone; anything else is refused. uid 3918, no network, nothing saved, no BMW file changed.
